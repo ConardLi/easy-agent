@@ -15,8 +15,7 @@
     "format:check": "biome format .",
     "test": "playwright test --project=unit --project=e2e",
     "test:e2e": "playwright test --project=e2e",
-    "test:visual": "playwright test --project=visual",
-    "visual:baseline": "playwright test --project=baseline"
+    "test:visual": "playwright test --project=visual"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

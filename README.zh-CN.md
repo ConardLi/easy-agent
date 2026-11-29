@@ -1,10 +1,10 @@
 # Easy Agent
 
-在终端里干活的 Coding Agent：读代码、改文件、跑命令，每一步都在你定的权限规则里。
+通用的开源 Agent Harness：通过 CLI、SDK、RPC/ACP 和桌面客户端配置与运行 Agent。
 
 ![Easy Agent banner](https://raw.githubusercontent.com/ConardLi/easy-agent/main/public/img/banner.jpeg)
 
-Easy Agent（命令 `eagent`）就在你的仓库旁边运行。把任务说给它，它会先想好怎么做，再读文件、改代码、跑测试或 Shell 命令，最后把结果告诉你。凡是会改动机器的操作，都要先过权限规则和工作区信任检查，需要的话还可以放进系统级沙箱里跑。模型方面支持 Anthropic、OpenAI 兼容接口、Gemini 和本地模型。
+Easy Agent（命令 `eagent`）把模型接入、执行循环、工具、上下文、权限、会话和扩展机制组织在同一个运行时中。按任务配置 Agent，再通过终端、脚本、SDK、编辑器协议或桌面客户端使用同一套核心能力。默认 Agent 可以阅读代码、修改文件和运行命令，操作受权限规则、工作区信任和可选系统级沙箱约束。模型方面支持 Anthropic、OpenAI 兼容接口、Gemini 和本地模型。
 
 代码除了能跑，也照着让人读懂来写。模型通信、Agentic Loop、工具、权限、上下文管理和各套扩展机制分层放置。下文链接的文档讲清了安全相关部分怎么工作、为什么这样设计；[学习路线](./docs/learning-path.zh-CN.md)按顺序把各层串起来，附带代码快照，适合想自己造一个 Agent、或者在它基础上做定制的工程师。
 
@@ -12,6 +12,7 @@ Easy Agent（命令 `eagent`）就在你的仓库旁边运行。把任务说给�
 
 ## 能用它做什么
 
+- 通过 SDK 或 RPC 把 Agent 会话嵌入自己的应用，配置每个 Agent 使用的工具、提示词、上下文来源和扩展。
 - 熟悉一个陌生的代码库：问它某段逻辑在哪儿处理、一个流程怎么走、改一处会牵连哪些地方。
 - 跨多个文件改代码，看完 diff 再决定留不留，改错了用 `/rewind` 撤回。
 - 跑构建和测试，读报错，一轮轮修到通过。

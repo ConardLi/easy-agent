@@ -1,6 +1,6 @@
 import type { RequestDiff, SessionContext } from "eagent/sdk";
 
-/** Frozen RPC responses used by the reference and the client's visual replay only. */
+/** Frozen RPC responses for deterministic client presentation and error handling tests. */
 export const CONTEXT_FIXTURE: SessionContext = {
   basis: "request",
   estimated: false,

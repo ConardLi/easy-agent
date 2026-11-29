@@ -3,5 +3,5 @@ out/
 release/
 test-results/
 playwright-report/
-# Visual references are generated and used locally.
+# Keep any locally retained reference images out of version control.
 tests/visual/baseline/

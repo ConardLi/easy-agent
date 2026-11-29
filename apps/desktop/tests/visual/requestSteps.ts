@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Scenario } from "./scenarios";
 
-/** The same visible interactions in the style reference and the client. */
+/** Expand request details through the client's visible controls. */
 export async function prepareRequestView(page: Page, view: Scenario["requestView"]) {
   if (view === "context") {
     const panel = page.locator("[data-context-detail]");
@@ -14,8 +14,6 @@ export async function prepareRequestView(page: Page, view: Scenario["requestView
       el.scrollTop = 0;
     });
     await page.mouse.move(0, 0);
-    // macOS overlay scrollbars fade after the programmatic scroll.
-    await page.waitForTimeout(1200);
     return page.locator("[data-context-viewport]");
   }
   const comparison = page.locator("[data-request-comparison]");

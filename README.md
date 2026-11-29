@@ -1,10 +1,10 @@
 # Easy Agent
 
-A terminal coding agent that reads your code, edits files, and runs commands under permission rules you control.
+An open-source Agent Harness for configuring and running agents through a CLI, SDK, RPC/ACP, and desktop client.
 
 ![Easy Agent banner](https://raw.githubusercontent.com/ConardLi/easy-agent/main/public/img/banner.jpeg)
 
-Easy Agent (`eagent`) runs in your terminal next to your repository. Describe a task and it plans the work, reads and changes files, runs tests or shell commands, and reports back. Every action that can change your machine goes through permission rules, workspace trust, and an optional OS-level sandbox. It works with Anthropic, OpenAI-compatible, Gemini, and local models.
+Easy Agent (`eagent`) brings model connections, the execution loop, tools, context, permissions, sessions, and extensions into one runtime. Configure an Agent for your task and use the same core through the terminal, scripts, the session SDK, editor protocols, or the desktop client. The default Agent can explore code, edit files, and run commands under permission rules, workspace trust, and an optional OS-level sandbox. It works with Anthropic, OpenAI-compatible, Gemini, and local models.
 
 The code is written to be read as well as run. Model communication, the agentic loop, tools, permissions, context management, and each extension system live in separate layers. The documents linked below explain how the security-relevant parts behave and why, and the [learning path](./docs/learning-path.md) walks through the layers in order with code snapshots, which helps if you want to build or customize an agent of your own.
 
@@ -12,6 +12,7 @@ The code is written to be read as well as run. Model communication, the agentic 
 
 ## What you can use it for
 
+- Embed Agent sessions in your own application through the SDK or RPC, and configure the tools, prompts, context sources, and extensions each Agent uses.
 - Find your way around an unfamiliar codebase: ask where something is handled, how a flow works, or what a change would touch.
 - Make multi-file changes, review the diff, and undo them with `/rewind` if they are wrong.
 - Run builds and tests, read the failures, and iterate on a fix.
