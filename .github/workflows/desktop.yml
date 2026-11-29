@@ -63,8 +63,7 @@ jobs:
       # Electron fetches its binary on first use; do it here, not inside the first test.
       - run: node node_modules/electron/install.js
       - run: npm run build
-      # Visual baselines depend on the macOS version's CJK system fonts, so they are compared on
-      # the machine that captured them (tests/visual/README.md), not on CI runners.
+      # UI layout scenarios can also be run locally with test:visual; screenshots stay local.
       - run: npx playwright test --project=e2e
       - if: always()
         uses: actions/upload-artifact@v4

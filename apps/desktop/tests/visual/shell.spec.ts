@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { createAgentWorld, openProject, send } from "../helpers/agent";
 import { launchApp } from "../helpers/app";
 import { replayRequests } from "../helpers/requestReplay";
@@ -9,15 +9,39 @@ import { COMPARISON_FIXTURE, CONTEXT_FIXTURE } from "./requestFixtures";
 import { prepareRequestView } from "./requestSteps";
 import { MASK_SELECTOR, SCENARIOS } from "./scenarios";
 
-test.skip(process.platform !== "darwin", "The baselines are captured on macOS.");
+/** Check the live layout; optionally capture evidence in the ignored test output directory. */
+async function checkLayout(page: Page, target: Locator, info: TestInfo) {
+  await expect(target).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const box = await target.boundingBox();
+        const viewport = page.viewportSize();
+        return (
+          !!box &&
+          !!viewport &&
+          box.width > 0 &&
+          box.height > 0 &&
+          box.x >= -1 &&
+          box.y >= -1 &&
+          box.x + box.width <= viewport.width + 1 &&
+          box.y + box.height <= viewport.height + 1
+        );
+      },
+      { message: "The primary view must fit within the window" },
+    )
+    .toBe(true);
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), { message: "The page must not overflow horizontally" })
+    .toBe(true);
+  if (process.env.CAPTURE_UI === "1") {
+    await page.mouse.move(0, 0);
+    await target.screenshot({ path: info.outputPath("ui.png"), animations: "disabled", mask: [page.locator(MASK_SELECTOR)] });
+  }
+}
 
 for (const scenario of SCENARIOS) {
-  test(`matches the style reference: ${scenario.name}`, async ({ baseURL: _baseURL }, info) => {
-    if (!existsSync(info.snapshotPath(`${scenario.name}.png`))) {
-      throw new Error(
-        `Missing local visual baseline: ${scenario.name}. Start web-ui, then run WEB_UI_URL=http://localhost:5180 npm run visual:baseline. Baseline images are not stored in Git.`,
-      );
-    }
+  test(`client UI: ${scenario.name}`, async ({ baseURL: _baseURL }, info) => {
     if (scenario.resumeModel) {
       const world = await createAgentWorld();
       const seeded = seedSessionRecovery(world);
@@ -26,10 +50,21 @@ for (const scenario of SCENARIOS) {
       try {
         const dialog = page.getByRole("dialog", { name: "选择模型后继续会话" });
         await expect(dialog).toBeVisible({ timeout: 20_000 });
-        if (scenario.resumeModel === "empty") await expect(dialog.getByRole("button", { name: "去配置模型", exact: true })).toBeVisible();
-        else await expect(dialog.getByRole("combobox")).toBeVisible();
-        await page.mouse.move(0, 0);
-        await expect(dialog.locator("[data-session-model-recovery]")).toHaveScreenshot(`${scenario.name}.png`);
+        await expect(dialog.getByText("gpt5-M", { exact: true })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "新建会话", exact: true })).toBeVisible();
+        if (scenario.resumeModel === "empty") {
+          await expect(dialog.getByRole("status")).toContainText("还没有可用的模型配置");
+          await expect(dialog.getByRole("button", { name: "去配置模型", exact: true })).toBeVisible();
+        } else {
+          await expect(dialog.getByRole("combobox")).toHaveValue("");
+          await expect(dialog.getByRole("button", { name: "恢复会话", exact: true })).toBeDisabled();
+          await dialog.getByRole("combobox").selectOption("fixture-model");
+          await expect(dialog.getByRole("button", { name: "恢复会话", exact: true })).toBeEnabled();
+        }
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await checkLayout(page, dialog, info);
+        expect(world.fixture.requests).toHaveLength(0);
       } finally {
         await app.close();
         await world.fixture.close();
@@ -57,7 +92,18 @@ for (const scenario of SCENARIOS) {
           await page.getByRole("button", { name: "请求对比", exact: true }).click();
         }
         const target = await prepareRequestView(page, scenario.requestView);
-        await expect(target).toHaveScreenshot(`${scenario.name}.png`);
+        if (scenario.requestView === "context") {
+          await expect(target.getByText("最近实际请求", { exact: true })).toBeVisible();
+          await expect(target.locator('[data-component="skill:user:review"]')).toContainText("来源：全局");
+          await expect(target.locator('[data-metric="缓存读取"]')).toContainText("1,000");
+        } else {
+          await expect(target.locator('[data-diff-component="prompt_section:identity"]')).toContainText("You are a concise reviewer.");
+          await expect(target.locator('[data-diff-component="tool:Bash"]')).toContainText("移除");
+          await expect(target.getByText("全部 token 均为估算")).toBeVisible();
+          expect(world.fixture.requests).toHaveLength(0);
+        }
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await checkLayout(page, target, info);
       } finally {
         await app.close();
         await world.fixture.close();
@@ -66,8 +112,13 @@ for (const scenario of SCENARIOS) {
     }
     const { app, page } = await launchApp({ prefs: scenario.prefs });
     try {
-      await page.mouse.move(0, 0);
-      await expect(page).toHaveScreenshot(`${scenario.name}.png`, { mask: [page.locator(MASK_SELECTOR)] });
+      await expect(page.getByRole("heading", { name: "欢迎使用 Easy Agent" })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^打开文件夹/ })).toBeVisible();
+      await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+      if (scenario.prefs.accent) await expect(page.locator("html")).toHaveAttribute("data-accent", scenario.prefs.accent);
+      if (scenario.prefs.sidebarOpen === false) await expect(page.locator("aside")).toHaveCount(0);
+      else await expect(page.locator("aside")).toBeVisible();
+      await checkLayout(page, page.locator("main"), info);
     } finally {
       await app.close();
     }

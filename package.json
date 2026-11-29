@@ -1,7 +1,7 @@
 {
   "name": "eagent",
   "version": "0.1.1",
-  "description": "Terminal coding agent that reads, edits, and runs your code under permission rules, with OS sandboxing, MCP, skills, sub-agents, and Anthropic, OpenAI-compatible, Gemini, or local models",
+  "description": "Open-source Agent Harness with CLI, SDK, RPC/ACP and desktop interfaces, configurable tools and context, permissions, OS sandboxing, MCP, and multiple model protocols",
   "type": "module",
   "bin": {
     "eagent": "dist/eagent.js",

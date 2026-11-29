@@ -4,7 +4,9 @@ This file provides guidance to AI agents when working with code in this reposito
 
 ## What this project is
 
-Easy Agent is a **terminal-native agentic coding CLI** published as the `eagent` npm package. It installs the `eagent` command and the `easy-agent` long alias.
+Easy Agent is a **general-purpose, open-source Agent Harness** published as the `eagent` npm package. It provides the execution loop, model connections, tools, context, permissions, sessions and extension mechanisms used through the CLI, Headless mode, SDK, RPC/ACP and desktop client. The CLI installs the `eagent` command and the `easy-agent` long alias; coding is a use case of the default Agent.
+
+Claude Code informed the early architecture. Current work follows Easy Agent's own requirements, public contracts and tests. Reference implementations are optional research material, not a requirement to reproduce their behavior. Describe implemented capabilities separately from roadmap work.
 
 - Runtime: Node 22+, ESM, strict TS, target ES2022, JSX `react-jsx`
 - TUI: React 19 + Ink 7 (no web framework)
@@ -28,7 +30,7 @@ Workspace registries and resource lifecycles belong to a runtime (`src/state/run
 Tests are smoke/characterization scripts listed in `scripts/verify-production.ts`; the release workflow runs the Stage 36 verification before publishing.
 
 - **Offline tests:** `npm test` runs the `core`, `extensions`, and `ui` groups (the same set as `verify:production`, without typecheck/lint/build). `npm test -- --list` prints them.
-- **Desktop tests:** in `apps/desktop/`, `npm test` runs unit and e2e tests. Visual comparisons run separately with `npm run test:visual`, after generating local baselines from `web-ui` using `visual:baseline`. Baseline images, actual screenshots, diff images, and test reports are local artifacts and must not be committed. See `apps/desktop/tests/visual/README.md`.
+- **Desktop tests:** in `apps/desktop/`, `npm test` runs unit and e2e tests. `npm run test:visual` separately checks twelve UI scenarios in the actual client, including control states, themes and layout bounds; it requires no prototype or baseline images. `CAPTURE_UI=1 npm run test:visual` also captures local screenshots. Images and reports must not be committed. See `apps/desktop/tests/visual/README.md`.
 - **Lint / format:** Biome, configured in `biome.jsonc`. `npm run lint` (errors and warnings fail) and `npm run format:check` are both part of `verify:production`; run `npm run format` before committing. Rules switched off in `biome.jsonc` carry a reason; keep it that way. The formatter collapses repeated spaces in JSX text, so write aligned text as a string expression: `<Text>{"  ↳ "}{label}</Text>`.
 - **Typecheck:** `npm run typecheck` → `tsc --noEmit`
 - **Frontend boundaries:** `npm run check:frontend-boundaries` (part of `verify:production`) rejects runtime imports of session internals (QueryEngine, agentic loop, session storage, `state/` stores, plan files, thinking, mailbox, permissions, Bash tool) from `src/ui/` and `src/entrypoint/`; use the SDK instead.
