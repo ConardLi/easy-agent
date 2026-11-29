@@ -95,8 +95,9 @@ export type TranscriptEntry =
   /**
    * The first record of a session. Another one is appended when a resume
    * binds the session to a different Agent, or the same Agent with changed
-   * settings; its `harness` replaces the earlier one. The other fields stay
-   * those of the first record, which readers that predate `harness` use.
+   * settings; its `harness` replaces the earlier one. An explicit profile selection is
+   * appended as `modelProfile`; original identity fields and messages stay
+   * intact, and earlier readers can still read the transcript.
    */
   | {
       type: "session_meta";
@@ -104,6 +105,8 @@ export type TranscriptEntry =
       cwd: string;
       startedAt: string;
       model: string;
+      /** A profile explicitly selected when reopening this conversation. */
+      modelProfile?: string;
       harness?: SessionHarnessRecord;
     }
   | { type: "message"; timestamp: string; role: "user" | "assistant"; message: MessageParam; messageId?: string }
@@ -187,7 +190,7 @@ function harnessRecordOf(value: unknown): SessionHarnessRecord | undefined {
 
 type SessionMetaEntry = Extract<TranscriptEntry, { type: "session_meta" }>;
 
-/** The first metadata record and the Agent the latest one names. */
+/** Original metadata, with the latest explicitly selected profile and Agent. */
 function sessionMetaOf(
   entries: readonly TranscriptEntry[],
 ): { meta: SessionMetaEntry; harness: SessionHarnessRecord | null } | null {
@@ -195,7 +198,8 @@ function sessionMetaOf(
   const meta = metas[0];
   if (!meta) return null;
   const latest = [...metas].reverse().find((entry) => entry.harness);
-  return { meta, harness: latest?.harness ?? null };
+  const profile = [...metas].reverse().find((entry) => entry.modelProfile)?.modelProfile;
+  return { meta: profile ? { ...meta, model: profile } : meta, harness: latest?.harness ?? null };
 }
 
 function harnessSummaryOf(record: SessionHarnessRecord | null): SessionSummary["harness"] {
@@ -220,6 +224,9 @@ function parseJsonLine(line: string): TranscriptEntry | null {
           cwd: parsed.cwd,
           startedAt: parsed.startedAt,
           model: parsed.model,
+          ...(typeof parsed.modelProfile === "string" && parsed.modelProfile
+            ? { modelProfile: parsed.modelProfile }
+            : {}),
           ...(harness ? { harness } : {}),
         };
       }
@@ -506,6 +513,18 @@ export async function recordSessionHarness(
     startedAt: summary.startedAt,
     model: summary.model,
     harness,
+  });
+}
+
+/** Append an explicit profile selection without rewriting historical messages. */
+export async function recordSessionModel(summary: SessionSummary, modelProfile: string): Promise<void> {
+  await appendTranscriptEntry(summary.cwd, summary.sessionId, {
+    type: "session_meta",
+    sessionId: summary.sessionId,
+    cwd: summary.cwd,
+    startedAt: summary.startedAt,
+    model: summary.model,
+    modelProfile,
   });
 }
 

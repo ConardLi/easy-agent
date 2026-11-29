@@ -22,8 +22,70 @@ import { trustProjectForSession } from "../config/globalState.js";
 import { resetSettingsCache } from "../config/sources.js";
 import { validateDeclaredCapabilities } from "../services/api/providers/capabilities.js";
 import { shouldSendPromptCacheKey } from "../services/api/providers/providerStream.js";
+import { checkModel } from "../sdk/config.js";
 
 const emptyHarness = () => resolveHarnessFromInputs({ layers: [], workspaceTrusted: false, env: {} });
+
+test("the Responses connection check respects the upstream minimum output budget", async () => {
+  let tokens: unknown;
+  const server = createServer(async (request, response) => {
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    tokens = JSON.parse(text).max_output_tokens;
+    if (typeof tokens !== "number" || tokens < 16) {
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "max_output_tokens must be at least 16" } }));
+      return;
+    }
+    response.setHeader("content-type", "text/event-stream");
+    response.end(
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        response: { id: "probe", status: "completed", output: [], usage: { input_tokens: 1, output_tokens: 1 } },
+      })}\n\n`,
+    );
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-response-check-"));
+  const oldHome = process.env.HOME;
+  const oldUser = process.env.USERPROFILE;
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  const scope = createRuntimeScope();
+  try {
+    await mkdir(path.join(root, ".easy-agent"), { recursive: true });
+    await writeFile(
+      path.join(root, ".easy-agent/settings.json"),
+      JSON.stringify({
+        models: {
+          probe: {
+            protocol: "openai-responses",
+            model: "gateway",
+            authentication: { type: "none" },
+            baseURL: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`,
+          },
+        },
+      }),
+    );
+    await runInRuntimeScope(scope, async () => {
+      installConfigurationEnvironment({});
+      await withHarness(emptyHarness(), async () => {
+        assert.equal((await checkModel(root, "probe")).ok, true);
+        assert.equal(tokens, 16);
+      });
+    });
+  } finally {
+    await disposeRuntimeScope(scope);
+    if (oldHome === undefined) delete process.env.HOME;
+    else process.env.HOME = oldHome;
+    if (oldUser === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = oldUser;
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("all four protocols send only their profile key, including custom and no-auth policies", async () => {
   const requests: { url: string; headers: IncomingHttpHeaders; body: Record<string, unknown> }[] = [];

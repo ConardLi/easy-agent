@@ -2,6 +2,15 @@
 
 The style reference (`web-ui/`, kept outside this repository) decides how the client looks. Each scenario in `scenarios.ts` is a state of the reference, opened with URL parameters, and the preferences that put the client in the same state. `baseline/<name>.png` is the reference's screenshot of that state.
 
+All baseline images are local files ignored by Git. Commit the test code and
+scenario definitions, but do not commit baseline images, actual screenshots,
+diff images, or test reports. A fresh checkout has no baselines.
+
+`npm test` runs unit and e2e tests without requiring images. Visual comparison is
+an explicit local check: generate baselines from the reference first, then run
+`npm run test:visual`. A missing baseline produces setup instructions before
+launching the app; it is never generated from the client or silently skipped.
+
 `npm run test:visual` starts the built client for every scenario and compares its window with the baseline. Native traffic lights and the OS user name differ for reasons other than styling, so elements marked `data-visual-mask` are painted over on both sides.
 
 ## Capturing the baseline
@@ -67,3 +76,23 @@ comparison without provider calls, identical requests, input invalidation,
 failed reads with retry, and late comparison responses. Its screenshots show
 the complete application with real RPC data. Pixel replay does not replace
 these behavioral tests or claim coverage of every expanded component.
+
+## Recovering a session with an unavailable model
+
+Four scenarios cover model selection and the empty model list in both themes.
+The reference URLs are `?resumeModel=available&theme=light|dark` and
+`?resumeModel=empty&theme=light|dark`. The client opens an actual historical
+transcript in an isolated home, with a missing model profile; the screenshots
+cover the recovery form, following the request comparison's component capture.
+The shared modal shell and footer are inspected in the e2e screenshot and
+exercised by the behavior tests. Capturing the form keeps the translucent
+dialog border and the unrelated page behind it out of the component comparison.
+The existing baselines, masks and thresholds are unchanged.
+
+`tests/e2e/sessionRecovery.spec.ts` also verifies explicit selection, preserved
+messages, restart after recovery, cancellation, starting a fresh conversation,
+and returning from model settings. Recovery does not call the model provider.
+
+```sh
+WEB_UI_URL=http://localhost:5180 npm run visual:baseline -- --grep resume-model
+```

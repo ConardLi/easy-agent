@@ -19,6 +19,13 @@ export interface Toast {
   tone: "default" | "success" | "danger";
 }
 
+export interface ResumeModelRequest {
+  workspaceId: string;
+  sessionId: string;
+  title: string;
+  savedModel: string;
+}
+
 export type RightTab = "changes" | "tasks" | "context" | "agents";
 
 interface UiState {
@@ -31,6 +38,7 @@ interface UiState {
   /** Text and images the composer should take over, e.g. after rewinding to a message. */
   composerInject: { text: string; images: ImageInput[]; nonce: number } | null;
   rewind: RewindRequest | null;
+  resumeModel: ResumeModelRequest | null;
   setRightPanel(open: boolean, tab?: RightTab): void;
   setPicker(picker: "model" | "effort" | null): void;
   injectComposer(text: string, images?: ImageInput[]): void;
@@ -47,6 +55,7 @@ export const useUi = create<UiState>()((set, get) => ({
   picker: null,
   composerInject: null,
   rewind: null,
+  resumeModel: null,
   setRightPanel: (open, tab) => set((s) => ({ rightPanel: open, rightTab: tab ?? s.rightTab })),
   setPicker: (picker) => set({ picker }),
   injectComposer: (text, images = []) => set({ composerInject: { text, images, nonce: Date.now() } }),

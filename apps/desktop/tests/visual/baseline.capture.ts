@@ -19,12 +19,16 @@ for (const scenario of SCENARIOS) {
     try {
       const page = await app.firstWindow();
       await page
-        .locator(scenario.requestView ? "[data-context-detail], [data-request-comparison]" : "aside")
+        .locator(scenario.resumeModel ? '[role="dialog"]' : scenario.requestView ? "[data-context-detail], [data-request-comparison]" : "aside")
         .first()
         .waitFor();
       await fitWindow(app, page);
       await page.mouse.move(0, 0);
-      const target = scenario.requestView ? await prepareRequestView(page, scenario.requestView) : page;
+      const target = scenario.resumeModel
+        ? page.locator("[data-session-model-recovery]")
+        : scenario.requestView
+          ? await prepareRequestView(page, scenario.requestView)
+          : page;
       // Let the entrance animations finish.
       await page.waitForTimeout(1200);
       await target.screenshot({

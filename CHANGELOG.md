@@ -69,6 +69,10 @@ All notable changes to Easy Agent are documented in this file.
 
 ### Fixed
 
+- Session resume reports invalid configuration files and unresolved credentials before offering a replacement for a missing profile.
+- OpenAI Responses connection checks use the required minimum of 16 output tokens instead of sending an invalid budget of 1.
+- The desktop client offers model selection when an old session's saved profile is unavailable, including during startup. It preserves the conversation, links to model settings when needed, and can start a new conversation without retrying the old one on every launch. Explicit profile selections on session resume are recorded for subsequent resumes without rewriting historical messages or changing the workspace default.
+
 - The MCP OAuth callback listener no longer fails to start when its usual port is taken or reserved by the system (Windows reports `EACCES` there); it uses a free port and registers the client again, keeping saved tokens. A configured `redirectPort` is still used as is.
 - `EASY_AGENT_AUTO_MODE_MODEL` now sets the Auto Mode classifier model. Sessions passed their own model to the classifier, which took precedence, so the variable only applied to callers that passed none. The classifier now uses the Agent's `model.roles.classifier` (`EASY_AGENT_AUTO_MODE_MODEL` or an Agent spec), then the session's model.
 - Interrupting while the model is responding ends the turn as interrupted; it was reported as a model error, `Request was aborted.` An interrupt that arrives while a turn is still being prepared (hooks, checkpoints, context) now stops it before the model is called; it was lost.

@@ -10,6 +10,7 @@ export interface Scenario {
   query: string;
   prefs: Partial<Prefs>;
   requestView?: "context" | "compare";
+  resumeModel?: "available" | "empty";
 }
 
 export const SCENARIOS: Scenario[] = [
@@ -20,6 +21,8 @@ export const SCENARIOS: Scenario[] = [
   ...(["dark", "light"] as const).flatMap((theme) => [
     { name: `request-context-${theme}`, query: `requestView=context&theme=${theme}`, prefs: { theme }, requestView: "context" as const },
     { name: `request-comparison-${theme}`, query: `requestView=compare&theme=${theme}`, prefs: { theme }, requestView: "compare" as const },
+    { name: `resume-model-${theme}`, query: `resumeModel=available&theme=${theme}`, prefs: { theme }, resumeModel: "available" as const },
+    { name: `resume-model-empty-${theme}`, query: `resumeModel=empty&theme=${theme}`, prefs: { theme }, resumeModel: "empty" as const },
   ]),
 ];
 

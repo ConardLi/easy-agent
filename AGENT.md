@@ -28,6 +28,7 @@ Workspace registries and resource lifecycles belong to a runtime (`src/state/run
 Tests are smoke/characterization scripts listed in `scripts/verify-production.ts`; the release workflow runs the Stage 36 verification before publishing.
 
 - **Offline tests:** `npm test` runs the `core`, `extensions`, and `ui` groups (the same set as `verify:production`, without typecheck/lint/build). `npm test -- --list` prints them.
+- **Desktop tests:** in `apps/desktop/`, `npm test` runs unit and e2e tests. Visual comparisons run separately with `npm run test:visual`, after generating local baselines from `web-ui` using `visual:baseline`. Baseline images, actual screenshots, diff images, and test reports are local artifacts and must not be committed. See `apps/desktop/tests/visual/README.md`.
 - **Lint / format:** Biome, configured in `biome.jsonc`. `npm run lint` (errors and warnings fail) and `npm run format:check` are both part of `verify:production`; run `npm run format` before committing. Rules switched off in `biome.jsonc` carry a reason; keep it that way. The formatter collapses repeated spaces in JSX text, so write aligned text as a string expression: `<Text>{"  ↳ "}{label}</Text>`.
 - **Typecheck:** `npm run typecheck` → `tsc --noEmit`
 - **Frontend boundaries:** `npm run check:frontend-boundaries` (part of `verify:production`) rejects runtime imports of session internals (QueryEngine, agentic loop, session storage, `state/` stores, plan files, thinking, mailbox, permissions, Bash tool) from `src/ui/` and `src/entrypoint/`; use the SDK instead.

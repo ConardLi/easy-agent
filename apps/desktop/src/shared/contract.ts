@@ -81,7 +81,7 @@ export interface WorkspaceInfo {
   addedAt: number;
   openedAt: number;
   /** Session to reopen next time the workspace is shown. */
-  lastSessionId?: string;
+  lastSessionId?: string | null;
   pinnedSessions: string[];
 }
 
