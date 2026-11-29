@@ -248,6 +248,8 @@ export async function checkModel(cwd: string, handle: string): Promise<ModelChec
   const profile = await resolveProfile(handle, cwd);
   const started = Date.now();
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  // Responses enforces a minimum of 16 output tokens, including connection checks.
+  const maxTokens = profile.protocol === "openai-responses" ? 16 : 1;
   try {
     const messages = [{ role: "user" as const, content: "ping" }];
     if (profile.protocol === "anthropic") {
@@ -259,7 +261,7 @@ export async function checkModel(cwd: string, handle: string): Promise<ModelChec
         // Drain: an error surfaces here; reaching the end means the request was accepted.
       }
     } else {
-      await collectViaProvider(profile, { model: profile.model, maxTokens: 1, messages, signal });
+      await collectViaProvider(profile, { model: profile.model, maxTokens, messages, signal });
     }
     return { ok: true, protocol: profile.protocol, model: profile.model, latencyMs: Date.now() - started };
   } catch (error) {

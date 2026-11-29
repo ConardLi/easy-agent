@@ -93,7 +93,7 @@ export function createWorkspaceStore(file: string): WorkspaceStore {
     },
     async update(id, patch) {
       const clean: WorkspacePatch = {};
-      if (typeof patch.lastSessionId === "string") clean.lastSessionId = patch.lastSessionId;
+      if (typeof patch.lastSessionId === "string" || patch.lastSessionId === null) clean.lastSessionId = patch.lastSessionId;
       if (Array.isArray(patch.pinnedSessions)) clean.pinnedSessions = patch.pinnedSessions.filter((s) => typeof s === "string");
       await commit({ ...state, workspaces: state.workspaces.map((w) => (w.id === id ? { ...w, ...clean } : w)) });
     },

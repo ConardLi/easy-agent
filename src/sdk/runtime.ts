@@ -32,6 +32,7 @@ import {
   isSessionPersistenceEnabled,
   isValidSessionId,
   listProjectSessions,
+  recordSessionModel,
   restoreSession,
   type RestoredSession,
   toolUseIdsOf,
@@ -240,6 +241,9 @@ export class AgentRuntime {
     }
     const harness = await refreshHarness();
     const loaded = await loadProfiles(this.cwd);
+    if (loaded.configurationErrors?.length) {
+      throw new ConfigurationError("configuration", loaded.configurationErrors.join(" "));
+    }
     const savedModel = restored.summary.model;
     const explicitHarness = harness.values["model.main"]?.source;
     const override =
@@ -248,6 +252,9 @@ export class AgentRuntime {
         ? harnessValue<string>(harness, "model.main")
         : undefined);
     const model = override ?? (savedModel || (await this.resolveModel()));
+    if (model && loaded.errors?.[model]?.length) {
+      throw new ConfigurationError(`models.${model}`, loaded.errors[model]!.join(" "));
+    }
     if (!model || !loaded.profiles[model]) {
       throw new ConfigurationError(
         "session.model",
@@ -255,7 +262,7 @@ export class AgentRuntime {
       );
     }
     const harnessCheck = await this.#bindHarness(restored, harness, options.persist !== false);
-    return this.#open({
+    const session = await this.#open({
       sessionId: restored.summary.sessionId,
       model,
       options,
@@ -263,6 +270,15 @@ export class AgentRuntime {
       restored,
       harnessCheck,
     });
+    if (options.model && model !== savedModel && options.persist !== false) {
+      try {
+        await recordSessionModel({ ...restored.summary, cwd: this.cwd }, model);
+      } catch (error) {
+        await session.close();
+        throw new AgentSdkError("session_storage", (error as Error).message, { cause: error });
+      }
+    }
+    return session;
   }
 
   getSession(sessionId: string): AgentSession | undefined {

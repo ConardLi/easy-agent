@@ -13,7 +13,7 @@
     "lint": "biome lint --error-on-warnings .",
     "format": "biome format --write .",
     "format:check": "biome format .",
-    "test": "playwright test --project=unit --project=e2e --project=visual",
+    "test": "playwright test --project=unit --project=e2e",
     "test:e2e": "playwright test --project=e2e",
     "test:visual": "playwright test --project=visual",
     "visual:baseline": "playwright test --project=baseline"

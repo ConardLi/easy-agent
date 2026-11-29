@@ -11,6 +11,7 @@ import { ComparisonDialog } from "./features/requests/ComparisonDialog";
 import { SettingsView } from "./features/settings/SettingsView";
 import { Conversation } from "./features/session/Conversation";
 import { RewindDialog } from "./features/session/RewindDialog";
+import { ResumeModelDialog } from "./features/session/ResumeModelDialog";
 import { Toasts } from "./features/shell/Toasts";
 import { TopBar } from "./features/shell/TopBar";
 import { FirstRun } from "./features/workspace/FirstRun";
@@ -168,6 +169,7 @@ export function App() {
       </div>
       <Toasts />
       <RewindDialog />
+      <ResumeModelDialog />
       <ComparisonDialog />
     </Tooltip.Provider>
   );

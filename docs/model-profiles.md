@@ -2,6 +2,8 @@
 
 All entry points use `models.<id>` as the connection contract. `model`, `modelRoles`, Harness `model.main` / `model.roles`, `--model`, SDK and ACP selections reference the stable profile ID. The upstream `model` is sent only inside that profile's connection. No match is a configuration error. One valid profile can be selected automatically; several require a default. With none, help, configuration editors and other non-model operations remain available.
 
+If a saved session's profile no longer exists, the desktop client asks you to select a configured model before reopening it. The conversation stays intact. With no models configured, the dialog opens model settings and lets you return to recovery afterward. Choosing a new conversation stops automatically reopening the unavailable one; it remains in the session list. An explicit `model` passed to SDK/RPC session resume is saved for later resumes, unless `persist: false`; it does not change the workspace's default model. Historical raw model names are never matched automatically.
+
 ```json
 {
   "model": "main",

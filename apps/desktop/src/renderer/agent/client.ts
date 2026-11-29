@@ -37,3 +37,8 @@ export function describeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 }
+
+/** A missing saved profile has a recovery flow, independent of the server's wording. */
+export function needsSessionModel(error: unknown): boolean {
+  return error instanceof AgentCallError && error.sdkCode === "configuration" && (error.data as { field?: string }).field === "session.model";
+}

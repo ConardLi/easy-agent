@@ -5,7 +5,7 @@
  */
 
 import type { ImageInput, InteractionResponse, RewindResult, RewindScope, SessionCheckpoint, SessionEvent, SessionHarnessCheck } from "../../shared/agent";
-import { agent, describeError } from "../agent/client";
+import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
 import { blocksOf, viewFromState } from "../agent/projector/session";
@@ -14,11 +14,12 @@ import type { UiAction } from "../lib/slash";
 import type { Effort, PermissionMode } from "../agent/viewModel";
 import { desktop } from "../lib/desktop";
 import { useSessions } from "./sessions";
-import { type RewindRequest, useUi } from "./ui";
+import { type ResumeModelRequest, type RewindRequest, useUi } from "./ui";
 import { defaultAgentOf, primaryAgentOf, useWorkspaces } from "./workspaces";
 
 const toast = (text: string, tone: "default" | "success" | "danger" = "default") => useUi.getState().toast(text, tone);
 const fail = (error: unknown) => toast(describeError(error), "danger");
+let sessionSelection = 0;
 
 // ─── Events ───────────────────────────────────────────────────────────────
 
@@ -93,6 +94,7 @@ export async function bootstrap(): Promise<void> {
 
 /** Start the workspace's Agent, load its sessions, and pick the conversation to show. */
 async function showWorkspace(id: string, { reopenLast = false } = {}): Promise<void> {
+  const selection = sessionSelection;
   const { patchRuntime } = useWorkspaces.getState();
   void desktop.workspaces.branch(id).then((branch) => patchRuntime(id, { branch }));
   const status = await desktop.agent.start(id);
@@ -104,7 +106,14 @@ async function showWorkspace(id: string, { reopenLast = false } = {}): Promise<v
   await refreshSessions(id);
   const workspace = useWorkspaces.getState().workspaces.find((w) => w.id === id);
   const last = workspace?.lastSessionId;
-  if (reopenLast && last && useWorkspaces.getState().runtime[id]?.sessions?.some((s) => s.sessionId === last)) await openSession(id, last);
+  if (
+    reopenLast &&
+    selection === sessionSelection &&
+    useWorkspaces.getState().activeId === id &&
+    last &&
+    useWorkspaces.getState().runtime[id]?.sessions?.some((s) => s.sessionId === last)
+  )
+    await openSession(id, last);
 }
 
 /** Sessions the Agent processes still have open, e.g. after the window reloaded. */
@@ -180,6 +189,8 @@ function remember(workspaceId: string, sessionId: string): void {
 
 /** Show the new-session page; the next session runs with the workspace's default Agent unless one is picked. */
 export function newSession(): void {
+  sessionSelection++;
+  useUi.setState({ resumeModel: null });
   useSessions.setState((s) => ({ activeId: null, draft: { ...s.draft, agent: undefined } }));
 }
 
@@ -216,29 +227,61 @@ function resumeAgentOf(workspaceId: string, sessionId: string): string | undefin
   return known && known.errors.length === 0 ? recorded : undefined;
 }
 
-export async function openSession(workspaceId: string, sessionId: string): Promise<void> {
+async function openSavedSession(workspaceId: string, sessionId: string, model?: string): Promise<void> {
+  const selection = ++sessionSelection;
   const { views } = useSessions.getState();
   if (!views[sessionId]) {
-    try {
-      const picked = resumeAgentOf(workspaceId, sessionId);
-      const { state, harness } = await agent.call(workspaceId, "session/resume", { sessionId, ...(picked ? { agent: picked } : {}) });
-      const notice = agentNotice(harness);
-      const runsWith = harness?.current.name ?? picked ?? primaryAgentOf(useWorkspaces.getState().runtime[workspaceId]);
-      // The snapshot event may still be queued for the next frame; seed the view from the response.
-      useSessions.setState((s) => ({
-        views: s.views[sessionId] ? s.views : { ...s.views, [sessionId]: viewFromState(workspaceId, state, -1) },
-        agentOf: { ...s.agentOf, [sessionId]: runsWith },
-        agentNotices: notice ? { ...s.agentNotices, [sessionId]: notice } : s.agentNotices,
-      }));
-    } catch (error) {
-      return fail(error);
-    }
+    const picked = resumeAgentOf(workspaceId, sessionId);
+    const { state, harness } = await agent.call(workspaceId, "session/resume", {
+      sessionId,
+      ...(picked ? { agent: picked } : {}),
+      ...(model ? { model } : {}),
+    });
+    const notice = agentNotice(harness);
+    const runsWith = harness?.current.name ?? picked ?? primaryAgentOf(useWorkspaces.getState().runtime[workspaceId]);
+    // The snapshot event may still be queued for the next frame; seed the view from the response.
+    useSessions.setState((s) => ({
+      views: s.views[sessionId] ? s.views : { ...s.views, [sessionId]: viewFromState(workspaceId, state, -1) },
+      agentOf: { ...s.agentOf, [sessionId]: runsWith },
+      agentNotices: notice ? { ...s.agentNotices, [sessionId]: notice } : s.agentNotices,
+    }));
   }
+  if (selection !== sessionSelection || useWorkspaces.getState().activeId !== workspaceId) return;
   useSessions.setState((s) => {
     const { [sessionId]: _, ...unread } = s.unread;
     return { activeId: sessionId, unread };
   });
   remember(workspaceId, sessionId);
+}
+
+export async function openSession(workspaceId: string, sessionId: string): Promise<void> {
+  useUi.setState({ resumeModel: null });
+  const selection = sessionSelection + 1;
+  try {
+    await openSavedSession(workspaceId, sessionId);
+  } catch (error) {
+    if (selection !== sessionSelection || useWorkspaces.getState().activeId !== workspaceId) return;
+    if (!needsSessionModel(error)) return fail(error);
+    const saved = useWorkspaces.getState().runtime[workspaceId]?.sessions?.find((s) => s.sessionId === sessionId);
+    useUi.setState({ resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || saved?.firstPrompt || "历史会话" } });
+  }
+}
+
+export async function resumeWithModel(request: ResumeModelRequest, model: string): Promise<string | null> {
+  try {
+    await openSavedSession(request.workspaceId, request.sessionId, model);
+    if (useUi.getState().resumeModel === request) useUi.setState({ resumeModel: null });
+    await refreshSessions(request.workspaceId);
+    return null;
+  } catch (error) {
+    return needsSessionModel(error) ? "这个模型配置已不可用，请刷新列表后重新选择。" : describeError(error);
+  }
+}
+
+/** Choosing a fresh conversation also stops startup from retrying this saved one. */
+export async function skipSessionRecovery(request: ResumeModelRequest): Promise<void> {
+  newSession();
+  await desktop.workspaces.update(request.workspaceId, { lastSessionId: null }).catch(fail);
 }
 
 /** The calls that put a session at an effort level: thinking on or off, then the effort itself. */

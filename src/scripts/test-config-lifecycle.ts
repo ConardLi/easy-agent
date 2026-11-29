@@ -19,6 +19,7 @@ import { prepareRequest } from "../services/api/providers/providerStream.js";
 import { buildDefaultThinkingConfig } from "../utils/thinking.js";
 import { createAgentRuntime } from "../sdk/runtime.js";
 import { updateUserSettings } from "../utils/settings.js";
+import { appendTranscriptEntry, getSessionPaths } from "../session/storage.js";
 
 async function fixture(fn: (root: string, workspace: string) => Promise<void>) {
   const root = await mkdtemp(path.join(os.tmpdir(), "eagent-config-lifecycle-"));
@@ -309,11 +310,75 @@ test("historical session raw models require an explicit saved profile selection"
     try {
       const old = await runtime.createSession({ model: "raw-historical-model" });
       await old.close();
+      await appendTranscriptEntry(cwd, old.id, {
+        type: "message",
+        timestamp: new Date().toISOString(),
+        role: "user",
+        message: { role: "user", content: "Keep this conversation." },
+      });
+      const { transcriptPath } = await getSessionPaths(cwd, old.id);
+      const before = await readFile(transcriptPath, "utf8");
       await assert.rejects(runtime.resumeSession(old.id), /Raw historical model names are not resolved automatically/);
+      await assert.rejects(runtime.resumeSession(old.id, { model: "missing" }), {
+        code: "configuration",
+        field: "session.model",
+      });
+      assert.equal(await readFile(transcriptPath, "utf8"), before);
+      const transient = await runtime.resumeSession(old.id, { model: "saved", persist: false });
+      await transient.close();
+      assert.equal(await readFile(transcriptPath, "utf8"), before);
       const resumed = await runtime.resumeSession(old.id, { model: "saved" });
       assert.equal(resumed.getState().model, "saved");
+      assert.equal(resumed.getState().messages[0]?.content, "Keep this conversation.");
       await resumed.close();
+      const after = await readFile(transcriptPath, "utf8");
+      assert.ok(after.startsWith(before), "selection is append-only");
+      assert.equal((await runtime.readSession(old.id)).summary.model, "saved");
+      assert.equal((await runtime.listSessions()).find((s) => s.sessionId === old.id)?.model, "saved");
+      const again = await runtime.resumeSession(old.id);
+      assert.equal(again.getState().model, "saved", "next resume uses the selected profile without another override");
+      await again.close();
+      assert.equal(await readFile(transcriptPath, "utf8"), after, "unchanged selection is not appended again");
+      const fork = await runtime.forkSession(old.id);
+      assert.equal(fork.model, "saved");
+      const records = after
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { type: string; model?: string });
+      assert.equal(records[0]?.type, "session_meta");
+      assert.equal(records[0]?.model, "raw-historical-model");
     } finally {
       await runtime.dispose();
+    }
+  }));
+
+test("invalid settings and unresolved credentials are not reported as a missing historical profile", async () =>
+  fixture(async (root, cwd) => {
+    const userFile = path.join(root, ".easy-agent", "settings.json");
+    const projectFile = path.join(cwd, ".easy-agent", "settings.json");
+    await write(userFile, { models: { saved: localProfile } });
+    let runtime = await createAgentRuntime({ ...options, cwd, trust: "session" });
+    const session = await runtime.createSession({ model: "saved" });
+    await session.close();
+    await runtime.dispose();
+    for (const kind of ["unknown-setting", "invalid-json", "credential"] as const) {
+      await write(userFile, {
+        models: {
+          saved: { ...localProfile, ...(kind === "credential" ? { apiKey: "${MISSING_RECOVERY_CREDENTIAL}" } : {}) },
+        },
+        ...(kind === "unknown-setting" ? { unknownOption: true } : {}),
+      });
+      await writeFile(projectFile, kind === "invalid-json" ? "{ // commented configuration\n}" : "{}");
+      runtime = await createAgentRuntime({ ...options, cwd, trust: "session" });
+      try {
+        const before = await readFile((await getSessionPaths(cwd, session.id)).transcriptPath, "utf8");
+        await assert.rejects(runtime.resumeSession(session.id), {
+          code: "configuration",
+          field: kind === "credential" ? "models.saved" : "configuration",
+        });
+        assert.equal(await readFile((await getSessionPaths(cwd, session.id)).transcriptPath, "utf8"), before);
+      } finally {
+        await runtime.dispose();
+      }
     }
   }));
