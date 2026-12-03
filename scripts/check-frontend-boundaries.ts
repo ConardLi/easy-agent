@@ -33,7 +33,7 @@ const FORBIDDEN: Boundary[] = [
   { module: "context/plans", reason: "plan content arrives with the plan_approval request" },
   { module: "utils/thinking", reason: "thinking settings are part of SessionState" },
   { module: "utils/teammateMailbox", reason: "background wake-ups are handled by the session" },
-  { module: "permissions/permissions", reason: "confirmations are interaction requests" },
+  { module: "permissions/", reason: "confirmations are interaction requests" },
   { module: "tools/bashTool", reason: "use AgentSession.runShell" },
 ];
 
