@@ -14,6 +14,8 @@ export const enterPlanModeTool: Tool = {
   name: "EnterPlanMode",
   searchHint: "switch to plan mode to design an approach before coding",
   shouldDefer: true,
+  capabilities: { planModeAllowed: "ask" },
+  render: { kind: "generic", summaryKey: "reason" },
 
   description:
     "Enter plan mode to explore the codebase with read-only tools before making changes. " +

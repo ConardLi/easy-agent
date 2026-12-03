@@ -15,6 +15,8 @@ export const lspTool: Tool = {
   name: "LSP",
   searchHint: "code definitions references hover symbols",
   shouldDefer: true,
+  capabilities: { reads: "workspace", planModeAllowed: false, targets: { pathKeys: ["file_path"] } },
+  render: { kind: "read", summaryKey: "file_path" },
   description:
     "Query a configured language server for definitions, references, hover information or document symbols. Line and character are zero-based UTF-16 positions.",
   inputSchema: {

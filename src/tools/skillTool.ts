@@ -58,6 +58,13 @@ function buildPromptText(skill: Skill, args: string, sessionId: string): string 
 export const skillTool: Tool = {
   name: "Skill",
   searchHint: "invoke a slash-command skill",
+  capabilities: {
+    reads: "any",
+    writes: "workspace",
+    planModeAllowed: false,
+    targets: { ruleTargetKey: "skill" },
+  },
+  render: { kind: "generic", summaryKey: "skill" },
   description:
     "Execute a named skill within the current conversation. Pass the skill's `name` " +
     "(as listed in the system-reminder block of available skills) and optional `args` " +

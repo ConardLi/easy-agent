@@ -25,6 +25,15 @@ function resolveExecutable(): string {
 export const powerShellTool: Tool = {
   name: "PowerShell",
   searchHint: "execute Windows PowerShell commands",
+  capabilities: {
+    reads: "any",
+    writes: "any",
+    exec: "shell",
+    network: true,
+    planModeAllowed: false,
+    targets: { commandKey: "command" },
+  },
+  render: { kind: "terminal", summaryKey: "command" },
   description: "Execute a PowerShell command on Windows and return stdout/stderr. Use this instead of Bash on Windows.",
   // A getter, so the stated default timeout follows the Agent's tools.config.
   get inputSchema() {

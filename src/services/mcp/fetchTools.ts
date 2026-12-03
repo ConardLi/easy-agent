@@ -4,6 +4,7 @@ import type { ListToolsResult, Tool as McpTool } from "@modelcontextprotocol/sdk
 import { ListToolsResultSchema, ResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectedMcpServer } from "../../types/mcp.js";
 import type { Tool, ToolContext, ToolResult } from "../../tools/Tool.js";
+import { capabilitiesFromMcpAnnotations, DEFAULT_TOOL_RENDER } from "../../tools/capabilities.js";
 import { debugLog, logWarn } from "../../utils/log.js";
 import { buildMcpToolName } from "./mcpStringUtils.js";
 import { adaptMcpToolResult } from "./resultContent.js";
@@ -37,11 +38,15 @@ function buildToolAdapter(connection: ConnectedMcpServer, mcpTool: McpTool): Too
     typeof meta?.["anthropic/searchHint"] === "string" ? (meta["anthropic/searchHint"] as string) : undefined;
   const alwaysLoad = meta?.["anthropic/alwaysLoad"] === true;
 
+  const capabilities = capabilitiesFromMcpAnnotations(mcpTool.annotations);
+
   return {
     name: fullName,
     description,
     inputSchema,
     isMcp: true,
+    capabilities,
+    render: DEFAULT_TOOL_RENDER,
     ...(searchHint ? { searchHint } : {}),
     ...(alwaysLoad ? { alwaysLoad: true } : {}),
     isReadOnly: () => isReadOnly,

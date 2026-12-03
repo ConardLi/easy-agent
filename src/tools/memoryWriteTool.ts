@@ -5,6 +5,8 @@ import type { Tool, ToolResult } from "./Tool.js";
 export const memoryWriteTool: Tool = {
   name: "MemoryWrite",
   searchHint: "persist project memory notes across sessions",
+  capabilities: { writes: "any", planModeAllowed: false },
+  render: { kind: "generic", summaryKey: "name" },
   description:
     "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
   inputSchema: {

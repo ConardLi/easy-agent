@@ -61,6 +61,8 @@ export const todoWriteTool: Tool = {
   name: TODO_WRITE_TOOL_NAME,
   searchHint: "manage the session task checklist",
   shouldDefer: true,
+  capabilities: { coordination: true, planModeAllowed: true },
+  render: { kind: "generic" },
 
   description:
     "Update the todo list for the current session. To be used proactively and often to track progress and pending tasks. " +

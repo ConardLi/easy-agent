@@ -46,6 +46,8 @@ async function findFilesWithNode(basePath: string, pattern: string): Promise<str
 export const globTool: Tool = {
   name: "Glob",
   searchHint: "find files by name pattern or wildcard",
+  capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
+  render: { kind: "search", summaryKey: "pattern" },
   description: "Find files by glob pattern. Prefer this over Bash for file discovery.",
   inputSchema: {
     type: "object" as const,
