@@ -55,10 +55,10 @@ interface ScenarioSpec {
 const SCENARIO_SPECS: Record<ScenarioName, ScenarioSpec> = {
   "multi-turn-tools": {
     description:
-      "Default Harness multi-turn session with streamed text chunks, parallel Read+Glob tool calls, max_tokens silent escalation, and a second turn Edit.",
+      "Default Harness multi-turn session with streamed text chunks, parallel Read tool calls, max_tokens silent escalation, and a second turn Edit.",
     steps: [
       {
-        label: "turn 1: streamed text + Read and Glob",
+        label: "turn 1: streamed text + parallel Read calls",
         response: {
           kind: "message",
           id: "msg_replay_mtt_1",
@@ -77,9 +77,9 @@ const SCENARIO_SPECS: Record<ScenarioName, ScenarioSpec> = {
             },
             {
               type: "tool_use",
-              id: "toolu_replay_glob_1",
-              name: "Glob",
-              input: { pattern: "*.txt" },
+              id: "toolu_replay_read_2",
+              name: "Read",
+              input: { file_path: "AGENT.md" },
             },
           ],
           stopReason: "tool_use",
@@ -471,7 +471,7 @@ async function runScenarioChild(
           if (event.type === "stream_restart") streamRestarts.push(event.reason);
         });
 
-        const turn1 = await session.send("Inspect notes.txt and list *.txt files.");
+        const turn1 = await session.send("Inspect notes.txt and AGENT.md.");
         assert.equal(turn1.reason, "completed");
         const usageAfterTurn1 = session.getState().usage.total;
         const turn2 = await session.send("Replace beta with gamma in notes.txt.");
@@ -481,7 +481,7 @@ async function runScenarioChild(
         const updatedNotes = await readFile(path.join(cwd, "notes.txt"), "utf8");
         assert.equal(updatedNotes, "alpha\ngamma\n", "Edit tool applied replayed edit");
         assert.deepEqual(permissionTools, ["Edit"], "Edit requested permission");
-        assert.deepEqual(toolNames, ["Read", "Glob", "Edit"], "replayed tools executed in order");
+        assert.deepEqual(toolNames, ["Read", "Read", "Edit"], "replayed tools executed in order");
         assert.deepEqual(streamRestarts, ["max_tokens_escalation"], "max_tokens triggered silent escalation");
         assert.ok(textDeltas.includes("Let me "), "streamed first text chunk");
         assert.ok(textDeltas.includes("inspect the "), "streamed second text chunk");

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "multi-turn-tools",
-  "description": "Default Harness multi-turn session with streamed text chunks, parallel Read+Glob tool calls, max_tokens silent escalation, and a second turn Edit.",
+  "description": "Default Harness multi-turn session with streamed text chunks, parallel Read tool calls, max_tokens silent escalation, and a second turn Edit.",
   "normalizedFields": [
     "temp_paths",
     "project_memory_key",
@@ -602,7 +602,7 @@
   },
   "steps": [
     {
-      "label": "turn 1: streamed text + Read and Glob",
+      "label": "turn 1: streamed text + parallel Read calls",
       "request": {
         "body": {
           "max_tokens": 8000,
@@ -613,7 +613,7 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "text": "Inspect notes.txt and list *.txt files.",
+                  "text": "Inspect notes.txt and AGENT.md.",
                   "type": "text"
                 }
               ],
@@ -733,11 +733,11 @@
             "type": "tool_use"
           },
           {
-            "id": "toolu_replay_glob_1",
+            "id": "toolu_replay_read_2",
             "input": {
-              "pattern": "*.txt"
+              "file_path": "AGENT.md"
             },
-            "name": "Glob",
+            "name": "Read",
             "type": "tool_use"
           }
         ],
@@ -763,7 +763,7 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "text": "Inspect notes.txt and list *.txt files.",
+                  "text": "Inspect notes.txt and AGENT.md.",
                   "type": "text"
                 }
               ],
@@ -784,11 +784,11 @@
                   "type": "tool_use"
                 },
                 {
-                  "id": "toolu_replay_glob_1",
+                  "id": "toolu_replay_read_2",
                   "input": {
-                    "pattern": "*.txt"
+                    "file_path": "AGENT.md"
                   },
-                  "name": "Glob",
+                  "name": "Read",
                   "type": "tool_use"
                 }
               ],
@@ -805,8 +805,8 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "content": "Matched files under <CWD>:\nnotes.txt",
-                  "tool_use_id": "toolu_replay_glob_1",
+                  "content": "<CWD>/AGENT.md (2 lines)\n1\tKeep edits minimal and verify after changing notes.txt.\n2\t",
+                  "tool_use_id": "toolu_replay_read_2",
                   "type": "tool_result"
                 }
               ],
@@ -938,7 +938,7 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "text": "Inspect notes.txt and list *.txt files.",
+                  "text": "Inspect notes.txt and AGENT.md.",
                   "type": "text"
                 }
               ],
@@ -959,11 +959,11 @@
                   "type": "tool_use"
                 },
                 {
-                  "id": "toolu_replay_glob_1",
+                  "id": "toolu_replay_read_2",
                   "input": {
-                    "pattern": "*.txt"
+                    "file_path": "AGENT.md"
                   },
-                  "name": "Glob",
+                  "name": "Read",
                   "type": "tool_use"
                 }
               ],
@@ -980,8 +980,8 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "content": "Matched files under <CWD>:\nnotes.txt",
-                  "tool_use_id": "toolu_replay_glob_1",
+                  "content": "<CWD>/AGENT.md (2 lines)\n1\tKeep edits minimal and verify after changing notes.txt.\n2\t",
+                  "tool_use_id": "toolu_replay_read_2",
                   "type": "tool_result"
                 }
               ],
@@ -1108,7 +1108,7 @@
           "max_tokens": 8000,
           "messages": [
             {
-              "content": "Inspect notes.txt and list *.txt files.",
+              "content": "Inspect notes.txt and AGENT.md.",
               "role": "user"
             },
             {
@@ -1126,11 +1126,11 @@
                   "type": "tool_use"
                 },
                 {
-                  "id": "toolu_replay_glob_1",
+                  "id": "toolu_replay_read_2",
                   "input": {
-                    "pattern": "*.txt"
+                    "file_path": "AGENT.md"
                   },
-                  "name": "Glob",
+                  "name": "Read",
                   "type": "tool_use"
                 }
               ],
@@ -1147,8 +1147,8 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "content": "Matched files under <CWD>:\nnotes.txt",
-                  "tool_use_id": "toolu_replay_glob_1",
+                  "content": "<CWD>/AGENT.md (2 lines)\n1\tKeep edits minimal and verify after changing notes.txt.\n2\t",
+                  "tool_use_id": "toolu_replay_read_2",
                   "type": "tool_result"
                 }
               ],
@@ -1303,7 +1303,7 @@
           "max_tokens": 8000,
           "messages": [
             {
-              "content": "Inspect notes.txt and list *.txt files.",
+              "content": "Inspect notes.txt and AGENT.md.",
               "role": "user"
             },
             {
@@ -1321,11 +1321,11 @@
                   "type": "tool_use"
                 },
                 {
-                  "id": "toolu_replay_glob_1",
+                  "id": "toolu_replay_read_2",
                   "input": {
-                    "pattern": "*.txt"
+                    "file_path": "AGENT.md"
                   },
-                  "name": "Glob",
+                  "name": "Read",
                   "type": "tool_use"
                 }
               ],
@@ -1339,8 +1339,8 @@
                   "type": "tool_result"
                 },
                 {
-                  "content": "Matched files under <CWD>:\nnotes.txt",
-                  "tool_use_id": "toolu_replay_glob_1",
+                  "content": "<CWD>/AGENT.md (2 lines)\n1\tKeep edits minimal and verify after changing notes.txt.\n2\t",
+                  "tool_use_id": "toolu_replay_read_2",
                   "type": "tool_result"
                 }
               ],
