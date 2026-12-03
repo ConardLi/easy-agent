@@ -1,0 +1,1513 @@
+{
+  "version": 1,
+  "name": "multi-turn-tools",
+  "description": "Default Harness multi-turn session with streamed text chunks, parallel Read+Glob tool calls, max_tokens silent escalation, and a second turn Edit.",
+  "normalizedFields": [
+    "temp_paths",
+    "project_memory_key",
+    "local_date",
+    "operating_system",
+    "host_port",
+    "uuids",
+    "plan_slug",
+    "subagent_duration_ms",
+    "platform_only_tools",
+    "http_headers",
+    "object_key_order"
+  ],
+  "content": {
+    "S1": "<SYSTEM_STATIC_CONTEXT>\n\nYou are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.\n\nTreat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a plan file is required; memory, sessions, and other internal state are managed through dedicated runtime features.\n\nOperate directly, be concise, and prefer taking concrete actions with tools when useful.\n\nWhen solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.\n\nPrefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for content search, Glob for file discovery, and Bash only when shell execution is actually needed.\n\nWhen editing code, preserve existing behavior unless the user explicitly asks for a behavior change.\n\nIf a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.\n\nKeep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.\n\n</SYSTEM_STATIC_CONTEXT>",
+    "S2": "<SYSTEM_DYNAMIC_CONTEXT>\n\nEnvironment:\n- Current working directory: <CWD>\n- Today's date: <DATE>\n- Operating system: <OS>\n\nProject memory (AGENT.md):\n# Source: <CWD>/AGENT.md\nKeep edits minimal and verify after changing notes.txt.\n\nYou have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.\n\nThe memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.\n\nThe index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).\n\nBefore creating a new memory, inspect existing topic files and update the best match when possible.\n\nUse memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.\n\nSupported memory types: user, feedback, project, reference.\n\nWhen saving a memory, write one markdown file with frontmatter: name, description, type.\n\nAfter writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.\n\nMEMORY.md is an index, not a place to store full memory content.\n\nKeep MEMORY.md under 200 lines and 25000 bytes.\n\nBefore creating a new memory, inspect existing topic memory files and update the best match when possible.\n\n## Types of memory\n\nYou can store four kinds of durable project memory:\n\n- user: stable details about the user's role, preferences, strengths, or goals that should change how you collaborate.\n\n  - Save when: you learn something durable about how to explain, prioritize, or tailor work for this user.\n\n  - Use when: the same technical answer should be framed differently for this specific user.\n\n- feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.\n\n  - Save when: the user corrects your approach or confirms a non-obvious approach was right.\n\n  - Use when: choosing how to execute similar work in future conversations.\n\n  - Structure: lead with the rule, then include Why and How to apply when possible.\n\n- project: non-derivable context about goals, constraints, incidents, deadlines, ownership, or ongoing initiatives.\n\n  - Save when: you learn who is doing what, why it matters, or by when.\n\n  - Use when: this context should change your recommendations or prioritization.\n\n  - Structure: lead with the fact or decision, then include Why and How to apply when possible.\n\n- reference: pointers to external systems, dashboards, trackers, or documents that matter for future work.\n\n  - Save when: you learn where up-to-date information lives outside the repository.\n\n  - Use when: the user references that external system or the work clearly depends on it.\n\n## What not to save in memory\n\n- Do not save code structure, file contents, architecture, or conventions that can be re-read from the workspace.\n\n- Do not save git history, recent diffs, or who-changed-what when git is the authoritative source.\n\n- Do not save debugging recipes or fix steps that are already reflected in the code or commits.\n\n- Do not save ephemeral task status, temporary plans, or current-conversation working notes.\n\n- Do not turn memory into an activity log. If the user asks you to remember a summary, keep only the surprising, non-obvious, future-useful part.\n\n## When to access memory\n\n- Access memory when it seems relevant or the user references prior work or prior conversations.\n\n- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.\n\n- You MUST access memory when the user explicitly asks you to check, recall, or remember.\n\n- If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.\n\n## Before relying on memory\n\nProject memory stores only facts that cannot be derived reliably from the current repo state.\n\nMemory is context about what was true when it was written, not proof that it is still true now.\n\nBefore relying on a memory that names a file path, check that the file still exists.\n\nBefore relying on a memory that names a function, flag, or symbol, grep or read the current code to confirm it still exists.\n\nIf the user is about to act on a remembered fact, verify it first. If memory conflicts with the current repo state, trust the current state and update or remove the stale memory later.\n\n## Memory versus other persistence\n\nUse memory for information that should help in future conversations, not just this one.\n\nIf information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.\n\nMemory index:\n# Project Memory\n\n<system-reminder>\nAvailable sub-agents you can invoke via the `Agent` tool. Each sub-agent runs in its own context window with its own tool set and returns a concise summary.\nCall `Agent(prompt=\"...\", description=\"3-5 word task name\", subagent_type=\"<name>\")` to delegate a focused subtask.\nUse sub-agents to keep the main conversation context clean — search-heavy or read-heavy work is a good fit. Do not delegate trivial single-step tasks.\nSub-agents do NOT see the main conversation history, so the `prompt` must be self-contained.\n\nForeground vs background:\n- Use foreground (default) when you need the agent's results before you can proceed — e.g., a research agent whose findings inform your next steps.\n- Use `run_in_background: true` when the user has independent work for you to do in parallel, or when the user explicitly asks for a background task.\n- After launching a background sub-agent you will be notified automatically when it completes via a `<task-notification>` user message — do NOT sleep, poll, or proactively check on its progress (no Bash sleeps, no Read on the output file, no `tail -f`).\n- You CAN continue with other unrelated work while a background sub-agent is running, including launching MORE background sub-agents for genuinely independent subtasks. The main loop will not block on them.\n- Or you can simply tell the user what you launched and end your response — the system will resume the conversation automatically when the sub-agent finishes.\n\n- Explore [built-in]: Read-only code search and exploration agent. Use when you need to thoroughly find files, search code, or trace usages across the codebase WITHOUT making changes. Returns a concise report of where things live and how the…\n- general-purpose [built-in]: General-purpose sub-agent for delegating focused subtasks. Use when the subtask needs multiple tool calls (search, read, edit) and you want to keep the main conversation context clean. Inherits the parent's full tool se…\n\nDefining a new sub-agent (when the user asks you to create / scaffold one):\n- File path: `<cwd>/.easy-agent/agents/<name>.md` (project-scope, default)\n                or `~/.easy-agent/agents/<name>.md` (user-scope, shared across projects)\n- File extension MUST be `.md` — `.yaml` / `.json` / `.txt` files are ignored by the loader.\n- Format: a Markdown file with a YAML frontmatter header followed by the system prompt body.\n- Required frontmatter fields: `name` (sub-agent identifier), `description` (whenToUse text shown to the dispatching agent).\n- Optional frontmatter fields: `tools` (CSV or YAML list — explicit allow-list; omit for wildcard),\n  `disallowedTools` (CSV or YAML list — strip from the wildcard pool, e.g. Write/Edit for read-only agents),\n  `model` (override; falls back to parent's), `maxTurns` (positive integer), `permissionMode` (default | plan | auto).\n- The Markdown body BELOW the frontmatter IS the sub-agent's system prompt — no extra wrapping needed.\n- After writing, the user must restart easy-agent for the registry to pick the new file up.\n\nTemplate — copy verbatim and edit:\n```markdown\n---\nname: \"my-agent\"\ndescription: \"One-sentence whenToUse — the dispatching agent reads this to decide whether to delegate.\"\ntools: \"Read,Grep,Glob\"\ndisallowedTools: \"Write,Edit\"\nmodel: \"claude-sonnet-4-5\"\nmaxTurns: 20\npermissionMode: \"default\"\n---\nYou are <role>. Your job is <one-sentence mission>.\n\n<Detailed instructions, output format, constraints — same shape as the built-in\ngeneral-purpose / Explore prompts you can read at src/agents/builtIn/.>\n```\n</system-reminder>\n\n</SYSTEM_DYNAMIC_CONTEXT>",
+    "T1": {
+      "description": "Read the contents of a file at the specified path. Use offset and limit to read specific line ranges for large files. Output includes line numbers in cat -n format.",
+      "input_schema": {
+        "properties": {
+          "file_path": {
+            "description": "The absolute or relative path to the file to read",
+            "type": "string"
+          },
+          "limit": {
+            "description": "The number of lines to read. If not provided, reads the entire file",
+            "type": "number"
+          },
+          "offset": {
+            "description": "The 1-indexed line number to start reading from (default: 1)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "type": "object"
+      },
+      "name": "Read"
+    },
+    "T2": {
+      "description": "Create a file or overwrite an existing file with the provided content.",
+      "input_schema": {
+        "properties": {
+          "content": {
+            "description": "Full file content to write",
+            "type": "string"
+          },
+          "file_path": {
+            "description": "File path to write",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "Write"
+    },
+    "T3": {
+      "description": "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+      "input_schema": {
+        "properties": {
+          "file_path": {
+            "description": "File path to edit",
+            "type": "string"
+          },
+          "new_string": {
+            "description": "Replacement text",
+            "type": "string"
+          },
+          "old_string": {
+            "description": "Existing text to replace; must match uniquely unless replace_all is true",
+            "type": "string"
+          },
+          "replace_all": {
+            "description": "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file_path",
+          "old_string",
+          "new_string"
+        ],
+        "type": "object"
+      },
+      "name": "Edit"
+    },
+    "T4": {
+      "description": "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
+      "input_schema": {
+        "properties": {
+          "edits": {
+            "description": "Ordered list of edits to apply to the file.",
+            "items": {
+              "properties": {
+                "new_string": {
+                  "description": "Replacement text",
+                  "type": "string"
+                },
+                "old_string": {
+                  "description": "Existing text to replace",
+                  "type": "string"
+                },
+                "replace_all": {
+                  "description": "Replace all occurrences of old_string in this edit (default false).",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "old_string",
+                "new_string"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "file_path": {
+            "description": "File path to edit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path",
+          "edits"
+        ],
+        "type": "object"
+      },
+      "name": "MultiEdit"
+    },
+    "T5": {
+      "description": "Find files by glob pattern. Prefer this over Bash for file discovery.",
+      "input_schema": {
+        "properties": {
+          "path": {
+            "description": "Base directory to search from",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "Glob pattern to match, e.g. **/*.ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "type": "object"
+      },
+      "name": "Glob"
+    },
+    "T6": {
+      "description": "Search file contents by regex pattern. Prefer this over Bash for code search.",
+      "input_schema": {
+        "properties": {
+          "include": {
+            "description": "Optional glob filter, e.g. *.ts",
+            "type": "string"
+          },
+          "path": {
+            "description": "Directory or file path to search within",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "Regex pattern to search for",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pattern"
+        ],
+        "type": "object"
+      },
+      "name": "Grep"
+    },
+    "T7": {
+      "description": "Execute a shell command in the current working directory and return stdout/stderr.",
+      "input_schema": {
+        "properties": {
+          "command": {
+            "description": "Shell command to execute",
+            "type": "string"
+          },
+          "dangerouslyDisableSandbox": {
+            "description": "If true, run this command OUTSIDE the sandbox even when sandboxing is enabled. Only use this when the command genuinely needs unrestricted access (e.g. installing system packages, running docker, accessing devices). Most commands should run inside the sandbox.",
+            "type": "boolean"
+          },
+          "idleTimeout": {
+            "description": "Stop after this many milliseconds without output (default: command timeout)",
+            "type": "number"
+          },
+          "timeout": {
+            "description": "Timeout in milliseconds (default 120000)",
+            "type": "number"
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "type": "object"
+      },
+      "name": "Bash"
+    },
+    "T8": {
+      "description": "Fetch content from a URL and extract information from it using a prompt. Converts HTML to markdown. Use for reading documentation and public web pages. WILL FAIL for authenticated/private URLs — prefer a dedicated MCP tool for those.",
+      "input_schema": {
+        "properties": {
+          "prompt": {
+            "description": "What to extract or answer from the fetched content",
+            "type": "string"
+          },
+          "url": {
+            "description": "The URL to fetch content from (http/https)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "name": "WebFetch"
+    },
+    "T9": {
+      "description": "Search the web and return a list of relevant result links with snippets. Use it to find current information, then WebFetch a specific result for details.",
+      "input_schema": {
+        "properties": {
+          "allowed_domains": {
+            "description": "Only include results from these domains",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blocked_domains": {
+            "description": "Never include results from these domains",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "query": {
+            "description": "The search query (at least 2 characters)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "name": "WebSearch"
+    },
+    "T10": {
+      "description": "List resources available from connected MCP servers. Optionally filter to a single server. Returns resource URIs you can read with ReadMcpResource.",
+      "input_schema": {
+        "properties": {
+          "server": {
+            "description": "Optional MCP server name to filter by",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "ListMcpResources"
+    },
+    "T11": {
+      "description": "Read the contents of a specific MCP resource by server name and URI (discover URIs with ListMcpResources).",
+      "input_schema": {
+        "properties": {
+          "server": {
+            "description": "The MCP server name",
+            "type": "string"
+          },
+          "uri": {
+            "description": "The resource URI to read",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "uri"
+        ],
+        "type": "object"
+      },
+      "name": "ReadMcpResource"
+    },
+    "T12": {
+      "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "description": "Full markdown memory content.",
+            "type": "string"
+          },
+          "description": {
+            "description": "One-line hook used in MEMORY.md.",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "Optional target file name.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Short memory title.",
+            "type": "string"
+          },
+          "type": {
+            "description": "Memory type.",
+            "enum": [
+              "user",
+              "feedback",
+              "project",
+              "reference"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "type",
+          "content"
+        ],
+        "type": "object"
+      },
+      "name": "MemoryWrite"
+    },
+    "T13": {
+      "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use proactively for 3+ step work, multi-step plans, and any task list the user would want to see across sessions.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeForm": {
+            "description": "Present-continuous form shown in the spinner when the task is in_progress, e.g. 'Fixing login bug'. If omitted, the subject is used.",
+            "type": "string"
+          },
+          "description": {
+            "description": "What needs to be done. One or two paragraphs is fine.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Free-form metadata attached to the task.",
+            "type": "object"
+          },
+          "subject": {
+            "description": "Imperative one-line title, e.g. 'Fix login bug'.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "description"
+        ],
+        "type": "object"
+      },
+      "name": "TaskCreate"
+    },
+    "T14": {
+      "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Always read the task's latest state with TaskGet before editing.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeForm": {
+            "description": "Present-continuous form shown in the spinner while the task is in_progress.",
+            "type": "string"
+          },
+          "addBlockedBy": {
+            "description": "Task ids that block this task (upstream dependencies).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "addBlocks": {
+            "description": "Task ids that this task blocks (downstream dependencies).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "New description.",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "description": "Metadata keys to merge. Set a key to null to delete it.",
+            "type": "object"
+          },
+          "status": {
+            "description": "New status. 'deleted' removes the task and cleans up references.",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "deleted"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "New subject (imperative form).",
+            "type": "string"
+          },
+          "taskId": {
+            "description": "The id of the task to update.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "type": "object"
+      },
+      "name": "TaskUpdate"
+    },
+    "T15": {
+      "description": "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "taskId": {
+            "description": "The id of the task to retrieve.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "taskId"
+        ],
+        "type": "object"
+      },
+      "name": "TaskGet"
+    },
+    "T16": {
+      "description": "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "TaskList"
+    },
+    "T17": {
+      "description": "Enter plan mode to explore the codebase with read-only tools before making changes. Use this when you need to understand the code structure and form a plan before executing modifications. In plan mode, only Read, Grep, Glob, and read-only Bash commands are available. Write your plan to the designated plan file, then call ExitPlanMode to resume normal execution.",
+      "input_schema": {
+        "properties": {
+          "reason": {
+            "description": "Brief explanation of why plan mode is needed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "EnterPlanMode"
+    },
+    "T18": {
+      "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "description": "Optional argument string substituted into the skill's $ARGUMENTS placeholder.",
+            "type": "string"
+          },
+          "skill": {
+            "description": "Name of the skill to execute (must match a skill from the registry).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill"
+        ],
+        "type": "object"
+      },
+      "name": "Skill"
+    },
+    "T19": {
+      "description": "Ask the user one or more multiple-choice questions and wait for their answer. Use this when you need the user to make a decision among concrete alternatives (e.g. which library, which approach, which files to touch) rather than guessing or asking in free-form prose. Provide 1-4 questions, each with a short `header` chip, the full `question` text, and 2-4 distinct `options` (each with a `label` and a short `description` of its trade-offs). Set `multiSelect: true` when the user may pick more than one option. Do NOT add an 'Other' option — the UI provides a way to decline.",
+      "input_schema": {
+        "properties": {
+          "questions": {
+            "description": "1-4 multiple-choice questions to ask the user.",
+            "items": {
+              "properties": {
+                "header": {
+                  "description": "Very short chip label (max 12 chars), e.g. \"Library\", \"Approach\".",
+                  "type": "string"
+                },
+                "multiSelect": {
+                  "description": "Allow selecting multiple options. Default false.",
+                  "type": "boolean"
+                },
+                "options": {
+                  "description": "2-4 distinct choices.",
+                  "items": {
+                    "properties": {
+                      "description": {
+                        "description": "What choosing this option means or implies.",
+                        "type": "string"
+                      },
+                      "label": {
+                        "description": "Concise display text (1-5 words).",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "question": {
+                  "description": "The complete question text. Should end with a question mark.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "question",
+                "header",
+                "options"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "type": "object"
+      },
+      "name": "AskUserQuestion"
+    },
+    "T20": {
+      "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "A short (3-5 word) name for the task, shown in the UI.",
+            "type": "string"
+          },
+          "isolation": {
+            "description": "Filesystem isolation level. 'worktree' runs the sub-agent inside a fresh `git worktree` so its file edits don't touch the main working copy until you review them. When omitted, falls back to the agent definition's `isolation` field, then to 'none'. Setting this explicitly OVERRIDES the agent definition — pass 'none' only when you have a strong reason to bypass an agent that was defined with worktree isolation. Worktree isolation requires the working directory to be inside a git repository; otherwise the sub-agent runs without isolation and a warning is returned alongside the result.",
+            "enum": [
+              "none",
+              "worktree"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Optional model override for this sub-agent. If omitted, the agent definition's `model` is used; if that is also omitted, the parent's model is used.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Agent Teams only — register this sub-agent as a named teammate under the active team. The name becomes the address other members use in `SendMessage({ to: \"<name>\", ... })`. Must be a short alphanumeric handle (e.g. \"backend\", \"reviewer\"). Requires `team_name` to also be set and forces `run_in_background: true` (a named teammate that runs in the foreground would never be reachable by a message). Available only when the Agent Teams feature flag is on; omit otherwise.",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Self-contained task description for the sub-agent. The sub-agent has no access to the main conversation, so include all the context it needs.",
+            "type": "string"
+          },
+          "run_in_background": {
+            "description": "If true, the sub-agent runs in the background. The tool call returns immediately with `{ status: 'async_launched', agent_id, output_file }`. You will be automatically notified via a `<task-notification>` user message when the sub-agent finishes — do NOT sleep, poll, or proactively check on its progress. Use foreground (default) when you need the agent's results before you can proceed; use background only when you have independent work to do in parallel.",
+            "type": "boolean"
+          },
+          "subagent_type": {
+            "description": "Which sub-agent definition to use (e.g. 'general-purpose', 'Explore', or a custom name from .easy-agent/agents/). Defaults to 'general-purpose'.",
+            "type": "string"
+          },
+          "team_name": {
+            "description": "Agent Teams only — the team to which this named teammate belongs. Must match the currently active team (the one returned by your previous `TeamCreate` call). Required when `name` is set; ignored otherwise.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "description"
+        ],
+        "type": "object"
+      },
+      "name": "Agent"
+    }
+  },
+  "steps": [
+    {
+      "label": "turn 1: streamed text + Read and Glob",
+      "request": {
+        "body": {
+          "max_tokens": 8000,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Inspect notes.txt and list *.txt files.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "replay-fixture-model",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S1"
+              },
+              "type": "text"
+            },
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S2"
+              },
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "$ref": "T1"
+            },
+            {
+              "$ref": "T2"
+            },
+            {
+              "$ref": "T3"
+            },
+            {
+              "$ref": "T4"
+            },
+            {
+              "$ref": "T5"
+            },
+            {
+              "$ref": "T6"
+            },
+            {
+              "$ref": "T7"
+            },
+            {
+              "$ref": "T8"
+            },
+            {
+              "$ref": "T9"
+            },
+            {
+              "$ref": "T10"
+            },
+            {
+              "$ref": "T11"
+            },
+            {
+              "$ref": "T12"
+            },
+            {
+              "$ref": "T13"
+            },
+            {
+              "$ref": "T14"
+            },
+            {
+              "$ref": "T15"
+            },
+            {
+              "$ref": "T16"
+            },
+            {
+              "$ref": "T17"
+            },
+            {
+              "$ref": "T18"
+            },
+            {
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T20"
+            }
+          ]
+        },
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "content": [
+          {
+            "chunks": [
+              "Let me ",
+              "inspect the ",
+              "workspace first."
+            ],
+            "text": "Let me inspect the workspace first.",
+            "type": "text"
+          },
+          {
+            "id": "toolu_replay_read_1",
+            "input": {
+              "file_path": "notes.txt"
+            },
+            "inputChunkSize": 8,
+            "name": "Read",
+            "type": "tool_use"
+          },
+          {
+            "id": "toolu_replay_glob_1",
+            "input": {
+              "pattern": "*.txt"
+            },
+            "name": "Glob",
+            "type": "tool_use"
+          }
+        ],
+        "id": "msg_replay_mtt_1",
+        "kind": "message",
+        "stopReason": "tool_use",
+        "usage": {
+          "cache_creation_input_tokens": 800,
+          "input_tokens": 120,
+          "output_tokens": 34
+        }
+      }
+    },
+    {
+      "label": "turn 1: max_tokens truncation triggers escalation",
+      "request": {
+        "body": {
+          "max_tokens": 8000,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Inspect notes.txt and list *.txt files.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Let me inspect the workspace first.",
+                  "type": "text"
+                },
+                {
+                  "id": "toolu_replay_read_1",
+                  "input": {
+                    "file_path": "notes.txt"
+                  },
+                  "name": "Read",
+                  "type": "tool_use"
+                },
+                {
+                  "id": "toolu_replay_glob_1",
+                  "input": {
+                    "pattern": "*.txt"
+                  },
+                  "name": "Glob",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": "<CWD>/notes.txt (3 lines)\n1\talpha\n2\tbeta\n3\t",
+                  "tool_use_id": "toolu_replay_read_1",
+                  "type": "tool_result"
+                },
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "content": "Matched files under <CWD>:\nnotes.txt",
+                  "tool_use_id": "toolu_replay_glob_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "replay-fixture-model",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S1"
+              },
+              "type": "text"
+            },
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S2"
+              },
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "$ref": "T1"
+            },
+            {
+              "$ref": "T2"
+            },
+            {
+              "$ref": "T3"
+            },
+            {
+              "$ref": "T4"
+            },
+            {
+              "$ref": "T5"
+            },
+            {
+              "$ref": "T6"
+            },
+            {
+              "$ref": "T7"
+            },
+            {
+              "$ref": "T8"
+            },
+            {
+              "$ref": "T9"
+            },
+            {
+              "$ref": "T10"
+            },
+            {
+              "$ref": "T11"
+            },
+            {
+              "$ref": "T12"
+            },
+            {
+              "$ref": "T13"
+            },
+            {
+              "$ref": "T14"
+            },
+            {
+              "$ref": "T15"
+            },
+            {
+              "$ref": "T16"
+            },
+            {
+              "$ref": "T17"
+            },
+            {
+              "$ref": "T18"
+            },
+            {
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T20"
+            }
+          ]
+        },
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "content": [
+          {
+            "chunks": [
+              "Truncated ",
+              "draft..."
+            ],
+            "text": "Truncated draft...",
+            "type": "text"
+          }
+        ],
+        "id": "msg_replay_mtt_2",
+        "kind": "message",
+        "stopReason": "max_tokens",
+        "usage": {
+          "cache_read_input_tokens": 800,
+          "input_tokens": 150,
+          "output_tokens": 40
+        }
+      }
+    },
+    {
+      "label": "turn 1: escalated reply after max_tokens",
+      "request": {
+        "body": {
+          "max_tokens": 64000,
+          "messages": [
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Inspect notes.txt and list *.txt files.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Let me inspect the workspace first.",
+                  "type": "text"
+                },
+                {
+                  "id": "toolu_replay_read_1",
+                  "input": {
+                    "file_path": "notes.txt"
+                  },
+                  "name": "Read",
+                  "type": "tool_use"
+                },
+                {
+                  "id": "toolu_replay_glob_1",
+                  "input": {
+                    "pattern": "*.txt"
+                  },
+                  "name": "Glob",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": "<CWD>/notes.txt (3 lines)\n1\talpha\n2\tbeta\n3\t",
+                  "tool_use_id": "toolu_replay_read_1",
+                  "type": "tool_result"
+                },
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "content": "Matched files under <CWD>:\nnotes.txt",
+                  "tool_use_id": "toolu_replay_glob_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "replay-fixture-model",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S1"
+              },
+              "type": "text"
+            },
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S2"
+              },
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "$ref": "T1"
+            },
+            {
+              "$ref": "T2"
+            },
+            {
+              "$ref": "T3"
+            },
+            {
+              "$ref": "T4"
+            },
+            {
+              "$ref": "T5"
+            },
+            {
+              "$ref": "T6"
+            },
+            {
+              "$ref": "T7"
+            },
+            {
+              "$ref": "T8"
+            },
+            {
+              "$ref": "T9"
+            },
+            {
+              "$ref": "T10"
+            },
+            {
+              "$ref": "T11"
+            },
+            {
+              "$ref": "T12"
+            },
+            {
+              "$ref": "T13"
+            },
+            {
+              "$ref": "T14"
+            },
+            {
+              "$ref": "T15"
+            },
+            {
+              "$ref": "T16"
+            },
+            {
+              "$ref": "T17"
+            },
+            {
+              "$ref": "T18"
+            },
+            {
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T20"
+            }
+          ]
+        },
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "content": [
+          {
+            "chunks": [
+              "Found notes.txt ",
+              "containing alpha and beta."
+            ],
+            "text": "Found notes.txt containing alpha and beta.",
+            "type": "text"
+          }
+        ],
+        "id": "msg_replay_mtt_3",
+        "kind": "message",
+        "stopReason": "end_turn",
+        "usage": {
+          "cache_read_input_tokens": 800,
+          "input_tokens": 150,
+          "output_tokens": 18
+        }
+      }
+    },
+    {
+      "label": "turn 2: Edit notes.txt",
+      "request": {
+        "body": {
+          "max_tokens": 8000,
+          "messages": [
+            {
+              "content": "Inspect notes.txt and list *.txt files.",
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Let me inspect the workspace first.",
+                  "type": "text"
+                },
+                {
+                  "id": "toolu_replay_read_1",
+                  "input": {
+                    "file_path": "notes.txt"
+                  },
+                  "name": "Read",
+                  "type": "tool_use"
+                },
+                {
+                  "id": "toolu_replay_glob_1",
+                  "input": {
+                    "pattern": "*.txt"
+                  },
+                  "name": "Glob",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": "<CWD>/notes.txt (3 lines)\n1\talpha\n2\tbeta\n3\t",
+                  "tool_use_id": "toolu_replay_read_1",
+                  "type": "tool_result"
+                },
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "content": "Matched files under <CWD>:\nnotes.txt",
+                  "tool_use_id": "toolu_replay_glob_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Found notes.txt containing alpha and beta.",
+                  "type": "text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Replace beta with gamma in notes.txt.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "replay-fixture-model",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S1"
+              },
+              "type": "text"
+            },
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S2"
+              },
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "$ref": "T1"
+            },
+            {
+              "$ref": "T2"
+            },
+            {
+              "$ref": "T3"
+            },
+            {
+              "$ref": "T4"
+            },
+            {
+              "$ref": "T5"
+            },
+            {
+              "$ref": "T6"
+            },
+            {
+              "$ref": "T7"
+            },
+            {
+              "$ref": "T8"
+            },
+            {
+              "$ref": "T9"
+            },
+            {
+              "$ref": "T10"
+            },
+            {
+              "$ref": "T11"
+            },
+            {
+              "$ref": "T12"
+            },
+            {
+              "$ref": "T13"
+            },
+            {
+              "$ref": "T14"
+            },
+            {
+              "$ref": "T15"
+            },
+            {
+              "$ref": "T16"
+            },
+            {
+              "$ref": "T17"
+            },
+            {
+              "$ref": "T18"
+            },
+            {
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T20"
+            }
+          ]
+        },
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "content": [
+          {
+            "id": "toolu_replay_edit_1",
+            "input": {
+              "file_path": "notes.txt",
+              "new_string": "gamma",
+              "old_string": "beta"
+            },
+            "inputChunks": [
+              "{\"file_path\":\"notes.txt\",",
+              "\"old_string\":\"beta\",",
+              "\"new_string\":\"gamma\"}"
+            ],
+            "name": "Edit",
+            "type": "tool_use"
+          }
+        ],
+        "id": "msg_replay_mtt_4",
+        "kind": "message",
+        "stopReason": "tool_use",
+        "usage": {
+          "cache_read_input_tokens": 800,
+          "input_tokens": 180,
+          "output_tokens": 28
+        }
+      }
+    },
+    {
+      "label": "turn 2: final confirmation",
+      "request": {
+        "body": {
+          "max_tokens": 8000,
+          "messages": [
+            {
+              "content": "Inspect notes.txt and list *.txt files.",
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Let me inspect the workspace first.",
+                  "type": "text"
+                },
+                {
+                  "id": "toolu_replay_read_1",
+                  "input": {
+                    "file_path": "notes.txt"
+                  },
+                  "name": "Read",
+                  "type": "tool_use"
+                },
+                {
+                  "id": "toolu_replay_glob_1",
+                  "input": {
+                    "pattern": "*.txt"
+                  },
+                  "name": "Glob",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "content": "<CWD>/notes.txt (3 lines)\n1\talpha\n2\tbeta\n3\t",
+                  "tool_use_id": "toolu_replay_read_1",
+                  "type": "tool_result"
+                },
+                {
+                  "content": "Matched files under <CWD>:\nnotes.txt",
+                  "tool_use_id": "toolu_replay_glob_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "text": "Found notes.txt containing alpha and beta.",
+                  "type": "text"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "text": "Replace beta with gamma in notes.txt.",
+                  "type": "text"
+                }
+              ],
+              "role": "user"
+            },
+            {
+              "content": [
+                {
+                  "id": "toolu_replay_edit_1",
+                  "input": {
+                    "file_path": "notes.txt",
+                    "new_string": "gamma",
+                    "old_string": "beta"
+                  },
+                  "name": "Edit",
+                  "type": "tool_use"
+                }
+              ],
+              "role": "assistant"
+            },
+            {
+              "content": [
+                {
+                  "cache_control": {
+                    "type": "ephemeral"
+                  },
+                  "content": "Updated file: <CWD>/notes.txt\nPreview:\n- beta\n+ gamma",
+                  "tool_use_id": "toolu_replay_edit_1",
+                  "type": "tool_result"
+                }
+              ],
+              "role": "user"
+            }
+          ],
+          "model": "replay-fixture-model",
+          "stream": true,
+          "system": [
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S1"
+              },
+              "type": "text"
+            },
+            {
+              "cache_control": {
+                "type": "ephemeral"
+              },
+              "text": {
+                "$ref": "S2"
+              },
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "$ref": "T1"
+            },
+            {
+              "$ref": "T2"
+            },
+            {
+              "$ref": "T3"
+            },
+            {
+              "$ref": "T4"
+            },
+            {
+              "$ref": "T5"
+            },
+            {
+              "$ref": "T6"
+            },
+            {
+              "$ref": "T7"
+            },
+            {
+              "$ref": "T8"
+            },
+            {
+              "$ref": "T9"
+            },
+            {
+              "$ref": "T10"
+            },
+            {
+              "$ref": "T11"
+            },
+            {
+              "$ref": "T12"
+            },
+            {
+              "$ref": "T13"
+            },
+            {
+              "$ref": "T14"
+            },
+            {
+              "$ref": "T15"
+            },
+            {
+              "$ref": "T16"
+            },
+            {
+              "$ref": "T17"
+            },
+            {
+              "$ref": "T18"
+            },
+            {
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T20"
+            }
+          ]
+        },
+        "headers": {
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "content": [
+          {
+            "chunks": [
+              "Updated beta ",
+              "to gamma in notes.txt."
+            ],
+            "text": "Updated beta to gamma in notes.txt.",
+            "type": "text"
+          }
+        ],
+        "id": "msg_replay_mtt_5",
+        "kind": "message",
+        "stopReason": "end_turn",
+        "usage": {
+          "cache_read_input_tokens": 800,
+          "input_tokens": 210,
+          "output_tokens": 14
+        }
+      }
+    }
+  ]
+}

@@ -51,6 +51,7 @@ const TESTS: TestDefinition[] = [
   { id: "acp", group: "core", file: "src/scripts/test-acp.ts" },
   { id: "provider-stream", group: "core", file: "src/scripts/test-providerstream-characterization.ts" },
   { id: "request-content", group: "core", file: "src/scripts/test-request-content-characterization.ts" },
+  { id: "model-replay", group: "core", file: "src/scripts/test-model-replay.ts" },
   {
     id: "permission-decisions",
     group: "core",
