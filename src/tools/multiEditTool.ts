@@ -35,6 +35,13 @@ function validateEdits(value: unknown): value is SingleEdit[] {
 export const multiEditTool: Tool = {
   name: "MultiEdit",
   searchHint: "apply several edits to one file atomically",
+  capabilities: {
+    reads: "workspace",
+    writes: "workspace",
+    planModeAllowed: false,
+    targets: { pathKeys: ["file_path"] },
+  },
+  render: { kind: "diff", summaryKey: "file_path" },
   description:
     "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
   inputSchema: {

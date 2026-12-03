@@ -57,6 +57,15 @@ async function buildProfileForCwd(cwd: string, settings: ResolvedSandboxSettings
 export const bashTool: Tool = {
   name: "Bash",
   searchHint: "execute shell commands",
+  capabilities: {
+    reads: "any",
+    writes: "any",
+    exec: "shell",
+    network: true,
+    planModeAllowed: "read_only_command",
+    targets: { commandKey: "command" },
+  },
+  render: { kind: "terminal", summaryKey: "command" },
   description: "Execute a shell command in the current working directory and return stdout/stderr.",
   // A getter, so the stated default timeout follows the Agent's tools.config.
   get inputSchema() {

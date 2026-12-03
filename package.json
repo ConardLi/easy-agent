@@ -88,6 +88,7 @@
     "test:notices": "tsx src/scripts/test-useagentsession-notices.ts",
     "test:streaming": "tsx src/scripts/test-streaming.ts",
     "test:tools": "tsx src/scripts/test-tools.ts",
+    "test:tool-capabilities": "node --import tsx src/scripts/test-tool-capabilities.ts",
     "test:tool-input": "node --import tsx src/scripts/test-tool-input-validation.ts",
     "test:max-turns": "node --import tsx src/scripts/test-max-turns.ts",
     "test:path-boundary": "node --import tsx src/scripts/test-path-boundary.ts",

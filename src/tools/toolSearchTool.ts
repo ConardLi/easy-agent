@@ -256,6 +256,8 @@ export function runToolSearch(
 
 export const toolSearchTool: Tool = {
   name: TOOL_SEARCH_TOOL_NAME,
+  capabilities: { planModeAllowed: false },
+  render: { kind: "search", summaryKey: "query" },
   description: PROMPT,
   inputSchema: {
     type: "object" as const,

@@ -24,6 +24,8 @@ async function hasCommand(command: string): Promise<boolean> {
 export const grepTool: Tool = {
   name: "Grep",
   searchHint: "search file contents with regex (ripgrep)",
+  capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
+  render: { kind: "search", summaryKey: "pattern" },
   description: "Search file contents by regex pattern. Prefer this over Bash for code search.",
   inputSchema: {
     type: "object" as const,

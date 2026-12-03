@@ -9,6 +9,8 @@ interface FileWriteInput {
 export const fileWriteTool: Tool = {
   name: "Write",
   searchHint: "create or overwrite files",
+  capabilities: { writes: "workspace", planModeAllowed: "plan_file_only", targets: { pathKeys: ["file_path"] } },
+  render: { kind: "diff", summaryKey: "file_path" },
   description: "Create a file or overwrite an existing file with the provided content.",
   inputSchema: {
     type: "object" as const,

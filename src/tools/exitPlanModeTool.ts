@@ -33,6 +33,8 @@ export const exitPlanModeTool: Tool = {
   name: "ExitPlanMode",
   searchHint: "present plan for approval and start coding (plan mode only)",
   shouldDefer: true,
+  capabilities: { planModeAllowed: "ask" },
+  render: { kind: "generic", summaryKey: "summary" },
 
   description:
     "Exit plan mode and return to normal execution mode. " +

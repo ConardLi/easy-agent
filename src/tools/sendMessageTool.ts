@@ -73,6 +73,8 @@ export const sendMessageTool: Tool = {
   name: "SendMessage",
   searchHint: "send messages to agent teammates (swarm protocol)",
   shouldDefer: true,
+  capabilities: { coordination: true, planModeAllowed: true },
+  render: { kind: "generic", summaryKey: "to" },
   description:
     "Send a message or control request to another teammate in the active Agent Teams session. " +
     "A running recipient sees ordinary messages before its next model call. " +

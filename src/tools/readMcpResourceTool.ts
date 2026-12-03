@@ -21,6 +21,8 @@ export const readMcpResourceTool: Tool = {
   name: "ReadMcpResource",
   searchHint: "read a resource from a connected MCP server",
   shouldDefer: true,
+  capabilities: { reads: "any", planModeAllowed: true },
+  render: { kind: "read", summaryKey: "uri" },
   description:
     "Read the contents of a specific MCP resource by server name and URI (discover URIs with ListMcpResources).",
   inputSchema: {
