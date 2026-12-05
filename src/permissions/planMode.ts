@@ -1,34 +1,42 @@
 import * as path from "node:path";
 import { getPlanFilePath } from "../context/plans.js";
-import type { BashReadOnlyAnalysis } from "../tools/bashReadOnlyAnalysis.js";
-import { PLAN_ALLOWED_TOOLS } from "./rules.js";
-import type { PermissionCheckParams, PermissionRequest, PermissionResponse } from "./types.js";
+import type { PermissionContext, PermissionStepOutcome } from "./context.js";
 
-/** Plan mode: allow read-only tools, plan mode tools, plan file writes; deny everything else. */
-export function resolvePlanModeDecision(
-  params: PermissionCheckParams,
-  request: PermissionRequest,
-  bashAnalysis?: BashReadOnlyAnalysis,
-): PermissionResponse {
-  if (PLAN_ALLOWED_TOOLS.has(params.tool.name)) {
-    return { behavior: "allow", reason: "read-only tool allowed in plan mode", request };
+/** Every declared path target of the call is the plan file. Reads the raw input: the tool writes to the path as given. */
+function targetsOnlyPlanFile(context: PermissionContext): boolean {
+  const pathKeys = context.capabilities.targets.pathKeys ?? [];
+  if (pathKeys.length === 0) return false;
+  const planPath = path.resolve(getPlanFilePath());
+  return pathKeys.every((key) => {
+    const value = context.input[key];
+    return typeof value === "string" && value !== "" && path.resolve(value) === planPath;
+  });
+}
+
+/**
+ * Plan mode: decide by the tool's declared Plan Mode policy. Allow read-only
+ * tools declared safe for planning, read-only shell commands and plan file
+ * writes; ask for plan mode transitions; deny everything else, including any
+ * tool without a valid declaration.
+ */
+export function resolvePlanModeDecision(context: PermissionContext): PermissionStepOutcome {
+  const { tool, capabilities, shell } = context;
+  const policy = capabilities.planModeAllowed;
+  if (policy === true && context.readOnlyTool) {
+    return { behavior: "allow", reason: "read-only tool allowed in plan mode" };
   }
-  if (params.tool.name === "EnterPlanMode" || params.tool.name === "ExitPlanMode") {
-    return { behavior: "ask", reason: "plan mode transition requires confirmation", request };
+  if (policy === "ask") {
+    return { behavior: "ask", reason: "plan mode transition requires confirmation" };
   }
-  if (params.tool.name === "Bash") {
-    if (bashAnalysis?.isReadOnly) {
-      return { behavior: "allow", reason: "read-only shell command allowed in plan mode", request };
+  if (policy === "read_only_command" && shell) {
+    if (shell.analysis.isReadOnly) {
+      return { behavior: "allow", reason: "read-only shell command allowed in plan mode" };
     }
-    return { behavior: "deny", reason: "plan mode blocks non-read-only Bash commands", request };
+    return { behavior: "deny", reason: `plan mode blocks non-read-only ${tool.name} commands` };
   }
   // Allow writing to the plan file
-  if (params.tool.name === "Write") {
-    const filePath = typeof params.input.file_path === "string" ? params.input.file_path : "";
-    const planPath = getPlanFilePath();
-    if (filePath && path.resolve(filePath) === path.resolve(planPath)) {
-      return { behavior: "allow", reason: "writing to plan file is allowed in plan mode", request };
-    }
+  if (policy === "plan_file_only" && targetsOnlyPlanFile(context)) {
+    return { behavior: "allow", reason: "writing to plan file is allowed in plan mode" };
   }
-  return { behavior: "deny", reason: `plan mode blocks ${params.tool.name}`, request };
+  return { behavior: "deny", reason: `plan mode blocks ${tool.name}` };
 }

@@ -61,6 +61,7 @@ export const bashTool: Tool = {
     reads: "any",
     writes: "any",
     exec: "shell",
+    commandSyntax: "posix",
     network: true,
     planModeAllowed: "read_only_command",
     targets: { commandKey: "command" },

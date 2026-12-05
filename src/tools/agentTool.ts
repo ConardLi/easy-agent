@@ -20,8 +20,8 @@
  *
  * Plan-mode behavior: Agent declares `isReadOnly: true` (the actual
  * permission decisions happen on the sub-agent's individual tool calls).
- * However the permissions.ts plan-mode branch denies any
- * tool not in PLAN_ALLOWED_TOOLS, so Agent cannot be spawned during
+ * However the plan-mode permission step denies any
+ * tool not declared `planModeAllowed`, so Agent cannot be spawned during
  * planning anyway. This is intentional — sub-agents shouldn't run while
  * the user is iterating on a plan they haven't approved.
  */

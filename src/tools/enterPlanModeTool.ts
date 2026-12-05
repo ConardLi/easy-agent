@@ -14,7 +14,7 @@ export const enterPlanModeTool: Tool = {
   name: "EnterPlanMode",
   searchHint: "switch to plan mode to design an approach before coding",
   shouldDefer: true,
-  capabilities: { planModeAllowed: "ask" },
+  capabilities: { alwaysAsk: true, planModeAllowed: "ask" },
   render: { kind: "generic", summaryKey: "reason" },
 
   description:

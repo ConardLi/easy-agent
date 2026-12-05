@@ -1,30 +1,47 @@
 import { harnessFor } from "../harness/active.js";
 import { harnessValue } from "../harness/resolve.js";
+import { extractToolPermissionTargets, type ResolvedToolMetadata } from "../tools/capabilities.js";
 import type { PermissionMode, PermissionSettings } from "./types.js";
 
-// Read-only tools that are safe to use while planning: the local inspection
-// trio plus the read-only web/MCP tools (WebSearch and the MCP resource
-// readers). WebFetch is intentionally NOT here — it is gated
-// per-domain by resolveWebFetchDecision, which runs before this branch.
-export const PLAN_ALLOWED_TOOLS = new Set(["Read", "Grep", "Glob", "WebSearch", "ListMcpResources", "ReadMcpResource"]);
+/**
+ * What the parenthesized part of a rule (`Name(pattern)`) is matched against
+ * for one tool call. It follows the tool's declared capabilities: a command
+ * for a shell tool with POSIX syntax, a host for a tool with a URL or domain
+ * target, a name for a tool with a named rule target. Any other tool is
+ * matched by name alone and no parenthesized rule applies to it.
+ */
+export type PermissionRuleTarget =
+  | { kind: "command"; command: string }
+  | { kind: "domain"; host: string; urlKey?: string }
+  | { kind: "named"; value: string }
+  | { kind: "tool" };
 
-// Coordination-only tools — their side effects are confined to Easy Agent's
-// own ~/.easy-agent state directory (planning state, team file + mailbox) and
-// never touch the user's workspace. Auto-approved in every mode, including
-// Auto Mode (they never reach the classifier).
-export const COORDINATION_TOOLS = new Set([
-  "TodoWrite",
-  "TaskCreate",
-  "TaskUpdate",
-  "TaskGet",
-  "TaskList",
-  "TeamCreate",
-  "TeamDelete",
-  "SendMessage",
-]);
+/** Rule target of a tool call, from the tool's resolved capability declaration. */
+export function permissionRuleTargetFor(
+  metadata: ResolvedToolMetadata,
+  input: Record<string, unknown>,
+): PermissionRuleTarget {
+  const { commandSyntax, targets: spec } = metadata.capabilities;
+  const targets = extractToolPermissionTargets(metadata, input);
+  if (commandSyntax === "posix") return { kind: "command", command: targets.command ?? "" };
+  if (spec.urlKey || spec.domainKey) {
+    return { kind: "domain", host: targets.domain ?? "", ...(spec.urlKey ? { urlKey: spec.urlKey } : {}) };
+  }
+  if (spec.ruleTargetKey) return { kind: "named", value: targets.ruleTarget ?? "" };
+  return { kind: "tool" };
+}
 
-export function isCoordinationTool(toolName: string): boolean {
-  return COORDINATION_TOOLS.has(toolName);
+/**
+ * Rule target for callers that hold a tool name but no tool: the rule forms
+ * of the built-in tools (`Bash(<command>)`, `WebFetch(domain:<host>)`,
+ * `Skill(<name>)`). `checkPermission` derives the target from the tool's
+ * capabilities instead.
+ */
+export function builtinPermissionRuleTarget(toolName: string, input: Record<string, unknown>): PermissionRuleTarget {
+  if (toolName === "Bash") return { kind: "command", command: extractBashCommand(input) };
+  if (toolName === "WebFetch") return { kind: "domain", host: extractUrlHost(input), urlKey: "url" };
+  if (toolName === "Skill") return { kind: "named", value: extractSkillName(input) };
+  return { kind: "tool" };
 }
 
 // Auto Mode hard-deny blacklist — commands that are NEVER safe to auto-run.
@@ -129,7 +146,12 @@ export function extractUrlHost(input: Record<string, unknown>): string {
   }
 }
 
-export function matchesPermissionRule(rule: string, toolName: string, input: Record<string, unknown>): boolean {
+export function matchesPermissionRule(
+  rule: string,
+  toolName: string,
+  input: Record<string, unknown>,
+  target: PermissionRuleTarget = builtinPermissionRuleTarget(toolName, input),
+): boolean {
   const normalizedRule = rule.trim();
   if (!normalizedRule) return false;
   if (normalizedRule === toolName) return true;
@@ -142,22 +164,21 @@ export function matchesPermissionRule(rule: string, toolName: string, input: Rec
     return wildcardToRegExp(normalizedRule).test(toolName);
   }
 
-  const match = normalizedRule.match(/^([A-Za-z]+)\((.*)\)$/);
+  const match = normalizedRule.match(/^([A-Za-z][A-Za-z0-9_-]*)\((.*)\)$/);
   if (!match) return false;
 
   const [, ruleToolName, pattern] = match;
   if (ruleToolName !== toolName) return false;
 
-  if (toolName === "Bash") {
-    const command = extractBashCommand(input);
-    return wildcardToRegExp(pattern.trim()).test(command);
+  if (target.kind === "command") {
+    return wildcardToRegExp(pattern.trim()).test(target.command);
   }
 
-  // WebFetch rules: `WebFetch(domain:example.com)` matches that host and any
+  // Domain rules: `WebFetch(domain:example.com)` matches that host and any
   // subdomain. A bare
   // `WebFetch(example.com)` form is also accepted for convenience.
-  if (toolName === "WebFetch") {
-    const host = extractUrlHost(input);
+  if (target.kind === "domain") {
+    const host = target.host;
     if (!host) return false;
     const trimmed = pattern.trim();
     const domain = trimmed.startsWith("domain:") ? trimmed.slice("domain:".length).trim() : trimmed;
@@ -166,29 +187,35 @@ export function matchesPermissionRule(rule: string, toolName: string, input: Rec
     return host === domain || host.endsWith(`.${domain}`);
   }
 
-  // Skill rules: `Skill(my-skill)` exact, `Skill(review:*)` prefix-glob.
+  // Named rules: `Skill(my-skill)` exact, `Skill(review:*)` prefix-glob.
   // The argument is the skill `name` (NOT the dirname or any args).
-  if (toolName === "Skill") {
-    const skillName = extractSkillName(input);
-    if (!skillName) return false;
+  if (target.kind === "named") {
+    const name = target.value;
+    if (!name) return false;
     const trimmedPattern = pattern.trim();
     if (trimmedPattern.includes("*")) {
-      return wildcardToRegExp(trimmedPattern).test(skillName);
+      return wildcardToRegExp(trimmedPattern).test(name);
     }
-    return trimmedPattern === skillName;
+    return trimmedPattern === name;
   }
 
   return false;
 }
 
-export function matchesAnyRule(rules: string[], toolName: string, input: Record<string, unknown>): boolean {
-  return rules.some((rule) => matchesPermissionRule(rule, toolName, input));
+export function matchesAnyRule(
+  rules: string[],
+  toolName: string,
+  input: Record<string, unknown>,
+  target?: PermissionRuleTarget,
+): boolean {
+  return rules.some((rule) => matchesPermissionRule(rule, toolName, input, target));
 }
 
 export function findFirstMatchingRule(
   rules: string[],
   toolName: string,
   input: Record<string, unknown>,
+  target?: PermissionRuleTarget,
 ): string | undefined {
-  return rules.find((rule) => matchesPermissionRule(rule, toolName, input));
+  return rules.find((rule) => matchesPermissionRule(rule, toolName, input, target));
 }

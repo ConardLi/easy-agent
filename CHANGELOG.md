@@ -67,6 +67,8 @@ All notable changes to Easy Agent are documented in this file.
 - `verify:production` checks that every settings key, environment variable, and `process.argv` check outside the CLI parser is in the configuration inventory (`npm run check:config-inventory`). `docs/configuration-inventory.md` lists them with their category (environment, resource, or agent), the layers each key is read from, when each variable takes effect, and the fixed values that have no setting yet.
 - The interactive footer shows the permission mode from settings at startup; it showed `default` until the first mode change.
 
+- Permission checks decide by what a tool declares instead of its name: coordination, Plan Mode policy, shell command parsing, and per-domain network rules follow the tool's capability declaration, in named steps with a fixed order per mode. Decisions for the built-in tools are unchanged. An MCP tool whose annotations say both read-only and destructive is no longer auto-approved as read-only; it asks (or goes to the Auto Mode classifier) like a writing tool. A check that fails denies the call with the failing step in the reason.
+
 ### Fixed
 
 - Session resume reports invalid configuration files and unresolved credentials before offering a replacement for a missing profile.
