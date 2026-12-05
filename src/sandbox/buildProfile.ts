@@ -12,6 +12,8 @@ import {
 } from "../utils/paths.js";
 import type { ResolvedSandboxSettings } from "./settings.js";
 import type { SandboxProfile } from "./types.js";
+import type { Tool } from "../tools/Tool.js";
+import { resolveToolMetadata } from "../tools/capabilities.js";
 
 /**
  * macOS sandbox-exec evaluates rules using CANONICAL paths (after
@@ -37,7 +39,7 @@ export interface PermissionRules {
   deny: string[];
 }
 
-const PERMISSION_RULE_RE = /^([A-Za-z]+)\(([^)]*)\)$/;
+const PERMISSION_RULE_RE = /^([A-Za-z][A-Za-z0-9_-]*)\(([^)]*)\)$/;
 
 interface ParsedRule {
   toolName: string;
@@ -110,8 +112,24 @@ export function buildSandboxProfile(params: {
   cwd: string;
   settings: ResolvedSandboxSettings;
   permissions: PermissionRules;
+  /** Runtime tool declarations; only file targets contribute filesystem rules. */
+  tools?: readonly Tool[];
 }): SandboxProfile {
   const { cwd, settings, permissions } = params;
+  const fileRuleAccess = (name: string): "read" | "write" | undefined => {
+    const tool = params.tools?.find((candidate) => candidate.name === name);
+    if (tool) {
+      const metadata = resolveToolMetadata(tool);
+      const caps = metadata.capabilities;
+      if (metadata.conservativeFallback || caps.exec || !caps.targets.pathKeys?.length) return undefined;
+      if (caps.targets.ruleTargetKey || caps.targets.urlKey || caps.targets.domainKey) return undefined;
+      return caps.writes ? "write" : caps.reads ? "read" : undefined;
+    }
+    // Direct callers without a registry retain the established rule forms.
+    if (name === "Edit" || name === "Write") return "write";
+    if (name === "Read") return "read";
+    return undefined;
+  };
 
   // 1. Filesystem writable seed: always cwd + tmpdir.
   const allowWrite = new Set<string>([
@@ -150,10 +168,10 @@ export function buildSandboxProfile(params: {
   for (const rule of permissions.allow) {
     const parsed = parseRule(rule);
     if (!parsed) continue;
-    if (parsed.toolName === "Edit" || parsed.toolName === "Write") {
+    if (fileRuleAccess(parsed.toolName) === "write") {
       const p = canonicalize(stripGlobSuffix(resolveRulePath(parsed.ruleContent, cwd)));
       allowWrite.add(p);
-    } else if (parsed.toolName === "Read") {
+    } else if (fileRuleAccess(parsed.toolName) === "read") {
       const p = canonicalize(stripGlobSuffix(resolveRulePath(parsed.ruleContent, cwd)));
       allowRead.add(p);
     }
@@ -162,10 +180,10 @@ export function buildSandboxProfile(params: {
   for (const rule of permissions.deny) {
     const parsed = parseRule(rule);
     if (!parsed) continue;
-    if (parsed.toolName === "Edit" || parsed.toolName === "Write") {
+    if (fileRuleAccess(parsed.toolName) === "write") {
       const p = canonicalize(stripGlobSuffix(resolveRulePath(parsed.ruleContent, cwd)));
       denyWrite.add(p);
-    } else if (parsed.toolName === "Read") {
+    } else if (fileRuleAccess(parsed.toolName) === "read") {
       const p = canonicalize(stripGlobSuffix(resolveRulePath(parsed.ruleContent, cwd)));
       denyRead.add(p);
     }

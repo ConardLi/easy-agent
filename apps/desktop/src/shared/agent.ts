@@ -47,6 +47,8 @@ import type {
 } from "eagent/sdk/experimental";
 
 export type {
+  ToolRenderMetadata,
+  ToolRenderKind,
   HarnessChange,
   HarnessDefinition,
   HarnessExport,

@@ -575,6 +575,8 @@ interface ToolInteraction extends InteractionBase {
 export interface PermissionInteraction extends ToolInteraction {
   kind: "permission";
   toolName: string;
+  /** Presentation only; never an authorization grant. */
+  render?: import("./toolDisplay.js").ToolRenderMetadata;
   input: Record<string, unknown>;
   summary: string;
   risk: string;
@@ -654,6 +656,8 @@ export interface SessionUsage {
 export type BackgroundAgentInfo = Omit<AsyncAgentEntry, "abortController" | "ownerScopeId">;
 
 export interface SessionState {
+  /** Current tool display declarations, including tools in restored messages. */
+  toolDisplay?: Record<string, import("./toolDisplay.js").ToolRenderMetadata>;
   sessionId: string;
   cwd: string;
   /** A turn (model run or local command) is in progress. */
@@ -834,7 +838,13 @@ export type SessionEventBody =
   | { type: "thinking_completed"; thinking: string; signature?: string }
   | { type: "redacted_thinking"; data: string }
   | { type: "assistant_message"; message: MessageParam }
-  | { type: "tool_started"; toolUseId: string; name: string; subAgentProgress?: SubAgentProgress }
+  | {
+      type: "tool_started";
+      toolUseId: string;
+      name: string;
+      render?: import("./toolDisplay.js").ToolRenderMetadata;
+      subAgentProgress?: SubAgentProgress;
+    }
   /**
    * The next fragment of a tool call's input JSON while the model writes it.
    * Concatenated in order, the fragments of one `toolUseId` make up its input;
@@ -843,7 +853,14 @@ export type SessionEventBody =
    */
   | { type: "tool_input_delta"; toolUseId: string; partialJson: string }
   | { type: "tool_progress"; toolUseId: string; progress: ToolProgress }
-  | { type: "tool_completed"; toolUseId: string; name: string; input: Record<string, unknown>; result: ToolResult }
+  | {
+      type: "tool_completed";
+      toolUseId: string;
+      name: string;
+      render?: import("./toolDisplay.js").ToolRenderMetadata;
+      input: Record<string, unknown>;
+      result: ToolResult;
+    }
   | { type: "tool_results"; message: MessageParam }
   | { type: "request_opened"; request: InteractionRequest }
   | { type: "request_resolved"; requestId: string; kind: InteractionKind; resolution: InteractionResolution }

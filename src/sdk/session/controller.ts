@@ -52,7 +52,8 @@ import { clearTodos, getTodos, setTodos, subscribeTodos } from "../../state/todo
 import { clearAllToolStatus, subscribeToolStatus } from "../../state/toolStatusStore.js";
 import { bashTool } from "../../tools/bashTool.js";
 import { base64ImageAsBlock } from "../../tools/imageUtils.js";
-import { getToolsApiParams } from "../../tools/index.js";
+import { getAllTools, getToolsApiParams } from "../../tools/index.js";
+import { resolveToolRenderMetadata } from "../../tools/capabilities.js";
 import { parseTodos, todoWriteTool } from "../../tools/todoWriteTool.js";
 import {
   toolResultText,
@@ -245,6 +246,7 @@ export class SessionController {
     return this.#inScope(() => {
       const effort = getSessionEffortLevel();
       return {
+        toolDisplay: Object.fromEntries(getAllTools().map((tool) => [tool.name, resolveToolRenderMetadata(tool)])),
         sessionId: this.#sessionId,
         cwd: this.cwd,
         busy: this.#busy,
@@ -678,6 +680,7 @@ export class SessionController {
           type: "tool_started",
           toolUseId: event.id,
           name: event.name,
+          render: this.#toolRender(event.name),
           ...(seeded ? { subAgentProgress: seeded } : {}),
         });
         await this.#recorder?.toolStarted(event.name);
@@ -697,6 +700,7 @@ export class SessionController {
           type: "tool_completed",
           toolUseId: event.id,
           name: event.name,
+          render: this.#toolRender(event.name),
           input: event.input,
           result: event.result,
         });
@@ -859,6 +863,11 @@ export class SessionController {
 
   // ─── Permission and question bridges ────────────────────────────────────
 
+  #toolRender(name: string) {
+    const tool = getAllTools().find((candidate) => candidate.name === name);
+    return resolveToolRenderMetadata(tool ?? { name });
+  }
+
   async #onPermissionRequest(request: PermissionRequest): Promise<PermissionDecision> {
     if (request.toolName !== "ExitPlanMode") {
       const response: PermissionResponse = await this.#broker.request<"permission">({
@@ -866,6 +875,7 @@ export class SessionController {
         turnId: this.#turnId,
         toolUseId: request.toolUseId ?? null,
         toolName: request.toolName,
+        render: this.#toolRender(request.toolName),
         input: request.input,
         summary: request.summary,
         risk: request.risk,

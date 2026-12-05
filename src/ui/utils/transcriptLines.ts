@@ -27,6 +27,7 @@ import {
 import { computeDiffLines } from "./diffFormat.js";
 import { formatErrorBody, parseBashResult, summarizeTool, toolUseTag, type ToolLine } from "./toolCardFormat.js";
 import { isSilentBashCommand } from "./toolClassify.js";
+import { toolDisplay, type ToolRenderMetadata } from "../../sdk/toolDisplay.js";
 
 const paint = {
   assistant: chalk.hex(theme.assistant),
@@ -63,8 +64,12 @@ function pushToolLines(
   name: string,
   input: Record<string, unknown> | undefined,
   result: ToolResultInfo,
+  render?: ToolRenderMetadata,
 ): void {
-  const line = summarizeTool(name, input, result.content);
+  const line = summarizeTool(name, input, result.content, render);
+  const display = toolDisplay(name, input, render);
+  name = display.name;
+  input = display.input;
   out.push(toolHeader(line, result.isError, toolUseTag(name, input, result.content)));
 
   // Bash/PowerShell → full stdout (dim) + stderr (red) layered under the
@@ -136,7 +141,7 @@ function pushToolLines(
 }
 
 /** Walk the message log into verbose logical lines (pre-wrap). */
-function buildLogicalLines(messages: MessageParam[]): string[] {
+function buildLogicalLines(messages: MessageParam[], displays: Record<string, ToolRenderMetadata>): string[] {
   const toolResults = buildToolResultMap(messages);
   const out: string[] = [];
 
@@ -214,7 +219,7 @@ function buildLogicalLines(messages: MessageParam[]): string[] {
             const result = toolResults.get(block.id);
             if (!result) continue;
             blank();
-            pushToolLines(out, block.name, block.input, result);
+            pushToolLines(out, block.name, block.input, result, displays[block.name]);
           }
         }
       }
@@ -229,9 +234,13 @@ function buildLogicalLines(messages: MessageParam[]): string[] {
  * wrapped to `columns` (ANSI-aware) and flattened, so a window slice maps 1:1
  * to visible rows.
  */
-export function buildTranscriptLines(messages: MessageParam[], columns: number): string[] {
+export function buildTranscriptLines(
+  messages: MessageParam[],
+  columns: number,
+  displays: Record<string, ToolRenderMetadata> = {},
+): string[] {
   const width = Math.max(20, columns);
-  const logical = buildLogicalLines(messages);
+  const logical = buildLogicalLines(messages, displays);
   const rows: string[] = [];
   for (const line of logical) {
     if (line === "") {

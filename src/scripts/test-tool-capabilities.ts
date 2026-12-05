@@ -318,6 +318,19 @@ async function main(): Promise<void> {
     assert.deepEqual(badRender.render, DEFAULT_TOOL_RENDER);
     assert.equal(badRender.capabilities.writes, "workspace");
     assert.ok(badRender.diagnostics.some((d) => d.code === "invalid_render"));
+    const throwingRender = makeStubTool({
+      capabilities: { reads: "workspace", planModeAllowed: true },
+      isReadOnly: true,
+    });
+    Object.defineProperty(throwingRender, "render", {
+      get: () => {
+        throw new Error("bad display");
+      },
+    });
+    const resolvedThrow = resolveToolMetadata(throwingRender);
+    assert.deepEqual(resolvedThrow.render, DEFAULT_TOOL_RENDER);
+    assert.equal(resolvedThrow.conservativeFallback, false);
+    assert.equal(resolvedThrow.capabilities.reads, "workspace");
 
     const missingRender = resolveToolMetadata(
       makeStubTool({

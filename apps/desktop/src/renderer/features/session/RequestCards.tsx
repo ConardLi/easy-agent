@@ -147,11 +147,11 @@ const RISK: Record<string, string> = {
 };
 
 function permissionView(request: PermissionInteraction, cwd: string) {
-  const card = toolCall({ id: request.id, name: request.toolName, input: request.input, running: false, cwd });
+  const card = toolCall({ id: request.id, name: request.toolName, render: request.render, input: request.input, running: false, cwd });
   const verb =
     card.name === "Bash"
       ? "运行命令"
-      : request.toolName === "Write"
+      : card.name === "Write"
         ? "创建文件"
         : card.name === "Edit"
           ? "编辑文件"

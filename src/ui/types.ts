@@ -5,6 +5,7 @@ import type { ToolStatus } from "../state/toolStatusStore.js";
 import type { McpProgress } from "../state/mcpProgressStore.js";
 
 export interface ToolCallInfo {
+  render?: import("../sdk/toolDisplay.js").ToolRenderMetadata;
   /**
    * Unique tool_use id from the model's stream. MUST be used as the
    * identity of a tool-call card — matching by `name` alone breaks the
@@ -62,6 +63,7 @@ export interface UsageSummary {
 }
 
 export interface PermissionPromptState {
+  render?: import("../sdk/toolDisplay.js").ToolRenderMetadata;
   toolName: string;
   summary: string;
   risk: string;

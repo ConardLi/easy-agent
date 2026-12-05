@@ -37,3 +37,48 @@ test("Agent calls become sub-agent cards", () => {
   const card = toolCall({ id: "1", name: "Agent", input: { description: "Find it", subagent_type: "Explore" }, running: true });
   expect(card).toMatchObject({ name: "Task", target: "Find it", status: "running", agent: { type: "Explore", steps: [] } });
 });
+
+test("renamed tools select terminal and diff views from metadata and mapped summary fields", () => {
+  expect(
+    toolCall({
+      id: "shell",
+      name: "Run_project",
+      render: { kind: "terminal", summaryKey: "script" },
+      input: { script: "npm test" },
+      running: true,
+      liveOutput: "one test",
+    }),
+  ).toMatchObject({ name: "Bash", label: "Run_project", target: "npm test", output: "one test", status: "running" });
+  expect(
+    toolCall({
+      id: "edit",
+      name: "Save_file",
+      render: { kind: "diff", summaryKey: "destination" },
+      input: { destination: "/w/a.ts", old_string: "before", new_string: "after" },
+      cwd: "/w",
+      running: true,
+    }),
+  ).toMatchObject({ name: "Edit", label: "Save_file", target: "a.ts", added: 1, removed: 1 });
+});
+
+test("unknown kinds fall back to readable generic cards even under a built-in name", () => {
+  const result = { text: "the actual output", isError: false };
+  expect(
+    toolCall({
+      id: "unknown",
+      name: "Bash",
+      render: { kind: "future", summaryKey: "detail" } as never,
+      input: { detail: "a summary", command: "not a command view" },
+      result,
+      running: false,
+    }),
+  ).toMatchObject({ name: "other", label: "Bash", target: "a summary", output: result.text });
+});
+
+test("MCP generic metadata preserves server and display label", () => {
+  expect(toolCall({ id: "mcp", name: "mcp__github__create_issue", render: { kind: "generic" }, input: {}, running: true })).toMatchObject({
+    name: "mcp",
+    server: "github",
+    label: "create_issue",
+  });
+});

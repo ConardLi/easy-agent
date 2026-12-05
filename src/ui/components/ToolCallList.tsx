@@ -3,6 +3,7 @@ import { Box, Text } from "ink";
 import type { ToolCallInfo } from "../types.js";
 import { computeCollapsedCounts, formatErrorBody, summarizeTool, toolUseTag } from "../utils/toolCardFormat.js";
 import { classifyToolForCollapse, getCollapsedSummaryText } from "../utils/toolClassify.js";
+import { toolDisplay } from "../../sdk/toolDisplay.js";
 import { ResultLine, ToolCardHeader, ToolDot, ToolResultSummary, type ToolState } from "./ToolCard.js";
 import { SubAgentCard } from "./SubAgentCard.js";
 import { theme } from "../theme.js";
@@ -109,13 +110,14 @@ function BashProgressBody({ progress }: { progress: BashProgress }): React.React
 
 /** One in-flight tool card (header + phase sub-line / progress / result). */
 function SingleToolCard({ toolCall }: { toolCall: ToolCallInfo }): React.ReactNode {
+  const display = toolDisplay(toolCall.name, toolCall.input, toolCall.render);
   const pending = toolCall.resultLength === undefined;
   // Live cards have only the input (no result content yet), so result-derived
   // tags (WebFetch status) appear once archived — input tags (timeout, MCP
   // server) show immediately.
-  const tag = toolUseTag(toolCall.name, toolCall.input);
+  const tag = toolUseTag(display.name, display.input);
 
-  const line = summarizeTool(toolCall.name, toolCall.input);
+  const line = summarizeTool(toolCall.name, toolCall.input, undefined, toolCall.render);
   // Use the model-facing displayName override when present (e.g.
   // "Updated plan"), else the summarized label.
   if (toolCall.displayName) line.label = toolCall.displayName;
@@ -130,7 +132,7 @@ function SingleToolCard({ toolCall }: { toolCall: ToolCallInfo }): React.ReactNo
     // header so long commands (installs, test runs, `find /`) aren't a
     // frozen spinner. Falls back to the bare header before the first
     // chunk arrives or for non-Bash tools.
-    if (toolCall.name === "Bash" && toolCall.bashProgress) {
+    if ((display.name === "Bash" || display.name === "PowerShell") && toolCall.bashProgress) {
       return (
         <Box flexDirection="column">
           <ToolCardHeader line={headerLine} state="running" tag={tag} />
@@ -202,7 +204,7 @@ const LIVE_GROUP_MIN = 2;
 function isLiveCollapsible(tc: ToolCallInfo): boolean {
   if (tc.name === "Agent") return false;
   if (tc.isError) return false; // an errored call breaks the run, shown on its own
-  return classifyToolForCollapse(tc.name, tc.input) !== null;
+  return classifyToolForCollapse(tc.name, tc.input, tc.render) !== null;
 }
 
 /**
@@ -214,7 +216,9 @@ function isLiveCollapsible(tc: ToolCallInfo): boolean {
  */
 function LiveGroupedCard({ members }: { members: ToolCallInfo[] }): React.ReactNode {
   const anyPending = members.some((m) => m.resultLength === undefined);
-  const { counts, targets } = computeCollapsedCounts(members.map((m) => ({ name: m.name, input: m.input })));
+  const { counts, targets } = computeCollapsedCounts(
+    members.map((m) => ({ name: m.name, input: m.input, render: m.render })),
+  );
   const label = getCollapsedSummaryText(counts, anyPending);
   const state: ToolState = anyPending ? "running" : "ok";
   const hint = targets.length > 0 ? targets[targets.length - 1] : undefined;

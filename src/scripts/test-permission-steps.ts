@@ -372,6 +372,22 @@ async function main(): Promise<void> {
       const input = { command: "npm install left-pad" };
       const bash = await decide(byName("Bash"), input, { mode: "default" });
       const custom = await decide(tool, input, { mode: "default" });
+      const managed = renamed(byName("Bash"), "ManagedShell");
+      const managedDecision = await decide(managed, input, { mode: "default" });
+      assert.equal(managedDecision.behavior, bash.behavior, "managed executor auto-allow is independent of name");
+      const compound = await decide(
+        managed,
+        { command: "echo hi && git push origin main" },
+        {
+          mode: "default",
+          deny: ["ManagedShell(git push*)"],
+        },
+      );
+      assert.equal(
+        compound.behavior,
+        getSandboxCapability().available ? "deny" : "ask",
+        "sandbox subcommand denies use the actual tool name",
+      );
       assert.equal(bash.behavior, getSandboxCapability().available ? "allow" : "ask");
       assert.equal(custom.behavior, "ask", "only the tool that runs in the sandbox is auto-allowed");
       assert.ok(!custom.resolution?.path.includes("sandbox-auto-allow"));

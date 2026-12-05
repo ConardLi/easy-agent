@@ -77,6 +77,12 @@ The checked-in characterization fixtures are:
 
 `npm run test:permission-steps` checks that those decisions come from declared capabilities: every built-in tool copied under another name gets the same decision, reason, and request; a missing, invalid, or contradictory declaration, a shell tool without a parsed command syntax, a path that is not exactly the plan file, and a tool or step that throws never widen what a call may do; and `resolution` on the result names the deciding step, the steps consulted, and the matched rule with its source.
 
+Capability-driven execution and presentation are also covered by the existing suites:
+
+- `test:sandbox` compares profiles from built-in and renamed file tools. `smoke:bash-sandbox` executes a renamed managed shell tool with a different command key and checks mandatory write denies and fail-closed configuration errors on the host.
+- `test:tool-capabilities` checks that invalid or throwing display metadata falls back independently of capability validation. SDK and RPC suites check render fields in streamed events, permission requests and snapshots.
+- The terminal permission, tool-card-format and transcript suites cover presentation. Desktop tools/projector unit tests cover renamed tools, incomplete input, restored messages and unknown kinds. The interaction e2e runs a real Electron window, renaming tools only at the test IPC boundary while retaining real SDK metadata and permission responses. Set `CAPTURE_UI=1` to capture its permission, command and result views locally.
+
 Both use the scripted Anthropic fixture (`src/scripts/fixtures/anthropicFixture.ts`), which records the whole request body and also answers non-streaming requests such as compaction summaries and classifier calls.
 
 ## Execution groups

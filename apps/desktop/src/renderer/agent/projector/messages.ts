@@ -1,4 +1,4 @@
-import type { ImageInput, MessageParam, SubAgentProgress } from "../../../shared/agent";
+import type { ImageInput, MessageParam, SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
 import { type ToolFacts, toolCall } from "../tools";
 import type { Attachment, Block } from "../viewModel";
 
@@ -21,6 +21,7 @@ export const CARDLESS_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode", "Enter
 
 /** What the live events know about a tool call beyond the committed messages. */
 export interface ToolLive {
+  render?: ToolRenderMetadata;
   name: string;
   startedAt?: number;
   completedAt?: number;
@@ -102,6 +103,7 @@ function toolResults(messages: readonly MessageParam[]): Map<string, { text: str
 export const thinkingKey = (text: string) => `${text.length}:${text.slice(0, 80)}`;
 
 export interface ProjectOptions {
+  toolDisplay?: Record<string, ToolRenderMetadata>;
   tools: Record<string, ToolLive>;
   /** A turn is running, so calls without a result are still in progress. */
   busy: boolean;
@@ -116,7 +118,7 @@ export interface Projected {
 }
 
 /** Blocks for the committed conversation, in order. Block ids stay stable as messages are appended. */
-export function projectMessages(messages: readonly MessageParam[], { tools, busy, cwd, thinkingMs }: ProjectOptions): Projected[] {
+export function projectMessages(messages: readonly MessageParam[], { tools, busy, cwd, thinkingMs, toolDisplay }: ProjectOptions): Projected[] {
   const results = toolResults(messages);
   const out: Projected[] = [];
   messages.forEach((message, mi) => {
@@ -159,6 +161,7 @@ export function projectMessages(messages: readonly MessageParam[], { tools, busy
         const facts: ToolFacts = {
           id,
           name: String(block.name),
+          render: live?.render ?? toolDisplay?.[String(block.name)],
           input: (block.input as Record<string, unknown>) ?? live?.input ?? {},
           running: busy,
           ...(cwd ? { cwd } : {}),

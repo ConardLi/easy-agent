@@ -13,7 +13,7 @@ export interface ShellToolLimits {
   maxOutputBytes: number;
 }
 
-export function shellToolLimits(name: "Bash" | "PowerShell"): ShellToolLimits {
+export function shellToolLimits(name: string): ShellToolLimits {
   const config = toolConfigOf(activeHarness(), name);
   return {
     timeoutMs: config.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS,

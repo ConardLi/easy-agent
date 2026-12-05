@@ -66,11 +66,17 @@ const QuestionResponse = z.union([
 ]);
 export const InteractionResponseSchema = z.union([PermissionResponse, PlanApprovalResponse, QuestionResponse]);
 
+const ToolRenderSchema = z.object({
+  kind: z.enum(["generic", "terminal", "diff", "read", "search", "web", "subagent", "question"]),
+  summaryKey: z.string().optional(),
+});
+
 const ToolInteractionFields = {
   id: z.string(),
   turnId: z.string().nullable(),
   toolUseId: z.string().nullable(),
   toolName: z.string(),
+  render: ToolRenderSchema.optional(),
   input: z.record(z.string(), z.unknown()),
   summary: z.string(),
   risk: z.string(),
@@ -131,6 +137,7 @@ const StoredSessionSummarySchema = z
 /** Session state; the fields are those of the SDK's `SessionState`. */
 const SessionStateSchema = z
   .object({
+    toolDisplay: z.record(z.string(), ToolRenderSchema).optional(),
     sessionId: z.string(),
     cwd: z.string(),
     busy: z.boolean(),

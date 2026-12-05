@@ -2,6 +2,14 @@
 
 Easy Agent applies shell sandboxing through `@anthropic-ai/sandbox-runtime`. The runtime uses Seatbelt on macOS, bubblewrap on Linux, and a local proxy for domain-aware network policy.
 
+## Tool capabilities and execution
+
+POSIX shell tools can use the internal managed executor (`src/tools/shellExecution.ts`), which Bash also uses. It extracts the command from the validated capability declaration's `targets.commandKey`; a renamed tool uses the same settings, process limits, cancellation, output streaming, OS wrapper and cleanup. `autoAllowBashIfSandboxed` applies to this managed path regardless of the tool's name. Compound-command rules match the actual tool name. A shell declaration on an arbitrary `call` callback does **not** qualify it for sandbox auto-allow: in-process JavaScript remains trusted code, not an OS-isolated plugin.
+
+Filesystem permission rules are translated using the runtime's tool declarations. A file tool with a declared path target contributes read or write paths according to its capabilities, including when it has a custom name. Shell commands and named targets such as skill names are not interpreted as file paths. These rules augment the existing profile; critical write-deny paths and configured deny rules still apply. Network restrictions remain in `sandbox.network`: a domain permission for a fetch does not grant shell network access.
+
+Display metadata is never consulted when selecting commands, building sandbox profiles or deciding permissions. A tool may request a terminal or diff card without acquiring any execution capability.
+
 ## Configuration
 
 Sandbox settings follow the normal trusted settings precedence. Project and local sandbox settings are ignored until the workspace is trusted.

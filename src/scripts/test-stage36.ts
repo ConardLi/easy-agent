@@ -482,6 +482,22 @@ try {
     "npm pack --dry-run succeeds",
   );
 
+  const packedFiles = dryRun?.[0]?.files.map((file) => file.path).sort() ?? [];
+  // The SDK and experimental entry share these public types. Rollup emits one
+  // content-addressed declaration chunk; it must ship with both entrypoints.
+  const capabilityDeclarations = packedFiles.filter((file) => /^dist\/capabilities-[A-Za-z0-9_-]+\.d\.ts$/.test(file));
+  assert(capabilityDeclarations.length === 1, "exactly one shared capability declaration is packaged");
+  for (const entry of ["sdk.d.ts", "sdk-experimental.d.ts"]) {
+    const declaration = await fs.readFile(path.join(PROJECT_ROOT, "dist", entry), "utf8");
+    const localImports = [...declaration.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map(
+      (match) => `dist/${match[1]!.slice(2).replace(/\.js$/, ".d.ts")}`,
+    );
+    assert(
+      localImports.length > 0 && localImports.every((file) => capabilityDeclarations.includes(file)),
+      `${entry} references only the packaged capability declarations`,
+      localImports.join(", "),
+    );
+  }
   const expectedFiles = [
     "LICENSE",
     "README.md",
@@ -496,8 +512,8 @@ try {
     "dist/sdk.js",
     "dist/sdk.js.map",
     "package.json",
-  ];
-  const packedFiles = dryRun?.[0]?.files.map((file) => file.path).sort() ?? [];
+    ...capabilityDeclarations,
+  ].sort();
   assert(
     JSON.stringify(packedFiles) === JSON.stringify(expectedFiles),
     "tarball contains only release files",

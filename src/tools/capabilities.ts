@@ -265,6 +265,24 @@ function validateRenderMetadata(
   };
 }
 
+/** Display failures fall back independently of capability validation and execution. */
+export function resolveToolRenderMetadata(
+  tool: Pick<Tool, "name" | "render">,
+  diagnostics: ToolMetadataDiagnostic[] = [],
+): ToolRenderMetadata {
+  try {
+    return validateRenderMetadata(tool.name, tool.render, diagnostics);
+  } catch {
+    diagnostics.push({
+      toolName: tool.name,
+      code: "invalid_render",
+      field: "render",
+      message: `Tool "${tool.name}" display metadata could not be read; falling back to generic view.`,
+    });
+    return DEFAULT_TOOL_RENDER;
+  }
+}
+
 function validateTargetsSpec(
   toolName: string,
   raw: unknown,
@@ -469,7 +487,7 @@ export function resolveToolMetadata(
   tool: Pick<Tool, "name" | "isReadOnly" | "capabilities" | "render">,
 ): ResolvedToolMetadata {
   const diagnostics: ToolMetadataDiagnostic[] = [];
-  const render = validateRenderMetadata(tool.name, tool.render, diagnostics);
+  const render = resolveToolRenderMetadata(tool, diagnostics);
 
   const raw = tool.capabilities as unknown;
   if (raw === undefined) {

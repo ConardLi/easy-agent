@@ -133,7 +133,11 @@ A request the client must answer arrives as a `request_opened` event:
             "input":{"file_path":"notes.txt","content":"…"},"summary":"…","risk":"…","ruleHint":"Write"}}}
 ```
 
-`toolUseId` matches the `toolUseId` of the `tool_started` event for the same call. Answer with `session/respond`:
+`toolUseId` matches the `toolUseId` of the `tool_started` event for the same call.
+
+Tool start/completion events and permission requests also carry optional experimental `render` metadata (`kind`, `summaryKey`). `session/state` includes `toolDisplay`, the current tool-name-to-render map for restored messages. The client selects a display from these fields and falls back to a generic view for unknown kinds; neither field affects permissions. See [SDK tool events](sdk.md) for the display contract.
+
+Answer with `session/respond`:
 
 | `kind` | `response` |
 | --- | --- |
