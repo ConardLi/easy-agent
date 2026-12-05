@@ -1,13 +1,7 @@
 import { loadSandboxSettings, shouldUseSandbox, splitCommand } from "../sandbox/index.js";
-import { extractBashCommand, findFirstMatchingRule } from "./rules.js";
-import type {
-  PermissionBehavior,
-  PermissionCheckParams,
-  PermissionRequest,
-  PermissionResponse,
-  PermissionRuleSet,
-  PermissionSettings,
-} from "./types.js";
+import type { PermissionContext, PermissionStepOutcome } from "./context.js";
+import { findFirstMatchingRule } from "./rules.js";
+import type { PermissionBehavior } from "./types.js";
 
 /**
  * Sandbox auto-allow path.
@@ -72,18 +66,25 @@ export function checkSandboxAutoAllow(
 }
 
 /**
+ * Shell tools whose commands run inside the OS sandbox. Only these qualify
+ * for sandbox auto-allow: another shell tool is not wrapped by the sandbox,
+ * whatever it declares.
+ */
+const SANDBOXED_SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash"]);
+
+export function runsInSandbox(context: PermissionContext): boolean {
+  return context.shell !== undefined && SANDBOXED_SHELL_TOOLS.has(context.tool.name);
+}
+
+/**
  * Sandbox auto-allow gate. If the user has the sandbox on AND policy
  * says "auto-allow when sandboxed", the confirmation dialog is skipped
  * for Bash — but only after running per-subcommand deny checks. The
  * sandbox is the ultimate safety net; explicit deny rules still apply.
  */
-export async function resolveSandboxAutoAllow(
-  params: PermissionCheckParams,
-  request: PermissionRequest,
-  settings: PermissionSettings,
-  sessionRules: PermissionRuleSet,
-): Promise<PermissionResponse | null> {
-  const command = extractBashCommand(params.input);
+export async function resolveSandboxAutoAllow(context: PermissionContext): Promise<PermissionStepOutcome | undefined> {
+  const { params, settings, sessionRules } = context;
+  const command = context.shell?.command ?? "";
   let sandboxSettings;
   try {
     sandboxSettings = await loadSandboxSettings(params.cwd);
@@ -101,8 +102,7 @@ export async function resolveSandboxAutoAllow(
       sandboxSettings,
     )
   ) {
-    const decision = checkSandboxAutoAllow(command, { allow: settings.allow, deny: settings.deny }, sessionRules);
-    return { behavior: decision.behavior, reason: decision.reason, request };
+    return checkSandboxAutoAllow(command, { allow: settings.allow, deny: settings.deny }, sessionRules);
   }
-  return null;
+  return undefined;
 }

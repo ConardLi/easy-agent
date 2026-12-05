@@ -21,6 +21,15 @@ export type ToolFileScope = "workspace" | "any";
 
 export type ToolExecCapability = "shell";
 
+/**
+ * Syntax of a shell tool's command target. `posix` lets the permission layer
+ * parse the command: read-only detection, destructive and high-risk command
+ * checks, and command-pattern rules such as `Name(npm install*)`. A shell tool
+ * without a declared syntax is treated as opaque: none of those apply and its
+ * rules match by tool name only.
+ */
+export type ToolCommandSyntax = "posix";
+
 export interface ToolNetworkPolicy {
   /** Input key holding a URL whose hostname is used for domain rule matching. */
   readonly urlKey?: string;
@@ -72,10 +81,14 @@ export interface ToolCapabilities {
   readonly writes?: ToolFileScope;
   /** Shell execution capability. */
   readonly exec?: ToolExecCapability;
+  /** Syntax of the shell command target; requires `exec: "shell"`. */
+  readonly commandSyntax?: ToolCommandSyntax;
   /** Network access capability. */
   readonly network?: ToolNetworkCapability;
   /** Side effects stay within Easy Agent's own coordination state. */
   readonly coordination?: boolean;
+  /** Every call asks for confirmation outside Plan Mode, ahead of rules and read-only status. */
+  readonly alwaysAsk?: boolean;
   /** Whether and how this tool may run in Plan Mode. */
   readonly planModeAllowed?: ToolPlanModePolicy;
   /** Declarative mapping from dynamic tool inputs to permission/sandbox targets. */
@@ -96,8 +109,10 @@ export interface ResolvedToolCapabilities {
   readonly reads?: ToolFileScope;
   readonly writes?: ToolFileScope;
   readonly exec?: ToolExecCapability;
+  readonly commandSyntax?: ToolCommandSyntax;
   readonly network?: ToolNetworkCapability;
   readonly coordination: boolean;
+  readonly alwaysAsk: boolean;
   readonly planModeAllowed: ToolPlanModePolicy;
   readonly targets: ToolPermissionTargetsSpec;
   readonly hints?: ToolCapabilityHints;
@@ -147,8 +162,10 @@ const KNOWN_CAPABILITY_KEYS = new Set([
   "reads",
   "writes",
   "exec",
+  "commandSyntax",
   "network",
   "coordination",
+  "alwaysAsk",
   "planModeAllowed",
   "targets",
   "hints",
@@ -169,6 +186,7 @@ export const CONSERVATIVE_TOOL_CAPABILITIES: ResolvedToolCapabilities = Object.f
   writes: "any",
   network: true,
   coordination: false,
+  alwaysAsk: false,
   planModeAllowed: false,
   targets: Object.freeze({}),
 });
@@ -531,6 +549,16 @@ export function resolveToolMetadata(
     });
   }
 
+  if (raw.commandSyntax !== undefined && raw.commandSyntax !== "posix") {
+    capabilityError = true;
+    diagnostics.push({
+      toolName: tool.name,
+      code: "invalid_capabilities",
+      field: "capabilities.commandSyntax",
+      message: `Tool "${tool.name}" capabilities.commandSyntax must be "posix".`,
+    });
+  }
+
   const network = validateNetworkCapability(tool.name, raw.network, diagnostics);
   if (!network.ok) capabilityError = true;
 
@@ -541,6 +569,16 @@ export function resolveToolMetadata(
       code: "invalid_capabilities",
       field: "capabilities.coordination",
       message: `Tool "${tool.name}" capabilities.coordination must be a boolean.`,
+    });
+  }
+
+  if (raw.alwaysAsk !== undefined && typeof raw.alwaysAsk !== "boolean") {
+    capabilityError = true;
+    diagnostics.push({
+      toolName: tool.name,
+      code: "invalid_capabilities",
+      field: "capabilities.alwaysAsk",
+      message: `Tool "${tool.name}" capabilities.alwaysAsk must be a boolean.`,
     });
   }
 
@@ -581,7 +619,9 @@ export function resolveToolMetadata(
   const reads = raw.reads as ToolFileScope | undefined;
   const writes = raw.writes as ToolFileScope | undefined;
   const exec = raw.exec as ToolExecCapability | undefined;
+  const commandSyntax = raw.commandSyntax as ToolCommandSyntax | undefined;
   const coordination = raw.coordination === true;
+  const alwaysAsk = raw.alwaysAsk === true;
   const planModeAllowed: ToolPlanModePolicy = (raw.planModeAllowed as ToolPlanModePolicy | undefined) ?? false;
 
   // Cross-field consistency checks: conflicts always degrade conservatively.
@@ -594,6 +634,26 @@ export function resolveToolMetadata(
       code: "conflicting_capabilities",
       field: "capabilities.coordination",
       message: `Tool "${tool.name}" cannot combine coordination=true with writes, exec, or network capabilities.`,
+    });
+  }
+
+  if (commandSyntax !== undefined && exec !== "shell") {
+    conflict = true;
+    diagnostics.push({
+      toolName: tool.name,
+      code: "conflicting_capabilities",
+      field: "capabilities.commandSyntax",
+      message: `Tool "${tool.name}" declares commandSyntax without exec="shell".`,
+    });
+  }
+
+  if (coordination && alwaysAsk) {
+    conflict = true;
+    diagnostics.push({
+      toolName: tool.name,
+      code: "conflicting_capabilities",
+      field: "capabilities.alwaysAsk",
+      message: `Tool "${tool.name}" cannot combine coordination=true with alwaysAsk=true.`,
     });
   }
 
@@ -668,8 +728,10 @@ export function resolveToolMetadata(
       ...(reads !== undefined ? { reads } : {}),
       ...(writes !== undefined ? { writes } : {}),
       ...(exec !== undefined ? { exec } : {}),
+      ...(commandSyntax !== undefined ? { commandSyntax } : {}),
       ...(network.value !== undefined ? { network: network.value } : {}),
       coordination,
+      alwaysAsk,
       planModeAllowed,
       targets: mergedTargets,
       ...(hints.value ? { hints: hints.value } : {}),

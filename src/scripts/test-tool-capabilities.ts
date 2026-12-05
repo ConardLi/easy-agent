@@ -136,6 +136,16 @@ async function main(): Promise<void> {
     assert.ok(resolvedAll.some((r) => typeof r.capabilities.network === "object" && r.capabilities.network.urlKey));
     assert.ok(resolvedAll.some((r) => r.capabilities.coordination === true));
 
+    assert.deepEqual(
+      resolvedAll.filter((r) => r.capabilities.commandSyntax === "posix").map((r) => r.toolName),
+      ["Bash"],
+      "only Bash declares a parsed command syntax",
+    );
+    assert.deepEqual(
+      resolvedAll.filter((r) => r.capabilities.alwaysAsk).map((r) => r.toolName),
+      ["EnterPlanMode"],
+    );
+
     const planPolicies = new Set(resolvedAll.map((r) => r.capabilities.planModeAllowed));
     for (const expected of [true, false, "read_only_command", "plan_file_only", "ask"] as const) {
       assert.ok(planPolicies.has(expected), `expected Plan Mode policy ${JSON.stringify(expected)} among built-ins`);
@@ -239,6 +249,8 @@ async function main(): Promise<void> {
       ["empty pathKeys array", { reads: "workspace", targets: { pathKeys: [] } }],
       ["invalid planModeAllowed", { reads: "workspace", planModeAllowed: "always" }],
       ["non-boolean coordination", { coordination: "yes" }],
+      ["invalid commandSyntax", { exec: "shell", commandSyntax: "cmd" }],
+      ["non-boolean alwaysAsk", { alwaysAsk: 1 }],
     ];
     for (const [label, capabilities] of invalidCases) {
       const resolved = resolveToolMetadata(
@@ -261,6 +273,8 @@ async function main(): Promise<void> {
       ["coordination + writes", { capabilities: { coordination: true, writes: "workspace" } }],
       ["coordination + exec", { capabilities: { coordination: true, exec: "shell" } }],
       ["coordination + network", { capabilities: { coordination: true, network: true } }],
+      ["coordination + alwaysAsk", { capabilities: { coordination: true, alwaysAsk: true } }],
+      ["commandSyntax without exec", { capabilities: { reads: "workspace", commandSyntax: "posix" } }],
       [
         "read_only_command without exec",
         { capabilities: { reads: "workspace", planModeAllowed: "read_only_command" } },

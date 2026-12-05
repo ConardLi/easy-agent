@@ -46,7 +46,7 @@ const INTERPRETER_COMMANDS = new Set([
 /** Parse a rule like `Bash(node *)` into `{ toolName, pattern }`. */
 function parseRule(rule: string): { toolName: string; pattern: string | null } {
   const trimmed = rule.trim();
-  const match = trimmed.match(/^([A-Za-z]+)\((.*)\)$/);
+  const match = trimmed.match(/^([A-Za-z][A-Za-z0-9_-]*)\((.*)\)$/);
   if (!match) {
     return { toolName: trimmed, pattern: null };
   }
@@ -65,14 +65,18 @@ function leadingCommand(pattern: string): string {
 /**
  * True if honoring this allow rule in Auto Mode would let the agent bypass the
  * classifier. Only meaningful for ALLOW rules — deny rules are always honored.
+ *
+ * `shellTools` names further tools whose rules are command patterns (shell
+ * tools that declare POSIX command syntax); their rules are judged like
+ * `Bash` rules.
  */
-export function isDangerousAutoModeRule(rule: string): boolean {
+export function isDangerousAutoModeRule(rule: string, shellTools: readonly string[] = []): boolean {
   const { toolName, pattern } = parseRule(rule);
 
   // Any Agent allow rule lets a sub-agent run without per-action classification.
   if (toolName === "Agent") return true;
 
-  if (toolName === "Bash") {
+  if (toolName === "Bash" || shellTools.includes(toolName)) {
     // Bare `Bash` (no pattern) allows every shell command.
     if (pattern === null) return true;
     // `Bash(*)` allows every shell command.
@@ -84,6 +88,6 @@ export function isDangerousAutoModeRule(rule: string): boolean {
 }
 
 /** Filter out dangerous allow rules, leaving the safe ones intact. */
-export function stripDangerousAllowRules(rules: string[]): string[] {
-  return rules.filter((rule) => !isDangerousAutoModeRule(rule));
+export function stripDangerousAllowRules(rules: string[], shellTools: readonly string[] = []): string[] {
+  return rules.filter((rule) => !isDangerousAutoModeRule(rule, shellTools));
 }

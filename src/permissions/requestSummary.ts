@@ -1,6 +1,6 @@
-import type { Tool } from "../tools/Tool.js";
+import type { ResolvedToolCapabilities } from "../tools/capabilities.js";
 import type { BashReadOnlyAnalysis } from "../tools/bashReadOnlyAnalysis.js";
-import { extractBashCommand, extractSkillName, extractUrlHost, isDangerousBashCommand } from "./rules.js";
+import { builtinPermissionRuleTarget, isDangerousBashCommand, type PermissionRuleTarget } from "./rules.js";
 import type { PermissionRequest } from "./types.js";
 
 function summarizeInput(input: Record<string, unknown>): string {
@@ -16,67 +16,88 @@ function summarizeInput(input: Record<string, unknown>): string {
   return entries.length > 0 ? entries.join(", ") : "No arguments";
 }
 
-export function summarizePermissionRequest(toolName: string, input: Record<string, unknown>): string {
-  if (toolName === "Bash") {
-    const command = extractBashCommand(input);
-    return command ? `command=${command}` : "command=<empty>";
+export function summarizePermissionRequest(
+  toolName: string,
+  input: Record<string, unknown>,
+  target: PermissionRuleTarget = builtinPermissionRuleTarget(toolName, input),
+): string {
+  if (target.kind === "command") {
+    return target.command ? `command=${target.command}` : "command=<empty>";
   }
-  if (toolName === "WebFetch") {
-    return typeof input.url === "string" ? `url=${input.url}` : "url=<empty>";
+  if (target.kind === "domain" && target.urlKey) {
+    const url = input[target.urlKey];
+    return typeof url === "string" ? `url=${url}` : "url=<empty>";
   }
   return summarizeInput(input);
 }
 
-export function buildPermissionRuleHint(toolName: string, input: Record<string, unknown>): string {
-  if (toolName === "Bash") {
-    const command = extractBashCommand(input);
-    const firstToken = command.split(/\s+/)[0];
-    return firstToken ? `Bash(${firstToken} *)` : "Bash";
+export function buildPermissionRuleHint(
+  toolName: string,
+  input: Record<string, unknown>,
+  target: PermissionRuleTarget = builtinPermissionRuleTarget(toolName, input),
+): string {
+  if (target.kind === "command") {
+    const firstToken = target.command.split(/\s+/)[0];
+    return firstToken ? `${toolName}(${firstToken} *)` : toolName;
   }
-  if (toolName === "Skill") {
-    const skillName = extractSkillName(input);
-    return skillName ? `Skill(${skillName})` : "Skill";
+  if (target.kind === "named") {
+    return target.value ? `${toolName}(${target.value})` : toolName;
   }
-  if (toolName === "WebFetch") {
-    const host = extractUrlHost(input);
-    return host ? `WebFetch(domain:${host})` : "WebFetch";
+  if (target.kind === "domain") {
+    return target.host ? `${toolName}(domain:${target.host})` : toolName;
   }
   return toolName;
 }
 
-export function getRiskLabel(tool: Tool, input: Record<string, unknown>, bashAnalysis?: BashReadOnlyAnalysis): string {
-  if (tool.name === "Bash") {
-    const command = extractBashCommand(input);
-    if (isDangerousBashCommand(command)) {
+/** The parts of a tool call the permission request describes. */
+export interface PermissionRequestSubject {
+  toolName: string;
+  input: Record<string, unknown>;
+  capabilities: ResolvedToolCapabilities;
+  ruleTarget: PermissionRuleTarget;
+  shell?: { command: string; analysis: BashReadOnlyAnalysis };
+  readOnlyTool: boolean;
+}
+
+export function getRiskLabel(subject: PermissionRequestSubject): string {
+  if (subject.shell) {
+    if (isDangerousBashCommand(subject.shell.command)) {
       return "High risk: destructive shell command detected";
     }
-    if (bashAnalysis?.isReadOnly) {
+    if (subject.shell.analysis.isReadOnly) {
       return "Low risk: read-only shell command";
     }
     return "Medium risk: shell command may change files or git state";
   }
 
-  if (tool.isReadOnly()) {
+  if (subject.readOnlyTool) {
     return "Low risk: read-only tool";
   }
 
-  if (tool.name === "Write" || tool.name === "Edit" || tool.name === "MultiEdit") {
+  if (subject.capabilities.writes === "workspace" && subject.capabilities.targets.pathKeys?.length) {
     return "Medium risk: writes files in the workspace";
   }
 
   return "Medium risk: operation may change local state";
 }
 
-export function buildPermissionRequest(
-  tool: Tool,
-  input: Record<string, unknown>,
-  bashAnalysis?: BashReadOnlyAnalysis,
-): PermissionRequest {
+export function buildPermissionRequest(subject: PermissionRequestSubject): PermissionRequest {
   return {
-    toolName: tool.name,
+    toolName: subject.toolName,
+    input: subject.input,
+    summary: summarizePermissionRequest(subject.toolName, subject.input, subject.ruleTarget),
+    risk: getRiskLabel(subject),
+    ruleHint: buildPermissionRuleHint(subject.toolName, subject.input, subject.ruleTarget),
+  };
+}
+
+/** Request for a call whose capabilities could not be resolved; describes it by name and input only. */
+export function buildFallbackPermissionRequest(toolName: string, input: Record<string, unknown>): PermissionRequest {
+  return {
+    toolName,
     input,
-    summary: summarizePermissionRequest(tool.name, input),
-    risk: getRiskLabel(tool, input, bashAnalysis),
-    ruleHint: buildPermissionRuleHint(tool.name, input),
+    summary: summarizeInput(input),
+    risk: "Medium risk: operation may change local state",
+    ruleHint: toolName,
   };
 }

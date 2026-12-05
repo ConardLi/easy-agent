@@ -24,10 +24,49 @@ export interface PermissionRequest {
   toolUseId?: string;
 }
 
+/** Built-in permission steps, in the order `checkPermission` may consult them. */
+export type PermissionStepName =
+  | "resolve-capabilities"
+  | "network-domain"
+  | "shell-deny-rules"
+  | "coordination"
+  | "plan-mode"
+  | "always-ask"
+  | "shell-hard-deny"
+  | "read-only"
+  | "deny-rules"
+  | "allow-rules"
+  | "safe-allow-rules"
+  | "auto-classifier"
+  | "sandbox-auto-allow"
+  | "dangerous-shell"
+  | "default-ask";
+
+/** Where a matched permission rule came from. */
+export type PermissionRuleSource = "session" | "settings";
+
+export interface PermissionMatchedRule {
+  rule: string;
+  list: "allow" | "deny";
+  source: PermissionRuleSource;
+}
+
+/** How `checkPermission` reached its decision. */
+export interface PermissionResolution {
+  /** Step that produced the decision. */
+  step: PermissionStepName;
+  /** Steps that applied to the call, in evaluation order, ending with `step`. */
+  path: PermissionStepName[];
+  /** Rule that produced the decision, when one did. */
+  rule?: PermissionMatchedRule;
+}
+
 export interface PermissionResponse {
   behavior: PermissionBehavior;
   reason: string;
   request: PermissionRequest;
+  /** Set by `checkPermission`; additive detail that never changes `behavior`. */
+  resolution?: PermissionResolution;
 }
 
 export interface PermissionCheckParams {
