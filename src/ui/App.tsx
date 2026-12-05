@@ -207,8 +207,8 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
   // Overlay reserves 1 row for the header and 1 for the footer.
   const transcriptViewport = Math.max(1, termRows - 2);
   const transcriptLines = React.useMemo(
-    () => (state.transcriptOpen ? buildTranscriptLines(state.messages, termCols - 2) : []),
-    [state.transcriptOpen, state.messages, termCols],
+    () => (state.transcriptOpen ? buildTranscriptLines(state.messages, termCols - 2, state.toolDisplay) : []),
+    [state.transcriptOpen, state.messages, state.toolDisplay, termCols],
   );
   const { scroll: transcriptScroll, search: transcriptSearch } = useTranscript({
     open: state.transcriptOpen,
@@ -277,8 +277,8 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
   // lives in the Ctrl+O transcript overlay, so committed <Static> cards never
   // need to repaint.
   const conversationItems = React.useMemo<ConversationItem[]>(
-    () => flattenConversation(state.messages),
-    [state.messages],
+    () => flattenConversation(state.messages, false, state.toolDisplay),
+    [state.messages, state.toolDisplay],
   );
 
   // A welcome banner printed exactly once at the very top. It's the first

@@ -10,6 +10,7 @@ import { theme, glyph } from "../theme.js";
 import { StructuredDiff } from "./StructuredDiff.js";
 import { displayPath } from "../utils/toolCardFormat.js";
 import type { PermissionPromptState } from "../types.js";
+import { toolDisplay } from "../../sdk/toolDisplay.js";
 
 // Bound the preview so a huge edit/new file can't push the prompt's action
 // line off-screen. Reviewers can read the full change in the Ctrl+O transcript.
@@ -94,10 +95,12 @@ function PermissionPreview({
   toolName,
   input,
   summary,
+  label = toolName,
 }: {
   toolName: string;
   input: Record<string, unknown> | undefined;
   summary: string;
+  label?: string;
 }): React.ReactNode {
   const inp = input ?? {};
 
@@ -171,7 +174,7 @@ function PermissionPreview({
   return (
     <Box flexDirection="column" paddingX={1}>
       <Text bold color={theme.info}>
-        {toolName}
+        {label}
       </Text>
       <Text color={theme.muted}>{summary}</Text>
     </Box>
@@ -229,6 +232,7 @@ export function PermissionRequestCard({
   prompt: PermissionPromptState;
   selectedOptionIndex?: number;
 }): React.ReactNode {
+  const display = toolDisplay(prompt.toolName, prompt.input, prompt.render);
   return (
     <>
       <Box
@@ -240,10 +244,15 @@ export function PermissionRequestCard({
         borderRight={false}
         borderBottom={false}
       >
-        <PermissionPreview toolName={prompt.toolName} input={prompt.input} summary={prompt.summary} />
+        <PermissionPreview
+          toolName={display.name}
+          label={prompt.toolName}
+          input={display.input}
+          summary={prompt.summary}
+        />
 
         <Box marginTop={1} flexDirection="column" paddingX={1}>
-          <Text>{actionQuestion(prompt.toolName)}</Text>
+          <Text>{actionQuestion(display.name)}</Text>
           <PermissionOptions toolName={prompt.toolName} selectedIndex={selectedOptionIndex} />
         </Box>
       </Box>

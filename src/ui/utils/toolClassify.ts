@@ -15,6 +15,8 @@
  */
 
 // Search commands (grep, find, …) — pattern-matching across the tree.
+import { toolDisplay, type ToolRenderMetadata } from "../../sdk/toolDisplay.js";
+
 const BASH_SEARCH_COMMANDS = new Set(["find", "grep", "rg", "ag", "ack", "locate", "which", "whereis"]);
 
 // Read/view commands (cat, head, …) plus the data-processing tools that
@@ -170,7 +172,15 @@ export function mcpServerNameOf(name: string, input: Record<string, unknown> | u
  * Bucket precedence for Bash: list → search
  * → read (a `cat file | grep x` pipe is reported as a search).
  */
-export function classifyToolForCollapse(name: string, input: Record<string, unknown> | undefined): CollapseKind | null {
+export function classifyToolForCollapse(
+  name: string,
+  input: Record<string, unknown> | undefined,
+  render?: ToolRenderMetadata,
+): CollapseKind | null {
+  if (render) {
+    const display = toolDisplay(name, input, render);
+    return classifyToolForCollapse(display.name, display.input);
+  }
   if (isMcpToolName(name)) return "mcp";
   switch (name) {
     case "Read":

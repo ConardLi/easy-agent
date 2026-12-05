@@ -336,11 +336,14 @@ try {
     const request = opened(rpc, sessionId)[0]!;
     assert.equal(request.kind, "permission");
     const started = rpc.eventsOf(sessionId, "tool_started").at(-1)!;
+    assert.deepEqual(started.render, { kind: "diff", summaryKey: "file_path" });
+    assert.deepEqual(request.render, started.render);
     assert.equal(request.toolUseId, started.toolUseId);
     const deltas = rpc.eventsOf(sessionId, "tool_input_delta").filter((delta) => delta.toolUseId === started.toolUseId);
     assert.ok(deltas.length > 1, "the input streams in fragments");
     assert.deepEqual(JSON.parse(deltas.map((delta) => delta.partialJson).join("")), input);
     const state = await rpc.call<Json>("session/state", { sessionId });
+    assert.deepEqual((state.toolDisplay as Json).Write, started.render);
     assert.deepEqual(
       (state.pendingRequests as Json[]).map((pending) => pending.id),
       [request.id],

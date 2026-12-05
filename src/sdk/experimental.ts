@@ -34,6 +34,7 @@ import {
   writeHarness as writeDefinition,
   writeHarnessPrompt as writePromptFile,
 } from "../harness/manage.js";
+export type { ToolRenderKind, ToolRenderMetadata } from "./toolDisplay.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

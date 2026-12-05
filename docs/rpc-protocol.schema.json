@@ -2771,6 +2771,30 @@
                         "toolName": {
                           "type": "string"
                         },
+                        "render": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "generic",
+                                "terminal",
+                                "diff",
+                                "read",
+                                "search",
+                                "web",
+                                "subagent",
+                                "question"
+                              ]
+                            },
+                            "summaryKey": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
                         "input": {
                           "type": "object",
                           "propertyNames": {
@@ -2832,6 +2856,30 @@
                         },
                         "toolName": {
                           "type": "string"
+                        },
+                        "render": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "generic",
+                                "terminal",
+                                "diff",
+                                "read",
+                                "search",
+                                "web",
+                                "subagent",
+                                "question"
+                              ]
+                            },
+                            "summaryKey": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
                         },
                         "input": {
                           "type": "object",
@@ -7907,6 +7955,36 @@
             "state": {
               "type": "object",
               "properties": {
+                "toolDisplay": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "generic",
+                          "terminal",
+                          "diff",
+                          "read",
+                          "search",
+                          "web",
+                          "subagent",
+                          "question"
+                        ]
+                      },
+                      "summaryKey": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                },
                 "sessionId": {
                   "type": "string"
                 },
@@ -7991,6 +8069,30 @@
                           "toolName": {
                             "type": "string"
                           },
+                          "render": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "generic",
+                                  "terminal",
+                                  "diff",
+                                  "read",
+                                  "search",
+                                  "web",
+                                  "subagent",
+                                  "question"
+                                ]
+                              },
+                              "summaryKey": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          },
                           "input": {
                             "type": "object",
                             "propertyNames": {
@@ -8052,6 +8154,30 @@
                           },
                           "toolName": {
                             "type": "string"
+                          },
+                          "render": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "generic",
+                                  "terminal",
+                                  "diff",
+                                  "read",
+                                  "search",
+                                  "web",
+                                  "subagent",
+                                  "question"
+                                ]
+                              },
+                              "summaryKey": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
                           },
                           "input": {
                             "type": "object",
@@ -8203,6 +8329,36 @@
             "state": {
               "type": "object",
               "properties": {
+                "toolDisplay": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "generic",
+                          "terminal",
+                          "diff",
+                          "read",
+                          "search",
+                          "web",
+                          "subagent",
+                          "question"
+                        ]
+                      },
+                      "summaryKey": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  }
+                },
                 "sessionId": {
                   "type": "string"
                 },
@@ -8287,6 +8443,30 @@
                           "toolName": {
                             "type": "string"
                           },
+                          "render": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "generic",
+                                  "terminal",
+                                  "diff",
+                                  "read",
+                                  "search",
+                                  "web",
+                                  "subagent",
+                                  "question"
+                                ]
+                              },
+                              "summaryKey": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          },
                           "input": {
                             "type": "object",
                             "propertyNames": {
@@ -8348,6 +8528,30 @@
                           },
                           "toolName": {
                             "type": "string"
+                          },
+                          "render": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "generic",
+                                  "terminal",
+                                  "diff",
+                                  "read",
+                                  "search",
+                                  "web",
+                                  "subagent",
+                                  "question"
+                                ]
+                              },
+                              "summaryKey": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
                           },
                           "input": {
                             "type": "object",
@@ -8925,6 +9129,36 @@
         "session/state": {
           "type": "object",
           "properties": {
+            "toolDisplay": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "generic",
+                      "terminal",
+                      "diff",
+                      "read",
+                      "search",
+                      "web",
+                      "subagent",
+                      "question"
+                    ]
+                  },
+                  "summaryKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            },
             "sessionId": {
               "type": "string"
             },
@@ -9009,6 +9243,30 @@
                       "toolName": {
                         "type": "string"
                       },
+                      "render": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "generic",
+                              "terminal",
+                              "diff",
+                              "read",
+                              "search",
+                              "web",
+                              "subagent",
+                              "question"
+                            ]
+                          },
+                          "summaryKey": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
                       "input": {
                         "type": "object",
                         "propertyNames": {
@@ -9070,6 +9328,30 @@
                       },
                       "toolName": {
                         "type": "string"
+                      },
+                      "render": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "generic",
+                              "terminal",
+                              "diff",
+                              "read",
+                              "search",
+                              "web",
+                              "subagent",
+                              "question"
+                            ]
+                          },
+                          "summaryKey": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
                       },
                       "input": {
                         "type": "object",

@@ -285,6 +285,8 @@ Every event carries `sessionId` and `seq`, a per-session sequence number. A new 
 
 `tool_started` arrives as soon as the model begins a tool call, before its input exists. While the model writes the input, `tool_input_delta` events carry it as JSON fragments (`partialJson`); concatenated in order, the fragments of one `toolUseId` make up the input. A frontend can parse the unfinished JSON leniently to show a path or command early. The committed input is in the `assistant_message` that follows, and tools run only after it. Calls streamed before a `stream_restart` are never committed; the restarted request streams new ones.
 
+Tool display metadata is experimental (`ToolRenderMetadata` and `ToolRenderKind` types in `eagent/sdk/experimental`). `tool_started`, `tool_completed`, and permission interactions carry optional `render: { kind, summaryKey? }`. Kinds are `generic`, `terminal`, `diff`, `read`, `search`, `web`, `subagent`, and `question`; `summaryKey` names the input field to show as the primary target. Diff cards use `content`, `old_string`/`new_string`, or `edits` for the preview. `SessionState.toolDisplay` maps tool names to their current declarations so a restored conversation can render without importing tool implementations. Metadata is not written into model messages or tool schemas. Clients should use a readable generic view for unknown kinds, and retain their legacy rendering when metadata is absent. Presentation never grants permission or selects an execution path.
+
 Stop reasons are `completed`, `aborted`, `model_error`, `max_turns`, and `blocking_limit`.
 
 All events, states, and requests are plain JSON, so they can be forwarded to another process unchanged.

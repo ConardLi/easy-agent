@@ -81,7 +81,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `EASY_AGENT_WEB_SEARCH_BACKEND` | agent |  | runtime | selected connection capabilities |  | WebSearch backend: bing or api. | `src/harness/keys.ts` |
 | `HOME` | system |  | use | unset |  | User home directory. | `src/ui/components/MemoryPicker.tsx` |
 | `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Managed settings location on Windows. | `src/config/managedPath.ts` |
-| `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/sandbox/runtime.ts`, `src/services/api/apiKeyHelper.ts`, `src/tools/bashTool.ts`, `src/ui/hooks/useStatusLine.ts` |
+| `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/sandbox/runtime.ts`, `src/services/api/apiKeyHelper.ts`, `src/tools/shellExecution.ts`, `src/ui/hooks/useStatusLine.ts` |
 | `VISUAL`, `EDITOR` | system |  | use | unset |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |
 
 Variables named by configuration are read too:

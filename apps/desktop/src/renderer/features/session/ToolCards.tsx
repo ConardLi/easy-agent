@@ -224,6 +224,7 @@ export function EditCard({ tool }: { tool: ToolCall }) {
         >
           <Icon className="size-[14px] shrink-0 text-fg-3" />
           <span className={cn("shrink-0 text-[13px]", tool.status === "running" ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
+          {tool.label && <span className="truncate font-mono text-xs text-fg-3">{tool.label}</span>}
           <Path path={tool.target} />
           <DiffStat added={tool.added} removed={tool.removed} className="ml-1" />
           <span className="flex-1" />
@@ -264,6 +265,7 @@ export function BashCard({ tool }: { tool: ToolCall }) {
         <div className={cn("group/bash flex h-9 items-center gap-2 pl-3 pr-1.5", open && tool.output && "border-b border-line")}>
           <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
             <SquareTerminal className="size-[14px] shrink-0 text-fg-3" />
+            {tool.label && <span className="truncate font-mono text-xs text-fg-3">{tool.label}</span>}
             <span className="shrink-0 font-mono text-[12.5px] text-fg-3">$</span>
             <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{tool.target}</span>
           </button>

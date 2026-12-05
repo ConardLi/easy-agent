@@ -2,6 +2,7 @@ import { loadSandboxSettings, shouldUseSandbox, splitCommand } from "../sandbox/
 import type { PermissionContext, PermissionStepOutcome } from "./context.js";
 import { findFirstMatchingRule } from "./rules.js";
 import type { PermissionBehavior } from "./types.js";
+import { usesManagedShell } from "../tools/shellExecution.js";
 
 /**
  * Sandbox auto-allow path.
@@ -22,6 +23,7 @@ export function checkSandboxAutoAllow(
   command: string,
   rules: { allow: string[]; deny: string[] },
   sessionRules: { allow: string[]; deny: string[] },
+  toolName = "Bash",
 ): { behavior: PermissionBehavior; reason: string } {
   const allDenyRules = [...sessionRules.deny, ...rules.deny];
   const allAllowRules = [...sessionRules.allow, ...rules.allow];
@@ -36,21 +38,21 @@ export function checkSandboxAutoAllow(
 
   // Pass 1: deny on any subcommand wins.
   for (const sub of subcommands) {
-    const denyRule = findFirstMatchingRule(allDenyRules, "Bash", { command: sub });
+    const denyRule = findFirstMatchingRule(allDenyRules, toolName, { command: sub }, { kind: "command", command: sub });
     if (denyRule) {
       return { behavior: "deny", reason: `subcommand "${sub}" matched deny rule "${denyRule}"` };
     }
   }
   // Also check full-command deny (covers wildcard rules like `Bash(*evil*)`
   // that match the full string but no individual subcommand).
-  const fullDeny = findFirstMatchingRule(allDenyRules, "Bash", { command });
+  const fullDeny = findFirstMatchingRule(allDenyRules, toolName, { command }, { kind: "command", command });
   if (fullDeny) {
     return { behavior: "deny", reason: `command matched deny rule "${fullDeny}"` };
   }
 
   // Pass 2: ask on any subcommand or full command.
   for (const sub of subcommands) {
-    const askRule = findFirstMatchingRule(allAllowRules, "Bash", { command: sub });
+    const askRule = findFirstMatchingRule(allAllowRules, toolName, { command: sub }, { kind: "command", command: sub });
     if (askRule === undefined) continue;
     // A matching allow rule short-circuits to allow if sandboxed; we
     // continue scanning for ask-style rules separately. Easy-agent
@@ -70,10 +72,8 @@ export function checkSandboxAutoAllow(
  * for sandbox auto-allow: another shell tool is not wrapped by the sandbox,
  * whatever it declares.
  */
-const SANDBOXED_SHELL_TOOLS: ReadonlySet<string> = new Set(["Bash"]);
-
 export function runsInSandbox(context: PermissionContext): boolean {
-  return context.shell !== undefined && SANDBOXED_SHELL_TOOLS.has(context.tool.name);
+  return context.shell !== undefined && usesManagedShell(context.tool);
 }
 
 /**
@@ -102,7 +102,12 @@ export async function resolveSandboxAutoAllow(context: PermissionContext): Promi
       sandboxSettings,
     )
   ) {
-    return checkSandboxAutoAllow(command, { allow: settings.allow, deny: settings.deny }, sessionRules);
+    return checkSandboxAutoAllow(
+      command,
+      { allow: settings.allow, deny: settings.deny },
+      sessionRules,
+      context.tool.name,
+    );
   }
   return undefined;
 }

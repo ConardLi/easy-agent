@@ -150,6 +150,41 @@ try {
 
   console.log("\n[2] turns and events");
 
+  await check("renamed tools send display metadata through execution and confirmation", async () => {
+    const { registerMcpTools, clearMcpTools } = await import("../tools/index.js");
+    const { fileWriteTool } = await import("../tools/fileWriteTool.js");
+    const render = { kind: "diff", summaryKey: "file_path" } as const;
+    const session = await runtime.createSession({
+      model: FIXTURE_MODEL,
+      persist: false,
+      handlers: {
+        permission: (request) => {
+          assert.equal(request.toolName, "Save_file");
+          assert.deepEqual(request.render, render);
+          return { decision: "allow_once" };
+        },
+      },
+    });
+    try {
+      // Internal test registration until the public defineTool API is available.
+      runInScopeOf(session, () => registerMcpTools([{ ...fileWriteTool, name: "Save_file", render }]));
+      const events = record(session);
+      fixture.script([
+        { kind: "tool", name: "Save_file", input: { file_path: "metadata.txt", content: "metadata" } },
+        { kind: "text", text: "Saved." },
+      ]);
+      await session.send("Save a file.");
+      const completed = events.find((event) => event.type === "tool_completed");
+      assert.ok(completed?.type === "tool_completed");
+      assert.deepEqual(completed.render, render);
+      assert.equal(completed.result.isError, undefined);
+      assert.equal(await readFile(path.join(cwd, "metadata.txt"), "utf8"), "metadata");
+    } finally {
+      runInScopeOf(session, clearMcpTools);
+      await session.close();
+    }
+  });
+
   await check("a text turn streams, records, and reports its result", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL });
     const events = record(session);
@@ -200,6 +235,8 @@ try {
     await session.send("List the docs.");
     const started = events.find((event) => event.type === "tool_started");
     assert.ok(started?.type === "tool_started");
+    assert.deepEqual(started.render, { kind: "search", summaryKey: "pattern" });
+    assert.deepEqual(session.getState().toolDisplay?.Glob, started.render);
     const deltas = events.flatMap((event) => (event.type === "tool_input_delta" ? [event] : []));
     assert.ok(deltas.length > 1, "the input arrives in fragments");
     assert.ok(deltas.every((delta) => delta.toolUseId === started.toolUseId));

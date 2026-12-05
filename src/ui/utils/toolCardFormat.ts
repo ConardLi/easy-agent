@@ -31,6 +31,8 @@ const MAX_ERROR_CHARS = 2000;
  * file/pattern, and either `stat` (free text, e.g. "240 lines") OR
  * `added`/`removed` (colored `+N -N`) is shown as a trailing dim hint.
  */
+import { toolDisplay, type ToolRenderMetadata } from "../../sdk/toolDisplay.js";
+
 export interface ToolLine {
   label: string;
   target?: string;
@@ -252,7 +254,20 @@ function mcpListStat(result: string): string | undefined {
  * the result body are simply omitted there and fill in once the card lands in
  * history. Edit's `+N -N` is derived from the input alone, so it shows live.
  */
-export function summarizeTool(name: string, input: Record<string, unknown> | undefined, result?: string): ToolLine {
+export function summarizeTool(
+  name: string,
+  input: Record<string, unknown> | undefined,
+  result?: string,
+  render?: ToolRenderMetadata,
+): ToolLine {
+  if (render) {
+    const display = toolDisplay(name, input, render);
+    const line = summarizeTool(display.name, display.input, result);
+    if (display.custom) line.label = name;
+    if (!display.name && render.summaryKey && typeof input?.[render.summaryKey] === "string")
+      line.target = input[render.summaryKey] as string;
+    return line;
+  }
   const inp = input ?? {};
   switch (name) {
     case "Edit": {
@@ -354,6 +369,7 @@ export function formatErrorBody(raw: string): string {
 
 /** A tool call reduced to what the collapse aggregator needs. */
 export interface CollapseInput {
+  render?: ToolRenderMetadata;
   name: string;
   input: Record<string, unknown> | undefined;
   /** Optional result content (only history cards have it; live cards don't). */
@@ -381,8 +397,8 @@ export function computeCollapsedCounts(members: CollapseInput[]): {
   const targets: string[] = [];
 
   for (const m of members) {
-    const kind = classifyToolForCollapse(m.name, m.input);
-    const line = summarizeTool(m.name, m.input, m.result);
+    const kind = classifyToolForCollapse(m.name, m.input, m.render);
+    const line = summarizeTool(m.name, m.input, m.result, m.render);
     if (line.target) targets.push(line.target);
     switch (kind) {
       case "search":
@@ -392,7 +408,8 @@ export function computeCollapsedCounts(members: CollapseInput[]): {
         listCount += 1;
         break;
       case "read": {
-        const filePath = typeof m.input?.file_path === "string" ? (m.input.file_path as string) : undefined;
+        const display = toolDisplay(m.name, m.input, m.render);
+        const filePath = typeof display.input.file_path === "string" ? display.input.file_path : undefined;
         if (filePath) readFilePaths.add(filePath);
         else readOps += 1; // bash cat/head/… — no path to dedupe by
         break;
