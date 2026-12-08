@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "floo": {
+      "type": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headersEnv": { "Authorization": "FLOO_AUTH_HEADER" }
+    }
+  }
+}
