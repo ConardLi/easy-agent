@@ -49,7 +49,16 @@ const LABELS: Record<string, string> = {
   framing: "JSON 结构",
   marker: "缓存边界",
 };
-const SOURCES: Record<string, string> = { "built-in": "内置", builtin: "内置", user: "全局", project: "项目", local: "本机", plugin: "插件", policy: "策略" };
+const SOURCES: Record<string, string> = {
+  "built-in": "内置",
+  builtin: "内置",
+  user: "全局",
+  project: "项目",
+  local: "本机",
+  plugin: "插件",
+  policy: "策略",
+  sdk: "SDK",
+};
 export const number = (n: number) => n.toLocaleString("en-US");
 export const delta = (n: number) => `${n > 0 ? "+" : ""}${number(n)}`;
 export const partName = (part: string) => ({ system: "系统提示词", tools: "工具定义", messages: "消息", request: "请求封装" })[part] ?? part;

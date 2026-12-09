@@ -28,7 +28,9 @@ export type AgentSdkErrorCode =
   /** A plugin or marketplace operation failed: not found, invalid, changed since the preview, or not confirmed. */
   | "plugin"
   /** The selected Agent does not resolve: unknown name, invalid spec, or a broken `extends` chain. */
-  | "harness";
+  | "harness"
+  /** A tool definition is invalid, or a tool given to the runtime has a name another tool already has. */
+  | "tool";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;

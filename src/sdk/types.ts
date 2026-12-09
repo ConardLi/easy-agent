@@ -49,6 +49,7 @@ import type { Usage } from "../types/message.js";
 import type { Task } from "../types/task.js";
 import type { TodoItem } from "../types/todo.js";
 import type { EffortLevel, ThinkingConfig } from "../utils/thinking.js";
+import type { DefinedTool } from "./defineTool.js";
 
 export type {
   BashProgress,
@@ -140,6 +141,13 @@ export interface AgentRuntimeOptions {
    * the Agent does not resolve.
    */
   harness?: HarnessTarget;
+  /**
+   * Experimental. Tools from `defineTool()` (`eagent/sdk/experimental`) that
+   * this runtime's sessions can call, next to the built-in ones. The Agent's
+   * `tools.include` and `tools.exclude` select among them by name. Creation
+   * fails with code `tool` when a name is already taken; no tool is replaced.
+   */
+  tools?: readonly DefinedTool[];
 }
 
 /**
@@ -277,8 +285,8 @@ export interface RuntimeCapabilities {
 
 // ─── Runtime inventory ────────────────────────────────────────────────────
 
-/** Where an item is configured: built in, a settings layer, or a plugin. */
-export type InventorySource = "built-in" | SettingSource | "plugin";
+/** Where an item is configured: built in, a settings layer, a plugin, or the SDK caller (`createAgentRuntime({ tools })`). */
+export type InventorySource = "built-in" | SettingSource | "plugin" | "sdk";
 
 /** A token count; `estimated` when it comes from character counts rather than the provider. */
 export interface TokenCount {

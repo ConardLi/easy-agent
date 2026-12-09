@@ -166,7 +166,7 @@ try {
       },
     });
     try {
-      // Internal test registration until the public defineTool API is available.
+      // Registered through the internal MCP list; `test:sdk-tools` covers tools from defineTool().
       runInScopeOf(session, () => registerMcpTools([{ ...fileWriteTool, name: "Save_file", render }]));
       const events = record(session);
       fixture.script([

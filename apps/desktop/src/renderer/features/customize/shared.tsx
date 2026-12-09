@@ -21,11 +21,12 @@ export const SCOPE_ICON = {
   policy: Shield,
   plugin: Package,
   builtin: Package,
+  sdk: Package,
 } as const;
 
 export function ScopeBadge({ origin, className }: { origin: Origin; className?: string }) {
   const Icon = SCOPE_ICON[origin.kind];
-  const label = origin.kind === "plugin" ? origin.plugin : origin.kind === "builtin" ? "内置" : SCOPE_LABEL[origin.kind];
+  const label = origin.kind === "plugin" ? origin.plugin : origin.kind === "builtin" ? "内置" : origin.kind === "sdk" ? "SDK" : SCOPE_LABEL[origin.kind];
   return (
     <span
       className={cn(
@@ -33,7 +34,8 @@ export function ScopeBadge({ origin, className }: { origin: Origin; className?: 
         origin.kind === "user" && "bg-info/10 text-info",
         origin.kind === "project" && "bg-success/12 text-success",
         origin.kind === "local" && "bg-warning/12 text-warning",
-        (origin.kind === "plugin" || origin.kind === "builtin" || origin.kind === "flag" || origin.kind === "policy") && "bg-surface-3 text-fg-2",
+        (origin.kind === "plugin" || origin.kind === "builtin" || origin.kind === "sdk" || origin.kind === "flag" || origin.kind === "policy") &&
+          "bg-surface-3 text-fg-2",
         className,
       )}
     >

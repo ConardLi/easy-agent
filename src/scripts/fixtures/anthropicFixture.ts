@@ -3,7 +3,7 @@
  *
  * Each request is answered with the next scripted step, streamed as SSE
  * (or as one JSON message when the request does not ask for a stream):
- * a text reply, a single tool call, or an API error. Requests are recorded so tests
+ * a text reply, one tool call, several tool calls in one reply, or an API error. Requests are recorded so tests
  * can assert what reached the provider. `GET /v1/models` lists the fixture
  * model and consumes no step. `start(home)` installs an explicit profile in
  * the test's temporary home. It never relies on ambient provider credentials.
@@ -29,6 +29,8 @@ export type ScriptStep = (
       /** Stream the input JSON in fragments of this many characters instead of one delta. */
       inputChunk?: number;
     }
+  /** Several tool calls in one assistant message, in this order. */
+  | { kind: "tools"; calls: Array<{ name: string; input: Record<string, unknown> }> }
   /** Reject the request with this HTTP status and an `invalid_request_error` carrying `message`. */
   | { kind: "error"; status: number; message: string }
 ) & {
@@ -160,6 +162,10 @@ export function createAnthropicFixture(): AnthropicFixture {
     };
   };
 
+  /** The tool calls of a step, in order; none for a text reply. */
+  const callsOf = (step: ReplyStep): Array<{ name: string; input: Record<string, unknown>; inputChunk?: number }> =>
+    step.kind === "tool" ? [step] : step.kind === "tools" ? step.calls : [];
+
   const streamFor = (step: ReplyStep, seq: number, usage: ReturnType<typeof inputUsage>): string => {
     const body =
       step.kind === "text"
@@ -174,21 +180,23 @@ export function createAnthropicFixture(): AnthropicFixture {
               index: 0,
               delta: { type: "text_delta", text: step.text },
             }),
+            sse("content_block_stop", { type: "content_block_stop", index: 0 }),
           ]
-        : [
+        : callsOf(step).flatMap((call, index) => [
             sse("content_block_start", {
               type: "content_block_start",
-              index: 0,
-              content_block: { type: "tool_use", id: `toolu_${++toolSeq}`, name: step.name, input: {} },
+              index,
+              content_block: { type: "tool_use", id: `toolu_${++toolSeq}`, name: call.name, input: {} },
             }),
-            ...fragments(JSON.stringify(step.input), step.inputChunk).map((partial_json) =>
+            ...fragments(JSON.stringify(call.input), call.inputChunk).map((partial_json) =>
               sse("content_block_delta", {
                 type: "content_block_delta",
-                index: 0,
+                index,
                 delta: { type: "input_json_delta", partial_json },
               }),
             ),
-          ];
+            sse("content_block_stop", { type: "content_block_stop", index }),
+          ]);
     return [
       sse("message_start", {
         type: "message_start",
@@ -204,7 +212,6 @@ export function createAnthropicFixture(): AnthropicFixture {
         },
       }),
       ...body,
-      sse("content_block_stop", { type: "content_block_stop", index: 0 }),
       sse("message_delta", {
         type: "message_delta",
         delta: {
@@ -226,7 +233,12 @@ export function createAnthropicFixture(): AnthropicFixture {
     content:
       step.kind === "text"
         ? [{ type: "text", text: step.text }]
-        : [{ type: "tool_use", id: `toolu_${++toolSeq}`, name: step.name, input: step.input }],
+        : callsOf(step).map((call) => ({
+            type: "tool_use",
+            id: `toolu_${++toolSeq}`,
+            name: call.name,
+            input: call.input,
+          })),
     stop_reason: step.kind === "text" ? (step.stopReason ?? "end_turn") : "tool_use",
     stop_sequence: null,
     usage: { ...usage, output_tokens: 5 },

@@ -36,7 +36,7 @@ import {
   skillOffByAgent,
 } from "../services/skills/registry.js";
 import { getActiveOutputStyleName, getAllOutputStyles } from "../styles/registry.js";
-import { getRegisteredTools, getToolsForMode } from "../tools/index.js";
+import { getRegisteredTools, getToolsForMode, isSdkTool } from "../tools/index.js";
 import { type Tool, toolToApiParam } from "../tools/Tool.js";
 import type { ScopedMcpServerConfig } from "../types/mcp.js";
 import { activeHarness, harnessOverridden } from "../harness/active.js";
@@ -589,7 +589,7 @@ function listTools(deferred: Set<string>): ToolInventoryItem[] {
       kind: "tool",
       id: componentId.tool(tool.name),
       name: tool.name,
-      source: server?.source ?? "built-in",
+      source: server?.source ?? (isSdkTool(tool.name) ? "sdk" : "built-in"),
       ...(server?.pluginId ? { pluginId: server.pluginId } : {}),
       enabled: !reason,
       ...(reason ? { reason } : {}),

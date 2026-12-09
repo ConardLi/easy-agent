@@ -84,14 +84,49 @@ const BUILTIN_TOOLS: Tool[] = [
 ];
 const VALID_BUILTIN_TOOLS = BUILTIN_TOOLS.filter(hasValidToolInputSchema);
 
-const toolState = defineRuntimeState("tools", () => ({ mcpTools: [] as Tool[] }));
+const toolState = defineRuntimeState("tools", () => ({ mcpTools: [] as Tool[], sdkTools: [] as Tool[] }));
+
+/** MCP tool names start with this; no other tool may. */
+export const MCP_TOOL_PREFIX = "mcp__";
+
+/**
+ * Add the tools an SDK caller defined to this runtime, once, before the
+ * workspace loads. A name that a built-in tool or another of these tools
+ * already has (in any letter case), or that is reserved for MCP tools, is an
+ * error: nothing is registered and no tool is replaced.
+ */
+export function registerSdkTools(tools: readonly Tool[]): void {
+  const state = toolState();
+  if (state.sdkTools.length > 0) throw new Error("SDK tools are already registered for this runtime.");
+  const taken = new Map(BUILTIN_TOOLS.map((tool) => [tool.name.toLowerCase(), `the built-in tool "${tool.name}"`]));
+  for (const tool of tools) {
+    if (tool.name.startsWith(MCP_TOOL_PREFIX)) {
+      throw new Error(
+        `Tool name "${tool.name}" is reserved: names starting with "${MCP_TOOL_PREFIX}" belong to MCP tools.`,
+      );
+    }
+    const owner = taken.get(tool.name.toLowerCase());
+    if (owner) throw new Error(`Tool name "${tool.name}" conflicts with ${owner}.`);
+    if (!hasValidToolInputSchema(tool)) throw new Error(`Tool "${tool.name}" has an invalid input schema.`);
+    taken.set(tool.name.toLowerCase(), `another registered tool named "${tool.name}"`);
+  }
+  state.sdkTools = [...tools];
+}
+
+/** Whether an SDK caller defined the tool with this name in this runtime. */
+export function isSdkTool(name: string): boolean {
+  return toolState().sdkTools.some((tool) => tool.name === name);
+}
 
 /**
  * Replace the registry of MCP-provided tools. Called once at startup after
  * connecting to all MCP servers, and again after `/mcp reconnect`.
  */
 export function registerMcpTools(tools: Tool[]): void {
-  toolState().mcpTools = tools.filter(hasValidToolInputSchema);
+  const state = toolState();
+  // A server cannot take the name of a tool the SDK caller defined.
+  const sdkNames = new Set(state.sdkTools.map((tool) => tool.name.toLowerCase()));
+  state.mcpTools = tools.filter((tool) => hasValidToolInputSchema(tool) && !sdkNames.has(tool.name.toLowerCase()));
 }
 
 /** Drop the MCP-provided tools — used before re-registering after reconnect. */
@@ -120,9 +155,10 @@ export function getAllTools(): Tool[] {
   return leftOut.size > 0 ? kept.filter((tool) => !leftOut.has(tool.name)) : kept;
 }
 
-/** Built-in and MCP tools, including the ones `isEnabled()` or the Agent currently turns off. */
+/** Built-in, SDK-defined, and MCP tools, including the ones `isEnabled()` or the Agent currently turns off. */
 export function getRegisteredTools(): Tool[] {
-  return [...VALID_BUILTIN_TOOLS, ...toolState().mcpTools];
+  const state = toolState();
+  return [...VALID_BUILTIN_TOOLS, ...state.sdkTools, ...state.mcpTools];
 }
 
 /** A registered tool the active Agent keeps. */
