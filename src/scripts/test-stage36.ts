@@ -396,7 +396,7 @@ assert(
   "test and smoke scripts are not bundled",
 );
 
-for (const bundleFile of ["dist/eagent.js", "dist/sdk.js"]) {
+for (const bundleFile of ["dist/eagent.js", "dist/sdk.js", "dist/sdk-experimental.js"]) {
   const bundleHygiene = run(process.execPath, [
     "--import",
     "tsx",
@@ -482,6 +482,22 @@ try {
     "npm pack --dry-run succeeds",
   );
 
+  const packedFiles = dryRun?.[0]?.files.map((file) => file.path).sort() ?? [];
+  // The SDK and experimental entry share these public types. Rollup emits one
+  // content-addressed declaration chunk; it must ship with both entrypoints.
+  const capabilityDeclarations = packedFiles.filter((file) => /^dist\/capabilities-[A-Za-z0-9_-]+\.d\.ts$/.test(file));
+  assert(capabilityDeclarations.length === 1, "exactly one shared capability declaration is packaged");
+  for (const entry of ["sdk.d.ts", "sdk-experimental.d.ts"]) {
+    const declaration = await fs.readFile(path.join(PROJECT_ROOT, "dist", entry), "utf8");
+    const localImports = [...declaration.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map(
+      (match) => `dist/${match[1]!.slice(2).replace(/\.js$/, ".d.ts")}`,
+    );
+    assert(
+      localImports.length > 0 && localImports.every((file) => capabilityDeclarations.includes(file)),
+      `${entry} references only the packaged capability declarations`,
+      localImports.join(", "),
+    );
+  }
   const expectedFiles = [
     "LICENSE",
     "README.md",
@@ -489,12 +505,15 @@ try {
     `dist/${THIRD_PARTY_NOTICES_FILE}`,
     "dist/eagent.js",
     "dist/eagent.js.map",
+    "dist/sdk-experimental.d.ts",
+    "dist/sdk-experimental.js",
+    "dist/sdk-experimental.js.map",
     "dist/sdk.d.ts",
     "dist/sdk.js",
     "dist/sdk.js.map",
     "package.json",
-  ];
-  const packedFiles = dryRun?.[0]?.files.map((file) => file.path).sort() ?? [];
+    ...capabilityDeclarations,
+  ].sort();
   assert(
     JSON.stringify(packedFiles) === JSON.stringify(expectedFiles),
     "tarball contains only release files",
@@ -599,6 +618,26 @@ try {
       "installed package exposes the session SDK as eagent/sdk",
       sdkImport.stderr || sdkImport.stdout,
     );
+    const experimentalImport = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const sdk = await import('eagent/sdk');",
+          "const experimental = await import('eagent/sdk/experimental');",
+          "const names = Object.keys(experimental);",
+          "const same = names.length > 0 && names.every((name) => experimental[name] === sdk.__experimental[name]);",
+          "console.log(typeof experimental.listHarnesses, same);",
+        ].join(" "),
+      ],
+      { cwd: sdkProject },
+    );
+    assert(
+      experimentalImport.status === 0 && experimentalImport.stdout.trim() === "function true",
+      "eagent/sdk/experimental loads and shares the eagent/sdk module instance",
+      experimentalImport.stderr || experimentalImport.stdout,
+    );
 
     section("[6] installed CLI");
     const cliEnv = isolatedCliEnv(cliHome);
@@ -683,10 +722,41 @@ try {
     const provider = await startFixtureProvider();
     try {
       const providerEnv = isolatedCliEnv(cliHome, {
-        ANTHROPIC_AUTH_TOKEN: "release-fixture-token",
-        ANTHROPIC_BASE_URL: provider.baseURL,
-        ANTHROPIC_MODEL: FIXTURE_MODEL,
+        EASY_AGENT_API_KEY: "release-fixture-token",
+        EASY_AGENT_BASE_URL: provider.baseURL,
+        EASY_AGENT_PROTOCOL: "anthropic",
+        EASY_AGENT_MODEL: FIXTURE_MODEL,
       });
+
+      const invalidHome = path.join(tempRoot, "invalid-config-home");
+      const invalidDir = path.join(invalidHome, ".easy-agent");
+      await fs.mkdir(invalidDir, { recursive: true });
+      const invalidFile = path.join(invalidDir, "settings.json");
+      const original = JSON.stringify(
+        {
+          unknownOption: "private-invalid-value",
+          model: "saved",
+          models: {
+            saved: { protocol: "anthropic", model: FIXTURE_MODEL, baseURL: provider.baseURL, apiKey: "fixture-secret" },
+          },
+        },
+        null,
+        3,
+      );
+      await fs.writeFile(invalidFile, original);
+      const blocked = await runAsync(eagentBin, ["-p", "Say hello."], {
+        cwd: cliProject,
+        env: isolatedCliEnv(invalidHome),
+      });
+      assert(
+        blocked.status !== 0 &&
+          /unknown setting/.test(blocked.stderr + blocked.stdout) &&
+          !/fixture-secret|private-invalid-value/.test(blocked.stderr + blocked.stdout) &&
+          (await fs.readFile(invalidFile, "utf8")) === original &&
+          provider.requests() === 0,
+        "installed startup rejects unknown configuration before HTTP without rewriting or exposing values",
+        blocked.stderr || blocked.stdout,
+      );
 
       const text = await runAsync(eagentBin, ["-p", "Say hello."], { cwd: cliProject, env: providerEnv });
       assert(

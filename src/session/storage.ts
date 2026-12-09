@@ -39,12 +39,23 @@ export interface SessionPaths {
   latestPath: string;
 }
 
+/**
+ * The Agent a session runs with: its name, the hash of its resolved settings,
+ * and a digest of each setting, so a later resume can tell which ones changed.
+ */
+export interface SessionHarnessRecord {
+  name: string;
+  hash: string;
+  keys: Record<string, string>;
+}
+
 export interface SessionMetadata {
   sessionId: string;
   cwd: string;
   startedAt: string;
   updatedAt: string;
   model: string;
+  harness?: SessionHarnessRecord;
 }
 
 export interface SessionSummary {
@@ -53,6 +64,8 @@ export interface SessionSummary {
   startedAt: string;
   updatedAt: string;
   model: string;
+  /** The Agent the session runs with; `default` without a hash for sessions saved before Agents were recorded. */
+  harness: { name: string; hash?: string };
   messageCount: number;
   totalUsage: Usage;
   /** The first user prompt, used as a human-readable label (may be empty). */
@@ -79,7 +92,23 @@ export interface FileHistorySnapshotRecord {
 }
 
 export type TranscriptEntry =
-  | { type: "session_meta"; sessionId: string; cwd: string; startedAt: string; model: string }
+  /**
+   * The first record of a session. Another one is appended when a resume
+   * binds the session to a different Agent, or the same Agent with changed
+   * settings; its `harness` replaces the earlier one. An explicit profile selection is
+   * appended as `modelProfile`; original identity fields and messages stay
+   * intact, and earlier readers can still read the transcript.
+   */
+  | {
+      type: "session_meta";
+      sessionId: string;
+      cwd: string;
+      startedAt: string;
+      model: string;
+      /** A profile explicitly selected when reopening this conversation. */
+      modelProfile?: string;
+      harness?: SessionHarnessRecord;
+    }
   | { type: "message"; timestamp: string; role: "user" | "assistant"; message: MessageParam; messageId?: string }
   | {
       type: "tool_event";
@@ -115,6 +144,8 @@ export type TranscriptEntry =
 
 export interface RestoredSession {
   summary: SessionSummary;
+  /** The Agent the session runs with, as recorded; null for sessions saved before Agents were recorded. */
+  harness: SessionHarnessRecord | null;
   messages: MessageParam[];
   /** Id of the user turn that added each message, aligned with `messages`; null when unknown. */
   messageIds: (string | null)[];
@@ -143,6 +174,38 @@ function isMessageParam(value: unknown): value is MessageParam {
   return (record.role === "user" || record.role === "assistant") && "content" in record;
 }
 
+/** A well-formed Agent record, or undefined; a malformed one is left out rather than failing the transcript. */
+function harnessRecordOf(value: unknown): SessionHarnessRecord | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const { name, hash, keys } = value as Record<string, unknown>;
+  if (typeof name !== "string" || !name || typeof hash !== "string") return undefined;
+  const digests =
+    keys && typeof keys === "object" && !Array.isArray(keys)
+      ? Object.fromEntries(
+          Object.entries(keys).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+        )
+      : {};
+  return { name, hash, keys: digests };
+}
+
+type SessionMetaEntry = Extract<TranscriptEntry, { type: "session_meta" }>;
+
+/** Original metadata, with the latest explicitly selected profile and Agent. */
+function sessionMetaOf(
+  entries: readonly TranscriptEntry[],
+): { meta: SessionMetaEntry; harness: SessionHarnessRecord | null } | null {
+  const metas = entries.filter((entry): entry is SessionMetaEntry => entry.type === "session_meta");
+  const meta = metas[0];
+  if (!meta) return null;
+  const latest = [...metas].reverse().find((entry) => entry.harness);
+  const profile = [...metas].reverse().find((entry) => entry.modelProfile)?.modelProfile;
+  return { meta: profile ? { ...meta, model: profile } : meta, harness: latest?.harness ?? null };
+}
+
+function harnessSummaryOf(record: SessionHarnessRecord | null): SessionSummary["harness"] {
+  return record ? { name: record.name, hash: record.hash } : { name: "default" };
+}
+
 function parseJsonLine(line: string): TranscriptEntry | null {
   try {
     const parsed = JSON.parse(line) as Record<string, unknown>;
@@ -154,12 +217,17 @@ function parseJsonLine(line: string): TranscriptEntry | null {
         typeof parsed.startedAt === "string" &&
         typeof parsed.model === "string"
       ) {
+        const harness = harnessRecordOf(parsed.harness);
         return {
           type: "session_meta",
           sessionId: parsed.sessionId,
           cwd: parsed.cwd,
           startedAt: parsed.startedAt,
           model: parsed.model,
+          ...(typeof parsed.modelProfile === "string" && parsed.modelProfile
+            ? { modelProfile: parsed.modelProfile }
+            : {}),
+          ...(harness ? { harness } : {}),
         };
       }
       return null;
@@ -390,6 +458,19 @@ export async function getSessionPaths(cwd: string, sessionId: string): Promise<S
   };
 }
 
+/**
+ * Request records live in `<session-id>.trace.ndjson` next to the transcript.
+ * The name must not end in `.jsonl`: versions that list sessions read every
+ * `*.jsonl` file as a transcript and fail on any record they do not know.
+ */
+const TRACE_SUFFIX = ".trace.ndjson";
+
+export async function getTracePath(cwd: string, sessionId: string): Promise<string> {
+  assertSessionId(sessionId);
+  const { projectDir } = await getSessionPaths(cwd, sessionId);
+  return path.join(projectDir, `${sessionId}${TRACE_SUFFIX}`);
+}
+
 async function ensureSessionDir(paths: SessionPaths): Promise<void> {
   await ensurePrivateDirectory(paths.projectDir);
 }
@@ -407,6 +488,7 @@ export async function initSessionStorage(metadata: SessionMetadata): Promise<Ses
     cwd: metadata.cwd,
     startedAt: metadata.startedAt,
     model: metadata.model,
+    ...(metadata.harness ? { harness: metadata.harness } : {}),
   };
 
   await withFileLock(paths.transcriptPath, () =>
@@ -414,6 +496,36 @@ export async function initSessionStorage(metadata: SessionMetadata): Promise<Ses
   );
   await writePrivateFile(paths.latestPath, `${metadata.sessionId}\n`);
   return paths;
+}
+
+/**
+ * Bind a saved session to the Agent it now runs with: a metadata record
+ * that repeats the first one's fields with the new `harness`.
+ */
+export async function recordSessionHarness(
+  summary: Pick<SessionSummary, "sessionId" | "cwd" | "startedAt" | "model">,
+  harness: SessionHarnessRecord,
+): Promise<void> {
+  await appendTranscriptEntry(summary.cwd, summary.sessionId, {
+    type: "session_meta",
+    sessionId: summary.sessionId,
+    cwd: summary.cwd,
+    startedAt: summary.startedAt,
+    model: summary.model,
+    harness,
+  });
+}
+
+/** Append an explicit profile selection without rewriting historical messages. */
+export async function recordSessionModel(summary: SessionSummary, modelProfile: string): Promise<void> {
+  await appendTranscriptEntry(summary.cwd, summary.sessionId, {
+    type: "session_meta",
+    sessionId: summary.sessionId,
+    cwd: summary.cwd,
+    startedAt: summary.startedAt,
+    model: summary.model,
+    modelProfile,
+  });
 }
 
 /**
@@ -485,12 +597,11 @@ export async function restoreSession(cwd: string, sessionId?: string): Promise<R
     throw new Error(`Session ${resolvedSessionId} is empty or unreadable.`);
   }
 
-  const meta = entries.find(
-    (entry): entry is Extract<TranscriptEntry, { type: "session_meta" }> => entry.type === "session_meta",
-  );
-  if (!meta) {
+  const found = sessionMetaOf(entries);
+  if (!found) {
     throw new Error(`Session ${resolvedSessionId} is missing session metadata.`);
   }
+  const { meta, harness } = found;
 
   // Find the last compaction marker; only use messages after it
   let startIndex = 0;
@@ -527,11 +638,13 @@ export async function restoreSession(cwd: string, sessionId?: string): Promise<R
       startedAt: meta.startedAt,
       updatedAt: getLastUpdatedAt(entries, meta.startedAt),
       model: meta.model,
+      harness: harnessSummaryOf(harness),
       messageCount: messages.length,
       totalUsage: latestUsage?.total ?? createEmptyUsage(),
       firstPrompt: extractFirstPrompt(messages),
       ...(await readTitleAt(transcriptPath.replace(/\.jsonl$/, TITLE_SUFFIX))),
     },
+    harness,
     messages,
     messageIds: messageEntries.map((entry) => entry.messageId ?? null),
     fileHistorySnapshots: [...fhMap.values()],
@@ -599,9 +712,11 @@ export async function appendCompactionSnapshot(
  * setting (default 30), sets the persistence flag, and prunes this project's
  * transcript directory:
  *
- *   - `0`             → persistence OFF. Delete ALL transcripts + the `latest`
- *                       pointer for this project; future writes no-op.
- *   - `N > 0`         → delete `*.jsonl` whose mtime is older than N days.
+ *   - `0`             → persistence OFF. Delete ALL transcripts, request
+ *                       records, and the `latest` pointer for this project;
+ *                       future writes no-op.
+ *   - `N > 0`         → delete `*.jsonl` and request record files whose mtime
+ *                       is older than N days.
  *   - unset / invalid → default 30 days.
  *
  * Best-effort: a read/delete failure never blocks startup.
@@ -636,10 +751,19 @@ export async function applySessionRetentionPolicy(cwd: string): Promise<{ period
     const removeSession = async (filePath: string): Promise<void> => {
       await fs.rm(filePath, { force: true }).catch(() => {});
       await fs.rm(filePath.replace(/\.jsonl$/, TITLE_SUFFIX), { force: true }).catch(() => {});
+      await fs.rm(filePath.replace(/\.jsonl$/, TRACE_SUFFIX), { force: true }).catch(() => {});
     };
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+      // A request record file whose transcript is gone (or never written) ages out on its own.
+      const isTrace = entry.name.endsWith(TRACE_SUFFIX);
+      if (!entry.isFile() || !(entry.name.endsWith(".jsonl") || isTrace)) continue;
       const filePath = path.join(projectDir, entry.name);
+      if (isTrace) {
+        const stat = await fs.stat(filePath).catch(() => null);
+        if (periodDays === 0 || (stat && stat.mtimeMs < cutoffMs))
+          await fs.rm(filePath, { force: true }).catch(() => {});
+        continue;
+      }
       if (periodDays === 0) {
         await removeSession(filePath);
         continue;
@@ -683,10 +807,9 @@ export async function listProjectSessions(cwd: string, limit = MAX_SESSIONS): Pr
   const sessions = await Promise.all(
     sessionFiles.map(async (filePath) => {
       const transcriptEntries = await readTranscriptEntries(filePath);
-      const meta = transcriptEntries.find(
-        (entry): entry is Extract<TranscriptEntry, { type: "session_meta" }> => entry.type === "session_meta",
-      );
-      if (!meta) return null;
+      const found = sessionMetaOf(transcriptEntries);
+      if (!found) return null;
+      const { meta } = found;
 
       const messages = transcriptEntries.filter((entry) => entry.type === "message");
       const latestUsage = [...transcriptEntries]
@@ -699,6 +822,7 @@ export async function listProjectSessions(cwd: string, limit = MAX_SESSIONS): Pr
         startedAt: meta.startedAt,
         updatedAt: getLastUpdatedAt(transcriptEntries, meta.startedAt),
         model: meta.model,
+        harness: harnessSummaryOf(found.harness),
         messageCount: messages.length,
         totalUsage: latestUsage?.total ?? createEmptyUsage(),
         firstPrompt: extractFirstPrompt(messages.map((m) => m.message)),
@@ -767,6 +891,7 @@ export async function deleteSessionTranscript(cwd: string, sessionId: string): P
   await fs.access(transcriptPath);
   await withFileLock(transcriptPath, () => fs.rm(transcriptPath, { force: true }));
   await fs.rm(titlePath, { force: true });
+  await fs.rm(await getTracePath(cwd, sessionId), { force: true });
   if ((await getLatestSessionId(cwd)) !== sessionId) return;
   const [next] = await listProjectSessions(cwd, 1);
   if (next) await writePrivateFile(latestPath, `${next.sessionId}\n`);

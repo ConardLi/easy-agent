@@ -4,6 +4,7 @@
  * previews can be eyeballed without a TTY.
  */
 import type React from "react";
+import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { Box, render } from "ink";
 import chalk from "chalk";
@@ -53,7 +54,7 @@ function Demo(): React.ReactNode {
   );
 }
 
-async function main(): Promise<void> {
+async function capture(element: React.ReactNode): Promise<string> {
   const fakeStdout = new PassThrough() as unknown as NodeJS.WriteStream;
   let captured = "";
   (fakeStdout as unknown as PassThrough).on("data", (c) => {
@@ -62,12 +63,54 @@ async function main(): Promise<void> {
   (fakeStdout as unknown as { columns: number }).columns = Number(process.env.SMOKE_COLS) || 84;
   (fakeStdout as unknown as { rows: number }).rows = 50;
 
-  const instance = render(<Demo />, { stdout: fakeStdout, debug: true, exitOnCtrlC: false });
+  const instance = render(element, { stdout: fakeStdout, debug: true, exitOnCtrlC: false });
   await new Promise((r) => setTimeout(r, 80));
   instance.unmount();
   instance.cleanup();
 
-  process.stdout.write(captured + "\n");
+  return captured;
+}
+
+async function main(): Promise<void> {
+  process.stdout.write((await capture(<Demo />)) + "\n");
+  const renamed = await capture(
+    <PermissionRequestCard
+      prompt={{
+        ...bash,
+        toolName: "Run_project",
+        render: { kind: "terminal", summaryKey: "script" },
+        input: { script: "echo preview" },
+      }}
+    />,
+  );
+  assert.match(renamed, /Run command/);
+  assert.match(renamed, /echo preview/);
+  const renamedDiff = await capture(
+    <PermissionRequestCard
+      prompt={{
+        ...edit,
+        toolName: "Replace_file",
+        render: { kind: "diff", summaryKey: "destination" },
+        input: { destination: "custom.ts", old_string: "before", new_string: "after" },
+      }}
+    />,
+  );
+  assert.match(renamedDiff, /Edit file/);
+  assert.match(renamedDiff, /custom.ts/);
+  assert.match(renamedDiff, /before/);
+  assert.match(renamedDiff, /after/);
+  const unknown = await capture(
+    <PermissionRequestCard
+      prompt={{
+        ...bash,
+        render: { kind: "unknown" } as never,
+        summary: "generic preview",
+      }}
+    />,
+  );
+  assert.match(unknown, /generic preview/);
+  assert.doesNotMatch(unknown, /Run command/);
+  process.stdout.write("Capability permission previews passed.\n");
 }
 
 void main();

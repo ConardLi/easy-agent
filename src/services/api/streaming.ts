@@ -8,9 +8,10 @@
  */
 
 import type Anthropic from "@anthropic-ai/sdk";
-import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import type { MessageParam, TextBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAnthropicClientForProfile, getDefaultModel, DEFAULT_MAX_TOKENS } from "./client.js";
-import { resolveProfile } from "./providers/profile.js";
+import { resolveProfile, type ModelProfile } from "./providers/profile.js";
+import { profileRequestHeaders } from "./providers/authentication.js";
 import { streamViaProvider, collectViaProvider } from "./providers/providerStream.js";
 import type {
   AssistantMessage,
@@ -23,24 +24,28 @@ import type {
   Usage,
 } from "../../types/message.js";
 import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
-import {
-  modelSupportsThinking,
-  modelSupportsAdaptiveThinking,
-  modelSupportsInterleavedThinking,
-  modelSupportsEffort,
-  buildDefaultThinkingConfig,
-  getSessionEffortLevel,
-} from "../../utils/thinking.js";
+import { resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
+import { validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
+import { harnessSetting } from "../../harness/active.js";
 import type { ApiToolParam } from "../../tools/Tool.js";
 import { normalizeToolReferencesForAPI } from "../../utils/toolSearch.js";
-import { classifyAPIError, getUserFacingErrorMessage, toFriendlyError } from "./errors.js";
+import { classifyAPIError, getUserFacingErrorMessage, redactConnectionMessage, toFriendlyError } from "./errors.js";
 import { callWithRetry, decideRetry, getMaxRetries, sleep, type QuerySource } from "./withRetry.js";
 import { applyAnthropicPromptCache, isPromptCachingDisabled } from "./promptCache.js";
+import { countRequestTokens, shouldCountTokens } from "./tokenCount.js";
+import {
+  startRequestTrace,
+  toolChoiceName,
+  type RequestTrace,
+  type RequestTraceContext,
+} from "../../trace/requestTrace.js";
 
 // ─── Request Parameters ────────────────────────────────────────────
 
 export interface StreamRequestParams {
+  /** Internal immutable connection for a request and all its retry attempts. */
+  profile?: ModelProfile;
   messages: MessageParam[];
   model?: string;
   maxTokens?: number;
@@ -98,6 +103,8 @@ export interface StreamRequestParams {
    * classifier); one-off calls would pay the cache write for nothing.
    */
   cacheStablePrefix?: boolean;
+  /** What the request is for, for its request record; unset counts as the main loop. */
+  trace?: RequestTraceContext;
 }
 
 // ─── Streaming Result ──────────────────────────────────────────────
@@ -116,47 +123,50 @@ export interface StreamResult {
  * it lets them propagate so the retry wrapper can decide whether to re-issue
  * the request. (The retry decision must live above a single attempt.)
  */
-async function* streamOnce(params: StreamRequestParams): AsyncGenerator<StreamEvent, StreamResult> {
+async function* streamOnce(
+  params: StreamRequestParams,
+  trace?: RequestTrace,
+): AsyncGenerator<StreamEvent, StreamResult> {
   // Resolve the model handle into a profile. Non-Anthropic protocols
   // (OpenAI Chat/Responses, Gemini) are translated at the edge via llm-bridge;
-  // the Anthropic path below is unchanged except it sources its client/model
-  // from the (possibly synthetic) profile.
-  const profile = await resolveProfile(params.model ?? getDefaultModel());
+  // each path sources its client and model from the explicitly resolved profile.
+  const profile = params.profile ?? (await resolveProfile(params.model ?? getDefaultModel()));
   if (profile.protocol !== "anthropic") {
-    return yield* streamViaProvider(profile, params);
+    return yield* streamViaProvider(profile, params, trace);
   }
 
-  const client = getAnthropicClientForProfile(profile);
+  profileRequestHeaders(profile);
   const model = profile.model;
   const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
 
   // ─── Thinking + interleaved beta + effort ─────────────────────────
-  const thinkingCfg: ThinkingConfig = params.thinking ?? buildDefaultThinkingConfig();
-  const hasThinking =
-    thinkingCfg.type !== "disabled" && !process.env.CLAUDE_CODE_DISABLE_THINKING && modelSupportsThinking(model);
+  const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
+  const hasThinking = reasoning.enabled;
 
   let thinkingParam: Record<string, unknown> | undefined;
   if (hasThinking) {
-    if (!process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING && modelSupportsAdaptiveThinking(model)) {
+    if (reasoning.adaptive) {
       thinkingParam = { type: "adaptive" };
     } else {
-      let budget =
-        thinkingCfg.type === "enabled" && thinkingCfg.budgetTokens ? thinkingCfg.budgetTokens : maxTokens - 1;
-      budget = Math.min(maxTokens - 1, budget);
+      const budget = reasoning.budgetTokens ?? maxTokens - 1;
+      if (budget < 1024)
+        throw new Error(
+          "Anthropic reasoning requires maxTokens greater than 1024; increase the output limit or turn reasoning off.",
+        );
       thinkingParam = { type: "enabled", budget_tokens: budget };
     }
   }
 
   const betaHeaders: string[] = [...(params.betaHeaders ?? [])];
-  if (hasThinking && modelSupportsInterleavedThinking(model) && !process.env.DISABLE_INTERLEAVED_THINKING) {
+  if (hasThinking && reasoning.interleaved && harnessSetting<boolean>("features.experimentalBetas")) {
     betaHeaders.push("interleaved-thinking-2025-05-14");
   }
 
-  const effortLevel = params.effortLevel ?? getSessionEffortLevel();
+  const effortLevel = reasoning.effort;
   let outputConfig: Record<string, unknown> | undefined;
-  if (effortLevel && modelSupportsEffort(model)) {
+  if (effortLevel) {
     outputConfig = { effort: effortLevel };
-    betaHeaders.push("effort-2025-11-24");
+    if (harnessSetting<boolean>("features.experimentalBetas")) betaHeaders.push("effort-2025-11-24");
   }
 
   // Build the API request
@@ -171,7 +181,8 @@ async function* streamOnce(params: StreamRequestParams): AsyncGenerator<StreamEv
       availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
     },
   );
-  const promptCaching = !isPromptCachingDisabled();
+  validateDeclaredCapabilities(profile, params);
+  const promptCaching = profile.capabilities?.cache !== false && !isPromptCachingDisabled();
   const baseParams = {
     model,
     max_tokens: maxTokens,
@@ -216,14 +227,57 @@ async function* streamOnce(params: StreamRequestParams): AsyncGenerator<StreamEv
     output_config: outputConfig,
     betas: betaHeaders,
     promptCaching,
-    hasApiKey: Boolean(profile.apiKey || process.env.ANTHROPIC_AUTH_TOKEN),
+    hasApiKey: Boolean(profile.apiKey || profile.apiKeyHelper),
   });
 
+  trace?.sent({
+    protocol: profile.protocol,
+    model,
+    systemText: params.system,
+    system: baseParams.system,
+    tools: baseParams.tools,
+    messages: baseParams.messages,
+    sourceMessages: params.messages,
+    body: requestParams,
+    params: {
+      maxTokens,
+      ...(thinkingParam ? { thinking: thinkingParam } : {}),
+      ...(outputConfig ? { effort: effortLevel } : {}),
+      betas: betaHeaders,
+      ...(params.toolChoice ? { toolChoice: toolChoiceName(params.toolChoice) } : {}),
+      toolSearch: params.toolSearchEnabled === true,
+      promptCaching,
+      cacheMarkers: 0,
+      promptCacheKey: false,
+    },
+  });
+
+  const client = getAnthropicClientForProfile(profile);
   // Initiate the stream
   const stream = client.messages.stream(requestParams, {
     signal: params.signal,
     ...(Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : {}),
   });
+
+  // Count the request as sent, beside it: the count never delays or fails it.
+  if (trace?.wantsTokenCount && shouldCountTokens(profile)) {
+    trace.tokenCount(
+      countRequestTokens(
+        client,
+        profile,
+        {
+          model,
+          system: baseParams.system,
+          tools: baseParams.tools,
+          messages: baseParams.messages,
+          ...(thinkingParam ? { thinking: thinkingParam } : {}),
+          ...(outputConfig ? { outputConfig } : {}),
+          ...(params.toolChoice ? { toolChoice: params.toolChoice } : {}),
+        },
+        requestHeaders,
+      ),
+    );
+  }
 
   // State accumulators — mirrors the pattern in claude.ts.
   //
@@ -461,23 +515,27 @@ async function* streamOnce(params: StreamRequestParams): AsyncGenerator<StreamEv
  * pre-Stage-27 contract: the caller sees one `error` event and stops).
  */
 export async function* streamMessage(params: StreamRequestParams): AsyncGenerator<StreamEvent, StreamResult> {
+  params = { ...params, profile: params.profile ?? (await resolveProfile(params.model ?? getDefaultModel())) };
   const maxRetries = getMaxRetries();
   const model = params.model ?? getDefaultModel();
+  const trace = startRequestTrace(params.trace, model);
   let attempt = 0;
   let consecutive529 = 0;
 
   // eslint-disable-next-line no-constant-condition
   while (true) {
     attempt++;
-    const inner = streamOnce(params);
+    const inner = streamOnce(params, trace);
     let hasYieldedContent = false;
 
     try {
       while (true) {
         const { value, done } = await inner.next();
         if (done) {
+          trace.complete(value);
           return value;
         }
+        if (value.type === "message_start") trace.firstEvent();
         if (value.type === "text" || value.type === "tool_use_start" || value.type === "tool_use_input") {
           hasYieldedContent = true;
         }
@@ -486,12 +544,13 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
     } catch (error) {
       writeStreamDebug("stream_error", {
         attempt,
-        message: error instanceof Error ? error.message : String(error),
+        message: redactConnectionMessage(error instanceof Error ? error.message : String(error), params.profile),
       });
 
       // Aborted requests are never retried — surface the original error and
       // stop, preserving the pre-Stage-27 abort behavior.
       if (params.signal?.aborted) {
+        trace.fail("aborted");
         yield {
           type: "error",
           error: error instanceof Error ? error : new Error(String(error)),
@@ -510,12 +569,13 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
       // Only retry if the decision allows it AND nothing has been streamed yet
       // (re-running after partial output would duplicate visible content).
       if (decision.retry && !hasYieldedContent) {
+        trace.retry({ attempt, category: classifyAPIError(error), delayMs: decision.delayMs });
         yield {
           type: "retry",
           attempt,
           maxRetries,
           delayMs: decision.delayMs,
-          errorMessage: getUserFacingErrorMessage(error, model),
+          errorMessage: getUserFacingErrorMessage(error, model, params.profile),
           category: classifyAPIError(error),
         };
         await sleep(decision.delayMs, params.signal);
@@ -523,9 +583,10 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
       }
 
       // Non-retryable, exhausted, or mid-stream failure → surface friendly.
+      trace.fail(classifyAPIError(error));
       yield {
         type: "error",
-        error: toFriendlyError(error, model),
+        error: toFriendlyError(error, model, params.profile),
         category: classifyAPIError(error),
       };
       return errorStreamResult();
@@ -552,22 +613,48 @@ function errorStreamResult(): StreamResult {
 export async function createMessage(
   params: Omit<StreamRequestParams, "signal">,
 ): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
-  const profile = await resolveProfile(params.model ?? getDefaultModel());
+  params = { ...params, profile: params.profile ?? (await resolveProfile(params.model ?? getDefaultModel())) };
+  const trace = startRequestTrace(params.trace, params.model ?? getDefaultModel());
+  try {
+    const result = await createMessageTraced(params, trace);
+    trace.complete(result);
+    return result;
+  } catch (error) {
+    trace.fail(classifyAPIError(error));
+    if (error instanceof Error) {
+      error.message = redactConnectionMessage(error.message, params.profile);
+      if (error.stack) error.stack = redactConnectionMessage(error.stack, params.profile);
+    }
+    throw error;
+  }
+}
+
+async function createMessageTraced(
+  params: Omit<StreamRequestParams, "signal">,
+  trace: RequestTrace,
+): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
+  const profile = params.profile ?? (await resolveProfile(params.model ?? getDefaultModel()));
+  validateDeclaredCapabilities(profile, params);
+  const onRetry = ({ attempt, delayMs, category }: { attempt: number; delayMs: number; category: string }) => {
+    trace.retry({ attempt, category, delayMs });
+    writeStreamDebug("createMessage_retry", { attempt, delayMs, category });
+  };
 
   // Non-Anthropic profiles have no native non-streaming primitive here; drain
   // the translated provider stream into a single result, with the same
   // transient-failure resilience as the Anthropic branch below.
   if (profile.protocol !== "anthropic") {
-    return await callWithRetry(() => collectViaProvider(profile, params), {
+    return await callWithRetry(() => collectViaProvider(profile, params, trace), {
       querySource: params.querySource ?? "background",
-      onRetry: ({ attempt, delayMs, category }) =>
-        writeStreamDebug("createMessage_retry", { attempt, delayMs, category }),
+      onRetry,
     });
   }
 
-  const client = getAnthropicClientForProfile(profile);
+  profileRequestHeaders(profile);
   const model = profile.model;
   const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+
+  validateRequestLimits(profile, maxTokens);
 
   // Single-shot calls (compaction summaries, etc.) get the same transient-
   // failure resilience as streaming, via the shared backoff policy. These are
@@ -582,33 +669,56 @@ export async function createMessage(
     toolSearchEnabled: params.toolSearchEnabled === true,
     availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
   });
-  const cachePrefix = params.cacheStablePrefix === true && !isPromptCachingDisabled();
+  const cachePrefix =
+    params.cacheStablePrefix === true && profile.capabilities?.cache !== false && !isPromptCachingDisabled();
+  const prompt: { system?: string | TextBlockParam[]; tools?: ApiToolParam[]; messages: MessageParam[] } = cachePrefix
+    ? applyAnthropicPromptCache({
+        system: params.system,
+        tools: params.tools,
+        messages: bgMessages,
+        markMessages: false,
+      })
+    : {
+        messages: bgMessages,
+        ...(params.system && { system: params.system }),
+        ...(params.tools && params.tools.length > 0 && { tools: params.tools }),
+      };
+  const body = {
+    model,
+    max_tokens: maxTokens,
+    ...prompt,
+    ...(params.toolChoice && { tool_choice: params.toolChoice }),
+  } as Anthropic.MessageCreateParamsNonStreaming;
   const response = await callWithRetry(
-    () =>
-      client.messages.create(
-        {
-          model,
-          max_tokens: maxTokens,
-          ...(cachePrefix
-            ? applyAnthropicPromptCache({
-                system: params.system,
-                tools: params.tools,
-                messages: bgMessages,
-                markMessages: false,
-              })
-            : {
-                messages: bgMessages,
-                ...(params.system && { system: params.system }),
-                ...(params.tools && params.tools.length > 0 && { tools: params.tools }),
-              }),
-          ...(params.toolChoice && { tool_choice: params.toolChoice }),
+    () => {
+      trace.sent({
+        protocol: profile.protocol,
+        model,
+        systemText: params.system,
+        system: prompt.system,
+        tools: prompt.tools,
+        messages: prompt.messages,
+        sourceMessages: params.messages,
+        body,
+        params: {
+          maxTokens,
+          betas: params.betaHeaders ?? [],
+          ...(params.toolChoice ? { toolChoice: toolChoiceName(params.toolChoice) } : {}),
+          toolSearch: params.toolSearchEnabled === true,
+          promptCaching: cachePrefix,
+          cacheMarkers: 0,
+          promptCacheKey: false,
         },
+      });
+      const client = getAnthropicClientForProfile(profile);
+      return client.messages.create(
+        body,
         params.betaHeaders?.length ? { headers: { "anthropic-beta": params.betaHeaders.join(",") } } : undefined,
-      ),
+      );
+    },
     {
       querySource: params.querySource ?? "background",
-      onRetry: ({ attempt, delayMs, category }) =>
-        writeStreamDebug("createMessage_retry", { attempt, delayMs, category }),
+      onRetry,
     },
   );
 

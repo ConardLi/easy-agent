@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { resolveSafePath, withValidatedWorkspacePath, WorkspacePathError } from "./pathUtils.js";
-import { readMergedBooleanSetting } from "../utils/settings.js";
+import { harnessSettingFor } from "../harness/active.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -46,6 +46,8 @@ async function findFilesWithNode(basePath: string, pattern: string): Promise<str
 export const globTool: Tool = {
   name: "Glob",
   searchHint: "find files by name pattern or wildcard",
+  capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
+  render: { kind: "search", summaryKey: "pattern" },
   description: "Find files by glob pattern. Prefer this over Bash for file discovery.",
   inputSchema: {
     type: "object" as const,
@@ -62,7 +64,7 @@ export const globTool: Tool = {
     }
 
     const respectGitignore =
-      (await readMergedBooleanSetting(context.cwd, "respectGitignore").catch(() => undefined)) !== false;
+      (await harnessSettingFor<boolean>(context.cwd, "tools.respectGitignore").catch(() => true)) !== false;
     const displayBasePath = resolveSafePath(input.path ?? ".", context.cwd);
 
     try {

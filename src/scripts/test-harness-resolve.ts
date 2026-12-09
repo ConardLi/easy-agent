@@ -28,28 +28,25 @@ await Promise.all([
   mkdir(path.join(cwd, ".easy-agent"), { recursive: true }),
 ]);
 const ENV_NAMES = [
-  "ANTHROPIC_MODEL",
-  "EASY_AGENT_ENABLE_TOOL_SEARCH",
-  "ENABLE_TOOL_SEARCH",
-  "MAX_THINKING_TOKENS",
+  "EASY_AGENT_PROFILE",
+  "EASY_AGENT_PROTOCOL",
+  "EASY_AGENT_MODEL",
+  "EASY_AGENT_BASE_URL",
+  "EASY_AGENT_API_KEY",
+  "EASY_AGENT_REASONING",
+  "EASY_AGENT_REASONING_BUDGET_TOKENS",
+  "EASY_AGENT_WEB_SEARCH_BACKEND",
+  "EASY_AGENT_AUTO_MODE_MODEL",
   "EASY_AGENT_DISABLE_CHECKPOINTING",
   "EASY_AGENT_TEAMS",
   "EASY_AGENT_DISABLE_PROMPT_CACHING",
   "EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS",
-  "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
   "EASY_AGENT_MAX_RETRIES",
-  "CLAUDE_CODE_MAX_RETRIES",
   "EASY_AGENT_SKILL_CHAR_BUDGET",
   "EASY_AGENT_MAX_CONTEXT_TOKENS",
-  "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
-  "WEB_SEARCH_ADAPTER",
-  "CLAUDE_CODE_DISABLE_THINKING",
-  "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING",
-  "DISABLE_INTERLEAVED_THINKING",
-  "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT",
 ] as const;
 for (const key of Object.keys(process.env)) {
-  if (/^(?:ANTHROPIC_|EASY_AGENT_|CLAUDE_CODE_)/.test(key) || (ENV_NAMES as readonly string[]).includes(key)) {
+  if (/^(?:ANTHROPIC_|EASY_AGENT_)/.test(key) || (ENV_NAMES as readonly string[]).includes(key)) {
     delete process.env[key];
   }
 }
@@ -61,24 +58,19 @@ const { resolveHarness, resolveHarnessFromInputs, harnessValue, HARNESS_KEYS } =
 type ResolvedHarness = import("../harness/index.js").ResolvedHarness;
 type HarnessInputs = import("../harness/index.js").HarnessInputs;
 const { ENVIRONMENT_VARIABLES } = await import("../config/catalog.js");
-const { setFlagSettings, resetSettingsCache, loadTrustedSettingSources, getScalarSetting } = await import(
-  "../config/sources.js"
-);
-const { trustProjectForSession, untrustProject } = await import("../config/globalState.js");
-const { loadPermissionSettings } = await import("../permissions/permissions.js");
-const { loadFeatureSettings, loadMaxTurnsSetting } = await import("../config/features.js");
+const {
+  setFlagSettings,
+  resetSettingsCache,
+  loadSettingSources,
+  loadTrustedSettingSources,
+  isTrustedScopeForSensitiveKeys,
+} = await import("../config/sources.js");
+const { trustProjectForSession, untrustProject, isProjectTrusted } = await import("../config/globalState.js");
 const { readMergedStringSetting, readMergedBooleanSetting } = await import("../utils/settings.js");
-const { getDefaultModel } = await import("../services/api/client.js");
-const { configureThinkingDefaults, shouldEnableThinkingByDefault, buildDefaultThinkingConfig, modelSupportsEffort } =
-  await import("../utils/thinking.js");
-const { isAgentTeamsEnabled } = await import("../utils/agentTeamsEnabled.js");
-const { isPromptCachingDisabled } = await import("../services/api/promptCache.js");
-const { areExperimentalBetasDisabled } = await import("../utils/experimentalBetas.js");
-const { getMaxRetries } = await import("../services/api/withRetry.js");
-const { getSkillCharBudget } = await import("../services/skills/budget.js");
-const { getContextWindowForModel } = await import("../utils/tokens.js");
 const { validateSettings } = await import("../config/schema.js");
 const { writeConfig } = await import("../sdk/config.js");
+const { installConfigurationEnvironment } = await import("../config/environment.js");
+const { ConfigurationError } = await import("../config/values.js");
 
 let passed = 0;
 async function check(name: string, fn: () => Promise<void> | void): Promise<void> {
@@ -99,6 +91,7 @@ interface Case {
   trusted?: boolean;
   /** Spot checks that the settings reached both sides, so a parity pass cannot be vacuous. */
   expect?: Record<string, unknown>;
+  invalid?: boolean;
 }
 
 async function writeJson(file: string, value: Record<string, unknown> | undefined): Promise<void> {
@@ -106,33 +99,129 @@ async function writeJson(file: string, value: Record<string, unknown> | undefine
 }
 
 async function apply(testCase: Case): Promise<void> {
-  await writeJson(path.join(home, ".easy-agent", "settings.json"), testCase.user);
-  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), testCase.project);
-  await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), testCase.local);
+  const withProfiles = (raw: Record<string, unknown> | undefined): Record<string, unknown> | undefined => {
+    if (!raw) return raw;
+    const ids = [raw.model].filter((id): id is string => typeof id === "string");
+    return ids.length
+      ? {
+          ...raw,
+          models: Object.fromEntries(
+            ids.map((id) => [id, { protocol: "anthropic", model: id, authentication: { type: "none" } }]),
+          ),
+        }
+      : raw;
+  };
+  await writeJson(path.join(home, ".easy-agent", "settings.json"), withProfiles(testCase.user));
+  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), withProfiles(testCase.project));
+  await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), withProfiles(testCase.local));
   setFlagSettings(testCase.flag ?? null);
   for (const name of ENV_NAMES) delete process.env[name];
   for (const [name, value] of Object.entries(testCase.env ?? {})) process.env[name] = value;
+  installConfigurationEnvironment(process.env);
   if (testCase.trusted) await trustProjectForSession(cwd);
   else await untrustProject(cwd);
   resetSettingsCache();
 }
 
-/** What the current code reads, key by key. */
+// Keys the code already reads from the resolved harness cannot be compared
+// with that code. These readers are what it did before, kept as the
+// specification the resolver has to match under the canonical contract.
+// The Auto Mode classifier role wins over the session's model.
+const truthySwitch = (value: string | undefined) => /^(1|true|yes|on)$/i.test(value?.trim() ?? "");
+const positiveInteger = (value: string | undefined) => {
+  const parsed = value ? Number.parseInt(value, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+function referenceContextWindow(env: NodeJS.ProcessEnv): number {
+  return positiveInteger(env.EASY_AGENT_MAX_CONTEXT_TOKENS) ?? 32_000;
+}
+
+function referenceClassifierModel(env: NodeJS.ProcessEnv): string | undefined {
+  return env.EASY_AGENT_AUTO_MODE_MODEL?.trim() || undefined;
+}
+
+function referenceMaxRetries(env: NodeJS.ProcessEnv): number {
+  const raw = env.EASY_AGENT_MAX_RETRIES;
+  const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 10;
+}
+
+const ruleList = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean)
+    : [];
+
+/** Permission settings as `loadPermissionSettings` merged them from the settings files. */
+async function referencePermissions(): Promise<{ allow: string[]; deny: string[]; mode: string }> {
+  const sources = await loadSettingSources(cwd);
+  const workspaceTrusted = await isProjectTrusted(cwd);
+  const allow: string[] = [];
+  const deny: string[] = [];
+  let mode: string | undefined;
+  for (const source of sources) {
+    if (!source.raw) continue;
+    const projectScoped = source.source === "project" || source.source === "local";
+    if (!projectScoped || workspaceTrusted) allow.push(...ruleList(source.raw.allow));
+    deny.push(...ruleList(source.raw.deny));
+    if (!isTrustedScopeForSensitiveKeys(source.source)) continue;
+    const raw = source.raw.mode;
+    const m =
+      raw === "default" || raw === "plan" || raw === "auto" ? raw : source.raw.autoMode === true ? "auto" : undefined;
+    if (m) mode = m;
+  }
+  return { allow: [...new Set(allow)], deny: [...new Set(deny)], mode: mode ?? "default" };
+}
+
+/** ToolSearch and role settings as `resolveFeatureSettings` read them from trusted sources and the environment. */
+function referenceFeatures(sources: readonly { source: string; raw: Record<string, unknown> | null }[]): {
+  toolSearch: unknown;
+  toolSearchAutoThreshold: unknown;
+  modelRoles: Record<string, unknown>;
+} {
+  const result = {
+    toolSearch: "on" as unknown,
+    toolSearchAutoThreshold: 10 as unknown,
+    modelRoles: {} as Record<string, unknown>,
+  };
+  const applySource = (raw: Record<string, unknown> | null) => {
+    if (!raw) return;
+    if (raw.toolSearch !== undefined) result.toolSearch = raw.toolSearch;
+    if (raw.toolSearchAutoThreshold !== undefined) result.toolSearchAutoThreshold = raw.toolSearchAutoThreshold;
+    if (raw.modelRoles && typeof raw.modelRoles === "object") Object.assign(result.modelRoles, raw.modelRoles);
+  };
+  for (const source of sources) if (source.source !== "flag" && source.source !== "policy") applySource(source.raw);
+  for (const source of sources) if (source.source === "flag" || source.source === "policy") applySource(source.raw);
+  return result;
+}
+
+/** What the code read before it moved to the resolved harness, key by key. */
 async function currentValues(): Promise<Record<string, unknown>> {
-  const permissions = await loadPermissionSettings(cwd);
-  const features = await loadFeatureSettings(cwd);
+  const permissions = await referencePermissions();
   const trustedSources = await loadTrustedSettingSources(cwd);
-  const alwaysThinkingEnabled = getScalarSetting<boolean>(trustedSources, "alwaysThinkingEnabled", {
-    predicate: (v) => typeof v === "boolean",
-  });
-  const effortLevel = getScalarSetting<string>(trustedSources, "effortLevel", {
-    predicate: (v) => v === "low" || v === "medium" || v === "high" || v === "max",
-  });
-  // Bootstrap only sets defined values; reset to the default first so cases stay independent.
-  configureThinkingDefaults({ alwaysThinkingEnabled: alwaysThinkingEnabled ?? true });
-  const thinkingConfig = buildDefaultThinkingConfig();
-  const checkpointsEnv = process.env.EASY_AGENT_DISABLE_CHECKPOINTING?.trim().toLowerCase();
-  const webSearch = process.env.WEB_SEARCH_ADAPTER;
+  const features = referenceFeatures(trustedSources);
+  let maxTurns: number | undefined;
+  for (const source of trustedSources) {
+    const value = source.raw?.maxTurns;
+    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 1) maxTurns = value;
+  }
+  const env = process.env;
+  const reasoning: Record<string, unknown> = { mode: "auto" };
+  for (const source of trustedSources) {
+    if (source.source === "flag" || source.source === "policy") continue;
+    Object.assign(reasoning, source.raw?.reasoning);
+  }
+  if (env.EASY_AGENT_REASONING?.trim()) reasoning.mode = env.EASY_AGENT_REASONING.trim();
+  if (env.EASY_AGENT_REASONING_BUDGET_TOKENS?.trim())
+    reasoning.budgetTokens = Number(env.EASY_AGENT_REASONING_BUDGET_TOKENS);
+  for (const source of trustedSources) {
+    if (source.source === "flag" || source.source === "policy") Object.assign(reasoning, source.raw?.reasoning);
+  }
+  const checkpointsEnv = env.EASY_AGENT_DISABLE_CHECKPOINTING?.trim().toLowerCase();
+  const webSearch = env.EASY_AGENT_WEB_SEARCH_BACKEND;
   return {
     "permissions.mode": permissions.mode,
     "permissions.allow": permissions.allow,
@@ -142,31 +231,66 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "model.roles.background": features.modelRoles.background,
     "model.roles.think": features.modelRoles.think,
     "model.roles.longContext": features.modelRoles.longContext,
-    "features.maxTurns": await loadMaxTurnsSetting(cwd),
+    "model.roles.compaction": features.modelRoles.compaction,
+    "model.roles.webFetch": features.modelRoles.webFetch,
+    "features.maxTurns": maxTurns,
     "model.main":
       (await readMergedStringSetting(cwd, "model")) ??
-      (await readMergedStringSetting(cwd, "defaultModel")) ??
-      getDefaultModel(),
+      (env.EASY_AGENT_PROFILE?.trim() || (env.EASY_AGENT_MODEL ? "@environment" : "")),
+    "model.roles.classifier": referenceClassifierModel(env),
     outputStyle: await readMergedStringSetting(cwd, "outputStyle"),
     "prompt.language": await readMergedStringSetting(cwd, "language"),
     "tools.respectGitignore": (await readMergedBooleanSetting(cwd, "respectGitignore")) !== false,
     "session.checkpoints":
       (await readMergedBooleanSetting(cwd, "checkpointingEnabled")) !== false &&
       !["1", "true", "yes", "on"].includes(checkpointsEnv ?? ""),
-    "features.thinking": shouldEnableThinkingByDefault(),
-    "features.thinkingBudget": thinkingConfig.type === "enabled" ? thinkingConfig.budgetTokens : undefined,
-    "features.effort": effortLevel,
-    "features.effortForAllModels": modelSupportsEffort("claude-3-haiku-20240307"),
-    "features.thinkingInRequests": !process.env.CLAUDE_CODE_DISABLE_THINKING,
-    "features.adaptiveThinking": !process.env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING,
-    "features.interleavedThinking": !process.env.DISABLE_INTERLEAVED_THINKING,
-    "features.agentTeams": isAgentTeamsEnabled(),
-    "features.promptCaching": !isPromptCachingDisabled(),
-    "features.experimentalBetas": !areExperimentalBetasDisabled(),
-    "features.maxRetries": getMaxRetries(),
-    "skills.listingBudgetChars": getSkillCharBudget(),
-    "compaction.contextWindow": getContextWindowForModel("parity-unknown-model"),
+    "reasoning.mode": reasoning.mode,
+    "reasoning.budgetTokens": reasoning.budgetTokens,
+    "reasoning.effort": reasoning.effort,
+    "features.agentTeams": process.argv.includes("--agent-teams") || truthySwitch(env.EASY_AGENT_TEAMS),
+    "features.promptCaching": !truthySwitch(env.EASY_AGENT_DISABLE_PROMPT_CACHING),
+    "features.experimentalBetas": !truthySwitch(env.EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS),
+    "features.maxRetries": referenceMaxRetries(env),
+    "skills.listingBudgetChars": positiveInteger(env.EASY_AGENT_SKILL_CHAR_BUDGET) ?? 8000,
+    "compaction.contextWindow": referenceContextWindow(env),
     "tools.webSearchBackend": webSearch === "bing" || webSearch === "api" ? webSearch : undefined,
+    // No setting or variable selected tools or MCP servers or configured a single tool.
+    "tools.include": undefined,
+    "tools.config": undefined,
+    "tools.exclude": undefined,
+    "mcpServers.include": undefined,
+    "mcpServers.exclude": undefined,
+    // Nor replaced the identity, changed a prompt section, or turned off a context source.
+    "prompt.identity": undefined,
+    "prompt.sections": undefined,
+    "context.agentMd": true,
+    "context.memory": true,
+    "context.environment": true,
+    "context.gitStatus": true,
+    "context.skills": true,
+    "context.agents": true,
+    // Compaction ran automatically with a fixed buffer, cleared old tool results, and kept 8 recent messages.
+    "compaction.auto": true,
+    "compaction.autoThreshold": undefined,
+    "compaction.microcompact": true,
+    "compaction.keepRecentMessages": 8,
+    // Sessions started with the persistent task list, Auto Mode asked the classifier, and every
+    // loaded skill and sub-agent was available.
+    "features.tasks": "task",
+    "features.autoModeClassifier": true,
+    "skills.include": undefined,
+    "plugins.include": undefined,
+    "plugins.exclude": undefined,
+    "hooks.enabled": true,
+    "hooks.include": undefined,
+    "hooks.exclude": undefined,
+    "rules.include": undefined,
+    "rules.exclude": undefined,
+    "skills.exclude": undefined,
+    "agents.include": undefined,
+    "agents.exclude": undefined,
+    // Requests are recorded at summary level; no setting or variable changes it.
+    "trace.level": "summary",
   };
 }
 
@@ -187,8 +311,7 @@ const CASES: Case[] = [
       language: "Chinese",
       respectGitignore: false,
       checkpointingEnabled: false,
-      alwaysThinkingEnabled: false,
-      effortLevel: "high",
+      reasoning: { mode: "off", effort: "high" },
     },
     expect: {
       "model.main": "user-model",
@@ -196,7 +319,7 @@ const CASES: Case[] = [
       "features.toolSearchAutoThreshold": 25,
       "model.roles.think": "think-model",
       "session.checkpoints": false,
-      "features.thinking": false,
+      "reasoning.mode": "off",
     },
   },
   {
@@ -229,7 +352,7 @@ const CASES: Case[] = [
       modelRoles: { think: "p" },
       language: "French",
     },
-    local: { allow: ["Bash"], model: "local-model", respectGitignore: false, effortLevel: "low" },
+    local: { allow: ["Bash"], model: "local-model", respectGitignore: false, reasoning: { effort: "low" } },
     expect: {
       "permissions.allow": ["Read", "Write", "Bash"],
       "permissions.mode": "plan",
@@ -246,44 +369,21 @@ const CASES: Case[] = [
     flag: { model: "flag-model", mode: "auto", toolSearch: "auto", maxTurns: 300, allow: ["Grep"] },
   },
   {
-    name: "defaultModel when no model is set",
-    trusted: true,
-    user: { defaultModel: "user-default" },
-    project: { defaultModel: "project-default" },
-  },
-  {
-    name: "defaultModel loses to any model",
+    name: "EASY_AGENT_AUTO_MODE_MODEL names the classifier, not the main model",
+    env: { EASY_AGENT_AUTO_MODE_MODEL: "judge" },
     user: { model: "user-model" },
-    local: { defaultModel: "x" },
-    trusted: true,
+    expect: { "model.roles.classifier": "judge", "model.main": "user-model" },
   },
   {
-    name: "ANTHROPIC_MODEL below settings",
-    env: { ANTHROPIC_MODEL: "env-model" },
-    expect: { "model.main": "env-model" },
-  },
-  { name: "ANTHROPIC_MODEL loses to a setting", env: { ANTHROPIC_MODEL: "env-model" }, user: { defaultModel: "d" } },
-  {
-    name: "legacy ToolSearch environment between files and flags",
-    trusted: true,
-    user: { toolSearch: "off", toolSearchAutoThreshold: 40 },
-    project: { toolSearch: "on" },
-    env: { EASY_AGENT_ENABLE_TOOL_SEARCH: "auto:30" },
-    expect: { "features.toolSearch": "auto", "features.toolSearchAutoThreshold": 30 },
+    name: "an empty EASY_AGENT_AUTO_MODE_MODEL is unset",
+    env: { EASY_AGENT_AUTO_MODE_MODEL: "" },
+    expect: { "model.roles.classifier": undefined },
   },
   {
-    name: "legacy ToolSearch environment loses to a flag",
-    user: { toolSearch: "off" },
-    env: { ENABLE_TOOL_SEARCH: "true" },
-    flag: { toolSearch: "auto" },
+    name: "a whitespace classifier profile is unset",
+    env: { EASY_AGENT_AUTO_MODE_MODEL: "  \t " },
+    expect: { "model.roles.classifier": undefined },
   },
-  { name: "invalid legacy ToolSearch value is ignored", env: { ENABLE_TOOL_SEARCH: "sometimes" } },
-  {
-    name: "thinking from MAX_THINKING_TOKENS beats settings",
-    user: { alwaysThinkingEnabled: false },
-    env: { MAX_THINKING_TOKENS: "4096" },
-  },
-  { name: "MAX_THINKING_TOKENS=0 turns thinking off", env: { MAX_THINKING_TOKENS: "0" } },
   {
     name: "checkpoint kill switch beats settings",
     trusted: true,
@@ -295,26 +395,23 @@ const CASES: Case[] = [
     env: {
       EASY_AGENT_TEAMS: "1",
       EASY_AGENT_DISABLE_PROMPT_CACHING: "true",
-      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "on",
+      EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS: "on",
       EASY_AGENT_MAX_RETRIES: "3",
       EASY_AGENT_SKILL_CHAR_BUDGET: "4000",
-      CLAUDE_CODE_MAX_CONTEXT_TOKENS: "120000",
-      WEB_SEARCH_ADAPTER: "bing",
-      CLAUDE_CODE_DISABLE_THINKING: "1",
-      CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING: "1",
-      DISABLE_INTERLEAVED_THINKING: "1",
-      CLAUDE_CODE_ALWAYS_ENABLE_EFFORT: "1",
+      EASY_AGENT_MAX_CONTEXT_TOKENS: "120000",
+      EASY_AGENT_WEB_SEARCH_BACKEND: "bing",
+      EASY_AGENT_REASONING: "off",
     },
   },
   {
-    name: "invalid environment values fall back",
+    name: "invalid explicit environment values are rejected",
     env: {
       EASY_AGENT_MAX_RETRIES: "-2",
       EASY_AGENT_SKILL_CHAR_BUDGET: "lots",
       EASY_AGENT_MAX_CONTEXT_TOKENS: "0",
-      WEB_SEARCH_ADAPTER: "duckduckgo",
       EASY_AGENT_TEAMS: "maybe",
     },
+    invalid: true,
   },
   {
     name: "autoMode alias in user settings",
@@ -327,6 +424,20 @@ const comparedKeys = new Set<string>();
 for (const testCase of CASES) {
   await check(testCase.name, async () => {
     await apply(testCase);
+    if (testCase.invalid) {
+      let resolved: ResolvedHarness | undefined;
+      try {
+        resolved = await resolveHarness({ cwd });
+      } catch (error) {
+        assert.ok(error instanceof ConfigurationError);
+        return;
+      }
+      assert.ok(
+        resolved.issues.some((issue) => issue.level === "error"),
+        "invalid explicit configuration is diagnosed",
+      );
+      return;
+    }
     const resolved = await resolveHarness({ cwd });
     assert.deepEqual(
       resolved.issues.filter((issue) => issue.level === "error"),
@@ -337,7 +448,7 @@ for (const testCase of CASES) {
     for (const [keyPath, value] of Object.entries(expected)) {
       comparedKeys.add(keyPath);
       let actual = harnessValue(resolved, keyPath);
-      if (keyPath === "compaction.contextWindow") actual = actual ?? 200_000;
+      if (keyPath === "compaction.contextWindow") actual = actual ?? 32_000;
       assert.deepEqual(
         actual,
         value,
@@ -557,20 +668,51 @@ await check("file references load text, relative to ~/.easy-agent", async () => 
 await check("keys this build does not apply yet are reported when set", () => {
   const resolved = resolve({
     name: "minimalish",
-    user: { ask: ["Bash(git push*)"], harnesses: { minimalish: { tools: { exclude: ["WebFetch"] } } } },
+    user: {
+      ask: ["Bash(git push*)"],
+      harnesses: {
+        minimalish: {
+          commands: { exclude: ["review"] },
+          tools: { exclude: ["WebFetch"], config: { Bash: { timeoutMs: 5000 } } },
+          mcpServers: { include: ["docs"] },
+          skills: { exclude: ["review"] },
+          agents: { include: ["Explore"] },
+          compaction: { auto: false, autoThreshold: 0.6, microcompact: false, keepRecentMessages: 4 },
+          features: { tasks: "todo", autoModeClassifier: false },
+        },
+      },
+    },
   });
   const messages = warnings(resolved).map((issue) => issue.message);
   assert.ok(
-    messages.some((m) => /tools\.exclude is set by Agent "minimalish", but this build does not apply it yet/.test(m)),
+    messages.some((m) =>
+      /commands\.exclude is set by Agent "minimalish", but this build does not apply it yet/.test(m),
+    ),
   );
   assert.ok(messages.some((m) => /permissions\.ask is set by user, but this build does not apply it yet/.test(m)));
-  assert.equal(resolved.values["tools.exclude"]!.applied, false);
+  for (const applied of [
+    "tools.exclude",
+    "tools.config",
+    "mcpServers.include",
+    "skills.exclude",
+    "agents.include",
+    "compaction.auto",
+    "compaction.autoThreshold",
+    "compaction.microcompact",
+    "compaction.keepRecentMessages",
+    "features.tasks",
+    "features.autoModeClassifier",
+  ]) {
+    assert.ok(!messages.some((m) => m.startsWith(`${applied} `)), `${applied} is applied`);
+    assert.equal(resolved.values[applied]!.applied, true);
+  }
+  assert.equal(resolved.values["commands.exclude"]!.applied, false);
   assert.equal(resolved.values["model.main"]!.applied, true);
 });
 
 await check("layer order: environment, flags, and managed policy", () => {
   const resolved = resolve({
-    user: { toolSearch: "off", mode: "plan", checkpointingEnabled: true, alwaysThinkingEnabled: true },
+    user: { toolSearch: "off", mode: "plan", checkpointingEnabled: true, reasoning: { mode: "on" } },
     layers: [
       { source: "flag", path: null, raw: { mode: "auto" } },
       {
@@ -579,37 +721,23 @@ await check("layer order: environment, flags, and managed policy", () => {
         raw: { mode: "default", toolSearch: "on", checkpointingEnabled: true },
       },
     ],
-    env: { ENABLE_TOOL_SEARCH: "auto", EASY_AGENT_DISABLE_CHECKPOINTING: "1", MAX_THINKING_TOKENS: "0" },
+    env: { EASY_AGENT_DISABLE_CHECKPOINTING: "1", EASY_AGENT_REASONING: "off" },
     agentTeamsFlag: true,
   });
   assert.equal(harnessValue(resolved, "permissions.mode"), "default", "policy wins over the flag");
   assert.equal(harnessValue(resolved, "features.toolSearch"), "on", "policy wins over the environment");
-  assert.equal(harnessValue(resolved, "session.checkpoints"), false, "the kill switch wins over policy");
-  assert.equal(harnessValue(resolved, "features.thinking"), false);
+  assert.equal(
+    harnessValue(resolved, "session.checkpoints"),
+    true,
+    "managed policy wins over ordinary environment settings",
+  );
+  assert.equal(harnessValue(resolved, "reasoning.mode"), "off");
   assert.equal(harnessValue(resolved, "features.agentTeams"), true);
   assert.equal(resolved.values["features.agentTeams"]!.detail, "--agent-teams");
   assert.deepEqual(
     resolved.values["permissions.mode"]!.contributions.map((c) => c.source),
     ["built-in", "user", "flag", "policy"],
   );
-
-  const envOverHarness = resolve({
-    name: "a",
-    user: { harnesses: { a: { features: { toolSearch: "off" } } } },
-    env: { EASY_AGENT_ENABLE_TOOL_SEARCH: "on" },
-  });
-  assert.equal(harnessValue(envOverHarness, "features.toolSearch"), "on");
-  assert.equal(envOverHarness.values["features.toolSearch"]!.detail, "EASY_AGENT_ENABLE_TOOL_SEARCH");
-
-  const invalidEnv = resolve({ env: { ENABLE_TOOL_SEARCH: "sometimes" } });
-  assert.deepEqual(invalidEnv.values["features.toolSearch"]!.ignored, [
-    {
-      source: "environment",
-      detail: "ENABLE_TOOL_SEARCH",
-      value: "sometimes",
-      reason: "expected on, off, auto or auto:N",
-    },
-  ]);
 });
 
 await check("an inline spec resolves over its extends", () => {
@@ -641,6 +769,927 @@ await check("settings files with harnesses stay valid; project files cannot be g
   assert.deepEqual(validationErrors, []);
   await assert.rejects(writeConfig(cwd, "project", "harnesses", { a: {} }), /only read from user settings/);
 });
+
+// ─── Code reads the active harness ─────────────────────────────────────
+
+const { activeHarness, installHarness, uninstallHarness, refreshHarness } = await import("../harness/index.js");
+const thinking = await import("../utils/thinking.js");
+const { getMaxRetries } = await import("../services/api/withRetry.js");
+const { isPromptCachingDisabled } = await import("../services/api/promptCache.js");
+const { areExperimentalBetasDisabled } = await import("../utils/experimentalBetas.js");
+const { getDefaultModel } = await import("../services/api/client.js");
+const { isAgentTeamsEnabled } = await import("../utils/agentTeamsEnabled.js");
+const { getSkillCharBudget } = await import("../services/skills/budget.js");
+const { buildTokenBudgetSnapshot, getContextWindowForModel } = await import("../utils/tokens.js");
+const { createAdapter } = await import("../tools/webSearch/adapters.js");
+const OLD_HAIKU = "claude-3-haiku-20240307";
+
+/** What the migrated readers return right now. */
+async function readers(): Promise<Record<string, unknown>> {
+  return {
+    model: getDefaultModel(),
+    teams: isAgentTeamsEnabled(),
+    skillBudget: getSkillCharBudget(),
+    window: getContextWindowForModel("parity-unknown-model"),
+    budgetWindow: buildTokenBudgetSnapshot([]).contextWindow,
+    webSearch: (await createAdapter()).name,
+  };
+}
+
+function withEnvironment(values: Partial<Record<(typeof ENV_NAMES)[number], string>>, fn: () => void): void {
+  for (const name of ENV_NAMES) delete process.env[name];
+  Object.assign(process.env, values);
+  installConfigurationEnvironment(process.env);
+  try {
+    fn();
+  } finally {
+    for (const name of ENV_NAMES) delete process.env[name];
+    installConfigurationEnvironment(process.env);
+  }
+}
+
+console.log("Code reads the active harness");
+
+await check("a configuration snapshot changes only when explicitly rebuilt", () => {
+  withEnvironment({}, () => {
+    assert.equal(getMaxRetries(), 10);
+    assert.equal(isPromptCachingDisabled(), false);
+    assert.equal(areExperimentalBetasDisabled(), false);
+    assert.equal(thinking.modelSupportsEffort(OLD_HAIKU), false);
+    assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "auto" });
+    assert.equal(thinking.getSessionEffortLevel(), undefined);
+    assert.equal(activeHarness(), activeHarness(), "reused while the environment is unchanged");
+
+    process.env.EASY_AGENT_MAX_RETRIES = "4";
+    process.env.EASY_AGENT_DISABLE_PROMPT_CACHING = "yes";
+    process.env.EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS = "1";
+    process.env.EASY_AGENT_REASONING = "on";
+    process.env.EASY_AGENT_REASONING_BUDGET_TOKENS = "2048";
+    assert.equal(getMaxRetries(), 10, "ambient changes do not alter the existing snapshot");
+    installConfigurationEnvironment(process.env);
+    assert.equal(getMaxRetries(), 4);
+    assert.equal(isPromptCachingDisabled(), true);
+    assert.equal(areExperimentalBetasDisabled(), true);
+    assert.equal(
+      thinking.modelSupportsEffort(OLD_HAIKU),
+      false,
+      "a global switch cannot grant another model capabilities",
+    );
+    assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "enabled", budgetTokens: 2048 });
+    process.env.EASY_AGENT_REASONING = "off";
+    installConfigurationEnvironment(process.env);
+    assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "disabled" });
+    process.env.EASY_AGENT_REASONING_BUDGET_TOKENS = "lots";
+    installConfigurationEnvironment(process.env);
+    assert.throws(() => activeHarness(), /EASY_AGENT_REASONING_BUDGET_TOKENS: expected an integer/);
+  });
+});
+
+await check("an installed harness is the only source; the environment no longer changes it", () => {
+  withEnvironment({}, () => {
+    installHarness(
+      resolve({
+        user: { reasoning: { mode: "off", effort: "high" } },
+        env: {
+          EASY_AGENT_MAX_RETRIES: "2",
+          EASY_AGENT_DISABLE_PROMPT_CACHING: "1",
+          EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS: "on",
+        },
+      }),
+    );
+    try {
+      process.env.EASY_AGENT_MAX_RETRIES = "9";
+      process.env.EASY_AGENT_REASONING_BUDGET_TOKENS = "4096";
+      assert.equal(getMaxRetries(), 2);
+      assert.equal(isPromptCachingDisabled(), true);
+      assert.equal(areExperimentalBetasDisabled(), true);
+      assert.equal(thinking.modelSupportsEffort(OLD_HAIKU), false);
+      assert.equal(thinking.shouldEnableThinkingByDefault(), false);
+      assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "disabled" }, "reasoning.mode: off");
+      assert.equal(thinking.getSessionEffortLevel(), "high");
+    } finally {
+      uninstallHarness();
+    }
+    assert.equal(getMaxRetries(), 10, "removing it uses the captured environment");
+  });
+});
+
+async function withEnvironmentAsync(
+  values: Partial<Record<(typeof ENV_NAMES)[number], string>>,
+  fn: () => Promise<void>,
+): Promise<void> {
+  for (const name of ENV_NAMES) delete process.env[name];
+  Object.assign(process.env, values);
+  installConfigurationEnvironment(process.env);
+  try {
+    await fn();
+  } finally {
+    uninstallHarness();
+    for (const name of ENV_NAMES) delete process.env[name];
+    installConfigurationEnvironment(process.env);
+  }
+}
+
+await check("model, Agent Teams, skill budget, context window, and WebSearch read the active harness", async () => {
+  await withEnvironmentAsync({}, async () => {
+    assert.deepEqual(await readers(), {
+      model: "",
+      teams: false,
+      skillBudget: 8000,
+      window: 32_000,
+      budgetWindow: 32_000,
+      webSearch: "bing",
+    });
+    Object.assign(process.env, {
+      EASY_AGENT_PROTOCOL: "anthropic",
+      EASY_AGENT_MODEL: "env-model",
+      EASY_AGENT_API_KEY: "test-key",
+      EASY_AGENT_TEAMS: "yes",
+      EASY_AGENT_SKILL_CHAR_BUDGET: "500",
+      EASY_AGENT_MAX_CONTEXT_TOKENS: "64000",
+      EASY_AGENT_WEB_SEARCH_BACKEND: "api",
+    });
+    installConfigurationEnvironment(process.env);
+    assert.deepEqual(
+      await readers(),
+      {
+        model: "@environment",
+        teams: true,
+        skillBudget: 500,
+        window: 64_000,
+        budgetWindow: 64_000,
+        webSearch: "anthropic",
+      },
+      "an explicitly rebuilt environment snapshot",
+    );
+
+    installHarness(
+      resolve({
+        name: "wide",
+        user: {
+          model: "user-model",
+          harnesses: {
+            wide: {
+              features: { agentTeams: true },
+              skills: { listingBudgetChars: 1200 },
+              compaction: { contextWindow: 50_000 },
+              tools: { webSearchBackend: "bing" },
+            },
+          },
+        },
+      }),
+    );
+    assert.deepEqual(
+      await readers(),
+      { model: "user-model", teams: true, skillBudget: 1200, window: 50_000, budgetWindow: 50_000, webSearch: "bing" },
+      "an installed harness, with the Agent's values and the settings files, replaces the environment",
+    );
+  });
+});
+
+/** A resolver for the test workspace that ignores the directory it is asked for. */
+const via = (resolveAgain: () => Promise<ResolvedHarness>) => ({ cwd, resolve: resolveAgain });
+
+await check("a refresh re-reads the settings files; the environment stays as it was at install", async () => {
+  await withEnvironmentAsync({}, async () => {
+    let user: Record<string, unknown> = { model: "first" };
+    const again = async () => resolve({ user, env: { EASY_AGENT_MAX_RETRIES: "2" } });
+    installHarness(await again(), via(again));
+    user = { model: "second", reasoning: { mode: "off" } };
+    process.env.EASY_AGENT_MAX_RETRIES = "8";
+    assert.equal(getDefaultModel(), "first", "reads keep the snapshot until a refresh");
+    assert.equal(await refreshHarness(), activeHarness());
+    assert.equal(getDefaultModel(), "second");
+    assert.equal(thinking.shouldEnableThinkingByDefault(), false);
+    assert.equal(getMaxRetries(), 2);
+  });
+});
+
+await check("a refresh that loses a race, fails, or outlives its runtime installs nothing", async () => {
+  await withEnvironmentAsync({}, async () => {
+    const gates: (() => void)[] = [];
+    const gated = (model: string) => () =>
+      new Promise<ResolvedHarness>((done) => gates.push(() => done(resolve({ user: { model } }))));
+
+    let calls = 0;
+    installHarness(
+      resolve({ user: { model: "m0" } }),
+      via(() => gated(`m${++calls}`)()),
+    );
+    const older = refreshHarness();
+    const newer = refreshHarness();
+    gates[1]!();
+    await newer;
+    assert.equal(getDefaultModel(), "m2");
+    gates[0]!();
+    await older;
+    assert.equal(getDefaultModel(), "m2", "an older refresh that finishes late is dropped");
+
+    installHarness(
+      resolve({ user: { model: "kept" } }),
+      via(async () => {
+        throw new Error("unreadable");
+      }),
+    );
+    assert.equal(harnessValue(await refreshHarness(), "model.main"), "kept", "a failed refresh keeps the snapshot");
+
+    installHarness(resolve({ user: { model: "runtime" } }), via(gated("late")));
+    const late = refreshHarness();
+    uninstallHarness();
+    gates[2]!();
+    await late;
+    assert.equal(getDefaultModel(), "", "there is no fixed model after the runtime is gone");
+
+    installHarness(
+      null,
+      via(async () => resolve({ user: { model: "retried" } })),
+    );
+    assert.equal(getDefaultModel(), "", "a failed first resolution does not invent a model");
+    await refreshHarness();
+    assert.equal(getDefaultModel(), "retried", "and the next refresh retries it");
+  });
+});
+
+await check("session reasoning overrides ordinary settings, while managed policy remains authoritative", () => {
+  withEnvironment({}, () => {
+    try {
+      thinking.setSessionThinkingConfig({ type: "adaptive" });
+      installHarness(resolve({ user: { reasoning: { mode: "off" } } }));
+      assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "adaptive" });
+      installHarness(resolve({ layers: [{ source: "policy", path: null, raw: { reasoning: { mode: "off" } } }] }));
+      assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "disabled" });
+      thinking.setSessionThinkingConfig(undefined);
+
+      installHarness(
+        resolve({
+          name: "budgeted",
+          user: { harnesses: { budgeted: { reasoning: { mode: "on", budgetTokens: 3000 } } } },
+        }),
+      );
+      assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "enabled", budgetTokens: 3000 });
+    } finally {
+      thinking.setSessionThinkingConfig(undefined);
+      uninstallHarness();
+    }
+  });
+});
+
+await check("a runtime resolves its Agent when it starts and removes it when disposed", async () => {
+  const { createAgentRuntime } = await import("../sdk/index.js");
+  await writeJson(path.join(home, ".easy-agent", "settings.json"), {
+    reasoning: { mode: "off", effort: "medium" },
+  });
+  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), {});
+  await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), {});
+  resetSettingsCache();
+  for (const name of ENV_NAMES) delete process.env[name];
+  process.env.EASY_AGENT_MAX_RETRIES = "3";
+
+  // A bootstrap that fails after the Agent was resolved leaves nothing installed.
+  await untrustProject(cwd);
+  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), { env: { PROJECT_OPTION: "enabled" } });
+  resetSettingsCache();
+  const failing = {
+    warn() {
+      throw new Error("logger failed");
+    },
+    error() {},
+  };
+  await assert.rejects(createAgentRuntime({ cwd, services: false, logger: failing }), /logger failed/);
+  process.env.EASY_AGENT_MAX_RETRIES = "5";
+  installConfigurationEnvironment(process.env);
+  assert.equal(getMaxRetries(), 5, "no harness installed after a failed bootstrap");
+  process.env.EASY_AGENT_MAX_RETRIES = "3";
+  installConfigurationEnvironment(process.env);
+  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), {});
+  resetSettingsCache();
+
+  const runtime = await createAgentRuntime({ cwd, services: false, logger: { warn() {}, error() {} } });
+  try {
+    assert.equal(activeHarness().values["features.maxRetries"]!.source, "environment");
+    process.env.EASY_AGENT_MAX_RETRIES = "7";
+    process.env.EASY_AGENT_REASONING_BUDGET_TOKENS = "1024";
+    assert.equal(getMaxRetries(), 3, "read when the runtime started");
+    assert.deepEqual(thinking.buildDefaultThinkingConfig(), { type: "disabled" });
+    assert.equal(thinking.getSessionEffortLevel(), "medium");
+    const session = await runtime.createSession({ model: "fixture-model", persist: false });
+    const state = session.getState();
+    assert.deepEqual([state.thinking, state.effort], [{ type: "disabled" }, "medium"]);
+    await session.close();
+  } finally {
+    await runtime.dispose();
+  }
+  installConfigurationEnvironment(process.env);
+  assert.equal(getMaxRetries(), 7, "an explicit rebuild after dispose reads the new parent environment");
+  for (const name of ENV_NAMES) delete process.env[name];
+  await writeJson(path.join(home, ".easy-agent", "settings.json"), {});
+  resetSettingsCache();
+});
+
+await check("a runtime applies edited settings files to new sessions and to the next request", async () => {
+  const { createAgentRuntime } = await import("../sdk/index.js");
+  const { createAnthropicFixture, fixtureProfile } = await import("./fixtures/anthropicFixture.js");
+  const fixture = createAnthropicFixture();
+  await fixture.start();
+  const userSettings = path.join(home, ".easy-agent", "settings.json");
+  const { FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+  for (const name of ENV_NAMES) delete process.env[name];
+  process.env.EASY_AGENT_DISABLE_HOOKS = "1";
+  process.env.EASY_AGENT_PROTOCOL = "anthropic";
+  process.env.EASY_AGENT_MODEL = "env-model";
+  process.env.EASY_AGENT_BASE_URL = fixture.baseURL;
+  process.env.EASY_AGENT_API_KEY = "test-token";
+  const models = Object.fromEntries(
+    [FIXTURE_MODEL, "edited-model"].map((id) => [
+      id,
+      {
+        ...fixtureProfile(fixture.baseURL, id),
+        capabilities: { contextWindow: 200_000, reasoning: true, adaptiveReasoning: true },
+      },
+    ]),
+  );
+  await writeJson(userSettings, { model: FIXTURE_MODEL, models, reasoning: { mode: "off" } });
+  // A flag selects the saved connection above the process shortcut.
+  setFlagSettings({ model: FIXTURE_MODEL });
+  resetSettingsCache();
+
+  const runtime = await createAgentRuntime({ cwd, services: false, logger: { warn() {}, error() {} } });
+  const thinkingSent = () => (fixture.requests.at(-1)?.body.thinking as { type?: string } | undefined)?.type;
+  try {
+    assert.equal(await runtime.resolveModel(), FIXTURE_MODEL);
+    const session = await runtime.createSession({ persist: false });
+    fixture.script([
+      { kind: "text", text: "one" },
+      { kind: "text", text: "two" },
+    ]);
+    await session.send("first");
+    assert.equal(thinkingSent(), undefined, "reasoning.mode: off");
+
+    await writeJson(userSettings, {
+      model: "edited-model",
+      models,
+      reasoning: { mode: "on" },
+      language: "Klingon",
+      mode: "plan",
+    });
+    setFlagSettings(null);
+    process.env.EASY_AGENT_MODEL = "changed-after-start";
+    await session.send("second");
+    assert.equal(thinkingSent(), "adaptive", "the next request reads the edited file");
+    assert.match(JSON.stringify(fixture.requests.at(-1)?.body.messages), /Klingon/, "and the next turn's language");
+    assert.equal(session.getState().permissionMode, "default", "an open session keeps its permission mode");
+    assert.equal(fixture.requests.at(-1)?.body.model, FIXTURE_MODEL, "an open session keeps its model");
+    assert.equal(harnessValue(await runtime.getHarness(), "reasoning.mode"), "on");
+    await session.close();
+
+    const next = await runtime.createSession({ persist: false });
+    assert.equal(next.getState().model, "@environment", "the complete process connection remains above file defaults");
+    assert.equal(next.getState().permissionMode, "plan", "and the edited permission mode");
+    await next.close();
+
+    await writeJson(userSettings, {});
+    assert.equal(
+      await runtime.resolveModel(),
+      "@environment",
+      "the temporary connection as it was when the runtime started",
+    );
+  } finally {
+    await runtime.dispose();
+    await fixture.close();
+    for (const name of [...ENV_NAMES, "EASY_AGENT_DISABLE_HOOKS"]) {
+      delete process.env[name];
+    }
+    await writeJson(userSettings, {});
+    resetSettingsCache();
+  }
+});
+
+await check("the Auto Mode classifier uses the Agent's classifier role over the session's model", async () => {
+  const { createAnthropicFixture, fixtureProfile } = await import("./fixtures/anthropicFixture.js");
+  const { resetClient } = await import("../services/api/client.js");
+  const { classifyAutoModeAction } = await import("../permissions/autoClassifier.js");
+  const fixture = createAnthropicFixture();
+  await fixture.start();
+  resetClient();
+  setFlagSettings({
+    model: "main-model",
+    models: Object.fromEntries(
+      ["session-model", "judge", "spec-judge", "main-model"].map((id) => [id, fixtureProfile(fixture.baseURL, id)]),
+    ),
+  });
+  installConfigurationEnvironment(process.env);
+  const action = { messages: [], toolName: "Bash", toolInput: { command: "ls" }, allowRules: [], denyRules: [] };
+  try {
+    fixture.script(Array.from({ length: 4 }, () => ({ kind: "text" as const, text: "{}" })));
+    await classifyAutoModeAction({ ...action, model: "session-model" });
+    installHarness(resolve({ env: { EASY_AGENT_AUTO_MODE_MODEL: "judge" } }));
+    await classifyAutoModeAction({ ...action, model: "session-model" });
+    installHarness(
+      resolve({ name: "strict", user: { harnesses: { strict: { model: { roles: { classifier: "spec-judge" } } } } } }),
+    );
+    await classifyAutoModeAction({ ...action, model: "session-model" });
+    uninstallHarness();
+    await classifyAutoModeAction(action);
+    assert.deepEqual(
+      fixture.requests.map((request) => request.body.model),
+      ["session-model", "judge", "spec-judge", "main-model"],
+      "without a role or a session model, the Agent's main model",
+    );
+  } finally {
+    uninstallHarness();
+    await fixture.close();
+    resetClient();
+    setFlagSettings(null);
+  }
+});
+
+const { harnessFor, harnessSettingFor } = await import("../harness/index.js");
+const features = await import("../config/features.js");
+const { loadPermissionSettings } = await import("../permissions/permissions.js");
+const { getToolSearchMode } = await import("../utils/toolSearch.js");
+const fileHistory = await import("../session/fileHistory.js");
+
+await check(
+  "harnessFor: the runtime's snapshot in its workspace, current files on request, own files elsewhere",
+  async () => {
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const other = path.join(root, "other");
+    await mkdir(path.join(other, ".easy-agent"), { recursive: true });
+    for (const name of ENV_NAMES) delete process.env[name];
+    await writeJson(userSettings, { respectGitignore: false, maxTurns: 7, deny: ["Bash(rm*)"], toolSearch: "off" });
+    await writeJson(path.join(cwd, ".easy-agent", "settings.json"), {});
+    await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), {});
+    await writeJson(path.join(other, ".easy-agent", "settings.json"), { language: "French" });
+    await trustProjectForSession(other);
+    resetSettingsCache();
+    try {
+      process.env.EASY_AGENT_DISABLE_CHECKPOINTING = "1";
+      installConfigurationEnvironment(process.env);
+      const plain = await harnessFor(cwd);
+      assert.equal(harnessValue(plain, "tools.respectGitignore"), false, "without a runtime, cwd's settings files");
+      assert.equal(harnessValue(plain, "session.checkpoints"), false, "and the process environment");
+      assert.equal(await features.loadMaxTurnsSetting(cwd), 7);
+      assert.deepEqual((await loadPermissionSettings(cwd)).deny, ["Bash(rm*)"]);
+      await fileHistory.configureFileHistory(cwd, "harness-plain");
+      assert.equal(fileHistory.fileHistoryEnabled(), false);
+      assert.equal(getToolSearchMode(), "tst", "harnessSetting() without a runtime leaves the settings files out");
+
+      const asked: string[] = [];
+      const resolver = {
+        cwd,
+        resolve: async (dir: string) => {
+          asked.push(dir);
+          return resolveHarness({ cwd: dir, env: { EASY_AGENT_DISABLE_CHECKPOINTING: "1" } });
+        },
+      };
+      const snapshot = await resolver.resolve(cwd);
+      installHarness(snapshot, resolver);
+      asked.length = 0;
+      delete process.env.EASY_AGENT_DISABLE_CHECKPOINTING;
+      assert.equal(await harnessFor(cwd), snapshot, "the runtime's snapshot");
+      assert.equal(getToolSearchMode(), "standard", "ToolSearch reads the installed Agent");
+      await fileHistory.configureFileHistory(cwd, "harness-runtime");
+      assert.equal(fileHistory.fileHistoryEnabled(), false, "the environment as the runtime took it");
+
+      await writeJson(userSettings, { respectGitignore: true, maxTurns: 9, modelRoles: { background: "bg" } });
+      resetSettingsCache();
+      asked.length = 0;
+      assert.equal(await harnessSettingFor(cwd, "tools.respectGitignore"), false, "in-request reads keep the snapshot");
+      assert.equal(await features.resolveRoleModel(cwd, "background", "fallback"), "fallback");
+      assert.equal(await features.loadMaxTurnsSetting(cwd), 9, "current reads see the edited file");
+      assert.deepEqual((await loadPermissionSettings(cwd)).deny, []);
+      assert.equal(activeHarness(), snapshot, "without installing what they read");
+      assert.equal(await harnessSettingFor(other, "prompt.language"), "French", "another directory resolves its files");
+      assert.deepEqual(asked, [cwd, cwd, other]);
+      await refreshHarness();
+      assert.equal(await features.resolveRoleModel(cwd, "background", "fallback"), "bg", "after the next refresh");
+
+      const unreadable = {
+        cwd,
+        resolve: async (): Promise<ResolvedHarness> => {
+          throw new Error("unreadable");
+        },
+      };
+      installHarness(snapshot, unreadable);
+      assert.deepEqual(
+        (await loadPermissionSettings(cwd)).deny,
+        ["Bash(rm*)"],
+        "an unreadable re-read keeps the installed Agent, never the defaults",
+      );
+      assert.equal(await harnessFor(cwd, { current: true }), snapshot);
+      await assert.rejects(harnessFor(other), /unreadable/, "another directory has no snapshot to fall back to");
+      await fileHistory.configureFileHistory(cwd, "harness-unreadable");
+      assert.equal(fileHistory.fileHistoryEnabled(), false, "unreadable settings fall back to the installed Agent");
+
+      installHarness(null, unreadable);
+      await assert.rejects(loadPermissionSettings(cwd), /unreadable/, "with no snapshot, the failure surfaces");
+
+      installHarness(null, resolver);
+      asked.length = 0;
+      assert.equal(
+        harnessValue(await harnessFor(cwd), "features.maxTurns"),
+        9,
+        "no snapshot: resolved, not the default",
+      );
+      assert.deepEqual(asked, [cwd]);
+    } finally {
+      uninstallHarness();
+      for (const name of ENV_NAMES) delete process.env[name];
+      await writeJson(userSettings, {});
+      await untrustProject(other);
+      resetSettingsCache();
+    }
+  },
+);
+
+await check(
+  "a selected Agent drives the runtime: model, permissions, output style, ToolSearch, worktrees",
+  async () => {
+    const { createAgentRuntime, isAgentSdkError } = await import("../sdk/index.js");
+    const { createAnthropicFixture, fixtureProfile, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+    const { existsSync } = await import("node:fs");
+    const fixture = createAnthropicFixture();
+    await fixture.start();
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const other = path.join(root, "selected-worktree");
+    await mkdir(path.join(other, ".easy-agent"), { recursive: true });
+    for (const name of ENV_NAMES) delete process.env[name];
+    process.env.EASY_AGENT_DISABLE_HOOKS = "1";
+    const profiles = {
+      [FIXTURE_MODEL]: fixtureProfile(fixture.baseURL),
+      "reviewer-model": fixtureProfile(fixture.baseURL, "reviewer-model"),
+    };
+    const harnesses = {
+      reviewer: {
+        model: { main: "reviewer-model" },
+        permissions: { deny: ["Write"] },
+        outputStyle: "Explanatory",
+        features: { toolSearch: "off" },
+        tools: { exclude: ["WebFetch"] },
+        commands: { exclude: ["review"] },
+      },
+      looped: { extends: "loopback" },
+      loopback: { extends: "looped" },
+    };
+    await writeJson(userSettings, { model: FIXTURE_MODEL, models: profiles, harnesses });
+    await writeJson(path.join(cwd, ".easy-agent", "settings.json"), {});
+    await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), {});
+    resetSettingsCache();
+    const warnings: string[] = [];
+    const logger = { warn: (message: string) => warnings.push(message), error() {} };
+    const target = path.join(cwd, "written-by-agent.txt");
+    const writeCall = async (runtime: Awaited<ReturnType<typeof createAgentRuntime>>) => {
+      const session = await runtime.createSession({
+        persist: false,
+        handlers: { permission: () => ({ decision: "allow_once" }) },
+      });
+      fixture.script([
+        { kind: "tool", name: "Write", input: { file_path: target, content: "x" } },
+        { kind: "text", text: "done" },
+      ]);
+      await session.send("write it");
+      await session.close();
+      const written = existsSync(target);
+      await rm(target, { force: true });
+      return written;
+    };
+
+    try {
+      const plain = await createAgentRuntime({ cwd, services: false, logger });
+      assert.equal(plain.getCapabilities().outputStyle, "default");
+      assert.equal(await writeCall(plain), true, "without a selection the Write is allowed");
+      await plain.dispose();
+
+      const runtime = await createAgentRuntime({ cwd, services: false, logger, harness: { name: "reviewer" } });
+      try {
+        assert.equal((await runtime.getHarness()).name, "reviewer");
+        assert.equal(await runtime.resolveModel(), "reviewer-model");
+        assert.equal(await writeCall(runtime), false, "the Agent's deny rule blocks the Write");
+        assert.equal(fixture.requests.at(-1)?.body.model, "reviewer-model", "requests use the Agent's model");
+        assert.equal(runtime.getCapabilities().outputStyle, "Explanatory");
+        const inventory = await runtime.getInventory();
+        assert.equal(inventory.outputStyles.find((style) => style.active)?.name, "Explanatory");
+        assert.ok(
+          inventory.tools.every((tool) => !tool.deferred),
+          "toolSearch off: nothing is deferred",
+        );
+        assert.ok(
+          warnings.some((message) =>
+            /commands\.exclude is set by Agent "reviewer", but this build does not apply it/.test(message),
+          ),
+          "keys the Agent sets but this build ignores are reported at startup",
+        );
+        const webFetch = inventory.tools.find((tool) => tool.name === "WebFetch");
+        assert.equal(webFetch?.enabled, false, "the Agent's tools.exclude turns WebFetch off");
+        assert.match(webFetch?.reason ?? "", /tools\.exclude \(Agent "reviewer"\)/);
+        assert.equal((await harnessFor(other)).name, "reviewer", "another directory resolves the same Agent");
+        const viewer = await runtime.createSession({ persist: false });
+        const outputs: string[] = [];
+        viewer.subscribe((event) => {
+          if (event.type === "command_output") outputs.push(event.message);
+        });
+        await viewer.send("/harness");
+        await viewer.close();
+        assert.match(outputs.join("\n"), /^Agent: reviewer/m, "/harness shows the selected Agent");
+
+        // The Agent's definition breaks while the runtime runs: its last good settings stay.
+        await writeJson(userSettings, {});
+        resetSettingsCache();
+        const reported: string[] = [];
+        const consoleError = console.error;
+        console.error = (message: unknown) => reported.push(String(message));
+        try {
+          assert.equal(harnessValue(await refreshHarness(), "outputStyle"), "Explanatory");
+          assert.deepEqual((await loadPermissionSettings(cwd)).deny, ["Write"], "never the defaults");
+          assert.equal((await runtime.getHarness()).name, "reviewer");
+        } finally {
+          console.error = consoleError;
+        }
+        assert.equal(reported.length, 1, "the broken Agent is reported once");
+        assert.match(reported[0]!, /no Agent named "reviewer".*keeping its previous settings/);
+      } finally {
+        await runtime.dispose();
+      }
+      assert.equal(activeHarness().name, "default", "dispose removes the selected Agent");
+
+      await writeJson(userSettings, { model: FIXTURE_MODEL, models: profiles, harnesses });
+      resetSettingsCache();
+      const inline = await createAgentRuntime({
+        cwd,
+        services: false,
+        logger,
+        harness: { spec: { extends: "reviewer", outputStyle: "Learning" } },
+      });
+      assert.deepEqual(harnessValue(await inline.getHarness(), "permissions.deny"), ["Write"]);
+      assert.equal(inline.getCapabilities().outputStyle, "Learning");
+      assert.equal(await writeCall(inline), false, "an inline spec inherits through extends");
+      await inline.dispose();
+
+      const failures: [object, string, RegExp][] = [
+        [{ name: "ghost" }, "harness", /no Agent named "ghost"/],
+        [{ name: "looped" }, "harness", /extends cycle/],
+        [{ spec: { extends: "missing" } }, "harness", /no Agent named "missing"/],
+        [{ spec: { nope: true } }, "harness", /nope/],
+        [{ name: "reviewer", spec: {} }, "invalid_argument", /by name, by spec, or by session; only one/],
+      ];
+      for (const [harness, code, message] of failures) {
+        await assert.rejects(
+          createAgentRuntime({ cwd, services: false, logger, harness }),
+          (error: unknown) => isAgentSdkError(error) && error.code === code && message.test(error.message),
+          JSON.stringify(harness),
+        );
+        assert.equal(activeHarness().name, "default", "a failed start leaves no Agent installed");
+      }
+      const after = await createAgentRuntime({ cwd, services: false, logger });
+      assert.equal((await after.getHarness()).name, "default", "and the next runtime starts normally");
+      await after.dispose();
+    } finally {
+      await fixture.close();
+      for (const name of [...ENV_NAMES, "EASY_AGENT_DISABLE_HOOKS"]) {
+        delete process.env[name];
+      }
+      await writeJson(userSettings, {});
+      await rm(target, { force: true });
+      resetSettingsCache();
+    }
+  },
+);
+
+// ─── Component ids, comparison, views, and the CLI ─────────────────────
+
+const { componentId, listBuiltInComponents, PROMPT_SECTIONS, CONTEXT_SOURCES } = await import(
+  "../harness/components.js"
+);
+const { diffHarnesses } = await import("../harness/diff.js");
+const { formatHarness, formatHarnessDiff } = await import("../harness/format.js");
+const { harnessTarget } = await import("../harness/target.js");
+const { execFile } = await import("node:child_process");
+
+console.log("Components, comparison, and views");
+
+await check("built-in components have unique, stable ids in the inventory's format", () => {
+  const first = listBuiltInComponents();
+  const ids = first.map((component) => component.id);
+  assert.equal(new Set(ids).size, ids.length, "ids are unique");
+  assert.deepEqual(
+    listBuiltInComponents().map((component) => component.id),
+    ids,
+    "ids are the same on every call",
+  );
+  for (const expected of ["tool:Read", "tool:Bash", "prompt_section:identity", "prompt_section:instructions"]) {
+    assert.ok(ids.includes(expected), expected);
+  }
+  for (const section of PROMPT_SECTIONS) assert.ok(ids.includes(`prompt_section:${section.name}`));
+  for (const source of CONTEXT_SOURCES) assert.ok(ids.includes(`context_source:${source.name}`));
+  assert.ok(first.every((component) => component.source === "built-in"));
+  for (const source of CONTEXT_SOURCES) {
+    assert.ok(
+      HARNESS_KEYS.some((key) => key.path === source.specKey),
+      `${source.specKey} is a harness key`,
+    );
+  }
+  assert.equal(componentId.skill("project", "review"), "skill:project:review");
+  assert.equal(componentId.mcpServer("echo"), "mcp_server:echo");
+  assert.equal(componentId.hookPrefix("user", "PreToolUse"), "hook:user:PreToolUse");
+  assert.equal(componentId.memoryRule(), "rule:memory");
+});
+
+await check("diffHarnesses lists changed values only, in key order", () => {
+  const a = resolve({ user: { model: "m1", harnesses: { b: { model: { main: "m2" }, outputStyle: "Learning" } } } });
+  const b = resolve({
+    name: "b",
+    user: { model: "m1", harnesses: { b: { model: { main: "m2" }, outputStyle: "Learning" } } },
+  });
+  const diff = diffHarnesses(a, b);
+  assert.deepEqual(
+    diff.differences.map((difference) => difference.path),
+    ["model.main", "outputStyle"],
+  );
+  assert.deepEqual(diff.differences[0]?.a, { value: "m1", source: "user", detail: "model" });
+  assert.deepEqual(diff.differences[0]?.b, { value: "m2", source: "harness", detail: "b" });
+  assert.deepEqual(diffHarnesses(a, a).differences, []);
+  assert.match(formatHarnessDiff(diff), /^default → b\n {2}model\.main\n {4}- "m1" \(user settings: model\)/);
+  assert.match(formatHarnessDiff(diffHarnesses(a, a)), /No differences\./);
+});
+
+await check("the text view marks overrides, ignored values, and keys not applied yet", () => {
+  const resolved = resolve({
+    name: "reviewer",
+    workspaceTrusted: false,
+    user: {
+      harnesses: {
+        reviewer: { outputStyle: "Learning", tools: { exclude: ["WebFetch"] }, commands: { exclude: ["review"] } },
+      },
+    },
+    layers: [{ source: "project", path: "/p", raw: { allow: ["Write"] } }],
+  });
+  const text = formatHarness(resolved, listBuiltInComponents(resolved));
+  assert.match(text, /^Agent: reviewer \(built-in default → reviewer\)\nHash: [0-9a-f]{16}\n/);
+  assert.match(text, /exclude +\["review"\] {2}← Agent "reviewer" {2}\[not applied yet\]/);
+  assert.match(text, /\n {2}exclude +\["WebFetch"\] {2}← Agent "reviewer"\n/, "tools.exclude is applied");
+  assert.match(text, /off: .*tool:WebFetch \(Left out by tools\.exclude \(Agent "reviewer"\)\.\)/);
+  assert.match(text, /ignored project settings: allow \["Write"\]: workspace is not trusted/);
+  assert.match(text, /\nBuilt-in components\n {2}tool +tool:Read, /);
+  assert.match(text, /\n {2}context_source +context_source:agent_md, /);
+
+  const trusted = resolve({
+    name: "reviewer",
+    workspaceTrusted: true,
+    user: { harnesses: { reviewer: { outputStyle: "Learning" } } },
+    layers: [{ source: "project", path: "/p", raw: { outputStyle: "Concise" } }],
+  });
+  assert.match(
+    formatHarness(trusted),
+    /outputStyle +"Concise" {2}← project settings: outputStyle {2}\[overrides Agent "reviewer": "Learning"\]/,
+  );
+});
+
+await check("an argument is a name, or a spec file when it looks like a path", async () => {
+  assert.deepEqual(await harnessTarget("reviewer", cwd), { name: "reviewer" });
+  await writeFile(path.join(cwd, "ops.json"), JSON.stringify({ features: { maxTurns: 3 } }));
+  assert.deepEqual(await harnessTarget("ops.json", cwd), {
+    spec: { features: { maxTurns: 3 } },
+    file: path.join(cwd, "ops.json"),
+  });
+  await writeFile(path.join(cwd, "broken.json"), "{ nope");
+  await assert.rejects(harnessTarget("./broken.json", cwd), /is not valid JSON/);
+  await assert.rejects(harnessTarget("./missing.json", cwd), /cannot read/);
+});
+
+const CLI = path.join(import.meta.dirname, "..", "entrypoint", "cli.ts");
+function runCli(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolvePromise) => {
+    execFile(
+      process.execPath,
+      ["--import", import.meta.resolve("tsx"), CLI, "harness", ...args],
+      { cwd, env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: "1" }, timeout: 60_000 },
+      (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+        resolvePromise({ code, stdout, stderr });
+      },
+    );
+  });
+}
+
+await check("eagent harness show and diff print the views and exit non-zero on errors", async () => {
+  await writeJson(path.join(home, ".easy-agent", "settings.json"), {
+    harnesses: { reviewer: { model: { main: "review-model" } } },
+  });
+  await writeJson(path.join(cwd, ".easy-agent", "settings.json"), {});
+  await writeJson(path.join(cwd, ".easy-agent", "settings.local.json"), {});
+
+  const shown = await runCli("show", "--json");
+  assert.equal(shown.code, 0, shown.stderr);
+  const parsed = JSON.parse(shown.stdout) as { harness: ResolvedHarness; components: Array<{ id: string }> };
+  assert.equal(parsed.harness.name, "default");
+  assert.equal(parsed.harness.values["permissions.mode"]?.value, "default");
+  assert.ok(parsed.components.some((component) => component.id === "tool:Read"));
+
+  const text = await runCli("show", "reviewer");
+  assert.equal(text.code, 0, text.stderr);
+  assert.match(text.stdout, /^Agent: reviewer/);
+  assert.match(text.stdout, /main +"review-model" {2}← Agent "reviewer"/);
+
+  const ghost = await runCli("show", "ghost");
+  assert.equal(ghost.code, 1);
+  assert.match(ghost.stdout, /Errors:\n {2}Agent "ghost": no Agent named "ghost"/);
+
+  const diff = await runCli("diff", "default", "./ops.json");
+  assert.equal(diff.code, 0, diff.stderr);
+  assert.match(
+    diff.stdout,
+    /^default → \(inline\)\n {2}features\.maxTurns\n {4}- unset \(built-in\)\n {4}\+ 3 \(Agent "\(inline\)"\)/,
+  );
+
+  const usage = await runCli("bogus");
+  assert.equal(usage.code, 1);
+  assert.match(usage.stderr, /Usage:\n {2}eagent harness list .*\n {2}eagent harness show/);
+});
+
+await check(
+  "--harness selects the Agent for Headless, /harness, and --dump-system-prompt; bad selections exit 1",
+  async () => {
+    const { createAnthropicFixture, fixtureProfile } = await import("./fixtures/anthropicFixture.js");
+    const fixture = createAnthropicFixture();
+    await fixture.start();
+    const baseURL = fixture.baseURL;
+    await writeJson(path.join(home, ".easy-agent", "settings.json"), {
+      model: "env-model",
+      models: Object.fromEntries(
+        ["env-model", "review-model", "file-model"].map((id) => [id, fixtureProfile(baseURL, id)]),
+      ),
+      harnesses: {
+        reviewer: { model: { main: "review-model" }, outputStyle: "Explanatory" },
+        broken: { extends: "nowhere" },
+      },
+    });
+    await writeFile(
+      path.join(cwd, "agent.json"),
+      JSON.stringify({ extends: "reviewer", model: { main: "file-model" } }),
+    );
+    const run = (...args: string[]) =>
+      new Promise<{ code: number; stdout: string; stderr: string }>((resolvePromise) => {
+        const child = execFile(
+          process.execPath,
+          ["--import", import.meta.resolve("tsx"), CLI, ...args],
+          {
+            cwd,
+            timeout: 60_000,
+            env: {
+              ...process.env,
+              HOME: home,
+              USERPROFILE: home,
+              NO_COLOR: "1",
+              EASY_AGENT_DISABLE_HOOKS: "1",
+            },
+          },
+          (error, stdout, stderr) => {
+            const code = error ? (typeof error.code === "number" ? error.code : 1) : 0;
+            resolvePromise({ code, stdout, stderr });
+          },
+        );
+        child.stdin?.end();
+      });
+    try {
+      fixture.script([
+        { kind: "text", text: "plain" },
+        { kind: "text", text: "named" },
+        { kind: "text", text: "file" },
+      ]);
+      const plain = await run("-p", "hi");
+      assert.equal(plain.code, 0, plain.stderr);
+      const named = await run("-p", "hi", "--harness", "reviewer");
+      assert.equal(named.code, 0, named.stderr);
+      const file = await run("-p", "hi", "--harness", "agent.json");
+      assert.equal(file.code, 0, file.stderr);
+      assert.deepEqual(
+        fixture.requests.map((request) => request.body.model),
+        ["env-model", "review-model", "file-model"],
+      );
+      assert.doesNotMatch(JSON.stringify(fixture.requests[0]?.body.system), /Output Style: Explanatory/);
+      assert.match(JSON.stringify(fixture.requests[1]?.body.system), /Output Style: Explanatory/);
+
+      const prompt = await run("--dump-system-prompt", "--harness", "reviewer");
+      assert.match(prompt.stdout, /Output Style: Explanatory/);
+
+      const failures: [string[], RegExp][] = [
+        [["--harness", "ghost"], /no Agent named "ghost"/],
+        [["--harness", "broken"], /no Agent named "nowhere"/],
+        [["--harness", "missing.json"], /--harness: cannot read/],
+        [["--harness"], /--harness requires an Agent name or a spec file/],
+      ];
+      for (const [args, message] of failures) {
+        const failed = await run("-p", "hi", ...args);
+        assert.equal(failed.code, 1, args.join(" "));
+        assert.match(failed.stderr, message);
+      }
+      assert.equal(fixture.requests.length, 3, "a failed selection sends nothing to the model");
+    } finally {
+      await fixture.close();
+      await rm(path.join(cwd, "agent.json"), { force: true });
+    }
+  },
+);
 
 console.log(`\nHarness resolver: ${passed} passed, 0 failed.`);
 setFlagSettings(null);

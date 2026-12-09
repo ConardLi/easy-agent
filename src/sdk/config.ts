@@ -17,7 +17,6 @@ import { SettingsSchema, validateSettings } from "../config/schema.js";
 import { isTrustedScopeForSensitiveKeys, loadSettingSources, type SettingSource } from "../config/sources.js";
 import { getAnthropicClientForProfile } from "../services/api/client.js";
 import {
-  DEFAULT_PROVIDER_BASE_URLS,
   getProfileBaseURL,
   loadProfiles,
   type ModelProfile,
@@ -26,6 +25,8 @@ import {
 import { collectViaProvider } from "../services/api/providers/providerStream.js";
 import { updateLocalSettings, updateProjectSettings, updateUserSettings } from "../utils/settings.js";
 import { AgentSdkError } from "./errors.js";
+import { profileRequestHeaders } from "../services/api/providers/authentication.js";
+import { effectiveModelMetadata } from "../config/modelMetadata.js";
 import type {
   ConfigScope,
   ConfigSnapshot,
@@ -37,13 +38,15 @@ import type {
 
 /** Keys only a user-level (or flag/policy) source may set; project files cannot escalate them. */
 const USER_ONLY_KEYS = new Set(["mode", "autoMode", "harnesses"]);
+/** Keys only the local settings file of a trusted workspace may set (the project's default Agent). */
+const LOCAL_ONLY_KEYS = new Set(["harness"]);
 /** Keys whose values merge across sources instead of the last one winning. */
 const ARRAY_KEYS = new Set([
   "allow",
   "deny",
   "ask",
   "additionalDirectories",
-  "claudeMdExcludes",
+  "agentMdExcludes",
   "enabledMcpjsonServers",
   "disabledMcpjsonServers",
 ]);
@@ -62,6 +65,7 @@ function displayValue(value: unknown, key = ""): unknown {
   }
   if (Array.isArray(value)) return value.map((item) => displayValue(item));
   if (value && typeof value === "object") {
+    if (normalized === "apikey") return REDACTED;
     const secretValues = normalized === "env" || normalized === "headers";
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([child, v]) => [
@@ -102,7 +106,9 @@ export async function readConfig(cwd: string): Promise<ConfigSnapshot> {
     loadProfiles(cwd),
   ]);
   const applies = (source: SettingSource, key: string) =>
-    isTrustedScopeForSensitiveKeys(source) || (workspaceTrusted && !USER_ONLY_KEYS.has(key));
+    LOCAL_ONLY_KEYS.has(key)
+      ? source === "local" && workspaceTrusted
+      : isTrustedScopeForSensitiveKeys(source) || (workspaceTrusted && !USER_ONLY_KEYS.has(key));
 
   const info: ConfigSourceInfo[] = sources.map((src) => ({
     source: src.source,
@@ -148,7 +154,11 @@ export async function readConfig(cwd: string): Promise<ConfigSnapshot> {
       model: profile.model,
       baseURL: getProfileBaseURL(profile),
       apiKey: typeof stored?.apiKey === "string" ? (displayValue(stored.apiKey, "apiKey") as string) : null,
-      hasApiKey: Boolean(profile.apiKey),
+      hasApiKey: Boolean(profile.apiKey || profile.apiKeyHelper),
+      authentication: profile.authentication ?? { type: "default" },
+      metadata: effectiveModelMetadata(profile),
+      ...(profile.protocolOptions ? { protocolOptions: profile.protocolOptions } : {}),
+      credentialSource: profile.apiKeyHelper ? "helper" : profile.apiKey ? "apiKey" : "none",
       headers: Object.keys(profile.headers ?? {}),
       ...(profile.maxTokens ? { maxTokens: profile.maxTokens } : {}),
       source: fields.model ?? fields.protocol ?? "user",
@@ -162,7 +172,7 @@ export async function readConfig(cwd: string): Promise<ConfigSnapshot> {
     models: {
       profiles: models,
       defaultModel: profiles.defaultModel ?? null,
-      warnings: profiles.warnings,
+      warnings: [...profiles.warnings, ...Object.values(profiles.errors ?? {}).flat()],
     },
     userOnlyKeys: [...USER_ONLY_KEYS],
   };
@@ -197,6 +207,11 @@ export async function writeConfig(
       "invalid_argument",
       `"${key}" is only read from user settings; a ${scope} file cannot set it.`,
     );
+  if (scope !== "local" && LOCAL_ONLY_KEYS.has(key))
+    throw new AgentSdkError(
+      "invalid_argument",
+      `"${key}" is only read from the local settings file; a ${scope} file cannot set it.`,
+    );
   let next = value;
   if (value !== null) {
     const sources = await loadSettingSources(cwd);
@@ -208,7 +223,7 @@ export async function writeConfig(
   const patch = { [key]: next === null ? undefined : next };
   if (scope === "project") await updateProjectSettings(cwd, patch);
   else if (scope === "local") await updateLocalSettings(cwd, patch);
-  else await updateUserSettings(patch);
+  else await updateUserSettings(patch, cwd);
   return { reload: SETTING_RELOAD[key] ?? "restart" };
 }
 
@@ -233,6 +248,8 @@ export async function checkModel(cwd: string, handle: string): Promise<ModelChec
   const profile = await resolveProfile(handle, cwd);
   const started = Date.now();
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  // Responses enforces a minimum of 16 output tokens, including connection checks.
+  const maxTokens = profile.protocol === "openai-responses" ? 16 : 1;
   try {
     const messages = [{ role: "user" as const, content: "ping" }];
     if (profile.protocol === "anthropic") {
@@ -244,7 +261,7 @@ export async function checkModel(cwd: string, handle: string): Promise<ModelChec
         // Drain: an error surfaces here; reaching the end means the request was accepted.
       }
     } else {
-      await collectViaProvider(profile, { model: profile.model, maxTokens: 1, messages, signal });
+      await collectViaProvider(profile, { model: profile.model, maxTokens, messages, signal });
     }
     return { ok: true, protocol: profile.protocol, model: profile.model, latencyMs: Date.now() - started };
   } catch (error) {
@@ -272,10 +289,9 @@ export async function listModels(cwd: string, handle: string): Promise<{ models:
         ids.push(model.id);
       return { models: ids };
     }
-    const base = (profile.baseURL ?? DEFAULT_PROVIDER_BASE_URLS[profile.protocol]).replace(/\/+$/, "");
-    const headers: Record<string, string> = { ...(profile.headers ?? {}) };
+    const base = getProfileBaseURL(profile);
+    const headers = profileRequestHeaders(profile);
     if (profile.protocol === "gemini") {
-      if (profile.apiKey) headers["x-goog-api-key"] = profile.apiKey;
       const response = await fetch(`${base}/models?pageSize=1000`, { headers, signal });
       if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
       const body = (await response.json()) as { models?: { name?: string; supportedGenerationMethods?: string[] }[] };
@@ -286,7 +302,6 @@ export async function listModels(cwd: string, handle: string): Promise<{ models:
           .filter(Boolean),
       };
     }
-    if (profile.apiKey) headers.authorization = `Bearer ${profile.apiKey}`;
     const response = await fetch(`${base}/models`, { headers, signal });
     if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`);
     const body = (await response.json()) as { data?: { id?: string }[] };

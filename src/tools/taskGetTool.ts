@@ -16,6 +16,8 @@ export const taskGetTool: Tool = {
   name: TOOL_NAME,
   searchHint: "retrieve a task by ID",
   shouldDefer: true,
+  capabilities: { coordination: true, planModeAllowed: true },
+  render: { kind: "generic", summaryKey: "taskId" },
 
   description:
     "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",

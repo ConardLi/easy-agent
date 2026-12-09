@@ -57,6 +57,8 @@ export const taskUpdateTool: Tool = {
   name: TOOL_NAME,
   searchHint: "update a task",
   shouldDefer: true,
+  capabilities: { coordination: true, planModeAllowed: true },
+  render: { kind: "generic", summaryKey: "taskId" },
 
   description:
     "Update a task in the persistent task graph. Use this to mark progress " +

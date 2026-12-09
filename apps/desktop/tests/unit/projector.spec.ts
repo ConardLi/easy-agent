@@ -37,6 +37,36 @@ function run(view: SessionView, bodies: Record<string, unknown>[]): SessionView 
 const start = () => viewFromState("w1", state(), 0);
 const user = (text: string) => ({ role: "user", content: text });
 
+test("display metadata survives partial input, completion and restored snapshots", () => {
+  const render = { kind: "diff", summaryKey: "destination" } as const;
+  let view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "edit", source: "user", runsModel: true },
+    { type: "tool_started", toolUseId: "custom1", name: "Save_file", render },
+    { type: "tool_input_delta", toolUseId: "custom1", partialJson: '{"destination":"a.ts","old_string":"old","new_string":"ne' },
+  ]);
+  expect(blocksOf(view).find((b) => b.id === "custom1")).toMatchObject({
+    kind: "tool",
+    tool: { name: "Edit", label: "Save_file", target: "a.ts", added: 1, removed: 1 },
+  });
+  const input = { destination: "a.ts", old_string: "old", new_string: "new" };
+  view = run(view, [{ type: "tool_completed", toolUseId: "custom1", name: "Save_file", render, input, result: { content: "saved" } }]);
+  expect(blocksOf(view).find((b) => b.id === "custom1")).toMatchObject({ tool: { status: "success", name: "Edit" } });
+  const restored = viewFromState(
+    "w1",
+    state({
+      toolDisplay: { Save_file: render },
+      messages: [
+        { role: "assistant", content: [{ type: "tool_use", id: "custom1", name: "Save_file", input }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "custom1", content: "saved" }] },
+      ],
+    }),
+    0,
+  );
+  expect(blocksOf(restored).find((b) => b.id === "custom1")).toMatchObject({
+    tool: { name: "Edit", label: "Save_file", target: "a.ts", status: "success", added: 1, removed: 1 },
+  });
+});
+
 test("a streamed reply shows live and is replaced by the committed message", () => {
   let view = run(start(), [
     { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },

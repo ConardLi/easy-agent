@@ -34,6 +34,7 @@ import { readJsonSettingsFile } from "../utils/settings.js";
 import { getManagedSettingsPath } from "./managedPath.js";
 import { isProjectTrusted } from "./globalState.js";
 import { validateSettings } from "./schema.js";
+import { bindRuntimeScope, defineRuntimeState, runtimeScopeClosed } from "../state/runtimeScope.js";
 
 export type SettingSource = "user" | "project" | "local" | "flag" | "policy";
 
@@ -50,6 +51,8 @@ export interface LoadedSource {
   parseError?: string;
   /** Per-field schema repairs (dropped rules / ignored fields), if any. */
   validationErrors?: string[];
+  /** A rejected update keeps the preceding complete source snapshot. */
+  usingLastValid?: boolean;
 }
 
 // ─── flag source (set once by the CLI entrypoint) ────────────────────────
@@ -76,9 +79,11 @@ interface CacheEntry {
   sources: LoadedSource[];
 }
 
-const sourceCache = new Map<string, CacheEntry>();
-const lastValidSources = new Map<string, Record<string, unknown>>();
-const loading = new Map<string, Promise<LoadedSource[]>>();
+const state = defineRuntimeState("settingsSnapshots", () => ({
+  sourceCache: new Map<string, CacheEntry>(),
+  lastValidSources: new Map<string, Record<string, unknown>>(),
+  loading: new Map<string, Promise<LoadedSource[]>>(),
+}));
 
 /**
  * Drop all cached source reads. Called automatically when flags change or a
@@ -86,7 +91,7 @@ const loading = new Map<string, Promise<LoadedSource[]>>();
  * this so a freshly-written value is visible to the very next read.
  */
 export function resetSettingsCache(): void {
-  sourceCache.clear();
+  state().sourceCache.clear();
 }
 
 /** Cheap per-file fingerprint: mtime + size, or "none" when absent. */
@@ -109,7 +114,7 @@ function buildSource(
   if (raw == null) {
     return { source, path: filePath, raw: null, ...(parseError ? { parseError } : {}) };
   }
-  const { value, errors } = validateSettings(raw, filePath ?? source);
+  const { value, errors } = validateSettings(raw, filePath ?? source, { partialProfiles: true });
   return {
     source,
     path: filePath,
@@ -126,8 +131,9 @@ function buildSource(
  * `parseError` the caller can report.
  */
 export async function loadSettingSources(cwd: string): Promise<LoadedSource[]> {
+  const { loading } = state();
   const previous = loading.get(cwd) ?? Promise.resolve([]);
-  const next = previous.catch(() => []).then(() => readSettingSources(cwd));
+  const next = previous.catch(() => []).then(bindRuntimeScope(() => readSettingSources(cwd)));
   loading.set(cwd, next);
   try {
     return structuredClone(await next);
@@ -137,11 +143,13 @@ export async function loadSettingSources(cwd: string): Promise<LoadedSource[]> {
 }
 
 async function readSettingSources(cwd: string): Promise<LoadedSource[]> {
+  const { sourceCache, lastValidSources } = state();
   const userPath = getUserSettingsPath();
   const projectPath = getProjectSettingsPath(cwd);
   const localPath = getLocalSettingsPath(cwd);
   const policyPath = getManagedSettingsPath();
   const flag = getFlagSettings();
+  const trusted = await isProjectTrusted(cwd);
 
   // Cache key off file fingerprints + the flag layer. A write (which changes
   // mtime/size) or a flag change invalidates the entry; an external hand-edit
@@ -153,7 +161,7 @@ async function readSettingSources(cwd: string): Promise<LoadedSource[]> {
     fileSignature(localPath),
     fileSignature(policyPath),
   ]);
-  const signature = [userSig, projectSig, localSig, policySig, JSON.stringify(flag)].join("|");
+  const signature = [userSig, projectSig, localSig, policySig, JSON.stringify(flag), trusted].join("|");
 
   const cached = sourceCache.get(cwd);
   if (cached && cached.signature === signature) return cached.sources;
@@ -165,34 +173,36 @@ async function readSettingSources(cwd: string): Promise<LoadedSource[]> {
     readJsonSettingsFile<Record<string, unknown>>(policyPath),
   ]);
 
-  const sources: LoadedSource[] = [
-    buildSource("user", userPath, user.raw, user.parseError),
-    buildSource("project", projectPath, project.raw, project.parseError),
-    buildSource("local", localPath, local.raw, local.parseError),
-    buildSource("flag", null, flag, undefined),
-    buildSource("policy", policyPath, policy.raw, policy.parseError),
-  ];
+  const sources: LoadedSource[] = [];
+  for (const [source, filePath, raw, parseError] of [
+    ["user", userPath, user.raw, user.parseError],
+    ["project", projectPath, project.raw, project.parseError],
+    ["local", localPath, local.raw, local.parseError],
+    ["flag", null, flag, undefined],
+    ["policy", policyPath, policy.raw, policy.parseError],
+  ] as const) {
+    sources.push(buildSource(source, filePath, raw, parseError));
+  }
 
   // Publish a whole source snapshot, never a mixture of a new valid field and
-  // stale siblings. Initial loads retain field-level tolerance for compatibility.
+  // stale siblings. Initial loads retain field-level diagnostics for repair.
   for (const src of sources) {
     const key = `${userPath}|${cwd}|${src.source}|${src.path ?? "flag"}`;
-    const invalid = Boolean(
-      src.parseError || src.validationErrors?.some((error) => !error.includes("unsupported setting")),
-    );
+    const invalid = Boolean(src.parseError || src.validationErrors?.length);
     const previous = lastValidSources.get(key);
     if (invalid && previous) {
       src.raw = structuredClone(previous);
+      src.usingLastValid = true;
       src.validationErrors = [
         ...(src.validationErrors ?? []),
         `${src.path ?? src.source}: update rejected; retained last valid source snapshot`,
       ];
-    } else if (!invalid) {
+    } else if (!invalid && !runtimeScopeClosed()) {
       if (src.raw) lastValidSources.set(key, structuredClone(src.raw));
       else lastValidSources.delete(key);
     }
   }
-  sourceCache.set(cwd, { signature, sources });
+  if (!runtimeScopeClosed()) sourceCache.set(cwd, { signature, sources });
   return sources;
 }
 

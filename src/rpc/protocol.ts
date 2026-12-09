@@ -20,6 +20,7 @@
 
 import { z } from "zod";
 import { SESSION_EVENT_TYPES } from "../sdk/types.js";
+import { ModelProtocolSchema, AuthenticationSchema, ProtocolOptionsSchema } from "../config/modelSchema.js";
 
 export const RPC_PROTOCOL_VERSION = 1;
 export const SUPPORTED_RPC_PROTOCOL_VERSIONS: readonly number[] = [RPC_PROTOCOL_VERSION];
@@ -65,11 +66,17 @@ const QuestionResponse = z.union([
 ]);
 export const InteractionResponseSchema = z.union([PermissionResponse, PlanApprovalResponse, QuestionResponse]);
 
+const ToolRenderSchema = z.object({
+  kind: z.enum(["generic", "terminal", "diff", "read", "search", "web", "subagent", "question"]),
+  summaryKey: z.string().optional(),
+});
+
 const ToolInteractionFields = {
   id: z.string(),
   turnId: z.string().nullable(),
   toolUseId: z.string().nullable(),
   toolName: z.string(),
+  render: ToolRenderSchema.optional(),
   input: z.record(z.string(), z.unknown()),
   summary: z.string(),
   risk: z.string(),
@@ -118,6 +125,8 @@ const StoredSessionSummarySchema = z
     startedAt: z.string(),
     updatedAt: z.string(),
     model: z.string(),
+    /** Experimental. The Agent the session last ran with; `default` without a hash for sessions saved before Agents were recorded. */
+    harness: z.object({ name: z.string(), hash: z.string().optional() }),
     messageCount: z.number().int(),
     totalUsage: z.object({ input_tokens: z.number(), output_tokens: z.number() }).loose(),
     firstPrompt: z.string(),
@@ -128,6 +137,7 @@ const StoredSessionSummarySchema = z
 /** Session state; the fields are those of the SDK's `SessionState`. */
 const SessionStateSchema = z
   .object({
+    toolDisplay: z.record(z.string(), ToolRenderSchema).optional(),
     sessionId: z.string(),
     cwd: z.string(),
     busy: z.boolean(),
@@ -268,7 +278,14 @@ const RuntimeInventorySchema = z
         errors: z.array(z.string()),
       }),
     ),
-    hooks: z.array(inventoryItem("hook", { event: z.string(), command: z.string(), timeout: z.number() })),
+    hooks: z.array(
+      inventoryItem("hook", {
+        event: z.string(),
+        command: z.string(),
+        timeout: z.number(),
+        selectionKey: z.string().optional(),
+      }),
+    ),
     rules: z.array(
       inventoryItem("rule", {
         scope: z.enum(["global", "ancestor", "project", "memory"]),
@@ -285,6 +302,18 @@ const RuntimeInventorySchema = z
         schema: TokenCountSchema,
       }),
     ),
+    promptSections: z.array(
+      inventoryItem("prompt_section", {
+        description: z.string(),
+        block: z.enum(["static", "dynamic"]),
+        replacedBy: z.string().optional(),
+        text: z.string().optional(),
+        file: z.string().optional(),
+        after: z.string().optional(),
+        specKey: z.string().optional(),
+      }),
+    ),
+    contextSources: z.array(inventoryItem("context_source", { description: z.string(), specKey: z.string() })),
   })
   .loose();
 
@@ -298,18 +327,33 @@ const ContextItemSchema = z
   })
   .loose();
 
+const ContextCategoryIdSchema = z.enum(["system", "tools", "mcp", "skills", "plugins", "rules", "messages"]);
+
+const ContextComponentSchema = z
+  .object({
+    id: z.string(),
+    part: z.enum(["system", "tools", "messages", "request"]),
+    category: ContextCategoryIdSchema.nullable(),
+    item: z.string().nullable(),
+    bytes: z.number().int().nonnegative(),
+    tokens: z.number().int().nonnegative(),
+    count: z.number().int().positive(),
+  })
+  .loose();
+
 const SessionContextSchema = z
   .object({
     model: z.string(),
     contextWindow: z.number().int(),
-    estimated: z.literal(true),
+    estimated: z.boolean(),
+    basis: z.enum(["request", "estimate"]),
     used: z.number().int().nonnegative(),
     free: z.number().int().nonnegative(),
     conversationTokens: z.number().int().nonnegative(),
     autoCompactThreshold: z.number().int().nonnegative(),
     categories: z.array(
       z.object({
-        id: z.enum(["system", "tools", "mcp", "skills", "plugins", "rules", "messages"]),
+        id: ContextCategoryIdSchema,
         tokens: z.number().int().nonnegative(),
         items: z.array(ContextItemSchema),
       }),
@@ -321,6 +365,36 @@ const SessionContextSchema = z
       conversation: z.number().int(),
     }),
     toolSearch: z.object({ enabled: z.boolean(), deferred: z.array(z.string()), loaded: z.array(z.string()) }).loose(),
+    components: z.array(ContextComponentSchema),
+    request: z
+      .object({
+        requestId: z.string(),
+        startedAt: z.string(),
+        turnId: z.string().optional(),
+        protocol: z.string(),
+        model: z.string(),
+        bytes: z.number().int().nonnegative(),
+        inputTokens: z.number().int().nonnegative(),
+        outputTokens: z.number().int().nonnegative(),
+        cacheReadTokens: z.number().int().nonnegative().optional(),
+        cacheWriteTokens: z.number().int().nonnegative().optional(),
+        tokens: z
+          .object({
+            method: z.enum(["count", "estimate"]),
+            countError: z.enum(["unsupported", "failed"]).optional(),
+            system: z.number().int().nonnegative(),
+            tools: z.number().int().nonnegative(),
+            messages: z.number().int().nonnegative(),
+          })
+          .loose(),
+        unsent: z.object({
+          messages: z.number().int().nonnegative(),
+          bytes: z.number().int().nonnegative(),
+          tokens: z.number().int().nonnegative(),
+        }),
+      })
+      .loose()
+      .optional(),
   })
   .loose();
 
@@ -328,6 +402,130 @@ const RewindScopeSchema = z.enum(["files", "conversation", "both"]);
 
 const SessionCheckpointSchema = z
   .object({ id: z.string(), messageIndex: z.number().int().nonnegative(), prompt: z.string(), files: z.boolean() })
+  .loose();
+
+const HarnessLayerSchema = z.enum(["built-in", "user", "harness", "project", "local", "environment", "flag", "policy"]);
+const HarnessContributionSchema = z
+  .object({ source: HarnessLayerSchema, detail: z.string().optional(), value: z.unknown().optional() })
+  .loose();
+
+const HarnessName = z.string().min(1);
+
+/** Experimental: one Agent in `harness/list`. */
+const HarnessSummarySchema = z
+  .object({
+    name: z.string(),
+    builtIn: z.boolean(),
+    defined: z.boolean(),
+    description: z.string().optional(),
+    extends: z.string().optional(),
+    dependents: z.array(z.string()),
+    projectDefault: z.boolean(),
+    errors: z.array(z.string()),
+  })
+  .loose();
+
+/** Experimental: what an Agent change did; `affected` names the Agents whose settings can change. */
+const HarnessChangeSchema = z
+  .object({
+    name: z.string(),
+    spec: z.record(z.string(), z.unknown()).nullable(),
+    affected: z.array(z.string()),
+    /** The server's runtime uses an affected Agent and was reloaded. */
+    reloaded: z.boolean(),
+  })
+  .loose();
+
+/** Experimental: every Harness setting of an Agent and the layer it came from. */
+const ResolvedHarnessSchema = z
+  .object({
+    name: z.string(),
+    /** Present when the workspace's default Agent, or the session the runtime was started for, chose `name`. */
+    selectedBy: z
+      .union([
+        z.object({ source: z.literal("local"), path: z.string().nullable() }),
+        z.object({ source: z.literal("session"), sessionId: z.string() }),
+      ])
+      .optional(),
+    chain: z.array(z.string()),
+    values: z.record(
+      z.string(),
+      z
+        .object({
+          /** Absent when the setting is unset. */
+          value: z.unknown().optional(),
+          source: HarnessLayerSchema,
+          detail: z.string().optional(),
+          applied: z.boolean(),
+          contributions: z.array(HarnessContributionSchema),
+          ignored: z.array(HarnessContributionSchema.extend({ reason: z.string() })),
+          overridesHarness: z.object({ harness: z.string(), value: z.unknown().optional() }).optional(),
+        })
+        .loose(),
+    ),
+    issues: z.array(
+      z
+        .object({
+          level: z.enum(["error", "warning"]),
+          message: z.string(),
+          harness: z.string().optional(),
+          path: z.string().optional(),
+        })
+        .loose(),
+    ),
+    hash: z.string(),
+  })
+  .loose();
+
+const HarnessDiffSideSchema = z
+  .object({ value: z.unknown().optional(), source: HarnessLayerSchema, detail: z.string().optional() })
+  .loose();
+const RequestComponentSideSchema = z
+  .object({ bytes: z.number().int().nonnegative(), tokens: z.number().int().nonnegative(), hash: z.string() })
+  .loose();
+const RenderedRequestSummarySchema = z
+  .object({
+    harness: z.object({ name: z.string(), hash: z.string() }),
+    protocol: z.string(),
+    model: z.string(),
+    params: z.record(z.string(), z.unknown()),
+    tokens: z.object({ system: z.number(), tools: z.number(), messages: z.number(), total: z.number() }).loose(),
+    components: z.number().int().nonnegative(),
+  })
+  .loose();
+
+/** Experimental: two Agents compared key by key, and with a prompt their first requests by component. */
+const HarnessDiffSchema = z
+  .object({
+    a: z.object({ name: z.string(), hash: z.string() }),
+    b: z.object({ name: z.string(), hash: z.string() }),
+    differences: z.array(z.object({ path: z.string(), a: HarnessDiffSideSchema, b: HarnessDiffSideSchema }).loose()),
+    request: z
+      .object({
+        prompt: z.string(),
+        /** Token figures are estimated from sizes; nothing was sent. */
+        estimated: z.literal(true),
+        a: RenderedRequestSummarySchema,
+        b: RenderedRequestSummarySchema,
+        params: z.array(z.object({ key: z.string(), a: z.unknown().optional(), b: z.unknown().optional() }).loose()),
+        components: z.array(
+          z
+            .object({
+              id: z.string(),
+              kind: z.enum(["prompt_section", "context_source", "tool", "message"]),
+              change: z.enum(["added", "removed", "changed"]),
+              a: RequestComponentSideSchema.optional(),
+              b: RequestComponentSideSchema.optional(),
+              tokens: z.number().int(),
+              lines: z.array(z.object({ op: z.enum(["-", "+"]), text: z.string() })).optional(),
+            })
+            .loose(),
+        ),
+        unchanged: z.number().int().nonnegative(),
+      })
+      .loose()
+      .optional(),
+  })
   .loose();
 
 // ─── Client → server ──────────────────────────────────────────────────────
@@ -349,11 +547,70 @@ export const MethodParams = {
     interactions: z.array(InteractionKind).optional(),
     /** "wait" connects MCP servers and plugin services before answering. Defaults to "background". */
     services: z.enum(["background", "wait"]).optional(),
+    /**
+     * Experimental. The Agent the runtime's sessions use: a name from `harnesses` in the
+     * user settings, a spec over its `extends`, or the Agent a saved session last ran with
+     * (`session`: its id, or `true` for the most recent one). Defaults to `--harness`, then
+     * the workspace's default Agent, then `default`.
+     */
+    harness: z
+      .object({
+        name: z.string().min(1).optional(),
+        spec: z.record(z.string(), z.unknown()).optional(),
+        session: z.union([z.string().min(1), z.literal(true)]).optional(),
+      })
+      .refine(
+        (target) => [target.name, target.spec, target.session].filter((value) => value !== undefined).length <= 1,
+        "name, spec, and session are exclusive",
+      )
+      .optional(),
   }),
   "runtime/capabilities": z.object({}),
-  "runtime/inventory": z.object({}),
+  /** Experimental `harness`: list the components as that Agent (a name or a spec) would have them. */
+  "runtime/inventory": z.object({
+    harness: z
+      .object({ name: z.string().min(1).optional(), spec: z.record(z.string(), z.unknown()).optional() })
+      .optional(),
+  }),
+  /** Experimental. Resolves an Agent by name (default `default`), or `spec` over its `extends`. */
+  "runtime/harness": z.object({
+    name: z.string().min(1).optional(),
+    spec: z.record(z.string(), z.unknown()).optional(),
+  }),
+  /**
+   * Experimental. Compares two Agents (a name, default `default`, or a spec) like
+   * `diffHarness()`. With `prompt`, also renders the first request a new session of
+   * each would send for it and compares them by component; calls no model, runs no
+   * tool or hook, saves nothing.
+   */
+  "runtime/diffHarness": z.object({
+    a: z.object({ name: z.string().min(1).optional(), spec: z.record(z.string(), z.unknown()).optional() }),
+    b: z.object({ name: z.string().min(1).optional(), spec: z.record(z.string(), z.unknown()).optional() }),
+    prompt: z.string().min(1).optional(),
+  }),
   /** Reloads skills, commands, sub-agents, output styles, and plugins; open sessions use them from their next turn. */
   "runtime/reload": z.object({}),
+  /** Experimental. Agent management: the Agents in `harnesses` of the user settings file. */
+  "harness/list": z.object({}),
+  "harness/read": z.object({ name: HarnessName }),
+  /** Validated against the spec schema and every Agent's `extends` chain before anything is written. */
+  "harness/write": z.object({ name: HarnessName, spec: z.record(z.string(), z.unknown()) }),
+  /** Writes `prompts/<name>` (ending in `.md`) next to the user settings file; reference it from a spec. */
+  "harness/writePrompt": z.object({ name: z.string().min(1), text: z.string() }),
+  "harness/delete": z.object({ name: HarnessName }),
+  "harness/rename": z.object({ from: HarnessName, to: HarnessName }),
+  "harness/export": z.object({ name: HarnessName }),
+  /** Show the result to the user before importing. */
+  "harness/previewImport": z.object({ data: z.unknown() }),
+  /** `fingerprint` comes from the preview the user confirmed. */
+  "harness/import": z.object({
+    data: z.unknown(),
+    fingerprint: z.string().min(1),
+    name: HarnessName.optional(),
+    replace: z.boolean().optional(),
+  }),
+  /** The workspace's default Agent; `null` or `default` goes back to `default`. Applies to the next runtime. */
+  "harness/setProjectDefault": z.object({ name: HarnessName.nullable() }),
   /** Approve or reject a `.mcp.json` server; the decision goes to `scope` (default `local`). Needs a trusted workspace. */
   "mcp/approve": z.object({
     name: z.string().min(1),
@@ -474,6 +731,58 @@ export const MethodResults = {
   }),
   "runtime/capabilities": z.object({ builtinCommands: z.array(z.string()) }).loose(),
   "runtime/inventory": RuntimeInventorySchema,
+  "runtime/harness": ResolvedHarnessSchema,
+  "runtime/diffHarness": HarnessDiffSchema,
+  "harness/list": z
+    .object({
+      harnesses: z.array(HarnessSummarySchema),
+      projectDefault: z
+        .object({ name: z.string(), path: z.string(), applied: z.boolean(), reason: z.string().optional() })
+        .loose()
+        .nullable(),
+      path: z.string(),
+    })
+    .loose(),
+  "harness/read": HarnessSummarySchema.omit({ projectDefault: true }).extend({
+    spec: z.record(z.string(), z.unknown()),
+    path: z.string(),
+  }),
+  "harness/write": HarnessChangeSchema.extend({ created: z.boolean() }),
+  "harness/writePrompt": z.object({ file: z.string(), path: z.string() }),
+  "harness/delete": HarnessChangeSchema.extend({ deleted: z.boolean() }),
+  "harness/rename": HarnessChangeSchema.extend({
+    from: z.string(),
+    updatedExtends: z.array(z.string()),
+    updatedProjectDefault: z.boolean(),
+  }),
+  "harness/export": z
+    .object({
+      format: z.literal("easy-agent-harness"),
+      version: z.literal(1),
+      name: z.string(),
+      spec: z.record(z.string(), z.unknown()),
+    })
+    .loose(),
+  "harness/previewImport": z
+    .object({
+      name: z.string(),
+      spec: z.record(z.string(), z.unknown()),
+      exists: z.boolean(),
+      tools: z.array(z.string()),
+      mcpServers: z.array(z.string()),
+      permissions: z.object({
+        mode: z.string(),
+        allow: z.array(z.string()),
+        ask: z.array(z.string()),
+        deny: z.array(z.string()),
+      }),
+      sets: z.array(z.string()),
+      errors: z.array(z.string()),
+      fingerprint: z.string(),
+    })
+    .loose(),
+  "harness/import": HarnessChangeSchema.extend({ created: z.boolean() }),
+  "harness/setProjectDefault": z.object({ name: z.string(), path: z.string() }),
   "runtime/reload": z
     .object({
       plugins: z.object({ enabled: z.number().int(), disabled: z.number().int() }),
@@ -522,7 +831,33 @@ export const MethodResults = {
         z.object({ source: z.string(), sources: z.array(z.string()), reload: z.string() }).loose(),
       ),
       models: z.object({
-        profiles: z.record(z.string(), z.object({}).loose()),
+        profiles: z.record(
+          z.string(),
+          z
+            .object({
+              protocol: ModelProtocolSchema,
+              model: z.string(),
+              baseURL: z.string(),
+              apiKey: z.string().nullable(),
+              hasApiKey: z.boolean(),
+              authentication: AuthenticationSchema,
+              protocolOptions: ProtocolOptionsSchema.optional(),
+              credentialSource: z.enum(["helper", "apiKey", "none"]),
+              metadata: z
+                .object({
+                  reasoning: z.boolean(),
+                  adaptiveReasoning: z.boolean(),
+                  interleavedReasoning: z.boolean(),
+                  effort: z.boolean(),
+                  contextWindow: z.number(),
+                  contextWindowSource: z.enum(["profile", "catalog", "estimate"]),
+                })
+                .loose(),
+              headers: z.array(z.string()),
+              source: z.string(),
+            })
+            .loose(),
+        ),
         defaultModel: z.string().nullable(),
         warnings: z.array(z.string()),
       }),
@@ -540,7 +875,20 @@ export const MethodResults = {
   }),
   "models/list": z.object({ models: z.array(z.string()) }),
   "session/create": z.object({ sessionId: z.string(), state: SessionStateSchema }),
-  "session/resume": z.object({ sessionId: z.string(), state: SessionStateSchema }),
+  "session/resume": z.object({
+    sessionId: z.string(),
+    state: SessionStateSchema,
+    /** Experimental. The Agent the session last ran with compared with the runtime's; see `SessionHarnessCheck`. */
+    harness: z
+      .object({
+        recorded: z.object({ name: z.string(), hash: z.string().optional() }),
+        current: z.object({ name: z.string(), hash: z.string() }),
+        status: z.enum(["same", "changed", "deleted", "other"]),
+        changed: z.array(z.string()),
+        message: z.string().optional(),
+      })
+      .optional(),
+  }),
   "session/list": z.object({ sessions: z.array(StoredSessionSummarySchema) }),
   "session/read": z.object({ summary: StoredSessionSummarySchema, messages: z.array(z.unknown()) }),
   "session/rename": z.object({ session: StoredSessionSummarySchema }),

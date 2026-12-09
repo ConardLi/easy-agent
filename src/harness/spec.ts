@@ -11,6 +11,7 @@
  */
 
 import { z } from "zod";
+import { ReasoningSchema } from "../config/modelSchema.js";
 
 /** Built-in harnesses. Their values come from the defaults in `keys.ts`. */
 export const BUILT_IN_HARNESSES = ["default"] as const;
@@ -31,20 +32,39 @@ const Names = z.array(z.string().trim().min(1));
 const Rules = z.array(z.string().trim().min(1));
 const Selection = { include: Names.optional(), exclude: Names.optional() };
 const ModelHandle = z.string().trim().min(1);
+const PositiveInteger = z.number().int().positive();
+
+/** Settings of one tool, by tool name. */
+export const ToolConfigSchema = z.strictObject({
+  /** Bash and PowerShell: timeout of a command whose call sets none. */
+  timeoutMs: PositiveInteger.optional(),
+  /** Bash and PowerShell: command output kept for the model. */
+  maxOutputBytes: PositiveInteger.optional(),
+  /** Any tool: result characters before the result is truncated. */
+  maxResultChars: PositiveInteger.optional(),
+});
+export type ToolConfig = z.infer<typeof ToolConfigSchema>;
+/** Tools that read `timeoutMs` and `maxOutputBytes`. */
+export const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
 
 const PromptSectionSchema = z.union([
   z.boolean(),
-  z.strictObject({
-    text: z.string().optional(),
-    file: z.string().trim().min(1).optional(),
-    /** Name of the section this one follows. */
-    after: z.string().trim().min(1).optional(),
-  }),
+  z
+    .strictObject({
+      text: z.string().optional(),
+      file: z.string().trim().min(1).optional(),
+      /** Name of the section this one follows; `instructions` puts it first in the dynamic block. */
+      after: z.string().trim().min(1).optional(),
+    })
+    .refine((section) => section.text === undefined || section.file === undefined, {
+      message: "set text or file, not both",
+    }),
 ]);
 
 export const HarnessSpecSchema = z.strictObject({
   extends: z.string().trim().min(1).optional(),
   description: z.string().optional(),
+  reasoning: ReasoningSchema.optional(),
   model: z
     .strictObject({
       main: ModelHandle.optional(),
@@ -63,6 +83,7 @@ export const HarnessSpecSchema = z.strictObject({
   tools: z
     .strictObject({
       ...Selection,
+      config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
       webSearchBackend: z.enum(["bing", "api"]).optional(),
     })
@@ -89,7 +110,9 @@ export const HarnessSpecSchema = z.strictObject({
       auto: z.boolean().optional(),
       /** Fraction of the effective context window at which auto-compaction starts. */
       autoThreshold: z.number().gt(0).max(1).optional(),
+      /** Clear old tool results and images before each turn. */
       microcompact: z.boolean().optional(),
+      /** Recent messages compaction keeps as they are. */
       keepRecentMessages: z.number().int().positive().optional(),
       contextWindow: z.number().int().positive().optional(),
     })
@@ -103,7 +126,8 @@ export const HarnessSpecSchema = z.strictObject({
     })
     .optional(),
   sandbox: z.strictObject({ enabled: z.boolean().optional() }).optional(),
-  hooks: z.strictObject({ enabled: z.boolean().optional() }).optional(),
+  hooks: z.strictObject({ ...Selection, enabled: z.boolean().optional() }).optional(),
+  rules: z.strictObject(Selection).optional(),
   skills: z.strictObject({ ...Selection, listingBudgetChars: z.number().int().positive().optional() }).optional(),
   agents: z.strictObject(Selection).optional(),
   commands: z.strictObject(Selection).optional(),
@@ -113,15 +137,12 @@ export const HarnessSpecSchema = z.strictObject({
   features: z
     .strictObject({
       agentTeams: z.boolean().optional(),
+      /** Task tracking a session starts with: the persistent task list or the session-only todo list. */
+      tasks: z.enum(["task", "todo"]).optional(),
+      /** Auto Mode asks the classifier about actions no rule decides; false asks the user instead. */
+      autoModeClassifier: z.boolean().optional(),
       toolSearch: z.enum(["off", "auto", "on"]).optional(),
       toolSearchAutoThreshold: z.number().min(0).max(100).optional(),
-      thinking: z.boolean().optional(),
-      thinkingBudget: z.number().int().positive().optional(),
-      thinkingInRequests: z.boolean().optional(),
-      adaptiveThinking: z.boolean().optional(),
-      interleavedThinking: z.boolean().optional(),
-      effort: z.enum(["low", "medium", "high", "max"]).optional(),
-      effortForAllModels: z.boolean().optional(),
       promptCaching: z.boolean().optional(),
       experimentalBetas: z.boolean().optional(),
       maxRetries: z.number().int().nonnegative().optional(),

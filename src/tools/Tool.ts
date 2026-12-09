@@ -15,6 +15,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ContentBlock } from "../types/message.js";
 import { areExperimentalBetasDisabled } from "../utils/experimentalBetas.js";
+import type { ToolCapabilities, ToolRenderMetadata } from "./capabilities.js";
 
 // ─── Interactive questions (AskUserQuestion) ───────────────────────
 
@@ -243,6 +244,12 @@ export interface Tool {
    * `_meta['anthropic/searchHint']`.
    */
   readonly searchHint?: string;
+
+  /** Declarative capabilities and dynamic target extractors for permissions and sandboxing. */
+  readonly capabilities?: ToolCapabilities;
+
+  /** Structured display metadata for terminal and desktop tool cards. */
+  readonly render?: ToolRenderMetadata;
 }
 
 /** Truncate tool result content to the specified max size. */

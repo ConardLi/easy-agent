@@ -3,6 +3,7 @@ import { Box, Text, useStdout } from "ink";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { computeCollapsedCounts, type ToolResultInfo } from "../utils/toolCardFormat.js";
 import { classifyToolForCollapse, getCollapsedSummaryText } from "../utils/toolClassify.js";
+import type { ToolRenderMetadata } from "../../sdk/toolDisplay.js";
 import { Markdown } from "../markdown/Markdown.js";
 import { ResultLine } from "./ToolCard.js";
 import { renderInlineToolCard } from "./toolRenderers.js";
@@ -206,6 +207,7 @@ const GROUP_MIN = 2;
 const GROUP_TARGET_PREVIEW = 4;
 
 interface GroupMember {
+  render?: ToolRenderMetadata;
   name: string;
   input: Record<string, unknown> | undefined;
   result: ToolResultInfo;
@@ -216,9 +218,10 @@ function isCollapsibleMember(
   name: string | undefined,
   input: Record<string, unknown> | undefined,
   result: ToolResultInfo | undefined,
+  render?: ToolRenderMetadata,
 ): boolean {
   if (!name || !result || result.isError) return false;
-  return classifyToolForCollapse(name, input) !== null;
+  return classifyToolForCollapse(name, input, render) !== null;
 }
 
 /**
@@ -231,7 +234,7 @@ function isCollapsibleMember(
  */
 function GroupedReadSearchCard({ members }: { members: GroupMember[] }): React.ReactNode {
   const { counts, targets } = computeCollapsedCounts(
-    members.map((m) => ({ name: m.name, input: m.input, result: m.result.content })),
+    members.map((m) => ({ name: m.name, input: m.input, result: m.result.content, render: m.render })),
   );
   // History group is always finalized → past-tense summary.
   const label = getCollapsedSummaryText(counts, false);
@@ -318,7 +321,11 @@ function renderUserBubble(content: string): React.ReactNode {
  * resume), which shrinks the array — the caller detects that and remounts
  * `<Static>` via a key bump.
  */
-export function flattenConversation(messages: MessageParam[], verbose = false): ConversationItem[] {
+export function flattenConversation(
+  messages: MessageParam[],
+  verbose = false,
+  toolDisplay: Record<string, ToolRenderMetadata> = {},
+): ConversationItem[] {
   const toolResults = buildToolResultMap(messages);
   const items: ConversationItem[] = [];
   let lastVisibleKind: VisibleItemKind | null = null;
@@ -463,15 +470,17 @@ export function flattenConversation(messages: MessageParam[], verbose = false): 
             // assistant message, so by the time any result exists all of its
             // results exist too — the grouped item is final on first emit and
             // never mutates (preserving the <Static> append-only invariant).
-            if (isCollapsibleMember(block.name, block.input, result)) {
-              const run: GroupMember[] = [{ name: block.name, input: block.input, result }];
+            if (isCollapsibleMember(block.name, block.input, result, toolDisplay[block.name])) {
+              const run: GroupMember[] = [
+                { name: block.name, input: block.input, result, render: toolDisplay[block.name] },
+              ];
               let k = j + 1;
               while (k < blocks.length) {
                 const next = blocks[k];
                 if (next?.type !== "tool_use" || typeof next.id !== "string" || typeof next.name !== "string") break;
                 const nextResult = toolResults.get(next.id);
-                if (!isCollapsibleMember(next.name, next.input, nextResult)) break;
-                run.push({ name: next.name, input: next.input, result: nextResult! });
+                if (!isCollapsibleMember(next.name, next.input, nextResult, toolDisplay[next.name])) break;
+                run.push({ name: next.name, input: next.input, result: nextResult!, render: toolDisplay[next.name] });
                 k++;
               }
               if (run.length >= GROUP_MIN) {
@@ -488,7 +497,13 @@ export function flattenConversation(messages: MessageParam[], verbose = false): 
             items.push({
               key: `tu${block.id}`,
               element: withToolLeadSpacing(
-                renderInlineToolCard({ name: block.name, input: block.input, result, verbose }),
+                renderInlineToolCard({
+                  name: block.name,
+                  input: block.input,
+                  result,
+                  verbose,
+                  render: toolDisplay[block.name],
+                }),
                 lastVisibleKind,
               ),
             });

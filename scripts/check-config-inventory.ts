@@ -24,6 +24,7 @@ import {
   type SettingScope,
 } from "../src/config/catalog.js";
 import { SettingsSchema } from "../src/config/schema.js";
+import { HARNESS_KEYS } from "../src/harness/keys.js";
 
 interface ArgvCheck {
   flag: string;
@@ -57,21 +58,29 @@ const ARGV_PARSER_DIRECTORY = "src/entrypoint";
 const ARGV_CHECKS: ArgvCheck[] = [
   {
     flag: "--agent-teams",
-    file: "src/utils/agentTeamsEnabled.ts",
-    summary: "Turns on Agent Teams for the process, like EASY_AGENT_TEAMS.",
-  },
-  {
-    flag: "--agent-teams",
     file: "src/harness/resolve.ts",
-    summary: "The Harness resolver records it as the flag-layer value of features.agentTeams.",
+    summary:
+      "Turns on Agent Teams for the process, like EASY_AGENT_TEAMS: the flag-layer value of features.agentTeams.",
   },
 ];
 
 /** Reads whose variable name comes from configuration or from a listed name. */
 const DYNAMIC_ENV_READS: DynamicEnvRead[] = [
   {
+    file: "src/config/values.ts",
+    reason: "Strict `${VAR}` references and credential source validation against the runtime snapshot.",
+  },
+  {
+    file: "src/config/environment.ts",
+    reason: "Runtime snapshot, credential protection and owned process environment restoration.",
+  },
+  {
+    file: "src/harness/keys.ts",
+    reason: "Strict parsers for canonical names declared in the Harness key table.",
+  },
+  {
     file: "src/services/api/providers/profile.ts",
-    reason: "`${VAR}` references in model profile fields.",
+    reason: "Complete connection selection from the runtime environment snapshot.",
   },
   {
     file: "src/services/mcp/remoteHeaders.ts",
@@ -86,23 +95,20 @@ const DYNAMIC_ENV_READS: DynamicEnvRead[] = [
     reason: "Writes `env` settings and the workspace `.env` into the process environment.",
   },
   {
-    file: "src/config/features.ts",
-    reason: "Picks EASY_AGENT_ENABLE_TOOL_SEARCH or ENABLE_TOOL_SEARCH, both listed.",
+    file: "src/harness/resolve.ts",
+    reason: "Notices a change in any variable a Harness key reads, all listed.",
   },
 ];
+
+/** The resolver reads the environment; everything else reads the resolved harness. */
+const HARNESS_DIRECTORY = "src/harness";
 
 const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   {
     component: "model",
-    file: "src/services/api/client.ts",
-    declaration: 'const FALLBACK_MODEL = "claude-sonnet-4-20250514";',
-    summary: "Model when no setting, flag, or ANTHROPIC_MODEL selects one.",
-  },
-  {
-    component: "model",
-    file: "src/permissions/autoClassifier.ts",
-    declaration: '?? "claude-3-5-haiku-latest"',
-    summary: "Auto Mode classifier model when EASY_AGENT_AUTO_MODE_MODEL and ANTHROPIC_MODEL are unset.",
+    file: "src/config/modelMetadata.ts",
+    declaration: "export const UNKNOWN_CONTEXT_WINDOW = 32_000;",
+    summary: "Conservative, explicitly labelled context estimate for unknown models. No fixed default model.",
   },
   {
     component: "model",
@@ -118,7 +124,7 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "model",
-    file: "src/services/api/withRetry.ts",
+    file: "src/harness/keys.ts",
     declaration: "export const DEFAULT_MAX_RETRIES = 10;",
     summary: "Retries for a failed model request (EASY_AGENT_MAX_RETRIES).",
   },
@@ -144,8 +150,8 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   {
     component: "compaction",
     file: "src/utils/tokens.ts",
-    declaration: "export const MODEL_CONTEXT_WINDOW_DEFAULT = 200_000;",
-    summary: "Context window of a model with no known size.",
+    declaration: "export const MODEL_CONTEXT_WINDOW_DEFAULT = UNKNOWN_CONTEXT_WINDOW;",
+    summary: "Shared context estimate; profile and known catalogue metadata take precedence.",
   },
   {
     component: "compaction",
@@ -157,7 +163,7 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
     component: "compaction",
     file: "src/utils/tokens.ts",
     declaration: "export const AUTOCOMPACT_BUFFER_TOKENS = 13_000;",
-    summary: "Auto-compaction starts this far below the effective window.",
+    summary: "Auto-compaction starts this far below the effective window unless compaction.autoThreshold is set.",
   },
   {
     component: "compaction",
@@ -173,27 +179,29 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const MICROCOMPACT_KEEP_RECENT_MESSAGES = 8;",
-    summary: "Recent messages whose tool results are kept when clearing.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_KEEP_RECENT_MESSAGES = 8;",
+    summary:
+      "Recent messages compaction keeps as they are: tool results not cleared, kept after a summary (compaction.keepRecentMessages).",
   },
   {
     component: "tools",
-    file: "src/tools/bashTool.ts",
-    declaration: "const DEFAULT_TIMEOUT_MS = 120_000;",
-    summary: "Bash command timeout when the call sets none.",
+    file: "src/tools/shellToolConfig.ts",
+    declaration: "export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;",
+    summary: "Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs).",
   },
   {
     component: "tools",
-    file: "src/tools/bashTool.ts",
-    declaration: "const MAX_OUTPUT_BYTES = 30_000;",
-    summary: "Bash output kept for the model.",
+    file: "src/tools/shellToolConfig.ts",
+    declaration: "export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;",
+    summary: "Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes).",
   },
   {
     component: "tools",
     file: "src/tools/Tool.ts",
     declaration: "export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;",
-    summary: "Tool result size before it is truncated, unless the tool sets its own.",
+    summary:
+      "Tool result size before it is truncated, unless the tool sets its own (tools.config.<tool>.maxResultChars).",
   },
   {
     component: "context",
@@ -215,9 +223,9 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "skills",
-    file: "src/services/skills/budget.ts",
-    declaration: "const DEFAULT_BUDGET_CHARS = 8000;",
-    summary: "Characters for the skill listing (EASY_AGENT_SKILL_CHAR_BUDGET).",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_BUDGET_CHARS = 8000;",
+    summary: "Characters for the skill listing (skills.listingBudgetChars, EASY_AGENT_SKILL_CHAR_BUDGET).",
   },
   {
     component: "permissions",
@@ -235,7 +243,7 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
     component: "mcp",
     file: "src/services/mcp/client.ts",
     declaration: "const CONNECT_TIMEOUT_MS = 30_000;",
-    summary: "MCP connection timeout (MCP_CONNECT_TIMEOUT).",
+    summary: "MCP connection timeout (EASY_AGENT_MCP_CONNECT_TIMEOUT_MS).",
   },
   {
     component: "session",
@@ -285,7 +293,13 @@ function isProcessMember(node: ts.Expression, member: string): boolean {
 
 /** `process.env`, or an identifier named `env` (a parameter defaulting to `process.env`, or a copy of it). */
 function isEnvObject(node: ts.Expression): boolean {
-  return isProcessMember(node, "env") || (ts.isIdentifier(node) && node.text === "env");
+  return (
+    isProcessMember(node, "env") ||
+    (ts.isIdentifier(node) && node.text === "env") ||
+    (ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      ["configurationEnvironment", "captureInheritedEnvironment"].includes(node.expression.text))
+  );
 }
 
 /**
@@ -317,7 +331,12 @@ function flagLiterals(node: ts.Node): string[] {
 }
 
 export function scanSource(file: string, text: string): ScanResult {
-  const result: ScanResult = { envReads: [], dynamicEnvReads: [], argvReads: [], settingKeys: [] };
+  const result: ScanResult = {
+    envReads: [],
+    dynamicEnvReads: [],
+    argvReads: [],
+    settingKeys: [],
+  };
   const source = ts.createSourceFile(
     file,
     text,
@@ -326,11 +345,29 @@ export function scanSource(file: string, text: string): ScanResult {
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+  const aliases = new Set<string>();
+  const discoverAliases = (node: ts.Node) => {
+    if (ts.isParameter(node) && ts.isIdentifier(node.name) && node.type?.getText(source).includes("ProcessEnv"))
+      aliases.add(node.name.text);
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      (isEnvObject(node.initializer) ||
+        (ts.isPropertyAccessExpression(node.initializer) && node.initializer.name.text === "env"))
+    ) {
+      aliases.add(node.name.text);
+    }
+    ts.forEachChild(node, discoverAliases);
+  };
+  discoverAliases(source);
+  const environmentObject = (node: ts.Expression) =>
+    isEnvObject(node) || (ts.isIdentifier(node) && aliases.has(node.text));
 
   const visit = (node: ts.Node) => {
-    if (ts.isPropertyAccessExpression(node) && isEnvObject(node.expression) && ENV_NAME.test(node.name.text)) {
+    if (ts.isPropertyAccessExpression(node) && environmentObject(node.expression) && ENV_NAME.test(node.name.text)) {
       result.envReads.push({ name: node.name.text, file, line: lineOf(node) });
-    } else if (ts.isElementAccessExpression(node) && isEnvObject(node.expression)) {
+    } else if (ts.isElementAccessExpression(node) && environmentObject(node.expression)) {
       const arg = node.argumentExpression;
       if (ts.isStringLiteralLike(arg)) {
         if (ENV_NAME.test(arg.text)) result.envReads.push({ name: arg.text, file, line: lineOf(node) });
@@ -348,6 +385,10 @@ export function scanSource(file: string, text: string): ScanResult {
           ? callee.name.text
           : "";
       const key = node.arguments[1];
+      const variable = node.arguments[0];
+      if (["envValue", "envInteger", "envBoolean"].includes(name) && variable && ts.isStringLiteralLike(variable)) {
+        result.envReads.push({ name: variable.text, file, line: lineOf(node) });
+      }
       if (SETTING_READERS.test(name) && key && ts.isStringLiteralLike(key)) {
         result.settingKeys.push({ key: key.text, file, line: lineOf(node) });
       }
@@ -373,7 +414,12 @@ async function listSourceFiles(dir: string): Promise<string[]> {
 }
 
 async function scanTree(): Promise<{ scan: ScanResult; texts: Map<string, string> }> {
-  const scan: ScanResult = { envReads: [], dynamicEnvReads: [], argvReads: [], settingKeys: [] };
+  const scan: ScanResult = {
+    envReads: [],
+    dynamicEnvReads: [],
+    argvReads: [],
+    settingKeys: [],
+  };
   const texts = new Map<string, string>();
   for (const file of await listSourceFiles(SCAN_ROOT)) {
     const text = await readFile(path.join(PROJECT_ROOT, file), "utf8");
@@ -397,12 +443,32 @@ function supportedSettingKeys(): Set<string> {
   return new Set([...Object.keys(SettingsSchema.shape), "sandbox"]);
 }
 
+/** Variable name → the Harness keys it sets. */
+function harnessKeysByVariable(): Map<string, string[]> {
+  const byName = new Map<string, string[]>();
+  for (const key of HARNESS_KEYS)
+    for (const name of key.env?.names ?? []) byName.set(name, [...(byName.get(name) ?? []), key.path]);
+  return byName;
+}
+
+/** Reads of a Harness-resolved variable outside the resolver. */
+function directHarnessEnvReads(scan: ScanResult): EnvRead[] {
+  const resolved = harnessKeysByVariable();
+  const lifecycle = new Set(["src/config/environment.ts", "src/utils/loadEnv.ts"]);
+  return scan.envReads.filter(
+    (read) =>
+      resolved.has(read.name) &&
+      !read.file.startsWith(`${HARNESS_DIRECTORY}/`) &&
+      !lifecycle.has(read.file) &&
+      !(read.file === "src/services/api/providers/profile.ts" && resolved.get(read.name)?.includes("model.main")),
+  );
+}
+
 export function findProblems(scan: ScanResult, texts: ReadonlyMap<string, string>, complete: boolean): string[] {
   const problems: string[] = [];
   const listedEnv = listedEnvironmentNames();
   const catalogKeys = new Set(Object.keys(SETTING_CATALOG));
   const loc = (item: Located) => `${item.file}:${item.line}`;
-
   for (const read of scan.envReads) {
     if (!listedEnv.has(read.name)) {
       problems.push(
@@ -427,6 +493,12 @@ export function findProblems(scan: ScanResult, texts: ReadonlyMap<string, string
     if (!catalogKeys.has(use.key)) {
       problems.push(`${loc(use)} reads setting "${use.key}", which SETTING_CATALOG does not list`);
     }
+  }
+  const harnessKeys = harnessKeysByVariable();
+  for (const read of directHarnessEnvReads(scan)) {
+    problems.push(
+      `${loc(read)} reads ${read.name} directly; read ${harnessKeys.get(read.name)!.join(" or ")} with harnessSetting() or harnessFor() instead`,
+    );
   }
 
   if (!complete) return problems;
@@ -477,7 +549,9 @@ function selfTest(): void {
     'const e = await readMergedStringSetting(cwd, "sampleUnlistedKey");',
     'const g = source.raw?.["anotherUnlistedKey"];',
     "// process.env.IN_A_COMMENT is not a read",
-    "const h = process.env.ANTHROPIC_MODEL;",
+    "const h = configurationEnvironment().UNLISTED_SNAPSHOT;",
+    "const i = process.env.EASY_AGENT_MAX_RETRIES;",
+    "const snapshot = configurationEnvironment(); const j = snapshot.UNLISTED_ALIAS;",
   ].join("\n");
   const problems = findProblems(scanSource("src/sample.ts", sample), new Map(), false);
   const expected = [
@@ -488,9 +562,18 @@ function selfTest(): void {
     "--sample-flag",
     '"sampleUnlistedKey"',
     '"anotherUnlistedKey"',
+    "reads EASY_AGENT_MAX_RETRIES directly; read features.maxRetries",
+    "UNLISTED_SNAPSHOT",
+    "UNLISTED_ALIAS",
   ];
   const missing = expected.filter((fragment) => !problems.some((problem) => problem.includes(fragment)));
-  const unexpected = problems.filter((problem) => /IN_A_COMMENT|ANTHROPIC_MODEL/.test(problem));
+  const unexpected = problems.filter((problem) => /IN_A_COMMENT/.test(problem));
+  const resolverRead = findProblems(
+    scanSource(`${HARNESS_DIRECTORY}/sample.ts`, "const r = env.EASY_AGENT_MAX_RETRIES;"),
+    new Map(),
+    false,
+  );
+  if (resolverRead.length) unexpected.push(...resolverRead);
   if (missing.length || unexpected.length || problems.length !== expected.length) {
     throw new Error(
       `config inventory self-test failed\n  missing: ${missing.join(", ") || "-"}\n  problems:\n${problems.map((p) => `    ${p}`).join("\n")}`,
@@ -505,6 +588,7 @@ const SCOPE_LABEL: Record<SettingScope, string> = {
   any: "all, also untrusted",
   user: "user, flag, policy",
   "user-file": "user file only",
+  "local-file": "local file only, needs trust",
 };
 
 const cell = (value: string) => value.replace(/\|/g, "\\|");
@@ -531,6 +615,8 @@ export function renderDocument(scan: ScanResult): string {
     "",
     "## Settings keys",
     "",
+    "Agent resource selectors (`plugins.include`/`exclude`, `hooks.include`/`exclude`, `rules.include`/`exclude`, and `hooks.enabled`) belong to the **agent** category inside user-owned `harnesses`. They can restrict available resources; trust, global disables, and managed hooks still apply. See [resource-library.md](./resource-library.md) for identifiers and reload behavior.",
+    "",
     "Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.json`), local (`.easy-agent/settings.local.json`), flag (CLI flags and `--settings`), and policy (managed settings).",
     "",
     "| Key | Category | Security | Read from layers | Takes effect | Default | Summary |",
@@ -548,7 +634,7 @@ export function renderDocument(scan: ScanResult): string {
     "",
     "## Environment variables",
     "",
-    "`use` means the value is read each time the code path runs; `session` means it is read when a session starts. `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.",
+    "`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.",
     "",
     "| Variable | Category | Security | Read | Default | Settings or flag | Summary | Read in |",
     "|---|---|---|---|---|---|---|---|",

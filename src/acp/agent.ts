@@ -22,6 +22,7 @@ import {
   type AgentRuntime,
   type AgentRuntimeOptions,
   type AgentSession,
+  type HarnessTarget,
   INTERACTIVE_DEFAULT_MAX_TURNS,
   type InteractionKind,
   type InteractionRequest,
@@ -60,6 +61,8 @@ export interface AcpAgentOptions {
   pluginDirs: readonly string[];
   /** `--trust-project-config`: trust whichever workspace the editor opens, for this process only. */
   trustWorkspace: boolean;
+  /** `--harness`: the Agent the editor's sessions use. */
+  harness?: HarnessTarget;
   send(line: string): void;
   logError(message: string): void;
   createRuntime(options: AgentRuntimeOptions): Promise<AgentRuntime>;
@@ -256,6 +259,7 @@ export class AcpAgent {
       hardenPrivateData: false,
       services: false,
       ...(this.#options.trustWorkspace ? { trust: "session" as const } : {}),
+      ...(this.#options.harness ? { harness: this.#options.harness } : {}),
       logger: { warn: this.#options.logError, error: this.#options.logError },
     });
     // ACP connects MCP servers before a session is ready, so their tools are there for the first prompt.
@@ -301,7 +305,10 @@ export class AcpAgent {
     if (existing) return existing;
     const runtime = await this.#prepare(cwd, mcpServers);
     try {
-      return this.#open(await runtime.resumeSession(sessionId, this.#sessionOptions()));
+      const session = await runtime.resumeSession(sessionId, this.#sessionOptions());
+      // ACP sessions run with the process's Agent (`--harness`); say so when the session last ran with another.
+      if (session.harnessCheck?.message) this.#options.logError(`[easy-agent] ${session.harnessCheck.message}`);
+      return this.#open(session);
     } catch (error) {
       if (error instanceof AgentSdkError && (error.code === "not_found" || error.code === "invalid_argument")) {
         throw new JsonRpcError(AcpErrorCode.ResourceNotFound, `No saved session ${sessionId}.`);
@@ -588,7 +595,7 @@ export class AcpAgent {
 function authRequired(): JsonRpcError {
   return new JsonRpcError(
     AcpErrorCode.AuthRequired,
-    "Authentication required: no model API key is configured. Run `eagent --login`, or set ANTHROPIC_AUTH_TOKEN.",
+    "The selected model profile needs an API Key. Run `eagent --login`, or configure a profile with an explicit protocol, upstream model and API Key source.",
   );
 }
 

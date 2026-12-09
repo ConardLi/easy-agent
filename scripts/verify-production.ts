@@ -21,6 +21,9 @@ const TEST_TIMEOUT_MS = 180_000;
 const MAX_CAPTURE_BYTES = 1_000_000;
 
 const TESTS: TestDefinition[] = [
+  { id: "config-contract", group: "core", file: "src/scripts/test-config-contract.ts" },
+  { id: "config-connections", group: "core", file: "src/scripts/test-config-connections.ts" },
+  { id: "config-lifecycle", group: "core", file: "src/scripts/test-config-lifecycle.ts" },
   { id: "cli-headless", group: "core", file: "src/scripts/test-cli-headless-characterization.ts" },
   { id: "user-output", group: "core", file: "src/scripts/test-user-output-contract.ts" },
   { id: "config-session", group: "core", file: "src/scripts/test-config-session-characterization.ts" },
@@ -28,25 +31,40 @@ const TESTS: TestDefinition[] = [
   { id: "config-trust-cli", group: "core", file: "src/scripts/test-config-trust-cli.ts" },
   { id: "feature-config", group: "core", file: "src/scripts/test-feature-config.ts" },
   { id: "harness-resolve", group: "core", file: "src/scripts/test-harness-resolve.ts" },
+  { id: "harness-tools", group: "core", file: "src/scripts/test-harness-tools.ts" },
+  { id: "harness-resources", group: "core", file: "src/scripts/test-harness-resources.ts" },
+  { id: "harness-prompt", group: "core", file: "src/scripts/test-harness-prompt.ts" },
+  { id: "harness-features", group: "core", file: "src/scripts/test-harness-features.ts" },
+  { id: "harness-manage", group: "core", file: "src/scripts/test-harness-manage.ts" },
+  { id: "harness-session", group: "core", file: "src/scripts/test-harness-session.ts" },
+  { id: "harness-request-diff", group: "core", file: "src/scripts/test-harness-request-diff.ts" },
+  { id: "request-trace", group: "core", file: "src/scripts/test-request-trace.ts" },
+  { id: "context-coverage", group: "core", file: "src/scripts/test-context-coverage.ts" },
+  { id: "token-count", group: "core", file: "src/scripts/test-token-count.ts" },
   { id: "query-engine", group: "core", file: "src/scripts/test-queryengine-characterization.ts" },
   { id: "interactive-session", group: "core", file: "src/scripts/test-interactive-session-characterization.tsx" },
   { id: "session-sdk", group: "core", file: "src/scripts/test-sdk-session.ts" },
+  { id: "runtime-registries", group: "core", file: "src/scripts/test-runtime-registries.ts" },
   { id: "headless-session", group: "core", file: "src/scripts/test-headless-session.ts" },
+  { id: "headless-harness", group: "core", file: "src/scripts/test-headless-harness.ts" },
   { id: "rpc", group: "core", file: "src/scripts/test-rpc.ts" },
   { id: "acp", group: "core", file: "src/scripts/test-acp.ts" },
   { id: "provider-stream", group: "core", file: "src/scripts/test-providerstream-characterization.ts" },
   { id: "request-content", group: "core", file: "src/scripts/test-request-content-characterization.ts" },
+  { id: "model-replay", group: "core", file: "src/scripts/test-model-replay.ts" },
   {
     id: "permission-decisions",
     group: "core",
     file: "src/scripts/test-permission-decisions-characterization.ts",
   },
+  { id: "permission-steps", group: "core", file: "src/scripts/test-permission-steps.ts" },
   { id: "prompt-caching", group: "core", file: "src/scripts/test-prompt-caching.ts" },
   { id: "session-prompt-context", group: "core", file: "src/scripts/test-session-prompt-context.ts" },
   { id: "project-memory-files", group: "core", file: "src/scripts/test-project-memory-files.ts" },
   { id: "session-notices", group: "core", file: "src/scripts/test-useagentsession-notices.ts" },
   { id: "command-help", group: "core", file: "src/scripts/test-command-help.ts" },
   { id: "tools", group: "core", file: "src/scripts/test-tools.ts" },
+  { id: "tool-capabilities", group: "core", file: "src/scripts/test-tool-capabilities.ts" },
   { id: "tool-input", group: "core", file: "src/scripts/test-tool-input-validation.ts" },
   { id: "max-turns", group: "core", file: "src/scripts/test-max-turns.ts" },
   { id: "path-boundary", group: "core", file: "src/scripts/test-path-boundary.ts" },
@@ -121,12 +139,14 @@ const TESTS: TestDefinition[] = [
 
 interface CliOptions {
   groups: TestGroup[];
+  tests: string[];
   list: boolean;
   keepTemp: boolean;
 }
 
 function parseArgs(argv: string[]): CliOptions {
   const groups: TestGroup[] = [];
+  const tests: string[] = [];
   let list = false;
   let keepTemp = false;
 
@@ -148,10 +168,16 @@ function parseArgs(argv: string[]): CliOptions {
       if (!groups.includes(value)) groups.push(value);
       continue;
     }
+    if (arg === "--test") {
+      const id = argv[++index];
+      if (!id || !TESTS.some((test) => test.id === id)) throw new Error(`Unknown test: ${id ?? "(missing)"}`);
+      tests.push(id);
+      continue;
+    }
     throw new Error(`Unknown argument: ${arg}`);
   }
 
-  return { groups: groups.length > 0 ? groups : DEFAULT_GROUPS, list, keepTemp };
+  return { groups: groups.length > 0 ? groups : DEFAULT_GROUPS, tests, list, keepTemp };
 }
 
 function isolatedEnvironment(home: string, live: boolean): NodeJS.ProcessEnv {
@@ -261,7 +287,9 @@ function formatDuration(durationMs: number): string {
 
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
-  const selected = TESTS.filter((test) => options.groups.includes(test.group));
+  const selected = TESTS.filter((test) =>
+    options.tests.length ? options.tests.includes(test.id) : options.groups.includes(test.group),
+  );
 
   if (options.list) {
     for (const test of selected) {

@@ -77,6 +77,37 @@ async function main(): Promise<void> {
   expect("not an error", !escaped.isError);
   expect("output marks Sandbox: disabled", toolResultText(escaped.content).includes("Sandbox: disabled"));
 
+  console.log("\n[5] renamed tools share managed execution, extracted commands and mandatory denies");
+  const alias = {
+    ...bashTool,
+    name: "Run_project",
+    capabilities: { ...bashTool.capabilities, targets: { commandKey: "script" } },
+    render: { kind: "generic" as const, summaryKey: "unrelated" },
+  };
+  const aliasOk = await alias.call({ script: "echo alias-sandbox", command: "exit 99" }, { cwd: work });
+  expect(
+    "declared command key executes under the sandbox",
+    !aliasOk.isError && toolResultText(aliasOk.content).includes("Sandbox: enabled"),
+    toolResultText(aliasOk.content),
+  );
+  expect("display metadata cannot choose the command", toolResultText(aliasOk.content).includes("alias-sandbox"));
+  const protectedFile = path.join(easyDir, "settings.json");
+  const before = fs.readFileSync(protectedFile, "utf8");
+  const aliasDenied = await alias.call({ script: `echo changed > '${protectedFile}'` }, { cwd: work });
+  expect(
+    "renamed tool cannot modify protected settings",
+    aliasDenied.isError && fs.readFileSync(protectedFile, "utf8") === before,
+    toolResultText(aliasDenied.content),
+  );
+  fs.writeFileSync(protectedFile, JSON.stringify({ sandbox: { enabled: true, unsupportedSetting: true } }));
+  const aliasCanary = path.join(work, "alias-invalid-ran.txt");
+  const aliasInvalid = await alias.call({ script: `echo ran > '${aliasCanary}'` }, { cwd: work });
+  expect(
+    "renamed tool fails closed on invalid configuration",
+    aliasInvalid.isError && !fs.existsSync(aliasCanary),
+    toolResultText(aliasInvalid.content),
+  );
+
   console.log("");
   if (failures.length === 0) {
     console.log("  All BashTool sandbox smoke checks passed.");

@@ -9,10 +9,14 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { LoopTerminationReason } from "../core/agenticLoop.js";
 import type {
+  ContextBasis,
   ContextBreakdown,
   ContextCategory,
   ContextCategoryId,
+  ContextComponent,
   ContextItem,
+  ContextPart,
+  ContextRequest,
 } from "../core/queryEngine/contextBreakdown.js";
 import type {
   DiffViewData,
@@ -31,6 +35,7 @@ import type { TokenWarningResult } from "../context/autoCompact.js";
 import type { PermissionMode } from "../permissions/permissions.js";
 import type { AsyncAgentEntry } from "../state/asyncAgentStore.js";
 export type { McpServerConfig } from "../types/mcp.js";
+export type { SessionHarnessCheck } from "../harness/session.js";
 import type { BashProgress } from "../state/bashProgressStore.js";
 import type { McpProgress } from "../state/mcpProgressStore.js";
 import type { SubAgentProgress } from "../state/subAgentProgressStore.js";
@@ -38,6 +43,8 @@ import type { TaskMode } from "../state/taskModeStore.js";
 import type { ToolStatus } from "../state/toolStatusStore.js";
 import type { ToolResult, UserQuestion } from "../tools/Tool.js";
 import type { ModelProtocol } from "../services/api/providers/profile.js";
+import type { Authentication, ProtocolOptions } from "../config/modelSchema.js";
+import type { EffectiveModelMetadata } from "../config/modelMetadata.js";
 import type { Usage } from "../types/message.js";
 import type { Task } from "../types/task.js";
 import type { TodoItem } from "../types/todo.js";
@@ -45,9 +52,13 @@ import type { EffortLevel, ThinkingConfig } from "../utils/thinking.js";
 
 export type {
   BashProgress,
+  ContextBasis,
   ContextCategory,
   ContextCategoryId,
+  ContextComponent,
   ContextItem,
+  ContextPart,
+  ContextRequest,
   DiffViewData,
   EffortLevel,
   LoopTerminationReason,
@@ -122,6 +133,37 @@ export interface AgentRuntimeOptions {
   services?: StartServicesOptions | false;
   /** Where startup warnings go. Defaults to the console. */
   logger?: RuntimeLogger;
+  /**
+   * Experimental. The Agent this runtime's sessions use: a name from
+   * `harnesses` in the user settings, or a spec object resolved over its
+   * `extends`. Defaults to `default`. Creation fails with code `harness` when
+   * the Agent does not resolve.
+   */
+  harness?: HarnessTarget;
+}
+
+/**
+ * Experimental. An Agent by name (default `default`), a spec object resolved
+ * over its `extends`, or the Agent a saved session last ran with. One of them.
+ */
+export interface HarnessTarget {
+  name?: string;
+  spec?: unknown;
+  /**
+   * A session id, or `true` for the workspace's most recent session: the
+   * Agent that session last ran with, `default` for one saved before Agents
+   * were recorded. When that Agent no longer exists, or was a spec passed
+   * directly, `default` runs with a warning. A session that cannot be read
+   * selects nothing, so the workspace's default Agent applies and resuming
+   * it reports the error.
+   */
+  session?: string | true;
+}
+
+/** Experimental. Options of `AgentRuntime.diffHarness()`. */
+export interface DiffHarnessOptions {
+  /** Also render the first request each Agent would send for this input, and compare the two. */
+  prompt?: string;
 }
 
 /** One saved session of the workspace. */
@@ -163,6 +205,10 @@ export interface ModelProfileInfo {
   apiKey: string | null;
   /** Whether a key resolved, after `${VAR}` interpolation. */
   hasApiKey: boolean;
+  authentication: Authentication;
+  metadata: EffectiveModelMetadata;
+  protocolOptions?: ProtocolOptions;
+  credentialSource: "helper" | "apiKey" | "none";
   /** Header names; values are not returned. */
   headers: string[];
   maxTokens?: number;
@@ -195,6 +241,12 @@ export interface StoredSessionSummary {
   startedAt: string;
   updatedAt: string;
   model: string;
+  /**
+   * Experimental. The Agent the session last ran with and the hash of its
+   * settings then; `default` without a hash for sessions saved before
+   * Agents were recorded.
+   */
+  harness: { name: string; hash?: string };
   messageCount: number;
   totalUsage: Usage;
   /** First prompt the user typed; context the engine adds is skipped. */
@@ -350,6 +402,8 @@ export interface PluginInventoryItem extends InventoryItemBase {
 
 export interface HookInventoryItem extends InventoryItemBase {
   kind: "hook";
+  /** Stable key for hooks.include/exclude; independent of array position. */
+  selectionKey?: string;
   event: string;
   matcher?: string;
   command: string;
@@ -362,7 +416,7 @@ export interface RuleInventoryItem extends InventoryItemBase {
   kind: "rule";
   /** `global`: user-wide AGENT.md; `ancestor`: a parent directory; `project`: the workspace; `memory`: the memory index. */
   scope: "global" | "ancestor" | "project" | "memory";
-  /** Matched by `claudeMdExcludes`. */
+  /** Matched by `agentMdExcludes`. */
   excluded: boolean;
   lines: number;
   tokens: TokenCount;
@@ -379,6 +433,38 @@ export interface ToolInventoryItem extends InventoryItemBase {
   schema: TokenCount;
 }
 
+/**
+ * A section of the system prompt: built in (`source: "built-in"`) or added by
+ * the Agent (`source: "user"`, since Agents live in the user settings).
+ */
+export interface PromptSectionInventoryItem extends InventoryItemBase {
+  kind: "prompt_section";
+  description: string;
+  /** `static`: identity and coding instructions; `dynamic`: the sections after them. */
+  block: "static" | "dynamic";
+  /** Present when the Agent supplies the text: which setting it comes from, as a sentence. */
+  replacedBy?: string;
+  /** The file the Agent's text is read from, when the spec references one. */
+  file?: string;
+  /** For a dynamic section the Agent places: the section it follows. */
+  after?: string;
+  /**
+   * The section's text when it does not depend on the session: the identity
+   * (built in or the Agent's), and a section the Agent replaces or adds.
+   */
+  text?: string;
+  /** The Agent setting that turns it off or replaces it. */
+  specKey?: string;
+}
+
+/** Where dynamic context comes from: AGENT.md files, memory, the environment, git status, the skill and sub-agent listings. */
+export interface ContextSourceInventoryItem extends InventoryItemBase {
+  kind: "context_source";
+  description: string;
+  /** The Agent setting that turns it off, such as `context.gitStatus`. */
+  specKey: string;
+}
+
 /** Everything the workspace runtime has loaded, with sources and state. */
 export interface RuntimeInventory {
   workspaceTrusted: boolean;
@@ -393,6 +479,8 @@ export interface RuntimeInventory {
   hooks: HookInventoryItem[];
   rules: RuleInventoryItem[];
   tools: ToolInventoryItem[];
+  promptSections: PromptSectionInventoryItem[];
+  contextSources: ContextSourceInventoryItem[];
 }
 
 export interface ReloadResult {
@@ -487,6 +575,8 @@ interface ToolInteraction extends InteractionBase {
 export interface PermissionInteraction extends ToolInteraction {
   kind: "permission";
   toolName: string;
+  /** Presentation only; never an authorization grant. */
+  render?: import("./toolDisplay.js").ToolRenderMetadata;
   input: Record<string, unknown>;
   summary: string;
   risk: string;
@@ -566,6 +656,8 @@ export interface SessionUsage {
 export type BackgroundAgentInfo = Omit<AsyncAgentEntry, "abortController" | "ownerScopeId">;
 
 export interface SessionState {
+  /** Current tool display declarations, including tools in restored messages. */
+  toolDisplay?: Record<string, import("./toolDisplay.js").ToolRenderMetadata>;
   sessionId: string;
   cwd: string;
   /** A turn (model run or local command) is in progress. */
@@ -746,7 +838,13 @@ export type SessionEventBody =
   | { type: "thinking_completed"; thinking: string; signature?: string }
   | { type: "redacted_thinking"; data: string }
   | { type: "assistant_message"; message: MessageParam }
-  | { type: "tool_started"; toolUseId: string; name: string; subAgentProgress?: SubAgentProgress }
+  | {
+      type: "tool_started";
+      toolUseId: string;
+      name: string;
+      render?: import("./toolDisplay.js").ToolRenderMetadata;
+      subAgentProgress?: SubAgentProgress;
+    }
   /**
    * The next fragment of a tool call's input JSON while the model writes it.
    * Concatenated in order, the fragments of one `toolUseId` make up its input;
@@ -755,7 +853,14 @@ export type SessionEventBody =
    */
   | { type: "tool_input_delta"; toolUseId: string; partialJson: string }
   | { type: "tool_progress"; toolUseId: string; progress: ToolProgress }
-  | { type: "tool_completed"; toolUseId: string; name: string; input: Record<string, unknown>; result: ToolResult }
+  | {
+      type: "tool_completed";
+      toolUseId: string;
+      name: string;
+      render?: import("./toolDisplay.js").ToolRenderMetadata;
+      input: Record<string, unknown>;
+      result: ToolResult;
+    }
   | { type: "tool_results"; message: MessageParam }
   | { type: "request_opened"; request: InteractionRequest }
   | { type: "request_resolved"; requestId: string; kind: InteractionKind; resolution: InteractionResolution }

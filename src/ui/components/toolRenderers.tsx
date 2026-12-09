@@ -30,6 +30,7 @@ import { isSilentBashCommand } from "../utils/toolClassify.js";
 import { ResultLine, ToolCardHeader, ToolResultSummary } from "./ToolCard.js";
 import { StructuredDiff } from "./StructuredDiff.js";
 import { theme } from "../theme.js";
+import { toolDisplay, type ToolRenderMetadata } from "../../sdk/toolDisplay.js";
 
 // Safety cap on how many output lines a verbose Bash card prints, so a runaway
 // command (npm install, a 50k-line log) can't blow up the frame.
@@ -333,21 +334,25 @@ export function renderInlineToolCard({
   input,
   result,
   verbose,
+  render,
 }: {
   name: string;
   input: Input;
   result: ToolResultInfo;
   /** Global Ctrl+O verbose flag: false = condensed `⎿` summary only. */
   verbose: boolean;
+  render?: ToolRenderMetadata;
 }): React.ReactNode {
-  const renderer = toolRenderers[name];
+  const display = toolDisplay(name, input, render);
+  input = display.input;
+  const renderer = toolRenderers[display.name];
   const ctx: ToolRenderContext = { input, result, verbose };
 
   // Whole-card override (Agent).
   if (renderer?.renderCard) return renderer.renderCard(ctx);
 
-  const line = renderer?.renderToolUse?.(input, result.content) ?? summarizeTool(name, input, result.content);
-  const tag = toolUseTag(name, input, result.content);
+  const line = summarizeTool(name, input, result.content, render);
+  const tag = toolUseTag(display.name, input, result.content);
 
   // Errors: unless the tool renders its own error body (Bash), use the
   // generic error card.
@@ -374,6 +379,11 @@ export function renderInlineToolCard({
     <Box flexDirection="column">
       <ToolCardHeader line={line} state="ok" tag={tag} />
       <ToolResultSummary line={line} />
+      {display.name === "" && result.content ? (
+        <ResultLine>
+          <OutputBody text={result.content} max={verbose ? 200 : 3} />
+        </ResultLine>
+      ) : null}
     </Box>
   );
 }

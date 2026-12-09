@@ -3,3 +3,5 @@ out/
 release/
 test-results/
 playwright-report/
+# Keep any locally retained reference images out of version control.
+tests/visual/baseline/

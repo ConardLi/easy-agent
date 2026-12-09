@@ -1,8 +1,9 @@
-import type { SubAgentProgress } from "../../../shared/agent";
+import type { SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
 import type { DiffLine, ToolCall, ToolName, ToolStatus } from "../viewModel";
 
 /** What is known about one tool call, from the committed messages and the live events. */
 export interface ToolFacts {
+  render?: ToolRenderMetadata;
   id: string;
   name: string;
   /** Missing while the call is still streaming. */
@@ -141,8 +142,52 @@ function shellOutput(result: string, card: ToolCall): string {
 
 /** Fold what is known about a call into the card the conversation shows. */
 export function toolCall(facts: ToolFacts): ToolCall {
-  const input = facts.input ?? {};
-  const { name, label, server } = card(facts.name);
+  let input = facts.input ?? {};
+  let selected = card(facts.name);
+  let diffName = facts.name;
+  if (facts.render) {
+    const render = facts.render;
+    const summary = render.summaryKey ? input[render.summaryKey] : undefined;
+    let view: ToolName;
+    let key: string | undefined;
+    switch (render.kind) {
+      case "terminal":
+        view = "Bash";
+        key = "command";
+        break;
+      case "diff":
+        view = facts.name === "Write" || "content" in input ? "Write" : "Edit";
+        diffName = view === "Write" ? "Write" : "edits" in input ? "MultiEdit" : "Edit";
+        key = "file_path";
+        break;
+      case "read":
+        view = facts.name === "ReadMcpResource" || facts.name === "LSP" ? "other" : "Read";
+        key = "file_path";
+        break;
+      case "search":
+        view = facts.name === "Glob" ? "Glob" : facts.name === "ToolSearch" ? "other" : "Grep";
+        key = "pattern";
+        break;
+      case "web":
+        view = facts.name === "WebSearch" || render.summaryKey === "query" ? "WebSearch" : "WebFetch";
+        key = view === "WebSearch" ? "query" : "url";
+        break;
+      case "subagent":
+        view = "Task";
+        key = "description";
+        break;
+      case "generic":
+        view = facts.name === "TodoWrite" ? "TodoWrite" : facts.name.startsWith("mcp__") ? "mcp" : "other";
+        break;
+      default:
+        view = "other";
+    }
+    if (key && summary !== undefined) input = { ...input, [key]: summary };
+    if (selected.name !== view) {
+      selected = { name: view, label: facts.name, ...(selected.server ? { server: selected.server } : {}) };
+    }
+  }
+  const { name, label, server } = selected;
   const out: ToolCall = {
     id: facts.id,
     name,
@@ -170,7 +215,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
     case "Edit": {
       out.target = relative(str(input.file_path), facts.cwd);
       if (facts.input) {
-        const diff = editDiff(facts.name, input);
+        const diff = editDiff(diffName, input);
         out.diff = diff.lines;
         out.added = diff.added;
         out.removed = diff.removed;
@@ -212,7 +257,8 @@ export function toolCall(facts: ToolFacts): ToolCall {
       return out;
     }
     default:
-      out.target = describe(input, facts.cwd);
+      out.target =
+        facts.render?.summaryKey && typeof input[facts.render.summaryKey] === "string" ? str(input[facts.render.summaryKey]) : describe(input, facts.cwd);
   }
 
   const output = facts.liveOutput ?? (name === "Bash" && result !== undefined ? shellOutput(result, out) : result);

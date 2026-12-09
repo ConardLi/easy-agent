@@ -1,7 +1,9 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { harnessSetting } from "../harness/active.js";
 import type { Usage } from "../types/message.js";
+import { getModelMetadata, UNKNOWN_CONTEXT_WINDOW } from "../config/modelMetadata.js";
 
-export const MODEL_CONTEXT_WINDOW_DEFAULT = 200_000;
+export const MODEL_CONTEXT_WINDOW_DEFAULT = UNKNOWN_CONTEXT_WINDOW;
 export const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20_000;
 export const AUTOCOMPACT_BUFFER_TOKENS = 13_000;
 export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000;
@@ -13,33 +15,12 @@ const MESSAGE_OVERHEAD_TOKENS = 12;
 const TOOL_BLOCK_OVERHEAD_TOKENS = 24;
 const FIXED_BINARY_BLOCK_TOKENS = 2_000;
 
-const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
-  "claude-opus-4-20250514": 200_000,
-  "claude-sonnet-4-20250514": 200_000,
-  "claude-haiku-3-20250307": 200_000,
-  "claude-3-5-sonnet-20241022": 200_000,
-  "claude-3-5-haiku-20241022": 200_000,
-  "claude-3-opus-20240229": 200_000,
-};
-
+/** The Agent's `compaction.contextWindow` when set (EASY_AGENT_MAX_CONTEXT_TOKENS), else the model's window. */
 export function getContextWindowForModel(model: string): number {
-  // EASY_AGENT_MAX_CONTEXT_TOKENS is the project name; CLAUDE_CODE_MAX_CONTEXT_TOKENS
-  // is honored too for parity with source (matches getMaxRetries' alias pattern).
-  const envOverride = process.env.EASY_AGENT_MAX_CONTEXT_TOKENS ?? process.env.CLAUDE_CODE_MAX_CONTEXT_TOKENS;
-  if (envOverride) {
-    const parsed = parseInt(envOverride, 10);
-    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
-  }
+  const configured = harnessSetting<number | undefined>("compaction.contextWindow");
+  if (configured !== undefined) return configured;
 
-  if (MODEL_CONTEXT_WINDOWS[model]) {
-    return MODEL_CONTEXT_WINDOWS[model];
-  }
-
-  for (const [key, value] of Object.entries(MODEL_CONTEXT_WINDOWS)) {
-    if (model.includes(key) || key.includes(model)) return value;
-  }
-
-  return MODEL_CONTEXT_WINDOW_DEFAULT;
+  return getModelMetadata(model).contextWindow;
 }
 
 export function getEffectiveContextWindowSize(model: string): number {
@@ -50,6 +31,24 @@ export function getEffectiveContextWindowSize(model: string): number {
 
 function roughTokenCountEstimation(content: string, charsPerToken = TEXT_CHARS_PER_TOKEN): number {
   return Math.max(1, Math.round(content.length / charsPerToken));
+}
+
+/** Split `total` in proportion to `weights`; the parts are integers that add up to `total`. */
+export function distributeTokens(total: number, weights: readonly number[]): number[] {
+  if (weights.length === 0) return [];
+  const sum = weights.reduce((acc, weight) => acc + Math.max(0, weight), 0);
+  if (sum === 0) return weights.map((_, index) => (index === 0 ? total : 0));
+  const exact = weights.map((weight) => (Math.max(0, weight) / sum) * total);
+  const parts = exact.map(Math.floor);
+  let rest = total - parts.reduce((acc, part) => acc + part, 0);
+  const order = exact.map((value, index) => ({ index, remainder: value - Math.floor(value) }));
+  order.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
+  for (const { index } of order) {
+    if (rest <= 0) break;
+    parts[index]! += 1;
+    rest -= 1;
+  }
+  return parts;
 }
 
 /** Estimated tokens of prompt text, zero for empty text. */
@@ -175,25 +174,35 @@ function scaleBuffer(buffer: number, effectiveWindow: number): number {
   return Math.round(buffer * (effectiveWindow / referenceWindow));
 }
 
+/** Conversation size at which a request is refused as too long for the window. */
+export function getBlockingLimit(model: string): number {
+  const effective = getEffectiveContextWindowSize(model);
+  return Math.max(0, effective - scaleBuffer(MANUAL_COMPACT_BUFFER_TOKENS, effective));
+}
+
+/**
+ * Conversation size at which auto-compaction starts: the Agent's
+ * `compaction.autoThreshold` share of the effective window (never past the
+ * blocking limit), or a fixed buffer below the effective window.
+ */
+export function getAutoCompactThreshold(model: string): number {
+  const effective = getEffectiveContextWindowSize(model);
+  const fraction = harnessSetting<number | undefined>("compaction.autoThreshold");
+  if (fraction !== undefined) return Math.min(Math.floor(effective * fraction), getBlockingLimit(model));
+  return Math.max(0, effective - scaleBuffer(AUTOCOMPACT_BUFFER_TOKENS, effective));
+}
+
 export function buildTokenBudgetSnapshot(
   messages: readonly MessageParam[],
   options?: { usage?: Usage; usageAnchorIndex?: number; systemPrompt?: string; model?: string },
 ): TokenBudgetSnapshot {
   const estimatedConversationTokens = tokenCountWithEstimation(messages, options);
-  const model = options?.model ?? process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-20250514";
-  const contextWindow = getContextWindowForModel(model);
-  const effectiveContextWindow = getEffectiveContextWindowSize(model);
+  const model = options?.model ?? harnessSetting<string>("model.main");
   return {
     estimatedConversationTokens,
-    contextWindow,
-    effectiveContextWindow,
-    autoCompactThreshold: Math.max(
-      0,
-      effectiveContextWindow - scaleBuffer(AUTOCOMPACT_BUFFER_TOKENS, effectiveContextWindow),
-    ),
-    manualCompactThreshold: Math.max(
-      0,
-      effectiveContextWindow - scaleBuffer(MANUAL_COMPACT_BUFFER_TOKENS, effectiveContextWindow),
-    ),
+    contextWindow: getContextWindowForModel(model),
+    effectiveContextWindow: getEffectiveContextWindowSize(model),
+    autoCompactThreshold: getAutoCompactThreshold(model),
+    manualCompactThreshold: getBlockingLimit(model),
   };
 }

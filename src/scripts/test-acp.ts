@@ -43,9 +43,9 @@ const CLI_PATH = path.join(PROJECT_ROOT, "src", "entrypoint", "cli.ts");
 const TSX_IMPORT = import.meta.resolve("tsx");
 const PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
-const { createAnthropicFixture, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+const { createAnthropicFixture, fixtureProfile } = await import("./fixtures/anthropicFixture.js");
 const fixture = createAnthropicFixture();
-await fixture.start();
+await fixture.start(home);
 
 const acpSchema = createRequire(import.meta.url)("@agentclientprotocol/sdk/schema/schema.json") as object;
 // The schema uses integer formats such as uint64 that Ajv does not define; the integer type is still checked.
@@ -81,9 +81,7 @@ const baseEnv = {
   ...process.env,
   HOME: home,
   USERPROFILE: home,
-  ANTHROPIC_MODEL: FIXTURE_MODEL,
   EASY_AGENT_DISABLE_HOOKS: "1",
-  EASY_AGENT_ENABLE_TOOL_SEARCH: "false",
   NO_COLOR: "1",
 };
 
@@ -554,10 +552,52 @@ try {
     assert.equal(await trusted.stop(), 0);
   });
 
+  await check("--harness selects the Agent the editor's sessions use; an unknown one fails session/new", async () => {
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const saved = await readFile(userSettings, "utf8");
+    await writeFile(
+      userSettings,
+      JSON.stringify({
+        ...JSON.parse(saved),
+        models: { ...JSON.parse(saved).models, "acp-reviewer": fixtureProfile(fixture.baseURL, "acp-reviewer") },
+        harnesses: { reviewer: { model: { main: "acp-reviewer" }, permissions: { deny: ["Edit"] } } },
+      }),
+    );
+    await writeFile(path.join(cwd, "notes.txt"), "draft\n");
+    try {
+      const selected = start({ args: ["--harness", "reviewer"] });
+      await selected.initialize();
+      const id = await selected.newSession();
+      fixture.script([
+        { kind: "tool", name: "Edit", input: { file_path: "notes.txt", old_string: "draft", new_string: "edited" } },
+        { kind: "text", text: "Blocked." },
+      ]);
+      await selected.prompt(id, "Edit it.");
+      assert.equal(fixture.requests.at(-1)?.body.model, "acp-reviewer", "the Agent's model");
+      assert.equal(selected.permissionRequests.length, 0, "the Agent's deny rule answers without asking");
+      assert.equal(await readFile(path.join(cwd, "notes.txt"), "utf8"), "draft\n");
+      assert.equal(await selected.stop(), 0);
+
+      const ghost = start({ args: ["--harness", "ghost"] });
+      await ghost.initialize();
+      await assert.rejects(ghost.newSession(), /no Agent named "ghost"/);
+      assert.equal(await ghost.stop(), 0);
+    } finally {
+      await writeFile(userSettings, saved);
+    }
+  });
+
   console.log("\n[6] authentication");
 
   await check("without credentials, sessions need authentication and a terminal login is offered", async () => {
-    const anonymous = start({ env: { ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_BASE_URL: "" } });
+    const anonymous = start({
+      env: {
+        EASY_AGENT_PROTOCOL: "anthropic",
+        EASY_AGENT_MODEL: "fixture-model",
+        EASY_AGENT_BASE_URL: fixture.baseURL,
+        EASY_AGENT_API_KEY: "",
+      },
+    });
     const init = await anonymous.initialize({ auth: { terminal: true } });
     assert.deepEqual(
       init.authMethods?.map((method) => ({ id: method.id, ...("args" in method ? { args: method.args } : {}) })),

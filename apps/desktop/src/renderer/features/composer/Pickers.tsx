@@ -1,6 +1,7 @@
-import { Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Search, Settings2, ShieldCheck, Zap } from "lucide-react";
+import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, Settings2, ShieldCheck, Zap } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
+import type { HarnessSummary } from "../../../shared/agent";
 import type { Effort, PermissionMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
@@ -112,7 +113,7 @@ export function ModelPicker({
       }}
     >
       <Popover.Trigger asChild>
-        <button type="button" className={pill}>
+        <button type="button" className={pill} aria-label="选择模型">
           <Cpu />
           {model ?? "默认模型"}
           <ChevronDown className="!size-3 text-fg-3" />
@@ -130,7 +131,7 @@ export function ModelPicker({
             className="flex h-10 items-center gap-2 border-b border-line px-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (typed) choose(typed);
+              if (models.some((m) => m.id === typed)) choose(typed);
             }}
           >
             <Search className="size-3.5 text-fg-3" />
@@ -139,7 +140,7 @@ export function ModelPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="输入模型名称或配置里的模型句柄"
+              placeholder="搜索已配置的模型"
               className="h-full flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-3"
             />
           </form>
@@ -163,27 +164,12 @@ export function ModelPicker({
                 </button>
               ))}
             {model && !models.some((m) => m.id === model) && (
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="flex h-9 w-full items-center gap-2.5 rounded-lg bg-surface-2 px-2 text-left text-[13px] text-fg"
-              >
-                <Cpu className="size-4 text-fg-3" />
-                <span className="min-w-0 flex-1 truncate">{model}</span>
-                <Check className="size-3.5 text-accent" />
-              </button>
+              <p className="px-2 py-2 text-[12px] leading-relaxed text-warning">当前 profile「{model}」未配置，请选择列表中的模型或打开模型设置。</p>
             )}
             {typed && typed !== model && !models.some((m) => m.id === typed) && (
-              <button
-                type="button"
-                onClick={() => choose(typed)}
-                className="flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] text-fg hover:bg-surface-2"
-              >
-                <Cpu className="size-4 text-fg-3" />
-                <span className="min-w-0 flex-1 truncate">
-                  使用 <span className="font-mono">{typed}</span>
-                </span>
-              </button>
+              <p role="alert" className="px-2 py-2 text-[12px] leading-relaxed text-fg-3">
+                没有这个 profile，请先到模型设置添加完整连接。
+              </p>
             )}
           </div>
           <button
@@ -241,6 +227,89 @@ export function EffortPicker({
             {e.label}
           </MenuItem>
         ))}
+      </MenuContent>
+    </Menu>
+  );
+}
+
+/**
+ * The Agent a session runs with. A new session picks one (hidden while the
+ * workspace has only one Agent); an open session shows its Agent, locked,
+ * when it is not the workspace's default.
+ */
+export function AgentPicker({
+  agents,
+  fallback,
+  agent,
+  locked,
+  onChange,
+}: {
+  agents: HarnessSummary[];
+  /** The workspace's default Agent. */
+  fallback: string;
+  agent: string | undefined;
+  locked: boolean;
+  onChange: (name: string | undefined) => void;
+}) {
+  const current = agent ?? fallback;
+  if (locked) {
+    if (current === fallback) return null;
+    return (
+      <Tooltip content="会话创建时选定 Agent，之后不能更换" side="top">
+        <span className={cn(pill, "cursor-default hover:bg-transparent hover:text-fg-2")}>
+          <Bot />
+          {current}
+          <Lock className="!size-3 text-fg-4" />
+        </span>
+      </Tooltip>
+    );
+  }
+  if (agents.length < 2) return null;
+  return (
+    <Menu>
+      <Tooltip content="这个会话用哪个 Agent" side="top">
+        <MenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Agent：${current}`}
+            className={cn(pill, current !== fallback && "!text-accent bg-accent-soft hover:!bg-accent-soft")}
+          >
+            <Bot />
+            {current}
+            <ChevronDown className="!size-3 text-fg-3" />
+          </button>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent side="top" className="w-[300px]">
+        <MenuLabel>Agent</MenuLabel>
+        {agents.map((a) => {
+          const broken = a.errors.length > 0;
+          return (
+            <MenuItem
+              key={a.name}
+              disabled={broken}
+              onSelect={() => onChange(a.name === fallback ? undefined : a.name)}
+              className="h-auto items-start py-2 data-[disabled]:opacity-50"
+              icon={<Bot className="mt-0.5" />}
+              hint={a.name === current ? <Check className="mt-0.5 size-3.5 text-accent" /> : undefined}
+            >
+              <span className="flex items-center gap-1.5 font-medium">
+                {a.name}
+                {a.name === fallback && <span className="rounded-md bg-surface-3 px-1.5 py-px text-[10.5px] font-medium text-fg-3">项目默认</span>}
+              </span>
+              {broken ? (
+                <span className="block whitespace-normal text-[12px] text-danger">不可用：{a.errors[0]}</span>
+              ) : (
+                a.description && <span className="block whitespace-normal text-[12px] text-fg-3">{a.description}</span>
+              )}
+            </MenuItem>
+          );
+        })}
+        <MenuSeparator />
+        <MenuItem icon={<Settings2 />} onSelect={() => void import("../../state/agents").then(({ useAgents }) => useAgents.getState().openAgents(current))}>
+          管理 Agent…
+        </MenuItem>
+        <div className="px-2 py-1.5 text-[11.5px] text-fg-3">会话创建后不能更换 Agent</div>
       </MenuContent>
     </Menu>
   );

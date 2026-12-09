@@ -30,16 +30,22 @@ await Promise.all([
 process.env.HOME = home;
 process.env.USERPROFILE = home;
 process.env.EASY_AGENT_DISABLE_HOOKS = "1";
-process.env.EASY_AGENT_ENABLE_TOOL_SEARCH = "false";
 process.chdir(cwd);
 // A user-level deny rule the SDK must never let a handler override.
 await writeFile(path.join(home, ".easy-agent", "settings.json"), JSON.stringify({ deny: ["WebFetch"] }));
 // Project config that only applies once the workspace is trusted.
 await writeFile(path.join(cwd, ".easy-agent", "settings.json"), JSON.stringify({ allow: ["Write"] }));
 
-const { createAnthropicFixture, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+const { createAnthropicFixture, fixtureProfile, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
 const fixture = createAnthropicFixture();
-await fixture.start();
+await fixture.start(home);
+const initialSettingsFile = path.join(home, ".easy-agent", "settings.json");
+const initialSettings = JSON.parse(await readFile(initialSettingsFile, "utf8"));
+initialSettings.models["other-model"] = {
+  ...fixtureProfile(fixture.baseURL, "other-model"),
+  capabilities: { contextWindow: 200_000, reasoning: true, effort: true },
+};
+await writeFile(initialSettingsFile, JSON.stringify(initialSettings));
 
 const sdk = await import("../sdk/index.js");
 const { runInScopeOf } = await import("../sdk/session.js");
@@ -144,6 +150,41 @@ try {
 
   console.log("\n[2] turns and events");
 
+  await check("renamed tools send display metadata through execution and confirmation", async () => {
+    const { registerMcpTools, clearMcpTools } = await import("../tools/index.js");
+    const { fileWriteTool } = await import("../tools/fileWriteTool.js");
+    const render = { kind: "diff", summaryKey: "file_path" } as const;
+    const session = await runtime.createSession({
+      model: FIXTURE_MODEL,
+      persist: false,
+      handlers: {
+        permission: (request) => {
+          assert.equal(request.toolName, "Save_file");
+          assert.deepEqual(request.render, render);
+          return { decision: "allow_once" };
+        },
+      },
+    });
+    try {
+      // Internal test registration until the public defineTool API is available.
+      runInScopeOf(session, () => registerMcpTools([{ ...fileWriteTool, name: "Save_file", render }]));
+      const events = record(session);
+      fixture.script([
+        { kind: "tool", name: "Save_file", input: { file_path: "metadata.txt", content: "metadata" } },
+        { kind: "text", text: "Saved." },
+      ]);
+      await session.send("Save a file.");
+      const completed = events.find((event) => event.type === "tool_completed");
+      assert.ok(completed?.type === "tool_completed");
+      assert.deepEqual(completed.render, render);
+      assert.equal(completed.result.isError, undefined);
+      assert.equal(await readFile(path.join(cwd, "metadata.txt"), "utf8"), "metadata");
+    } finally {
+      runInScopeOf(session, clearMcpTools);
+      await session.close();
+    }
+  });
+
   await check("a text turn streams, records, and reports its result", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL });
     const events = record(session);
@@ -194,6 +235,8 @@ try {
     await session.send("List the docs.");
     const started = events.find((event) => event.type === "tool_started");
     assert.ok(started?.type === "tool_started");
+    assert.deepEqual(started.render, { kind: "search", summaryKey: "pattern" });
+    assert.deepEqual(session.getState().toolDisplay?.Glob, started.render);
     const deltas = events.flatMap((event) => (event.type === "tool_input_delta" ? [event] : []));
     assert.ok(deltas.length > 1, "the input arrives in fragments");
     assert.ok(deltas.every((delta) => delta.toolUseId === started.toolUseId));
@@ -919,6 +962,7 @@ try {
   await writeFile(
     userSettingsFile,
     JSON.stringify({
+      ...JSON.parse(userSettings),
       deny: ["WebFetch"],
       hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "true" }] }] },
     }),
@@ -981,6 +1025,78 @@ try {
       assert.equal(new Set(ids).size, ids.length, "ids are unique");
     });
 
+    await check("getHarness and diffHarness resolve Agents; /harness shows the same view", async () => {
+      const userFile = path.join(home, ".easy-agent", "settings.json");
+      const before = await readFile(userFile, "utf8").catch(() => null);
+      await writeFile(
+        userFile,
+        JSON.stringify({
+          ...(before ? JSON.parse(before) : {}),
+          harnesses: {
+            reviewer: { model: { main: "review-model" }, permissions: { deny: ["Write"] } },
+            broken: { extends: "missing" },
+          },
+        }),
+      );
+      try {
+        const base = await runtime.getHarness();
+        assert.equal(base.name, "default");
+        assert.deepEqual(base.chain, []);
+        assert.deepEqual(
+          base.issues.filter((issue) => issue.level === "error"),
+          [],
+        );
+        assert.equal(base.values["permissions.mode"]?.source, "built-in");
+
+        const reviewer = await runtime.getHarness({ name: "reviewer" });
+        assert.equal(reviewer.values["model.main"]?.value, "review-model");
+        assert.deepEqual(reviewer.chain, ["reviewer"]);
+        assert.notEqual(reviewer.hash, base.hash);
+
+        const inline = await runtime.getHarness({ spec: { extends: "reviewer", features: { maxTurns: 9 } } });
+        assert.equal(inline.name, "(inline)");
+        assert.equal(inline.values["features.maxTurns"]?.value, 9);
+        assert.equal(inline.values["model.main"]?.value, "review-model");
+
+        const ghost = await runtime.getHarness({ name: "ghost" });
+        assert.match(ghost.issues.find((issue) => issue.level === "error")?.message ?? "", /no Agent named "ghost"/);
+        const broken = await runtime.getHarness({ name: "broken" });
+        assert.match(broken.issues.find((issue) => issue.level === "error")?.message ?? "", /no Agent named "missing"/);
+
+        const diff = await runtime.diffHarness({}, { name: "reviewer" });
+        assert.deepEqual(
+          diff.differences.map((difference) => difference.path),
+          ["model.main", "permissions.deny"],
+        );
+        assert.equal(diff.differences[0]?.b.source, "harness");
+
+        const { listBuiltInComponents } = await import("../harness/components.js");
+        const inventory = await runtime.getInventory();
+        for (const tool of listBuiltInComponents().filter((component) => component.kind === "tool")) {
+          assert.ok(
+            inventory.tools.some((item) => item.id === tool.id && item.source === "built-in"),
+            `${tool.id} has the inventory's id`,
+          );
+        }
+
+        const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+        const events = record(session);
+        await session.runCommand("harness", ["reviewer"]);
+        const shown = events.find((event) => event.type === "command_output");
+        assert.ok(shown?.type === "command_output" && shown.kind === "info");
+        assert.match(shown.message, /^Agent: reviewer \(built-in default → reviewer\)/);
+        assert.match(shown.message, /main +"review-model" {2}← Agent "reviewer"/);
+        await session.runCommand("harness", ["diff", "default", "reviewer"]);
+        const compared = events.filter((event) => event.type === "command_output").at(-1);
+        assert.ok(compared?.type === "command_output");
+        assert.match(compared.message, /^default → reviewer\n {2}model\.main/);
+        await session.close();
+      } finally {
+        if (before === null) await rm(userFile, { force: true });
+        else await writeFile(userFile, before);
+      }
+    });
+
     await check("a .mcp.json server waits for approval, connects when approved, and stops when rejected", async () => {
       let echo = (await runtime.getInventory()).mcpServers.find((server) => server.name === "echo");
       assert.equal(echo?.status, "awaiting_approval");
@@ -1037,7 +1153,11 @@ try {
       const output = events.find((event) => event.type === "command_output");
       assert.ok(output?.type === "command_output");
       const fmt = (n: number) => n.toLocaleString("en-US");
-      assert.match(output.message, new RegExp(`Estimated used: ${fmt(context.used)} / ${fmt(context.contextWindow)}`));
+      assert.equal(context.basis, "request", "after a turn the breakdown is read from its request");
+      assert.match(
+        output.message,
+        new RegExp(`Used: ${fmt(context.used)} / ${fmt(context.contextWindow)} .*, read from the last request`),
+      );
       assert.match(output.message, new RegExp(`Tool definitions .* ${fmt(context.totals.tools)} tok`));
       await session.close();
 

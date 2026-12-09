@@ -16,6 +16,55 @@ test.afterEach(async () => {
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
+test("capability metadata renders renamed tools and their permission previews in Electron", async ({ browserName: _browserName }, info) => {
+  world.fixture.script([
+    { kind: "tool", name: "Write", input: { file_path: join(world.project, "capability.md"), content: "metadata diff preview\n" } },
+    { kind: "tool", name: "Bash", input: { command: "echo capability-terminal-output" } },
+    { kind: "text", text: "Capability tools finished." },
+  ]);
+  const { app, page } = await openProject();
+  try {
+    // Only the test IPC boundary renames these tools. Real SDK metadata,
+    // requests, approvals and execution still come from the Agent process.
+    await app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
+      const original = contents.send.bind(contents);
+      const rename = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(rename);
+        if (!value || typeof value !== "object") return value;
+        return Object.fromEntries(
+          Object.entries(value).map(([key, item]) => [
+            key,
+            (key === "name" || key === "toolName") && item === "Write"
+              ? "Save_file"
+              : (key === "name" || key === "toolName") && item === "Bash"
+                ? "Run_project"
+                : rename(item),
+          ]),
+        );
+      };
+      contents.send = (channel, ...args) => original(channel, ...args.map((value) => (channel === "agent:event" ? rename(value) : value)));
+    });
+    await send(page, "Run capability tools.");
+    await expect(page.getByText("允许 Easy Agent 创建文件")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("metadata diff preview", { exact: true }).first()).toBeVisible();
+    if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("capability-permission.png") });
+    await page.getByRole("button", { name: /^允许一次/ }).click();
+    await expect(page.getByText("允许 Easy Agent 运行命令")).toBeVisible({ timeout: 20_000 });
+    if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("capability-command-permission.png") });
+    await page.getByRole("button", { name: /^允许一次/ }).click();
+    await expect(page.getByText("Capability tools finished.")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("Save_file", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Run_project", { exact: true })).toBeVisible();
+    await expect(page.getByText("capability-terminal-output", { exact: true })).toBeVisible();
+    expect(readFileSync(join(world.project, "capability.md"), "utf8")).toBe("metadata diff preview\n");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("capability-results.png") });
+  } finally {
+    await app.close();
+  }
+});
+
 test("permission requests are answered from the card, and the change shows in the panel", async () => {
   world.fixture.script([
     { kind: "tool", name: "Write", input: { file_path: join(world.project, "notes.md"), content: "one\ntwo\n" } },
@@ -122,7 +171,7 @@ test("slash offers skills and Agent commands, and UI aliases open their control"
     await input.fill("/mo");
     await expect(menu.getByRole("option", { name: /切换模型/ })).toBeVisible();
     await input.press("Enter");
-    await expect(page.getByPlaceholder("输入模型名称或配置里的模型句柄")).toBeVisible();
+    await expect(page.getByPlaceholder("搜索已配置的模型")).toBeVisible();
   } finally {
     await app.close();
   }

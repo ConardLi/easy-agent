@@ -20,13 +20,13 @@
  *
  * Plan-mode behavior: Agent declares `isReadOnly: true` (the actual
  * permission decisions happen on the sub-agent's individual tool calls).
- * However the permissions.ts plan-mode branch denies any
- * tool not in PLAN_ALLOWED_TOOLS, so Agent cannot be spawned during
+ * However the plan-mode permission step denies any
+ * tool not declared `planModeAllowed`, so Agent cannot be spawned during
  * planning anyway. This is intentional — sub-agents shouldn't run while
  * the user is iterating on a plan they haven't approved.
  */
 
-import { findAgent, getAllAgents } from "../agents/registry.js";
+import { findAgent, getAllAgents, loadedSubAgentOffByAgent } from "../agents/registry.js";
 import { randomUUID } from "node:crypto";
 import type { AgentIsolation, AgentRunResult } from "../agents/types.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
@@ -152,6 +152,8 @@ function formatResult(args: { agentType: string; description?: string; result: A
 export const agentTool: Tool = {
   name: "Agent",
   searchHint: "delegate work to a subagent",
+  capabilities: { planModeAllowed: false },
+  render: { kind: "subagent", summaryKey: "description" },
   description:
     "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. " +
     "Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. " +
@@ -230,8 +232,11 @@ export const agentTool: Tool = {
       const available = getAllAgents()
         .map((a) => a.agentType)
         .join(", ");
+      const offByAgent = loadedSubAgentOffByAgent(agentType);
       return {
-        content: `Error: sub-agent type '${agentType}' is not registered. Available types: ${available || "(none)"}.`,
+        content: offByAgent
+          ? `Error: sub-agent type '${agentType}' is turned off for this Agent. ${offByAgent} Available types: ${available || "(none)"}.`
+          : `Error: sub-agent type '${agentType}' is not registered. Available types: ${available || "(none)"}.`,
         isError: true,
       };
     }
@@ -331,7 +336,7 @@ export const agentTool: Tool = {
     //   1. Per-call override (input.model)
     //   2. Agent definition's `model` field
     //   3. Parent's active model (set by QueryEngine on the context)
-    //   4. the default model (ANTHROPIC_MODEL or the built-in fallback)
+    //   4. the selected main profile
     const { resolveRoleModel } = await import("../config/features.js");
     const fallbackModel = context.defaultModel || getDefaultModel();
     const resolvedModel =

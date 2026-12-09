@@ -1,10 +1,10 @@
 # Easy Agent
 
-A terminal coding agent that reads your code, edits files, and runs commands under permission rules you control.
+An open-source Agent Harness for configuring and running agents through a CLI, SDK, RPC/ACP, and desktop client.
 
 ![Easy Agent banner](https://raw.githubusercontent.com/ConardLi/easy-agent/main/public/img/banner.jpeg)
 
-Easy Agent (`eagent`) runs in your terminal next to your repository. Describe a task and it plans the work, reads and changes files, runs tests or shell commands, and reports back. Every action that can change your machine goes through permission rules, workspace trust, and an optional OS-level sandbox. It works with Anthropic, OpenAI-compatible, Gemini, and local models.
+Easy Agent (`eagent`) brings model connections, the execution loop, tools, context, permissions, sessions, and extensions into one runtime. Configure an Agent for your task and use the same core through the terminal, scripts, the session SDK, editor protocols, or the desktop client. The default Agent can explore code, edit files, and run commands under permission rules, workspace trust, and an optional OS-level sandbox. It works with Anthropic, OpenAI-compatible, Gemini, and local models.
 
 The code is written to be read as well as run. Model communication, the agentic loop, tools, permissions, context management, and each extension system live in separate layers. The documents linked below explain how the security-relevant parts behave and why, and the [learning path](./docs/learning-path.md) walks through the layers in order with code snapshots, which helps if you want to build or customize an agent of your own.
 
@@ -12,6 +12,7 @@ The code is written to be read as well as run. Model communication, the agentic 
 
 ## What you can use it for
 
+- Embed Agent sessions in your own application through the SDK or RPC, and configure the tools, prompts, context sources, and extensions each Agent uses.
 - Find your way around an unfamiliar codebase: ask where something is handled, how a flow works, or what a change would touch.
 - Make multi-file changes, review the diff, and undo them with `/rewind` if they are wrong.
 - Run builds and tests, read the failures, and iterate on a fix.
@@ -45,7 +46,9 @@ The package installs two commands, `eagent` and the long alias `easy-agent`.
 ## Quick start
 
 ```bash
-export ANTHROPIC_AUTH_TOKEN="your-token"
+export EASY_AGENT_PROTOCOL="openai-chat"
+export EASY_AGENT_MODEL="gpt-4.1"
+export EASY_AGENT_API_KEY="your-api-key"
 cd your-project
 eagent
 ```
@@ -97,16 +100,18 @@ Settings are JSON files merged in this order, from lowest to highest priority:
 1. User: `~/.easy-agent/settings.json`
 2. Project: `<project>/.easy-agent/settings.json` (shared, applied once the folder is trusted)
 3. Local: `<project>/.easy-agent/settings.local.json` (personal, applied once the folder is trusted)
-4. Command line: `--settings <file>`, `--model`, `--permission-mode`, and similar flags
-5. Managed policy: `/Library/Application Support/EasyAgent/managed-settings.json` on macOS, `/etc/easy-agent/managed-settings.json` on Linux, `%PROGRAMDATA%\EasyAgent\managed-settings.json` on Windows
+4. Process environment
+5. Explicit CLI / SDK / session overrides
+6. Managed policy: `/Library/Application Support/EasyAgent/managed-settings.json` on macOS, `/etc/easy-agent/managed-settings.json` on Linux, `%PROGRAMDATA%\EasyAgent\managed-settings.json` on Windows
 
 A project `.env` is applied after project and local settings, only for a trusted folder. Feature switches are described in [Configuration and feature controls](./docs/configuration.md).
 
-For a raw Anthropic model name, environment variables are enough:
+The selected Harness sits between user and project settings. A temporary connection requires both an explicit protocol and an upstream model:
 
 ```bash
-export ANTHROPIC_AUTH_TOKEN="your-token"
-export ANTHROPIC_MODEL="claude-sonnet-4-20250514" # optional
+export EASY_AGENT_PROTOCOL="anthropic"
+export EASY_AGENT_MODEL="claude-sonnet-4-20250514"
+export EASY_AGENT_API_KEY="your-api-key"
 eagent
 ```
 
@@ -114,7 +119,7 @@ Named Anthropic, OpenAI-compatible, Gemini, and local profiles go in `settings.j
 
 ```json
 {
-  "defaultModel": "gpt",
+  "model": "gpt",
   "models": {
     "gpt": {
       "protocol": "openai-chat",
@@ -130,24 +135,30 @@ Named Anthropic, OpenAI-compatible, Gemini, and local profiles go in `settings.j
     "ollama": {
       "protocol": "openai-chat",
       "model": "qwen2.5-coder",
-      "baseURL": "http://localhost:11434/v1"
+      "baseURL": "http://localhost:11434/v1",
+      "authentication": { "type": "none" }
     }
   }
 }
 ```
 
-Select a profile with `eagent --model gpt` or `/model gpt` inside the REPL.
+Select a saved profile with `EASY_AGENT_PROFILE=gpt`, `eagent --model gpt`, or `/model gpt`. A profile ID is distinct from its upstream model name. Unknown IDs are errors; no model or protocol is guessed. With multiple profiles, select a default. `eagent --login` creates a profile for any supported protocol using one API Key.
 
 | Environment variable | Purpose |
 |---|---|
-| `ANTHROPIC_AUTH_TOKEN` | Anthropic API token or compatible gateway token |
-| `ANTHROPIC_BASE_URL` | Optional Anthropic-compatible endpoint |
-| `ANTHROPIC_MODEL` | Default raw Anthropic model name |
+| `EASY_AGENT_API_KEY` | Single API Key for a temporary connection or an explicit profile reference |
+| `EASY_AGENT_PROTOCOL` | Explicit temporary connection protocol |
+| `EASY_AGENT_MODEL` | Upstream model for the temporary connection |
+| `EASY_AGENT_BASE_URL` | Optional address for that connection |
+| `EASY_AGENT_PROFILE` | Select a saved profile without overriding its connection |
 | `OPENAI_API_KEY` | Referenced by OpenAI-compatible profiles |
 | `GEMINI_API_KEY` | Referenced by Gemini profiles |
-| `WEB_SEARCH_API_KEY` | Optional WebSearch provider key |
 
 Run `/config list`, `/model list`, or `/doctor` to inspect the effective setup. Credential values are always redacted.
+
+Profiles support a single API Key source, explicit custom or no-auth policies, capability overrides and protocol options. General reasoning uses `reasoning.mode` (`auto`, `on`, `off`), `budgetTokens` and `effort`. Unknown models use a labelled 32000-token context estimate, unknown prices and conservative automatic reasoning. See [Model profiles](./docs/model-profiles.md) and the [environment inventory](./docs/configuration-inventory.md).
+
+Configuration accepts only the documented schema. Unknown fields report validation errors; unrelated environment variables are ignored unless explicitly referenced by a profile. Create a connection with `eagent --login` or the model settings page.
 
 ## Where data is stored
 
@@ -191,7 +202,7 @@ Run `eagent --help` for every startup option. Useful REPL commands include:
 |---|---|
 | `/help` | List commands and shortcuts |
 | `/model`, `/mode`, `/think`, `/effort` | Control model and reasoning behavior |
-| `/config`, `/status`, `/doctor`, `/context` | Inspect configuration and runtime health |
+| `/config`, `/status`, `/doctor`, `/context [details]` | Inspect configuration, runtime health, and what the last request carried |
 | `/resume`, `/history`, `/export`, `/copy` | Work with sessions and output |
 | `/rewind`, `/diff` | Inspect or restore file changes |
 | `/permissions` | Inspect permission rules |

@@ -2,6 +2,14 @@
 
 Easy Agent applies shell sandboxing through `@anthropic-ai/sandbox-runtime`. The runtime uses Seatbelt on macOS, bubblewrap on Linux, and a local proxy for domain-aware network policy.
 
+## Tool capabilities and execution
+
+POSIX shell tools can use the internal managed executor (`src/tools/shellExecution.ts`), which Bash also uses. It extracts the command from the validated capability declaration's `targets.commandKey`; a renamed tool uses the same settings, process limits, cancellation, output streaming, OS wrapper and cleanup. `autoAllowBashIfSandboxed` applies to this managed path regardless of the tool's name. Compound-command rules match the actual tool name. A shell declaration on an arbitrary `call` callback does **not** qualify it for sandbox auto-allow: in-process JavaScript remains trusted code, not an OS-isolated plugin.
+
+Filesystem permission rules are translated using the runtime's tool declarations. A file tool with a declared path target contributes read or write paths according to its capabilities, including when it has a custom name. Shell commands and named targets such as skill names are not interpreted as file paths. These rules augment the existing profile; critical write-deny paths and configured deny rules still apply. Network restrictions remain in `sandbox.network`: a domain permission for a fetch does not grant shell network access.
+
+Display metadata is never consulted when selecting commands, building sandbox profiles or deciding permissions. A tool may request a terminal or diff card without acquiring any execution capability.
+
 ## Configuration
 
 Sandbox settings follow the normal trusted settings precedence. Project and local sandbox settings are ignored until the workspace is trusted.
@@ -61,10 +69,11 @@ On Ubuntu or Debian, install Linux dependencies with:
 sudo apt-get install bubblewrap socat ripgrep
 ```
 
-Ubuntu 24.04 and newer may restrict unprivileged user namespaces through AppArmor. Easy Agent probes the user, PID, and network namespaces required by bubblewrap and reports a failed capability check in `/doctor`. Configure an AppArmor profile that grants `userns` to bubblewrap before enabling the sandbox. On a disposable CI runner, the restriction can be disabled for the job with:
+Ubuntu 24.04 and newer may restrict unprivileged user namespaces through AppArmor. Easy Agent probes the user, PID, and network namespaces required by bubblewrap and reports a failed capability check in `/doctor`. Configure an AppArmor profile that grants `userns` to bubblewrap before enabling the sandbox. Ubuntu's `bwrap-userns-restrict` profile, loaded by default on Ubuntu 26.04, lets bubblewrap create namespaces but removes capabilities from its children, so the seccomp helper exits with `nested userns is capability-restricted` and no sandboxed command runs. On a disposable CI runner, both restrictions can be lifted for the job with:
 
 ```bash
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict  # only when the profile is loaded
 ```
 
 Windows process isolation requires a separate provisioning and lifecycle design for the PowerShell tool. Until that integration is complete, Easy Agent does not report Windows shell commands as sandboxed.

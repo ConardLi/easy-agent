@@ -13,7 +13,7 @@ npm install -g eagent
 eagent --login
 ```
 
-`eagent --login` asks for an Anthropic (or Anthropic-compatible) API key, an optional base URL, and an optional model, and saves them in the `env` block of `~/.easy-agent/settings.json`, which only you can read. Keys already in the environment, such as `ANTHROPIC_AUTH_TOKEN`, work without it. OpenAI-compatible, Gemini, and local models are configured as model profiles; see [Configuration](./configuration.md).
+`eagent --login` selects one of the four supported protocols, asks for one API Key and an upstream model, and creates a profile in your private user settings. A saved profile selected with `EASY_AGENT_PROFILE`, or a complete `EASY_AGENT_PROTOCOL` / `EASY_AGENT_MODEL` temporary connection, works without login. Local endpoints explicitly select `authentication.type: "none"`. ACP model lists, authentication state, restores and prompts use the same [profile contract](./model-profiles.md); a missing profile is a configuration error.
 
 ### Zed
 
@@ -57,6 +57,8 @@ Point the editor at `npx` instead: command `npx`, arguments `["-y", "eagent", "-
 An editor cannot show Easy Agent's trust prompt, so ACP mode uses the trust decision saved for the workspace. A workspace you have never trusted runs with its project settings, `.env`, hooks, project MCP servers, and plugin executables ignored; user settings and permission rules still apply.
 
 To trust a workspace, either open it once in the terminal with `eagent` and accept the prompt, or add `--trust-project-config` to the agent's arguments to trust whichever workspace the editor opens, for that process only.
+
+Add `--harness <name|file>` to the agent's arguments to run another Agent than `default` (see [Agent specs](./configuration.md#agent-specs-harnesses)). An Agent that does not resolve makes `session/new` fail with the reason.
 
 ## What maps to what
 

@@ -1,6 +1,9 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { createMessage } from "../services/api/streaming.js";
+import { harnessSetting } from "../harness/active.js";
+import { ConfigurationError } from "../config/values.js";
 import { debugLog } from "../utils/log.js";
+import { markMessageSource } from "../core/messageSources.js";
 import { fetchUrlContent, MAX_MARKDOWN_LENGTH, type FetchedContent } from "./webFetch/fetcher.js";
 import { isPreapprovedUrl } from "./webFetch/preapproved.js";
 import { validateFetchUrl } from "./webFetch/urlValidation.js";
@@ -45,10 +48,11 @@ async function applyPromptToContent(prompt: string, content: string, model: stri
 
   try {
     const response = await createMessage({
-      model,
+      model: harnessSetting<string | undefined>("model.roles.webFetch") ?? model,
       maxTokens: EXTRACT_MAX_TOKENS,
-      messages: [{ role: "user", content: userPrompt }],
+      messages: [markMessageSource({ role: "user", content: userPrompt }, "web_page")],
       querySource: "background",
+      trace: { purpose: "webFetch" },
     });
     const text = response.content
       .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
@@ -57,6 +61,7 @@ async function applyPromptToContent(prompt: string, content: string, model: stri
       .trim();
     if (text) return text;
   } catch (error) {
+    if (error instanceof ConfigurationError) throw error;
     debugLog("webFetch", "secondary-model-failed", {
       message: error instanceof Error ? error.message : String(error),
     });
@@ -70,6 +75,12 @@ export const webFetchTool: Tool = {
   name: "WebFetch",
   searchHint: "fetch and extract content from a URL",
   shouldDefer: true,
+  capabilities: {
+    network: { urlKey: "url", preapproved: true },
+    planModeAllowed: true,
+    targets: { urlKey: "url" },
+  },
+  render: { kind: "web", summaryKey: "url" },
   description:
     "Fetch content from a URL and extract information from it using a prompt. Converts HTML to markdown. Use for reading documentation and public web pages. WILL FAIL for authenticated/private URLs — prefer a dedicated MCP tool for those.",
   inputSchema: {

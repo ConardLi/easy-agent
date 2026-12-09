@@ -2,6 +2,8 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileReadTool } from "../tools/fileReadTool.js";
+import { fileWriteTool } from "../tools/fileWriteTool.js";
 import {
   annotateStderrWithSandboxFailures,
   buildSandboxProfile,
@@ -164,6 +166,33 @@ async function main(): Promise<void> {
   });
   const defaultRuntime = toSandboxRuntimeConfig(defaultProfile);
   assertEqual(defaultRuntime.network.strictAllowlist, false, "network access does not require a domain allowlist");
+
+  const aliases = [
+    { ...fileReadTool, name: "Inspect_2" },
+    { ...fileWriteTool, name: "Save-file" },
+  ];
+  const original = buildSandboxProfile({
+    cwd,
+    settings: makeSettings(),
+    permissions: { allow: ["Write(out/**)", "Read(src/**)"], deny: ["Write(secret/**)", "Read(private/**)"] },
+  });
+  const renamed = buildSandboxProfile({
+    cwd,
+    settings: makeSettings(),
+    tools: aliases,
+    permissions: {
+      allow: ["Save-file(out/**)", "Inspect_2(src/**)"],
+      deny: ["Save-file(secret/**)", "Inspect_2(private/**)"],
+    },
+  });
+  assertEqual(renamed, original, "renamed file capabilities produce identical filesystem and network restrictions");
+  const malformed = buildSandboxProfile({
+    cwd,
+    settings: makeSettings(),
+    tools: [{ ...aliases[1]!, capabilities: { writes: "global" } as never }],
+    permissions: { allow: ["Save-file(/untrusted/extra)"], deny: [] },
+  });
+  assertEqual(malformed, defaultProfile, "invalid declarations never add an allow path");
 
   section("[5] violation annotation");
   const annotated = annotateStderrWithSandboxFailures("Operation not permitted", 1);

@@ -4,6 +4,8 @@ Easy Agent is published to npm as `eagent` by the tag-triggered [release workflo
 
 - `dist/eagent.js`, the single-file ESM bundle with a Node shebang;
 - `dist/eagent.js.map`, a source map with relative paths and no embedded source text;
+- `dist/sdk.js`, `dist/sdk.d.ts`, and `dist/sdk.js.map`, the session SDK bundle (`eagent/sdk`) without the terminal UI;
+- `dist/sdk-experimental.js`, `dist/sdk-experimental.d.ts`, and `dist/sdk-experimental.js.map`, the `eagent/sdk/experimental` entry, which re-exports from `dist/sdk.js` so both share one module instance;
 - `dist/THIRD_PARTY_LICENSES.txt`, license texts for every third-party package inlined into the bundle;
 - `README.md`, `README.zh-CN.md`, `LICENSE`, and `package.json`.
 
@@ -25,7 +27,8 @@ The gate runs, in order:
 
 1. `verify:production`: typecheck, source hygiene, build, and the `core`, `extensions`, and `ui` test groups.
 2. `verify:production:platform`: real host sandbox tests on macOS and Linux. Linux needs `bubblewrap`, `socat`, `rg`, and unprivileged user namespaces; the tests are skipped on Windows.
-3. `src/scripts/test-stage36.ts`, the artifact checks:
+3. `perf:trace` (`src/scripts/perf-request-trace.ts`): the time a request spends on its request record stays within 5 ms (95th percentile of a growing session, and the first request of a resumed one), and a 30-turn session's record file stays within twice its transcript.
+4. `src/scripts/test-stage36.ts`, the artifact checks:
    - package metadata, pinned runtime dependency, and a product-focused description and keyword list;
    - README files carry no roadmap progress and every relative link resolves;
    - bundle hygiene (`scripts/check-source-hygiene.ts --bundle dist/eagent.js`), no bundled test scripts, no absolute build-machine paths, and a source map without embedded sources;

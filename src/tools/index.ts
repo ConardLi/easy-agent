@@ -8,6 +8,7 @@
  */
 
 import type Anthropic from "@anthropic-ai/sdk";
+import { pluginMcpOffByAgent } from "../harness/resources.js";
 import type { Tool } from "./Tool.js";
 import { toolToApiParam } from "./Tool.js";
 import { hasValidToolInputSchema } from "./inputValidation.js";
@@ -40,6 +41,10 @@ import { sendMessageTool } from "./sendMessageTool.js";
 import { toolSearchTool } from "./toolSearchTool.js";
 import { lspTool } from "./lspTool.js";
 import type { PermissionMode } from "../permissions/permissions.js";
+import { activeHarness, harnessOverridden } from "../harness/active.js";
+import { getMcpRegistry } from "../services/mcp/registry.js";
+import { selectionOffReason } from "../harness/selection.js";
+import { defineRuntimeState } from "../state/runtimeScope.js";
 
 const BUILTIN_TOOLS: Tool[] = [
   fileReadTool,
@@ -79,32 +84,61 @@ const BUILTIN_TOOLS: Tool[] = [
 ];
 const VALID_BUILTIN_TOOLS = BUILTIN_TOOLS.filter(hasValidToolInputSchema);
 
-let mcpTools: Tool[] = [];
+const toolState = defineRuntimeState("tools", () => ({ mcpTools: [] as Tool[] }));
 
 /**
  * Replace the registry of MCP-provided tools. Called once at startup after
  * connecting to all MCP servers, and again after `/mcp reconnect`.
  */
 export function registerMcpTools(tools: Tool[]): void {
-  mcpTools = tools.filter(hasValidToolInputSchema);
+  toolState().mcpTools = tools.filter(hasValidToolInputSchema);
 }
 
 /** Drop the MCP-provided tools — used before re-registering after reconnect. */
 export function clearMcpTools(): void {
-  mcpTools = [];
+  toolState().mcpTools = [];
 }
 
+/** Tools the session can use: enabled, and kept by the active Agent's `tools.include` and `tools.exclude`. */
 export function getAllTools(): Tool[] {
-  return getRegisteredTools().filter((tool) => tool.isEnabled());
+  const harness = activeHarness();
+  const kept = getRegisteredTools().filter(
+    (tool) => tool.isEnabled() && !selectionOffReason(harness, "tools", tool.name),
+  );
+  if (!harnessOverridden() && !harness.values["plugins.include"]?.value && !harness.values["plugins.exclude"]?.value)
+    return kept;
+  // Another Agent than the runtime's may leave out a server the runtime connected.
+  const leftOut = new Set(
+    getMcpRegistry()
+      .filter(
+        (entry) =>
+          selectionOffReason(harness, "mcpServers", entry.connection.name) ||
+          pluginMcpOffByAgent(entry.connection.name, harness),
+      )
+      .flatMap((entry) => entry.tools.map((tool) => tool.name)),
+  );
+  return leftOut.size > 0 ? kept.filter((tool) => !leftOut.has(tool.name)) : kept;
 }
 
-/** Built-in and MCP tools, including the ones `isEnabled()` currently turns off. */
+/** Built-in and MCP tools, including the ones `isEnabled()` or the Agent currently turns off. */
 export function getRegisteredTools(): Tool[] {
-  return [...VALID_BUILTIN_TOOLS, ...mcpTools];
+  return [...VALID_BUILTIN_TOOLS, ...toolState().mcpTools];
 }
 
+/** A registered tool the active Agent keeps. */
 export function findToolByName(name: string): Tool | undefined {
-  return [...VALID_BUILTIN_TOOLS, ...mcpTools].find((tool) => tool.name === name);
+  const tool = getRegisteredTools().find((candidate) => candidate.name === name);
+  return tool && !toolOffByAgent(name) ? tool : undefined;
+}
+
+/** Why the active Agent leaves out a registered tool, or undefined when it keeps it or no such tool exists. */
+export function toolOffByAgent(name: string): string | undefined {
+  if (!getRegisteredTools().some((tool) => tool.name === name)) return undefined;
+  const server = getMcpRegistry().find((entry) => entry.tools.some((tool) => tool.name === name));
+  return (
+    (server ? pluginMcpOffByAgent(server.connection.name) : undefined) ??
+    selectionOffReason(activeHarness(), "tools", name)
+  );
 }
 
 /**

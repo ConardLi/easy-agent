@@ -44,7 +44,11 @@ const REASONS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Listed to the model once a matching file/, () => "改到匹配的文件后才列给模型"],
   [/^Not approved yet\.$/, () => "还没有批准"],
   [/^Rejected in disabledMcpjsonServers\.$/, () => "已在 disabledMcpjsonServers 里拒绝"],
-  [/^Matched by claudeMdExcludes\.$/, () => "被 claudeMdExcludes 排除"],
+  [/^Matched by agentMdExcludes\.$/, () => "被 agentMdExcludes 排除"],
+  [/^Left out by (\S+) \(Agent "([^"]+)"\)\.$/, (m) => `Agent「${m[2]}」的 ${m[1]} 去掉了它`],
+  [/^Not in (\S+) \(Agent "([^"]+)"\)\.$/, (m) => `不在 Agent「${m[2]}」的 ${m[1]} 里`],
+  [/^Turned off by (\S+) \(Agent "([^"]+)"\)\.$/, (m) => `Agent「${m[2]}」的 ${m[1]} 关掉了它`],
+  [/^Not started in this process/, () => "这个进程没有启动它，用这个 Agent 的进程会启动"],
 ];
 
 /** The Agent's reason for an item being off, in the interface language; unknown reasons stay as they are. */
@@ -233,6 +237,16 @@ const ITEM_LABELS: Record<string, string> = {
   user: "你的消息",
   assistant: "模型回复",
   tool_results: "工具结果",
+  command: "命令",
+  skill_body: "技能正文",
+  plan_attachment: "计划模式附件",
+  background_notification: "后台通知",
+  team_message: "团队消息",
+  context_update: "上下文更新",
+  hook_output: "Hook 输出",
+  compaction_summary: "压缩摘要",
+  deferred_tools: "延迟加载的工具清单",
+  meta: "隐藏提示",
 };
 
 const SOURCE_LABELS: Record<string, string> = {

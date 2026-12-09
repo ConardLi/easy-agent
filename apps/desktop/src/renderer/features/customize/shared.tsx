@@ -1,10 +1,14 @@
-import { ChevronDown, FolderOpen, Globe, HardDrive, Package, Settings2, Shield } from "lucide-react";
+import { Bot, ChevronDown, FolderOpen, Globe, HardDrive, Package, Settings2, Shield } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
 import { tokens as fmt } from "../../lib/format";
 import { SCOPE_FILE, SCOPE_HINT, SCOPE_LABEL, WRITE_SCOPES } from "../../lib/scopes";
+import { useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
+import { primaryAgentOf, useWorkspaces } from "../../state/workspaces";
+import type { HarnessTab, SelectionKind } from "../agents/model";
+import { ResourceUsage } from "./ResourceUsage";
 import type { Origin } from "./model";
 
 export { DetailDrawer, Modal } from "../../design/Overlays";
@@ -338,6 +342,35 @@ export function PendingSwitch({ checked, reason }: { checked: boolean; reason: s
           <span className={cn("absolute top-[2px] size-4 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0/0.25)]", checked ? "left-[16px]" : "left-[2px]")} />
         </button>
       </span>
+    </Tooltip>
+  );
+}
+
+/** The Agent whose live process supplies the library's cost and connection reference. */
+export const useWorkspaceAgent = () => useWorkspaces((s) => primaryAgentOf(s.activeId ? s.runtime[s.activeId] : undefined));
+
+/**
+ * Pick the Agents that use a resource. Kept as a wrapper for the existing
+ * detail views; each row now explicitly chooses the definition it changes.
+ */
+export function AgentSwitch({ kind, name }: { kind: SelectionKind; name: string; checked?: boolean }) {
+  return <ResourceUsage kind={kind} name={name} />;
+}
+
+/** Opens the reference Agent's full definition. Assignment happens in each resource row. */
+export function AgentTarget({ tab }: { tab: HarnessTab }) {
+  const agent = useWorkspaceAgent();
+  return (
+    <Tooltip content="打开 Agent 页查看完整配置和继承来源">
+      <button
+        type="button"
+        onClick={() => useAgents.getState().openAgents(agent, tab)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-line bg-canvas pl-2.5 pr-2.5 text-[12.5px] text-fg-2 transition-colors hover:border-line-strong hover:text-fg"
+      >
+        <span className="text-fg-3">配置 Agent</span>
+        <Bot className="size-3.5 text-fg-3" />
+        <span className="font-medium text-fg">{agent}</span>
+      </button>
     </Tooltip>
   );
 }

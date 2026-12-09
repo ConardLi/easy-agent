@@ -25,9 +25,9 @@ const PROJECT_ROOT = path.resolve(import.meta.dirname, "../..");
 const CLI_PATH = path.join(PROJECT_ROOT, "src", "entrypoint", "cli.ts");
 const TSX_IMPORT = import.meta.resolve("tsx");
 
-const { createAnthropicFixture, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+const { createAnthropicFixture } = await import("./fixtures/anthropicFixture.js");
 const fixture = createAnthropicFixture();
-await fixture.start();
+await fixture.start(home);
 
 let passed = 0;
 async function check(name: string, fn: () => Promise<void>): Promise<void> {
@@ -44,9 +44,7 @@ function runCli(args: string[]): Promise<{ code: number | null; stdout: string; 
         ...process.env,
         HOME: home,
         USERPROFILE: home,
-        ANTHROPIC_MODEL: FIXTURE_MODEL,
         EASY_AGENT_DISABLE_HOOKS: "1",
-        EASY_AGENT_ENABLE_TOOL_SEARCH: "false",
         NO_COLOR: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -111,23 +109,26 @@ await server.connect(new StdioServerTransport());
 try {
   console.log("\n[1] nothing on disk");
 
-  await check("a headless run writes no transcript, no latest pointer, and no backups", async () => {
-    fixture.script([
-      { kind: "tool", name: "Write", input: { file_path: "written.txt", content: "hello\n" } },
-      { kind: "text", text: "Wrote it." },
-    ]);
-    const result = await runCli(["-p", "Write a file.", "--dangerously-skip-permissions"]);
-    assert.equal(result.code, 0, result.stderr);
-    assert.equal(result.stdout, "Wrote it.\n");
-    assert.equal(await readFile(path.join(cwd, "written.txt"), "utf8"), "hello\n");
-    const easyAgentHome = path.join(home, ".easy-agent");
-    const tree = await listTree(easyAgentHome);
-    assert.deepEqual(
-      tree.filter((entry) => /\.jsonl$|(?:^|\/)latest$|^file-history\//.test(entry)),
-      [],
-      `unexpected session files: ${tree.join(", ")}`,
-    );
-  });
+  await check(
+    "a headless run writes no transcript, no request records, no latest pointer, and no backups",
+    async () => {
+      fixture.script([
+        { kind: "tool", name: "Write", input: { file_path: "written.txt", content: "hello\n" } },
+        { kind: "text", text: "Wrote it." },
+      ]);
+      const result = await runCli(["-p", "Write a file.", "--dangerously-skip-permissions"]);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(result.stdout, "Wrote it.\n");
+      assert.equal(await readFile(path.join(cwd, "written.txt"), "utf8"), "hello\n");
+      const easyAgentHome = path.join(home, ".easy-agent");
+      const tree = await listTree(easyAgentHome);
+      assert.deepEqual(
+        tree.filter((entry) => /\.jsonl$|\.trace\.ndjson$|(?:^|\/)latest$|^file-history\//.test(entry)),
+        [],
+        `unexpected session files: ${tree.join(", ")}`,
+      );
+    },
+  );
 
   console.log("\n[2] MCP servers");
 
@@ -135,7 +136,10 @@ try {
     const serverPath = await writeEchoServer();
     await writeFile(
       path.join(home, ".easy-agent", "settings.json"),
-      JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: [serverPath] } } }),
+      JSON.stringify({
+        ...JSON.parse(await readFile(path.join(home, ".easy-agent", "settings.json"), "utf8")),
+        mcpServers: { echo: { command: process.execPath, args: [serverPath] } },
+      }),
     );
     fixture.script([
       { kind: "tool", name: "mcp__echo__echo", input: { message: "pong" } },

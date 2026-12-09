@@ -228,7 +228,7 @@ async function main(): Promise<void> {
     });
     assert(defaultDecision.behavior === "allow", "Agent in default mode → allow (read-only delegation)");
 
-    // Plan mode: Agent NOT in PLAN_ALLOWED_TOOLS → deny.
+    // Plan mode: Agent does not declare planModeAllowed → deny.
     const planDecision = await checkPermission({
       tool: agentTool,
       input: { prompt: "x", description: "y" },

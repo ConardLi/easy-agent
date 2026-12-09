@@ -3,13 +3,14 @@
  * of a workspace runs.
  *
  * It runs in two steps so a caller can stop after the first one:
- *   - `loadWorkspace` settles trust, loads the environment, and fills the
- *     registries the system prompt is built from (skills, agents, output
- *     styles, commands, plugins), then reports sandbox availability. This is
- *     all `--dump-system-prompt` needs, and it executes no workspace code.
+ *   - `loadWorkspace` settles trust, loads the environment, resolves and
+ *     installs the Agent's settings, and fills the registries the system
+ *     prompt is built from (skills, agents, output styles, commands,
+ *     plugins), then reports sandbox availability. This is all
+ *     `--dump-system-prompt` needs, and it executes no workspace code.
  *   - `activateWorkspace` applies the execution-affecting settings: the API
  *     key helper (which runs a configured command), extra file roots, session
- *     retention, the hook kill switch, and thinking defaults.
+ *     retention, and the hook kill switch.
  *
  * Warnings and bootstrap failures go to the logger in the order they occur.
  */
@@ -17,24 +18,40 @@
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { bootstrapAgents } from "../agents/bootstrap.js";
+import { getRegisteredAgents } from "../agents/registry.js";
 import { bootstrapUserCommands } from "../commands/userCommands/bootstrap.js";
 import { isProjectTrusted, trustProjectForSession } from "../config/globalState.js";
-import { getScalarSetting, loadTrustedSettingSources, setFlagSettings } from "../config/sources.js";
+import { setFlagSettings } from "../config/sources.js";
 import { detectWorkspaceRisks } from "../config/workspaceRisks.js";
+import { activeHarness, installHarness } from "../harness/active.js";
+import { promptSectionProblems } from "../harness/prompt.js";
+import {
+  harnessDefined,
+  type HarnessIssue,
+  harnessEnvironment,
+  type ResolvedHarness,
+  resolveHarness,
+  resolveProjectHarness,
+} from "../harness/resolve.js";
+import { toolConfigProblems, unmatchedSelectionEntries } from "../harness/selection.js";
 import { refreshHookDisableFromSettings } from "../hooks/settings.js";
 import { refreshActivePlugins } from "../plugins/runtime.js";
 import { getSandboxCapability, getSandboxUnavailableReason, loadSandboxSettings } from "../sandbox/index.js";
-import { resolveApiKeyFromHelper } from "../services/api/apiKeyHelper.js";
 import { bootstrapSkills } from "../services/skills/bootstrap.js";
+import { getRegisteredSkills } from "../services/skills/registry.js";
 import { cleanupOldFileHistoryBackups } from "../session/fileHistory.js";
-import { applySessionRetentionPolicy } from "../session/storage.js";
+import { applySessionRetentionPolicy, isValidSessionId, restoreSession } from "../session/storage.js";
 import { bootstrapOutputStyles } from "../styles/bootstrap.js";
+import { getRegisteredTools } from "../tools/index.js";
 import { setAdditionalAllowedRoots } from "../tools/pathUtils.js";
 import { loadEnv } from "../utils/loadEnv.js";
+import { logWarn } from "../utils/log.js";
 import { hardenPrivateDataStorage } from "../utils/privateData.js";
 import { readTrustedStringArraySetting } from "../utils/settings.js";
-import { configureThinkingDefaults, type EffortLevel } from "../utils/thinking.js";
+import { AgentSdkError } from "./errors.js";
 import type { AgentRuntimeOptions, RuntimeLogger } from "./types.js";
+import { withRuntimeScope } from "../state/runtimeScope.js";
+import { ConfigurationError } from "../config/values.js";
 
 export interface WorkspaceReport {
   projectTrusted: boolean;
@@ -53,9 +70,41 @@ export const consoleLogger: RuntimeLogger = {
 
 const errorMessage = (error: unknown): string => (error as Error).message;
 
-export async function loadWorkspace(options: AgentRuntimeOptions): Promise<WorkspaceReport> {
+function describeIssue(issue: HarnessIssue): string {
+  const where = issue.harness && !issue.message.includes(`"${issue.harness}"`) ? `Agent "${issue.harness}"` : "";
+  const at = issue.path ? `${where ? " " : ""}${issue.path}` : "";
+  return `${where}${at}${where || at ? ": " : ""}${issue.message}`;
+}
+
+/** The errors of a resolved Agent as one line, or undefined when it has none. */
+export function agentErrors(resolved: ResolvedHarness): string | undefined {
+  const errors = resolved.issues.filter((issue) => issue.level === "error");
+  return errors.length > 0 ? errors.map(describeIssue).join("; ") : undefined;
+}
+
+const INLINE_HARNESS = "(inline)";
+
+/** The Agent a saved session last ran with (`default` before Agents were recorded), or null when it cannot be read. */
+async function sessionHarnessOf(
+  cwd: string,
+  session: string | true,
+): Promise<{ sessionId: string; name: string } | null> {
+  if (session !== true && !isValidSessionId(session)) return null;
+  try {
+    const restored = await restoreSession(cwd, session === true ? undefined : session);
+    return { sessionId: restored.summary.sessionId, name: restored.summary.harness.name };
+  } catch {
+    return null;
+  }
+}
+
+export const loadWorkspace = withRuntimeScope(async (options: AgentRuntimeOptions): Promise<WorkspaceReport> => {
   const { cwd } = options;
   const logger = options.logger ?? consoleLogger;
+  const target = options.harness ?? {};
+  if ([target.name, target.spec, target.session].filter((value) => value !== undefined).length > 1) {
+    throw new AgentSdkError("invalid_argument", "Select an Agent by name, by spec, or by session; only one.");
+  }
 
   if (options.hardenPrivateData !== false) {
     const privateDataReport = await hardenPrivateDataStorage({ projectCwd: cwd });
@@ -71,7 +120,102 @@ export async function loadWorkspace(options: AgentRuntimeOptions): Promise<Works
 
   // Trust is settled before anything project-controlled is read.
   const projectTrusted = await isProjectTrusted(cwd);
+  // The Agent's settings, resolved once the environment is loaded; the
+  // runtime and everything after it read them from the installed snapshot.
+  // Environment variables are taken now; settings files are read again on
+  // each refresh.
+  let selection: { spec: unknown } | { name: string; selectedBy?: ResolvedHarness["selectedBy"] } | object =
+    target.spec !== undefined ? { spec: target.spec } : target.name !== undefined ? { name: target.name } : {};
+  // A saved session reopens with the Agent it last ran with.
+  let sessionId: string | undefined;
+  if (target.session !== undefined) {
+    const recorded = await sessionHarnessOf(cwd, target.session);
+    if (recorded) {
+      sessionId = recorded.sessionId;
+      const selectedBy = { source: "session" as const, sessionId };
+      const name = recorded.name;
+      if (name !== INLINE_HARNESS && (await harnessDefined(cwd, name))) {
+        selection = { name, selectedBy };
+      } else {
+        logger.warn(
+          name === INLINE_HARNESS
+            ? `[easy-agent] ⚠ Session ${sessionId} last ran with a spec passed directly; using default. Select that spec again to use it.`
+            : `[easy-agent] ⚠ The Agent "${name}" session ${sessionId} last ran with no longer exists; using default.`,
+        );
+        selection = { name: "default", selectedBy };
+      }
+    }
+  }
+  // Without a selection the workspace's default Agent applies. The runtime
+  // binds it by name, so later edits to the local settings file apply when
+  // the next runtime starts, and a worktree resolves the same Agent.
+  let projectFile: string | null | undefined;
+  if (!("spec" in selection) && !("name" in selection)) {
+    const project = await resolveProjectHarness(cwd);
+    for (const issue of project.issues) logger.warn(`[easy-agent] ⚠ ${describeIssue(issue)}`);
+    if (project.selection) {
+      projectFile = project.selection.path;
+      selection = { name: project.selection.name, selectedBy: { source: "local", path: project.selection.path } };
+    }
+  }
   const environmentReport = await loadEnv(cwd);
+  const env = harnessEnvironment();
+  const selected = "spec" in selection || "name" in selection;
+  // A selected Agent that stops resolving (its definition was edited or
+  // removed) keeps its last good settings; the problem is reported once.
+  let running = false;
+  let reported: string | undefined;
+  const resolver = {
+    cwd,
+    resolve: async (dir: string) => {
+      const resolved = await resolveHarness({ cwd: dir, env, ...selection });
+      const problem = selected ? agentErrors(resolved) : undefined;
+      if (problem === undefined) {
+        if (nodePath.resolve(dir) === nodePath.resolve(cwd)) reported = undefined;
+        return resolved;
+      }
+      if (running && problem !== reported) {
+        reported = problem;
+        logWarn(`The selected Agent no longer resolves (${problem}); keeping its previous settings.`);
+      }
+      throw new AgentSdkError(
+        "harness",
+        projectFile !== undefined
+          ? `The workspace's default Agent "${resolved.name}"${projectFile ? ` (harness in ${projectFile})` : ""} does not resolve: ${problem}. Select another with --harness, or change or remove that setting.`
+          : sessionId !== undefined
+            ? `The Agent "${resolved.name}" session ${sessionId} last ran with does not resolve: ${problem}. Select another with --harness, or fix its definition.`
+            : `The selected Agent does not resolve: ${problem}`,
+      );
+    },
+  };
+  if (selected) {
+    // Running another Agent than the one asked for would be wrong, so a
+    // selected Agent that does not resolve stops the startup.
+    const resolved = await resolver.resolve(cwd);
+    installHarness(resolved, resolver);
+    for (const issue of resolved.issues) logger.warn(`[easy-agent] ⚠ ${describeIssue(issue)}`);
+  } else {
+    try {
+      installHarness(await resolver.resolve(cwd), resolver);
+    } catch (error) {
+      if (error instanceof ConfigurationError) throw error;
+      installHarness(null, resolver);
+      logger.warn(
+        `[easy-agent] ⚠ Could not resolve Agent settings: ${errorMessage(error)}. Using environment variables and built-in defaults.`,
+      );
+    }
+  }
+  running = true;
+  // MCP tools are not known until their servers connect, so only built-in names are checked.
+  const builtInTools = getRegisteredTools().map((tool) => tool.name);
+  const unknownTools = unmatchedSelectionEntries(activeHarness(), "tools", builtInTools).filter(
+    (entry) => !entry.startsWith("mcp__"),
+  );
+  if (unknownTools.length > 0) {
+    logger.warn(`[easy-agent] ⚠ tools.include and tools.exclude name no built-in tool: ${unknownTools.join(", ")}`);
+  }
+  for (const problem of toolConfigProblems(activeHarness(), builtInTools)) logger.warn(`[easy-agent] ⚠ ${problem}`);
+  for (const problem of promptSectionProblems(activeHarness())) logger.warn(`[easy-agent] ⚠ ${problem}`);
 
   let ignoredProjectConfig: string[] = [];
   if (!projectTrusted) {
@@ -114,6 +258,15 @@ export async function loadWorkspace(options: AgentRuntimeOptions): Promise<Works
   await refreshActivePlugins(cwd, { pluginDirs: [...(options.pluginDirs ?? [])], applyMcp: false }).catch((error) => {
     logger.error(`[easy-agent] plugins bootstrap failed: ${errorMessage(error)}`);
   });
+  for (const [kind, label, names] of [
+    ["skills", "skill", getRegisteredSkills().map((skill) => skill.name)],
+    ["agents", "sub-agent", getRegisteredAgents().map((agent) => agent.agentType)],
+  ] as const) {
+    const unknown = unmatchedSelectionEntries(activeHarness(), kind, names);
+    if (unknown.length > 0) {
+      logger.warn(`[easy-agent] ⚠ ${kind}.include and ${kind}.exclude name no loaded ${label}: ${unknown.join(", ")}`);
+    }
+  }
 
   // Resolve the sandbox capability before the first shell command so an
   // unavailable security boundary is visible at startup.
@@ -142,17 +295,10 @@ export async function loadWorkspace(options: AgentRuntimeOptions): Promise<Works
   }
 
   return { projectTrusted, ignoredProjectConfig, ignoredCredentialOverrides, sandboxUnavailableReason };
-}
+});
 
-export async function activateWorkspace(options: AgentRuntimeOptions): Promise<void> {
+export const activateWorkspace = withRuntimeScope(async (options: AgentRuntimeOptions): Promise<void> => {
   const { cwd } = options;
-
-  // apiKeyHelper mints an auth token by running a configured command, only
-  // when the environment does not already provide one.
-  if (!process.env.ANTHROPIC_AUTH_TOKEN) {
-    const token = await resolveApiKeyFromHelper(cwd);
-    if (token) process.env.ANTHROPIC_AUTH_TOKEN = token;
-  }
 
   // additionalDirectories widens the file-tool boundary; trusted sources only.
   const extraRoots = await readTrustedStringArraySetting(cwd, "additionalDirectories").catch(() => []);
@@ -167,21 +313,4 @@ export async function activateWorkspace(options: AgentRuntimeOptions): Promise<v
 
   // The hook kill switch is read on hot paths, so it is snapshotted here.
   await refreshHookDisableFromSettings(cwd).catch(() => {});
-
-  // Thinking defaults: alwaysThinkingEnabled and effortLevel from settings.
-  try {
-    const sources = await loadTrustedSettingSources(cwd);
-    const alwaysThinkingEnabled = getScalarSetting<boolean>(sources, "alwaysThinkingEnabled", {
-      predicate: (v) => typeof v === "boolean",
-    });
-    const effortLevel = getScalarSetting<string>(sources, "effortLevel", {
-      predicate: (v) => v === "low" || v === "medium" || v === "high" || v === "max",
-    });
-    configureThinkingDefaults({
-      ...(alwaysThinkingEnabled !== undefined ? { alwaysThinkingEnabled } : {}),
-      ...(effortLevel !== undefined ? { effortLevel: effortLevel as EffortLevel } : {}),
-    });
-  } catch {
-    // Non-fatal: thinking falls back to its adaptive default.
-  }
-}
+});

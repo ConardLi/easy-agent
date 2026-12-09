@@ -8,6 +8,7 @@ import type {
   ConfigScope,
   ConfigSnapshot,
   EffortLevel,
+  HarnessDiff,
   ImageInput,
   McpApprovalResult,
   McpReconnectResult,
@@ -18,6 +19,7 @@ import type {
   PluginInstallPreview,
   PluginViewData,
   ReloadResult,
+  ResolvedHarness,
   RespondOutcome,
   RewindResult,
   RewindScope,
@@ -26,18 +28,48 @@ import type {
   SessionCheckpoint,
   SessionContext,
   SessionEvent,
+  SessionHarnessCheck,
   SessionState,
   StoredSession,
   StoredSessionSummary,
   TurnResult,
   WorkspaceReport,
 } from "eagent/sdk";
+import type {
+  HarnessChange,
+  HarnessDefinition,
+  HarnessExport,
+  HarnessImportPreview,
+  HarnessListing,
+  HarnessPromptFile,
+  HarnessRenameResult,
+  HarnessWriteResult,
+} from "eagent/sdk/experimental";
+
+export type {
+  ToolRenderMetadata,
+  ToolRenderKind,
+  HarnessChange,
+  HarnessDefinition,
+  HarnessExport,
+  HarnessImportPreview,
+  HarnessListing,
+  HarnessPromptFile,
+  HarnessRenameResult,
+  HarnessSummary,
+  HarnessWriteResult,
+} from "eagent/sdk/experimental";
 
 export type {
   AgentInventoryItem,
+  RequestDiff,
   BackgroundAgentInfo,
   CommandInventoryItem,
   ContextCategory,
+  ContextSourceInventoryItem,
+  HarnessContribution,
+  HarnessIssue,
+  HarnessLayerSource,
   ContextCategoryId,
   ContextItem,
   HookInventoryItem,
@@ -52,13 +84,17 @@ export type {
   PluginInventoryItem,
   PluginMarketplaceRow,
   PluginViewData,
+  PromptSectionInventoryItem,
   ReloadResult,
+  ResolvedHarness,
+  ResolvedHarnessValue,
   RewindResult,
   RewindScope,
   RuleInventoryItem,
   RuntimeInventory,
   SessionCheckpoint,
   SessionContext,
+  SessionHarnessCheck,
   SkillInventoryItem,
   TokenCount,
   ToolInventoryItem,
@@ -103,13 +139,35 @@ export interface InitializeResult {
 interface OpenSession {
   model?: string;
   permissionMode?: PermissionMode;
+  /**
+   * The Agent whose process opens the session; unset means the workspace's
+   * default Agent. Read by the main process to pick the process, never sent
+   * to the Agent.
+   */
+  agent?: string;
 }
 
 /** Methods the renderer may call; `initialize` and `shutdown` belong to the host. */
 export interface AgentMethods {
   "runtime/capabilities": { params: Record<string, never>; result: RuntimeCapabilities };
-  "runtime/inventory": { params: Record<string, never>; result: RuntimeInventory };
+  /** With `harness`, the components as that Agent has them (the Agent page shows Agents no process runs). */
+  "runtime/inventory": { params: { harness?: { name: string } }; result: RuntimeInventory };
+  "runtime/harness": { params: { name?: string }; result: ResolvedHarness };
+  "runtime/diffHarness": { params: { a: { name: string }; b: { name: string }; prompt: string }; result: HarnessDiff };
   "runtime/reload": { params: Record<string, never>; result: ReloadResult };
+  "harness/list": { params: Record<string, never>; result: HarnessListing };
+  "harness/read": { params: { name: string }; result: HarnessDefinition };
+  "harness/write": { params: { name: string; spec: Record<string, unknown> }; result: HarnessWriteResult & HarnessReload };
+  "harness/writePrompt": { params: { name: string; text: string }; result: HarnessPromptFile };
+  "harness/delete": { params: { name: string }; result: HarnessChange & { deleted: boolean } & HarnessReload };
+  "harness/rename": { params: { from: string; to: string }; result: HarnessRenameResult & HarnessReload };
+  "harness/export": { params: { name: string }; result: HarnessExport };
+  "harness/previewImport": { params: { data: unknown }; result: HarnessImportPreview };
+  "harness/import": {
+    params: { data: unknown; fingerprint: string; name?: string; replace?: boolean };
+    result: HarnessWriteResult & HarnessReload;
+  };
+  "harness/setProjectDefault": { params: { name: string | null }; result: { name: string; path: string } };
   "mcp/approve": { params: { name: string; approved: boolean; scope?: ConfigScope }; result: McpApprovalResult };
   "mcp/reconnect": { params: { name: string }; result: McpReconnectResult };
   "plugins/list": { params: Record<string, never>; result: PluginViewData };
@@ -124,7 +182,11 @@ export interface AgentMethods {
   "marketplace/remove": { params: { name: string }; result: PluginViewData };
   "session/context": { params: { sessionId: string }; result: SessionContext };
   "session/create": { params: OpenSession & { persist?: boolean }; result: { sessionId: string; state: SessionState } };
-  "session/resume": { params: OpenSession & { sessionId?: string }; result: { sessionId: string; state: SessionState } };
+  "session/resume": {
+    params: OpenSession & { sessionId?: string };
+    /** `harness` compares the Agent the session last ran with and the one it continues with. */
+    result: { sessionId: string; state: SessionState; harness?: SessionHarnessCheck };
+  };
   "session/list": { params: { limit?: number }; result: { sessions: StoredSessionSummary[] } };
   "session/read": { params: { sessionId: string }; result: StoredSession };
   "session/rename": { params: { sessionId: string; title: string }; result: { session: StoredSessionSummary } };
@@ -150,6 +212,11 @@ export interface AgentMethods {
   "models/list": { params: { model: string }; result: { models: string[] } };
 }
 
+/** The process that handled an Agent change uses an affected Agent and reloaded it. */
+interface HarnessReload {
+  reloaded: boolean;
+}
+
 export type AgentMethod = keyof AgentMethods;
 export type ParamsOf<M extends AgentMethod> = AgentMethods[M]["params"];
 export type ResultOf<M extends AgentMethod> = AgentMethods[M]["result"];
@@ -157,7 +224,19 @@ export type ResultOf<M extends AgentMethod> = AgentMethods[M]["result"];
 export const AGENT_METHODS = [
   "runtime/capabilities",
   "runtime/inventory",
+  "runtime/harness",
+  "runtime/diffHarness",
   "runtime/reload",
+  "harness/list",
+  "harness/read",
+  "harness/write",
+  "harness/writePrompt",
+  "harness/delete",
+  "harness/rename",
+  "harness/export",
+  "harness/previewImport",
+  "harness/import",
+  "harness/setProjectDefault",
   "mcp/approve",
   "mcp/reconnect",
   "plugins/list",
@@ -207,12 +286,25 @@ export interface RpcErrorInfo {
 
 export type CallOutcome<T> = { ok: true; result: T } | { ok: false; error: RpcErrorInfo };
 
-/** The Agent process of one workspace, as the renderer sees it. */
+/** One Agent process of a workspace, as the renderer sees it. */
 export type HostStatus =
   | { state: "starting" }
-  | { state: "ready"; init: InitializeResult; trust: "persisted" | "session" }
+  | {
+      state: "ready";
+      init: InitializeResult;
+      trust: "persisted" | "session";
+      /** The Agent the process runs, and the hash of its settings when it started. */
+      harness: { name: string; hash: string };
+    }
   | { state: "crashed"; message: string; restarting: boolean }
   | { state: "stopped" };
+
+/** A session open in one of a workspace's Agent processes. */
+export interface OpenSessionInfo {
+  sessionId: string;
+  /** The Agent of the process that has it open. */
+  agent: string;
+}
 
 export interface AgentEventMessage {
   workspaceId: string;

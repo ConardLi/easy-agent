@@ -6,14 +6,10 @@
  * and yields the same QueryEngineEvent stream the original methods produced.
  */
 
+import * as path from "node:path";
 import { getAllTools } from "../../../tools/index.js";
-import {
-  getProfileBaseURL,
-  loadProfiles,
-  resolveProfile,
-  type LoadedProfiles,
-} from "../../../services/api/providers/profile.js";
-import { loadTrustedSettingSources } from "../../../config/sources.js";
+import { getProfileBaseURL, loadProfiles, type LoadedProfiles } from "../../../services/api/providers/profile.js";
+import { harnessSetting } from "../../../harness/active.js";
 import { MIN_NODE_MAJOR } from "../../../version.js";
 import { getMcpRegistry } from "../../../services/mcp/registry.js";
 import { getTaskMode } from "../../../state/taskModeStore.js";
@@ -35,6 +31,7 @@ import { getActivePluginErrors, getActivePlugins } from "../../../plugins/runtim
 import { loadPluginStateDiagnostics } from "../../../plugins/state.js";
 import { getLastPrivateDataSecurityReport, inspectPrivateDataSecurity } from "../../../utils/privateData.js";
 import type { QueryEngineEvent } from "../types.js";
+import type { ContextBreakdown, ContextCategoryId, ContextRequest } from "../contextBreakdown.js";
 import type { CommandContext } from "./context.js";
 
 export async function* handleStatusCommand(
@@ -75,16 +72,39 @@ function formatStatusTokens(usage: Usage): string {
   return `${line} / cache read ${usage.cache_read_input_tokens ?? 0} / cache write ${usage.cache_creation_input_tokens ?? 0} (${Math.round(hitRate * 100)}% cached)`;
 }
 
+const fmt = (n: number): string => n.toLocaleString("en-US");
+
+const CATEGORY_TITLES: Record<ContextCategoryId, string> = {
+  system: "System prompt",
+  tools: "Tools",
+  mcp: "MCP tools",
+  skills: "Skills",
+  plugins: "Plugins",
+  rules: "AGENT.md + memory",
+  messages: "Messages",
+};
+
 /**
  * `/context` — visualize how the context window is currently split across
  * System prompt / AGENT.md + memory / Tool definitions / Conversation history /
  * Free space, each as a proportional bar. The figures come from the session's
- * context breakdown, the same data `AgentSession.getContext()` returns.
+ * context breakdown, the same data `AgentSession.getContext()` returns: the
+ * latest request once there is one, an estimate before. `/context details`
+ * lists every component.
  */
 export async function* handleContextCommand(
   ctx: CommandContext,
+  args: readonly string[] = [],
 ): AsyncGenerator<QueryEngineEvent, { handled: boolean }> {
+  if (args.length > 0 && args[0] !== "details") {
+    yield { type: "command", kind: "error", message: "Usage: /context [details]" };
+    return { handled: true };
+  }
   const breakdown = await ctx.getContextBreakdown();
+  if (args[0] === "details") {
+    yield { type: "command", kind: "info", message: formatContextDetails(breakdown, ctx.cwd) };
+    return { handled: true };
+  }
   const { model, contextWindow, used, free, toolSearch } = breakdown;
   const {
     systemPrompt: systemCoreTokens,
@@ -93,7 +113,6 @@ export async function* handleContextCommand(
     conversation: historyTokens,
   } = breakdown.totals;
 
-  const fmt = (n: number): string => n.toLocaleString("en-US");
   const pct = (n: number): string => `${((n / contextWindow) * 100).toFixed(1)}%`;
   const bar = (n: number): string => {
     const width = 20;
@@ -114,8 +133,24 @@ export async function* handleContextCommand(
     row("Conversation history", historyTokens),
     row("Free space", free),
     "",
-    `Estimated used: ${fmt(used)} / ${fmt(contextWindow)} (${pct(used)})`,
   ];
+  const { request } = breakdown;
+  if (request) {
+    lines.push(
+      `Used: ${fmt(used)} / ${fmt(contextWindow)} (${pct(used)}), read from the last request` +
+        (request.unsent.messages > 0
+          ? ` and ${request.unsent.messages} message(s) since (~${fmt(request.unsent.tokens)} tok)`
+          : ""),
+      `Last request: ${fmt(request.bytes)} bytes to ${request.model}; ` +
+        (request.inputTokens > 0
+          ? `the provider counted ${fmt(request.inputTokens)} input tokens`
+          : "the provider reported no input tokens"),
+      ...cacheLines(request),
+      `${tokenBasisLine(request)} /context details lists every component.`,
+    );
+  } else {
+    lines.push(`Estimated used: ${fmt(used)} / ${fmt(contextWindow)} (${pct(used)})`);
+  }
   if (toolSearch.enabled) {
     const { loaded, deferred } = toolSearch;
     lines.push(
@@ -128,10 +163,105 @@ export async function* handleContextCommand(
     );
   }
   if (breakdown.conversationTokens >= breakdown.autoCompactThreshold) {
-    lines.push("", "⚠ Approaching the auto-compact threshold — consider /compact.");
+    lines.push(
+      "",
+      harnessSetting<boolean>("compaction.auto")
+        ? "⚠ Approaching the auto-compact threshold — consider /compact."
+        : "⚠ Approaching the context limit, and this Agent does not compact automatically — consider /compact.",
+    );
   }
   yield { type: "command", kind: "info", message: lines.join("\n") };
   return { handled: true };
+}
+
+/** A rule file inside the workspace is shown by its relative path. */
+function shortComponentId(id: string, cwd: string): string {
+  if (!id.startsWith("rule:")) return id;
+  const relative = path.relative(cwd, id.slice("rule:".length));
+  return relative && !relative.startsWith("..") && !path.isAbsolute(relative) ? `rule:${relative}` : id;
+}
+
+/** `/context details`: every component of the last request by category, or the estimate's items before one. */
+function formatContextDetails(breakdown: ContextBreakdown, cwd: string): string {
+  const lines = [`Context details (${breakdown.model})`, ""];
+  const row = (label: string, tokens: number, bytes?: number) =>
+    `  ${label.padEnd(44)} ${`${fmt(tokens)} tok`.padStart(12)}` +
+    (bytes === undefined ? "" : `${`${fmt(bytes)} B`.padStart(14)}`);
+  const { request } = breakdown;
+  if (!request) {
+    lines.push(
+      "Estimated: no request has been sent yet, so these are the items the next request would carry.",
+      "Components with their bytes are listed after the first request.",
+    );
+    for (const category of breakdown.categories) {
+      if (category.tokens === 0) continue;
+      lines.push("", `${CATEGORY_TITLES[category.id]} (${fmt(category.tokens)} tok)`);
+      for (const item of category.items) lines.push(row(item.label, item.tokens));
+    }
+    lines.push("", `Total: ${fmt(breakdown.used)} tok`);
+    return lines.join("\n");
+  }
+
+  const attributed = breakdown.components.reduce((sum, component) => sum + component.bytes, 0) - request.unsent.bytes;
+  lines.push(
+    `From the last request (${request.requestId}): ${fmt(request.bytes)} bytes to ${request.model}.`,
+    request.protocol === "anthropic"
+      ? `The components below account for ${fmt(attributed)} of them.`
+      : `The components measure the request before translation to ${request.protocol}: ${fmt(attributed)} bytes.`,
+  );
+  if (request.unsent.messages > 0) {
+    lines.push(
+      `Messages include ${request.unsent.messages} added since the request: ${fmt(request.unsent.bytes)} bytes, ~${fmt(request.unsent.tokens)} tok.`,
+    );
+  }
+  for (const category of breakdown.categories) {
+    const components = breakdown.components.filter((component) => component.category === category.id);
+    if (components.length === 0) continue;
+    lines.push("", `${CATEGORY_TITLES[category.id]} (${fmt(category.tokens)} tok)`);
+    for (const component of components) {
+      const id = shortComponentId(component.id, cwd);
+      const label = component.count > 1 ? `${id} (${component.count})` : id;
+      lines.push(row(label, component.tokens, component.bytes));
+    }
+  }
+  const framing = breakdown.components.filter((component) => component.category === null);
+  if (framing.length > 0) {
+    lines.push("", "Request envelope and JSON framing (no tokens)");
+    for (const component of framing) lines.push(row(component.id, component.tokens, component.bytes));
+  }
+  lines.push(
+    "",
+    `Total: ${fmt(breakdown.used)} tok, ${fmt(attributed + request.unsent.bytes)} B`,
+    ...cacheLines(request),
+    tokenBasisLine(request),
+  );
+  return lines.join("\n");
+}
+
+/** Where the token figures of a request breakdown come from. */
+function tokenBasisLine(request: ContextRequest): string {
+  const { tokens } = request;
+  if (tokens.method === "count") {
+    return (
+      `The provider counted the system prompt (${fmt(tokens.system)} tok), tools (${fmt(tokens.tools)} tok), ` +
+      `and messages (${fmt(tokens.messages)} tok); items within each are split by size` +
+      (request.unsent.messages > 0 ? ", and messages since are estimated." : ".")
+    );
+  }
+  if (tokens.countError === "unsupported")
+    return "Token figures are estimated from sizes: the endpoint does not count tokens.";
+  if (tokens.countError === "failed") return "Token figures are estimated from sizes: the token count failed.";
+  return "Token figures are estimated from sizes.";
+}
+
+/** The prompt cache's share of the request's input, once the provider reports cache activity. */
+function cacheLines(request: ContextRequest): string[] {
+  if (request.cacheReadTokens === undefined && request.cacheWriteTokens === undefined) return [];
+  const read = request.cacheReadTokens ?? 0;
+  const write = request.cacheWriteTokens ?? 0;
+  const share =
+    request.inputTokens > 0 ? ` (${Math.round((read / request.inputTokens) * 100)}% of input read from cache)` : "";
+  return [`Prompt cache: read ${fmt(read)} tok, wrote ${fmt(write)} tok${share}`];
 }
 
 /** Best-effort reachability probe for the API endpoint (5s timeout). */
@@ -193,85 +323,43 @@ export async function* handleDoctorCommand(
     provenance: {},
     defaultModelSource: undefined,
   }));
-  const declaredProfile = loadedProfiles.profiles[activeHandle];
-  const profile = declaredProfile ?? (await resolveProfile(activeHandle, cwd));
-  const fieldSources = declaredProfile
-    ? [...new Set(Object.values(loadedProfiles.provenance[activeHandle] ?? {}))]
-    : [];
-  const profileSources = await loadTrustedSettingSources(cwd).catch(() => []);
-  const effectiveSources = [...profileSources].reverse();
-  const modelSource = effectiveSources.find((source) => typeof source.raw?.model === "string");
-  const defaultSource = effectiveSources.find((source) => typeof source.raw?.defaultModel === "string");
-  const selected = modelSource ?? defaultSource;
-  const selectedValue = modelSource?.raw?.model ?? defaultSource?.raw?.defaultModel;
-  const selectionSource =
-    ctx.getModelSource() === "session"
-      ? "session override"
-      : selectedValue === activeHandle
-        ? selected!.source
-        : process.env.ANTHROPIC_MODEL === activeHandle
-          ? "ANTHROPIC_MODEL"
-          : "runtime default";
-  lines.push(
-    `${ICON.ok} Active model: ${activeHandle}${profile.model !== activeHandle ? ` → ${profile.model}` : ""}`,
-    `  Provider: ${profile.protocol}`,
-    declaredProfile
-      ? `  Profile: ${activeHandle} (configuration: ${fieldSources.join("+") || "unknown"}; selection: ${selectionSource})`
-      : `  Profile: raw model name (source: ${ctx.getModelSource()})`,
-  );
+  const profile = loadedProfiles.profiles[activeHandle || loadedProfiles.defaultModel || ""];
   for (const warning of loadedProfiles.warnings) lines.push(`  ${ICON.warn} ${warning}`);
-
-  const profileKeySource = declaredProfile ? loadedProfiles.provenance[activeHandle]?.apiKey : undefined;
-  const envKeyName = process.env.ANTHROPIC_AUTH_TOKEN
-    ? "ANTHROPIC_AUTH_TOKEN"
-    : !profile.baseURL && process.env.ANTHROPIC_API_KEY
-      ? "ANTHROPIC_API_KEY"
-      : undefined;
-  const usesAnthropicEnvironmentKey = profile.protocol === "anthropic" && !!envKeyName;
-  const authHeaderNames =
-    profile.protocol === "gemini"
-      ? ["x-goog-api-key", "authorization"]
-      : profile.protocol === "anthropic"
-        ? ["x-api-key", "authorization"]
-        : ["authorization"];
-  const hasAuthHeader = Object.entries(profile.headers ?? {}).some(
-    ([name, value]) => authHeaderNames.includes(name.toLowerCase()) && value.trim().length > 0,
-  );
-  if (hasAuthHeader) {
+  for (const errors of Object.values(loadedProfiles.errors ?? {})) {
+    for (const error of errors) lines.push(`  ${ICON.fail} ${error}`);
+  }
+  if (!profile) {
     lines.push(
-      `${ICON.ok} API auth configured (active profile headers, source: ${loadedProfiles.provenance[activeHandle]?.headers ?? "unknown"})`,
-    );
-  } else if (profile.apiKey) {
-    lines.push(
-      `${ICON.ok} API auth configured (active profile${profileKeySource ? `, source: ${profileKeySource}` : ""})`,
-    );
-  } else if (usesAnthropicEnvironmentKey) {
-    lines.push(`${ICON.ok} API auth configured (${envKeyName})`);
-  } else if (profile.baseURL) {
-    lines.push(
-      `${ICON.warn} No API auth configured for the active profile; the custom endpoint must allow keyless access.`,
+      `${ICON.fail} No valid model profile selected. Run eagent --login, or configure models and select a profile ID.`,
     );
   } else {
-    const hint =
-      profile.protocol === "anthropic"
-        ? "set ANTHROPIC_AUTH_TOKEN or configure apiKey on the active profile"
-        : `configure apiKey on profile '${activeHandle}'`;
-    lines.push(`${ICON.fail} No API auth configured for the active ${profile.protocol} provider — ${hint}.`);
+    const fields = loadedProfiles.provenance[profile.id] ?? {};
+    const selection =
+      ctx.getModelSource() === "default" && profile.id === loadedProfiles.defaultModel
+        ? (loadedProfiles.defaultModelSource ?? "default")
+        : ctx.getModelSource();
+    lines.push(
+      `${ICON.ok} Active profile: ${profile.id} → ${profile.model}`,
+      `  Protocol: ${profile.protocol}`,
+      `  Configuration: ${[...new Set(Object.values(fields))].join("+") || "environment"}; selection: ${selection}`,
+    );
+    if (profile.authentication?.type === "none")
+      lines.push(`${ICON.ok} Authentication explicitly disabled for this profile.`);
+    else if (profile.apiKey || profile.apiKeyHelper)
+      lines.push(
+        `${ICON.ok} API Key source configured${profile.apiKeyHelper ? " (profile helper; not executed by doctor)" : ""}.`,
+      );
+    else
+      lines.push(
+        `${ICON.fail} Configure apiKey on the selected profile, or explicitly select authentication.type=none.`,
+      );
+    lines.push("  Credential presence only; authentication has not been verified.");
+    const baseURL = getProfileBaseURL(profile);
+    lines.push(`  Endpoint: ${redactUrlForDisplay(baseURL)} (source: ${fields.baseURL ?? "selected protocol"})`);
+    const reach = await probeEndpoint(baseURL);
+    if (reach.ok) lines.push(`${ICON.ok} Endpoint reachable (HTTP ${reach.status})`);
+    else lines.push(`${ICON.warn} Endpoint not reachable: ${reach.error}`);
   }
-
-  // Endpoint + reachability. Any HTTP response proves network reachability;
-  // provider APIs are not required to accept an unauthenticated GET at root.
-  lines.push("  Credential presence only; authentication has not been verified.");
-  const baseURL = getProfileBaseURL(profile);
-  const endpointSource = profile.baseURL
-    ? (loadedProfiles.provenance[activeHandle]?.baseURL ?? "profile")
-    : profile.protocol === "anthropic" && process.env.ANTHROPIC_BASE_URL
-      ? "ANTHROPIC_BASE_URL"
-      : "provider default";
-  lines.push(`  Endpoint: ${redactUrlForDisplay(baseURL)} (source: ${endpointSource})`);
-  const reach = await probeEndpoint(baseURL);
-  if (reach.ok) lines.push(`${ICON.ok} Endpoint reachable (HTTP ${reach.status})`);
-  else lines.push(`${ICON.warn} Endpoint not reachable: ${reach.error}`);
 
   // MCP servers
   const mcp = getMcpRegistry();

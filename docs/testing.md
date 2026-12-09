@@ -39,7 +39,8 @@ The terminal UI, the entry points, the RPC server, and the ACP agent use the ses
 
 ```bash
 uv run acp-tck --agent-cwd /tmp/acp-wd --agent-env HOME=/tmp/acp-home \
-  --agent-env ANTHROPIC_BASE_URL=<fixture url> --agent-env ANTHROPIC_AUTH_TOKEN=fixture \
+  --agent-env EASY_AGENT_PROTOCOL=anthropic --agent-env EASY_AGENT_MODEL=fixture \
+  --agent-env EASY_AGENT_BASE_URL=<fixture url> --agent-env EASY_AGENT_API_KEY=fixture \
   -- node dist/eagent.js --acp
 ```
 
@@ -73,6 +74,14 @@ The checked-in characterization fixtures are:
 - `config-session-characterization.golden.txt` for configuration precedence, session JSONL, and restored session data.
 - `request-content-characterization.golden.txt` for what the default configuration sends to the model: every system prompt block, tool definitions in order, cache markers, request parameters, beta headers, and messages, across an empty workspace, project memory, Plan Mode, project skills and sub-agents, an MCP server with and without ToolSearch, the turn after compaction, and the openai-chat and gemini protocols. Each scenario runs in its own process; system text and tool definitions are listed once in a content section at the end. Temp paths, the project memory key, the date, the operating system line, and the Windows-only PowerShell tool are normalized.
 - `permission-decisions-characterization.golden.txt` for `checkPermission`: every registered tool plus a read-only and a writing MCP tool, in default, plan, and auto mode, with no rule, an allow rule, or a deny rule; targeted Bash, WebFetch, and session rules; Auto Mode classifier verdicts from the fixture, repeated blocks, and the failure circuit breaker; and project rules with and without workspace trust. Sandbox auto-allow depends on the host, so those cases are asserted against the detected sandbox capability instead.
+
+`npm run test:permission-steps` checks that those decisions come from declared capabilities: every built-in tool copied under another name gets the same decision, reason, and request; a missing, invalid, or contradictory declaration, a shell tool without a parsed command syntax, a path that is not exactly the plan file, and a tool or step that throws never widen what a call may do; and `resolution` on the result names the deciding step, the steps consulted, and the matched rule with its source.
+
+Capability-driven execution and presentation are also covered by the existing suites:
+
+- `test:sandbox` compares profiles from built-in and renamed file tools. `smoke:bash-sandbox` executes a renamed managed shell tool with a different command key and checks mandatory write denies and fail-closed configuration errors on the host.
+- `test:tool-capabilities` checks that invalid or throwing display metadata falls back independently of capability validation. SDK and RPC suites check render fields in streamed events, permission requests and snapshots.
+- The terminal permission, tool-card-format and transcript suites cover presentation. Desktop tools/projector unit tests cover renamed tools, incomplete input, restored messages and unknown kinds. The interaction e2e runs a real Electron window, renaming tools only at the test IPC boundary while retaining real SDK metadata and permission responses. Set `CAPTURE_UI=1` to capture its permission, command and result views locally.
 
 Both use the scripted Anthropic fixture (`src/scripts/fixtures/anthropicFixture.ts`), which records the whole request body and also answers non-streaming requests such as compaction summaries and classifier calls.
 

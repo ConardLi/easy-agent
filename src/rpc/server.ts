@@ -12,6 +12,7 @@
  */
 
 import type { z } from "zod";
+import { ConfigurationError } from "../config/values.js";
 import { JsonRpcError as RpcError, JsonRpcPeer } from "../jsonrpc/peer.js";
 import {
   AgentSdkError,
@@ -20,10 +21,12 @@ import {
   type AgentRuntime,
   type AgentRuntimeOptions,
   type AgentSession,
+  type HarnessTarget,
   type InteractionKind,
   type InteractionResponse,
   type SessionEvent,
 } from "../sdk/index.js";
+import * as harnesses from "../sdk/experimental.js";
 import {
   type MethodName,
   MethodParams,
@@ -45,6 +48,8 @@ export interface RpcServerOptions {
   createRuntime(options: AgentRuntimeOptions): Promise<AgentRuntime>;
   /** Diagnostics that must not go to the protocol stream. */
   logError(message: string): void;
+  /** `--harness`: the Agent used when `initialize` names none. */
+  harness?: HarnessTarget;
 }
 
 export { RpcError };
@@ -64,8 +69,30 @@ export class RpcServer {
   readonly #handlers: { [M in MethodName]: (params: ParamsOf<M>) => Promise<unknown> } = {
     initialize: (params) => this.#initialize(params),
     "runtime/capabilities": async () => this.#requireRuntime().getCapabilities(),
-    "runtime/inventory": async () => this.#requireRuntime().getInventory(),
+    "runtime/inventory": async ({ harness }) =>
+      this.#requireRuntime().getInventory(harness !== undefined ? { harness: targetOf(harness) } : {}),
+    "runtime/harness": async ({ name, spec }) =>
+      this.#requireRuntime().getHarness(spec !== undefined ? { spec } : name !== undefined ? { name } : {}),
+    "runtime/diffHarness": async ({ a, b, prompt }) =>
+      this.#requireRuntime().diffHarness(targetOf(a), targetOf(b), prompt !== undefined ? { prompt } : {}),
     "runtime/reload": async () => this.#requireRuntime().reload(),
+    "harness/list": async () => harnesses.listHarnesses(this.#workspace()),
+    "harness/read": async ({ name }) => harnesses.readHarness(this.#agentName(name)),
+    "harness/write": async ({ name, spec }) => harnesses.writeHarness(this.#agentName(name), spec),
+    "harness/writePrompt": async ({ name, text }) => harnesses.writeHarnessPrompt(name, text),
+    "harness/delete": async ({ name }) => harnesses.deleteHarness(this.#agentName(name)),
+    "harness/rename": async ({ from, to }) => harnesses.renameHarness(from, to, this.#workspace()),
+    "harness/export": async ({ name }) => harnesses.exportHarness(this.#agentName(name)),
+    "harness/previewImport": async ({ data }) => harnesses.previewHarnessImport(data, this.#workspace()),
+    "harness/import": async ({ data, fingerprint, name, replace }) => {
+      this.#requireRuntime();
+      return harnesses.importHarness(data, {
+        fingerprint,
+        ...(name !== undefined ? { name } : {}),
+        ...(replace !== undefined ? { replace } : {}),
+      });
+    },
+    "harness/setProjectDefault": async ({ name }) => harnesses.setProjectHarness(name, this.#workspace()),
     "mcp/approve": async ({ name, approved, scope }) =>
       this.#requireRuntime().approveMcpServer(name, approved, scope ?? "local"),
     "mcp/reconnect": async ({ name }) => this.#requireRuntime().reconnectMcpServer(name),
@@ -113,8 +140,10 @@ export class RpcServer {
           ...(persist === false ? { persist } : {}),
         }),
       ),
-    "session/resume": async ({ sessionId, ...open }) =>
-      this.#attach(await this.#requireRuntime().resumeSession(sessionId, this.#sessionOptions(open))),
+    "session/resume": async ({ sessionId, ...open }) => {
+      const session = await this.#requireRuntime().resumeSession(sessionId, this.#sessionOptions(open));
+      return { ...this.#attach(session), ...(session.harnessCheck ? { harness: session.harnessCheck } : {}) };
+    },
     "session/list": async ({ limit }) => ({ sessions: await this.#requireRuntime().listSessions(limit) }),
     "session/read": async ({ sessionId }) => this.#requireRuntime().readSession(sessionId),
     "session/rename": async ({ sessionId, title }) => ({
@@ -261,6 +290,7 @@ export class RpcServer {
       hardenPrivateData: false,
       services: false,
       ...(params.trust ? { trust: params.trust } : {}),
+      ...(harnessOf(params.harness) ?? harnessOf(this.#options.harness) ?? {}),
       logger: {
         warn: (message) => this.#log("warn", message),
         error: (message) => this.#log("error", message),
@@ -326,6 +356,16 @@ export class RpcServer {
     return this.#runtime;
   }
 
+  /** Agent management works on the workspace the runtime serves, once `initialize` succeeded. */
+  #workspace(): { cwd: string } {
+    return { cwd: this.#requireRuntime().cwd };
+  }
+
+  #agentName(name: string): string {
+    this.#requireRuntime();
+    return name;
+  }
+
   #log(level: "warn" | "error", message: string): void {
     this.#options.logError(message);
     this.#notify("runtime/log", { level, message });
@@ -336,7 +376,27 @@ export class RpcServer {
   }
 }
 
+/** A `name` or `spec` target as the runtime takes it; neither is `default`. */
+function targetOf(target: { name?: string; spec?: Record<string, unknown> }): HarnessTarget {
+  if (target.spec !== undefined) return { spec: target.spec };
+  return target.name !== undefined ? { name: target.name } : {};
+}
+
+/** `{ harness }` for a target that names an Agent, carries a spec, or names a session. */
+function harnessOf(target: HarnessTarget | undefined): { harness: HarnessTarget } | undefined {
+  if (target?.spec !== undefined) return { harness: { spec: target.spec } };
+  if (target?.name !== undefined) return { harness: { name: target.name } };
+  if (target?.session !== undefined) return { harness: { session: target.session } };
+  return undefined;
+}
+
 function toRpcError(error: unknown): RpcError | undefined {
+  if (error instanceof ConfigurationError)
+    return new RpcError(RpcErrorCode.AgentError, error.message, {
+      code: error.code,
+      field: error.field,
+      ...(error.source ? { source: error.source } : {}),
+    });
   if (error instanceof AgentSdkError) return new RpcError(RpcErrorCode.AgentError, error.message, { code: error.code });
   // The SDK throws TypeError for a response that does not answer the request's kind.
   if (error instanceof TypeError) return new RpcError(RpcErrorCode.InvalidParams, error.message);

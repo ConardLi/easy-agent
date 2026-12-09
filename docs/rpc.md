@@ -6,6 +6,8 @@ The protocol is **experimental** in the 0.x releases. It carries a version (`pro
 
 The machine-readable definition is [rpc-protocol.schema.json](./rpc-protocol.schema.json). It is generated from `src/rpc/protocol.ts` (`npm run rpc:schema`), and the protocol tests validate every message the server sends against it.
 
+Configuration uses the shared [model profile contract](./model-profiles.md). `config/read` returns redacted values and diagnostics; `config/write` validates and saves a canonical setting. Configuration errors retain `data.code: "configuration"`, `field` and optional `source`. API Keys and helper output are not included in RPC state or request records.
+
 A complete client in about 80 lines of plain Node.js is in [examples/rpc-client.mjs](../examples/rpc-client.mjs).
 
 ## Transport
@@ -46,10 +48,22 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `protocolVersion`, `clientInfo?`, `trust?`, `interactions?`, `services?` | `protocolVersion`, `sessionProtocolVersion`, `serverInfo`, `workspace`, `capabilities` |
+| `initialize` | `protocolVersion`, `clientInfo?`, `trust?`, `interactions?`, `services?`, `harness?` | `protocolVersion`, `sessionProtocolVersion`, `serverInfo`, `workspace`, `capabilities` |
 | `runtime/capabilities` | | built-in commands, skills, user commands, sub-agent types, output style |
-| `runtime/inventory` | | skills, commands, sub-agents, output styles, MCP servers, plugins, hooks, rule files, and tools, each with its source, path, whether it is in effect and why not, and token estimates; see the [SDK inventory](./sdk.md#inventory) |
+| `runtime/inventory` | `harness?` (`name?` or `spec?`) | skills, commands, sub-agents, output styles, MCP servers, plugins, hooks, rule files, tools, prompt sections, and context sources, each with its source, path, whether it is in effect and why not, and token estimates; see the [SDK inventory](./sdk.md#inventory). With `harness` (experimental), as that Agent has them; data code `harness` when it does not resolve |
+| `runtime/harness` | `name?`, `spec?` | an Agent resolved like `getHarness()`: every setting with its value and source, ignored values and reasons, issues, and a hash; see the [SDK](./sdk.md#agents). Experimental |
+| `runtime/diffHarness` | `a`, `b` (each `name?` or `spec?`; neither is `default`), `prompt?` | `a`, `b` (name and hash), `differences` (the settings that differ), and with `prompt` `request`: the first request each Agent renders for it, compared by component, like [`diffHarness()`](./sdk.md#agents). Rendering sends nothing and runs no tool or hook. Data code `harness` when an Agent does not resolve, `invalid_argument` for a prompt that makes no model request. Experimental |
 | `runtime/reload` | | registry sizes after reloading skills, commands, sub-agents, output styles, and plugins from disk, plugin MCP servers started and stopped, plugin errors; open sessions use the new set from their next turn |
+| `harness/list` | | `harnesses` (each with `builtIn`, `defined`, `description?`, `extends?`, `dependents`, `projectDefault`, `errors`), `projectDefault` (`name`, `path`, `applied`, `reason?`, or null), and `path` of the user settings file; see [Agent management](./sdk.md#agent-management). Experimental, like every `harness/*` method |
+| `harness/read` | `name` | the Agent's stored `spec` (`{}` for an unchanged built-in) with the `harness/list` fields; data code `not_found` for an unknown name |
+| `harness/write` | `name`, `spec` | `name`, `spec` as stored, `created`, `affected` (the Agent and every Agent that extends it), `reloaded` (this server's runtime uses an affected Agent and reloaded it). A spec that would break an Agent (invalid, `extends` missing or in a cycle, unreadable `file`) fails with data code `harness` and nothing is written. `default` stores only its changes |
+| `harness/writePrompt` | `name`, `text` | `file` (`prompts/<name>`, for a spec's `{ "file": ... }`) and `path`: the text written to `prompts/<name>` next to the user settings file. `name` ends in `.md` without directories; otherwise data code `invalid_argument` |
+| `harness/delete` | `name` | `deleted`, `affected`, `reloaded`; `default` goes back to the built-in. An Agent others extend fails with data code `harness` |
+| `harness/rename` | `from`, `to` | `from`, `updatedExtends`, `updatedProjectDefault`, `affected`, `reloaded` |
+| `harness/export` | `name` | `{ format: "easy-agent-harness", version: 1, name, spec }`: the spec over the built-in default, its whole `extends` chain and its text files inline |
+| `harness/previewImport` | `data` (an export) | `name`, `spec`, `exists`, the built-in `tools` and configured `mcpServers` it keeps here, `permissions` (`mode` here, the rules the spec adds), `sets` (the spec keys it sets), `errors`, and `fingerprint`. Show it to the user before importing |
+| `harness/import` | `data`, `fingerprint`, `name?`, `replace?` | as `harness/write`; content that differs from the confirmed preview, or an existing name without `replace`, fails with data code `invalid_argument` |
+| `harness/setProjectDefault` | `name` (`null` or `"default"` goes back to `default`) | `name`, `path` of the local settings file; needs a trusted workspace (data code `untrusted`), and applies to processes started afterwards |
 | `mcp/approve` | `name`, `approved`, `scope?` (`user`, `project`, `local`; default `local`) | `name`, `approved`, `scope`, `status` (null when not running), `error?`; saves the decision for a `.mcp.json` server and connects or stops it. Fails with data code `untrusted` in an untrusted workspace |
 | `mcp/reconnect` | `name` | `name`, `status`, `error?`, `toolCount` |
 | `plugins/list` | | `installed` (version, `enabled`, `scope`, components, `hasExecutableComponents`, `executablesTrusted`, warnings), `available` from the registered marketplaces, `marketplaces`, `errors`, `projectTrusted` |
@@ -66,8 +80,8 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `models/check` | `model` (profile id or model name) | `ok`, `protocol`, `model`, `latencyMs`, and `error` without credentials |
 | `models/list` | `model` | `models`: ids from the provider's model list |
 | `session/create` | `model?`, `permissionMode?`, `persist?` | `sessionId`, `state` |
-| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?` | `sessionId`, `state` |
-| `session/list` | `limit?` | `sessions`: saved sessions, most recent first |
+| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
+| `session/list` | `limit?` | `sessions`: saved sessions, most recent first; each has `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
 | `session/read` | `sessionId` | `summary`, `messages` of a saved session, without opening it |
 | `session/rename` | `sessionId`, `title` (empty clears it) | `session`: the updated summary |
 | `session/fork` | `sessionId`, `title?`, `fromMessage?` (a checkpoint id: the copy ends just before that prompt) | `session`: summary of the copy, which keeps the file checkpoints of its turns |
@@ -83,7 +97,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/setThinking` | `sessionId`, `thinking`: `"on"`, `"off"`, or a token budget | `{}`; emits `thinking_changed` |
 | `session/setEffort` | `sessionId`, `effort`: `low`, `medium`, `high`, `max`, or `null` for the model default | `{}`; emits `thinking_changed` |
 | `session/stopBackgroundAgent` | `sessionId`, `agentId` | `stopped`: false when the session did not start that agent |
-| `session/context` | `sessionId` | context window, `used`, `free`, and `categories` (system, tools, mcp, skills, plugins, rules, messages) with items; the totals match `/context`, see the [SDK context breakdown](./sdk.md#context-breakdown) |
+| `session/context` | `sessionId` | context window, `used`, `free`, and `categories` (system, tools, mcp, skills, plugins, rules, messages) with items; the totals match `/context`. After the first request it is read from the latest request (`basis: "request"`) and adds `components`, every part of the request body with its bytes, and `request` with the provider's usage, cache reads and writes, and the input tokens by part (counted by the provider when it can, `estimated: false`); before, an estimate (`basis: "estimate"`). See the [SDK context breakdown](./sdk.md#context-breakdown) |
 | `session/checkpoints` | `sessionId` | `checkpoints`: the prompts the conversation can go back to, oldest first, each with `id`, `messageIndex` in `SessionState.messages`, `prompt`, and `files` (whether the files can be restored) |
 | `session/rewind` | `sessionId`, `toMessage?` (checkpoint id), `scope` (`files`, `conversation`, `both`), `dryRun?` | `scope`, `dryRun`, `checkpoint`, `messagesRemoved`, `files` (`paths`, `insertions`, `deletions`); restores to just before the checkpoint's prompt and emits `session_rewound`. Without `toMessage`, a `files` rewind undoes every edit the session tracked. Fails with data code `busy` while a turn runs, `not_found` for an unknown checkpoint or one without file checkpoints. See the [SDK rewind](./sdk.md#checkpoints-and-rewind) |
 | `session/close` | `sessionId` | `{}` |
@@ -95,6 +109,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 - `trust`: `"persisted"` (default) uses the trust decision saved for the workspace. `"session"` trusts it for this process only, like `--trust-project-config`. An untrusted workspace ignores project settings, `.env` credentials, hooks, project MCP servers, plugin executables, and model profiles; `workspace.ignoredProjectConfig` lists what was ignored.
 - `interactions`: the request kinds the client answers, from `permission`, `plan_approval`, `question`. Default: all three. Kinds left out get the safe default without being published: permission and plan approval are denied, questions are cancelled.
 - `services`: `"background"` (default) connects MCP servers and plugin services after answering, so a slow server does not delay startup; their tools appear once connected. `"wait"` connects them before answering.
+- `harness` (experimental): the Agent the sessions use, `{ name }` from `harnesses` in the user settings, `{ spec }` resolved over its `extends`, or `{ session }` (a session id, or `true` for the latest), the Agent that saved session last ran with (`default` when it was deleted, with a `runtime/log` warning); only one. A client that reopens a session starts a server this way, so the session continues with its Agent. Defaults to the `--harness` the server was started with, then the workspace's default Agent (`harness/setProjectDefault`), then `default`. An Agent that does not resolve fails `initialize` with `-32000` and data code `harness`; the client can call `initialize` again. See [Agent specs](./configuration.md#agent-specs-harnesses).
 
 `session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, a send while the session is busy fails with error data code `busy`.
 
@@ -118,7 +133,11 @@ A request the client must answer arrives as a `request_opened` event:
             "input":{"file_path":"notes.txt","content":"…"},"summary":"…","risk":"…","ruleHint":"Write"}}}
 ```
 
-`toolUseId` matches the `toolUseId` of the `tool_started` event for the same call. Answer with `session/respond`:
+`toolUseId` matches the `toolUseId` of the `tool_started` event for the same call.
+
+Tool start/completion events and permission requests also carry optional experimental `render` metadata (`kind`, `summaryKey`). `session/state` includes `toolDisplay`, the current tool-name-to-render map for restored messages. The client selects a display from these fields and falls back to a generic view for unknown kinds; neither field affects permissions. See [SDK tool events](sdk.md) for the display contract.
+
+Answer with `session/respond`:
 
 | `kind` | `response` |
 | --- | --- |

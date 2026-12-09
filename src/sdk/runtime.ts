@@ -6,7 +6,7 @@
  * execution settings); sessions created from it share those registries and
  * keep their conversation state in their own session scopes.
  *
- * Settings layers, the workspace `.env`, and the registries are process-wide,
+ * Settings layers and the workspace `.env` still affect the process,
  * so a process runs one runtime at a time. Frontends that serve several
  * workspaces run one process per workspace.
  */
@@ -19,8 +19,7 @@ import { getAllUserCommands } from "../commands/userCommands/registry.js";
 import { INTERACTIVE_MAX_TOOL_TURNS } from "../core/agenticLoop.js";
 import { loadPermissionSettings, type PermissionSettings } from "../permissions/permissions.js";
 import { refreshActivePlugins } from "../plugins/runtime.js";
-import { getDefaultModel } from "../services/api/client.js";
-import { resolveProfile } from "../services/api/providers/profile.js";
+import { loadProfiles, resolveProfileConfiguration } from "../services/api/providers/profile.js";
 import { bootstrapMcp, connectAdditionalMcpServers } from "../services/mcp/bootstrap.js";
 import { getAllUserInvocableSkills } from "../services/skills/registry.js";
 import { findCheckpoints } from "../session/checkpoints.js";
@@ -33,6 +32,7 @@ import {
   isSessionPersistenceEnabled,
   isValidSessionId,
   listProjectSessions,
+  recordSessionModel,
   restoreSession,
   type RestoredSession,
   toolUseIdsOf,
@@ -41,20 +41,36 @@ import {
 import { getTaskListId, getTasksDir } from "../state/taskStore.js";
 import { getEasyAgentHome } from "../utils/paths.js";
 import { createSessionScope } from "../state/sessionScope.js";
+import {
+  bindRuntimeScope,
+  createRuntimeScope,
+  currentRuntimeScope,
+  disposeRuntimeScope,
+  runInRuntimeScope,
+  setDefaultRuntimeScope,
+} from "../state/runtimeScope.js";
 import { getActiveOutputStyleName } from "../styles/registry.js";
 import { logWarn } from "../utils/log.js";
-import { readMergedStringSetting } from "../utils/settings.js";
 import type { McpServerConfig } from "../types/mcp.js";
-import { activateWorkspace, consoleLogger, loadWorkspace, type WorkspaceReport } from "./bootstrap.js";
+import { activateWorkspace, agentErrors, consoleLogger, loadWorkspace, type WorkspaceReport } from "./bootstrap.js";
 import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } from "./config.js";
+import { ConfigurationError } from "../config/values.js";
 import { AgentSdkError } from "./errors.js";
 import { approveMcpServer, reconnectMcpServer, reloadExtensions } from "./extensions.js";
 import { buildRuntimeInventory } from "./inventory.js";
+import { refreshHarness, withHarness } from "../harness/active.js";
+import { diffHarnesses, type HarnessDiff } from "../harness/diff.js";
+import { diffRenderedRequests } from "../harness/requestDiff.js";
+import { harnessValue, type ResolvedHarness, resolveHarness } from "../harness/resolve.js";
+import { bindSessionHarness, type SessionHarnessCheck, sessionHarnessRecord } from "../harness/session.js";
 import { listPlugins, mutatePlugins, previewPlugin } from "./plugins.js";
+import { renderFirstRequest } from "./renderRequest.js";
 import { AgentSession, reloadSettingsOf } from "./session.js";
 import { SessionController } from "./session/controller.js";
 import type {
   AgentRuntimeOptions,
+  DiffHarnessOptions,
+  HarnessTarget,
   AgentSessionOptions,
   ConfigScope,
   ConfigSnapshot,
@@ -79,6 +95,21 @@ export const INTERACTIVE_DEFAULT_MAX_TURNS = INTERACTIVE_MAX_TOOL_TURNS;
 let activeRuntime: AgentRuntime | null = null;
 let bootstrapping = false;
 
+/**
+ * @internal After Agent definitions changed: when the runtime in this
+ * process uses one of `agents` (its Agent or one it extends), resolve it
+ * again and reload the permission settings of its open sessions. Returns
+ * whether it did.
+ */
+export async function reloadRuntimeUsing(agents: readonly string[]): Promise<boolean> {
+  const runtime = activeRuntime;
+  if (!runtime || agents.length === 0) return false;
+  const current = await runtime.getHarness();
+  if (![current.name, ...current.chain].some((name) => agents.includes(name))) return false;
+  await Promise.all(runtime.listOpenSessions().map((session) => reloadSettingsOf(session)));
+  return true;
+}
+
 export class AgentRuntime {
   readonly cwd: string;
   readonly report: WorkspaceReport;
@@ -86,6 +117,8 @@ export class AgentRuntime {
   readonly #logger: RuntimeLogger;
   readonly #sessions = new Map<string, AgentSession>();
   #disposed = false;
+  #disposal?: Promise<void>;
+  readonly #scope = currentRuntimeScope();
 
   /** @internal Use `createAgentRuntime()`. */
   constructor(options: AgentRuntimeOptions, report: WorkspaceReport) {
@@ -93,6 +126,31 @@ export class AgentRuntime {
     this.report = report;
     this.#options = options;
     this.#logger = options.logger ?? consoleLogger;
+    // SDK calls originate outside ALS (RPC, UI, consumers). Bind the boundary,
+    // including callbacks passed elsewhere and calls made from another runtime.
+    this.startServices = bindRuntimeScope(this.startServices.bind(this));
+    this.resolveModel = bindRuntimeScope(this.resolveModel.bind(this));
+    this.createSession = bindRuntimeScope(this.createSession.bind(this));
+    this.resumeSession = bindRuntimeScope(this.resumeSession.bind(this));
+    this.forkSession = bindRuntimeScope(this.forkSession.bind(this));
+    this.connectMcpServers = bindRuntimeScope(this.connectMcpServers.bind(this));
+    this.hasModelCredentials = bindRuntimeScope(this.hasModelCredentials.bind(this));
+    this.readConfig = bindRuntimeScope(this.readConfig.bind(this));
+    this.writeConfig = bindRuntimeScope(this.writeConfig.bind(this));
+    this.setWorkspaceTrust = bindRuntimeScope(this.setWorkspaceTrust.bind(this));
+    this.checkModel = bindRuntimeScope(this.checkModel.bind(this));
+    this.listModels = bindRuntimeScope(this.listModels.bind(this));
+    this.getInventory = bindRuntimeScope(this.getInventory.bind(this));
+    this.getHarness = bindRuntimeScope(this.getHarness.bind(this));
+    this.diffHarness = bindRuntimeScope(this.diffHarness.bind(this));
+    this.reload = bindRuntimeScope(this.reload.bind(this));
+    this.approveMcpServer = bindRuntimeScope(this.approveMcpServer.bind(this));
+    this.reconnectMcpServer = bindRuntimeScope(this.reconnectMcpServer.bind(this));
+    this.listPlugins = bindRuntimeScope(this.listPlugins.bind(this));
+    this.previewPlugin = bindRuntimeScope(this.previewPlugin.bind(this));
+    this.mutatePlugin = bindRuntimeScope(this.mutatePlugin.bind(this));
+    this.getCapabilities = bindRuntimeScope(this.getCapabilities.bind(this));
+    this.dispose = bindRuntimeScope(this.dispose.bind(this));
   }
 
   /**
@@ -127,24 +185,33 @@ export class AgentRuntime {
     });
   }
 
-  /** The model handle sessions use when none is given: `model`, then `defaultModel`, then the built-in default. */
+  /**
+   * The model handle sessions use when none is given: the Agent's main model
+   * as of the current settings and runtime environment snapshot.
+   */
   async resolveModel(): Promise<string> {
-    return (
-      (await readMergedStringSetting(this.cwd, "model").catch(() => undefined)) ??
-      (await readMergedStringSetting(this.cwd, "defaultModel").catch(() => undefined)) ??
-      getDefaultModel()
-    );
+    this.#assertActive();
+    const configured = harnessValue<string>(await refreshHarness(), "model.main");
+    return configured || (await loadProfiles(this.cwd)).defaultModel || "";
   }
 
   async createSession(options: AgentSessionOptions = {}): Promise<AgentSession> {
     this.#assertActive();
     const permissionSettings = await this.#loadPermissionSettings();
+    const harness = await refreshHarness();
     const model = options.model ?? (await this.resolveModel());
     const sessionId = createSessionId();
     if (options.persist !== false) {
       const startedAt = new Date().toISOString();
       try {
-        await initSessionStorage({ sessionId, cwd: this.cwd, startedAt, updatedAt: startedAt, model });
+        await initSessionStorage({
+          sessionId,
+          cwd: this.cwd,
+          startedAt,
+          updatedAt: startedAt,
+          model,
+          harness: sessionHarnessRecord(harness),
+        });
       } catch (error) {
         throw new AgentSdkError("session_storage", (error as Error).message, { cause: error });
       }
@@ -158,7 +225,13 @@ export class AgentRuntime {
     });
   }
 
-  /** Reopen a saved session; without an id, the most recent one. */
+  /**
+   * Reopen a saved session; without an id, the most recent one. It runs with
+   * this runtime's Agent; `session.harnessCheck` compares that with the
+   * Agent the session last ran with, and the session records the runtime's
+   * Agent when they differ. Start the runtime with `harness: { session }` to
+   * reopen it with the Agent it last ran with.
+   */
   async resumeSession(sessionId?: string, options: AgentSessionOptions = {}): Promise<AgentSession> {
     this.#assertActive();
     const permissionSettings = await this.#loadPermissionSettings();
@@ -166,14 +239,46 @@ export class AgentRuntime {
     if (this.#sessions.has(restored.summary.sessionId)) {
       throw new AgentSdkError("already_open", `Session ${restored.summary.sessionId} is already open.`);
     }
-    const model = options.model ?? (await this.resolveModel());
-    return this.#open({
+    const harness = await refreshHarness();
+    const loaded = await loadProfiles(this.cwd);
+    if (loaded.configurationErrors?.length) {
+      throw new ConfigurationError("configuration", loaded.configurationErrors.join(" "));
+    }
+    const savedModel = restored.summary.model;
+    const explicitHarness = harness.values["model.main"]?.source;
+    const override =
+      options.model ??
+      (explicitHarness === "policy" || explicitHarness === "flag" || explicitHarness === "harness"
+        ? harnessValue<string>(harness, "model.main")
+        : undefined);
+    const model = override ?? (savedModel || (await this.resolveModel()));
+    if (model && loaded.errors?.[model]?.length) {
+      throw new ConfigurationError(`models.${model}`, loaded.errors[model]!.join(" "));
+    }
+    if (!model || !loaded.profiles[model]) {
+      throw new ConfigurationError(
+        "session.model",
+        "the saved profile ID is missing; pass a configured profile ID when resuming. Raw historical model names are not resolved automatically.",
+      );
+    }
+    const harnessCheck = await this.#bindHarness(restored, harness, options.persist !== false);
+    const session = await this.#open({
       sessionId: restored.summary.sessionId,
       model,
       options,
       permissionSettings,
       restored,
+      harnessCheck,
     });
+    if (options.model && model !== savedModel && options.persist !== false) {
+      try {
+        await recordSessionModel({ ...restored.summary, cwd: this.cwd }, model);
+      } catch (error) {
+        await session.close();
+        throw new AgentSdkError("session_storage", (error as Error).message, { cause: error });
+      }
+    }
+    return session;
   }
 
   getSession(sessionId: string): AgentSession | undefined {
@@ -265,6 +370,8 @@ export class AgentRuntime {
         startedAt,
         updatedAt: startedAt,
         model: source.summary.model,
+        // A fork keeps the Agent the forked session last ran with.
+        ...(source.harness ? { harness: source.harness } : {}),
       });
       const kept = source.messages.slice(0, end);
       for (const [index, message] of kept.entries()) {
@@ -314,28 +421,16 @@ export class AgentRuntime {
   }
 
   /**
-   * Whether requests for the model have credentials: an API key or auth
-   * header from the model profile or the environment, or a custom endpoint
-   * (profile `baseURL` or `ANTHROPIC_BASE_URL`) that may accept none. False
-   * means the provider's default endpoint without a key.
+   * Whether the selected profile declares an API Key source or explicitly
+   * disables authentication. This checks presence without executing helpers.
    */
   async hasModelCredentials(model?: string): Promise<boolean> {
-    const profile = await resolveProfile(model ?? (await this.resolveModel()), this.cwd);
-    if (profile.apiKey || profile.baseURL) return true;
-    const authHeaders =
-      profile.protocol === "gemini" ? ["x-goog-api-key", "authorization"] : ["x-api-key", "authorization"];
-    if (
-      Object.entries(profile.headers ?? {}).some(
-        ([name, value]) => authHeaders.includes(name.toLowerCase()) && value.trim(),
-      )
-    ) {
-      return true;
-    }
-    const env = process.env;
-    return (
-      profile.protocol === "anthropic" &&
-      Boolean(env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || env.ANTHROPIC_BASE_URL)
-    );
+    const problems = (await loadProfiles(this.cwd)).configurationErrors;
+    if (problems?.length) throw new ConfigurationError("configuration", problems.join(" "));
+    const id = model ?? (await this.resolveModel());
+    if (!id.trim()) return false;
+    const profile = await resolveProfileConfiguration(id, this.cwd);
+    return Boolean(profile.authentication?.type === "none" || profile.apiKey || profile.apiKeyHelper);
   }
 
   // ─── Settings ───────────────────────────────────────────────────────────
@@ -380,11 +475,69 @@ export class AgentRuntime {
 
   /**
    * Skills, commands, sub-agents, output styles, MCP servers, plugins, hooks,
-   * rule files, and tools, each with its source, state, and token estimate.
+   * rule files, tools, prompt sections, and context sources, each with its
+   * source, state, and token estimate.
+   *
+   * Experimental: `harness` lists them as another Agent would have them (a
+   * name, or a spec over its `extends`), without changing this runtime's
+   * sessions. MCP servers are the ones this process started; a server that
+   * Agent keeps but this process did not start has status `disabled`.
+   * Rejects with `harness` when that Agent does not resolve.
    */
-  async getInventory(): Promise<RuntimeInventory> {
+  async getInventory(options: { harness?: HarnessTarget } = {}): Promise<RuntimeInventory> {
     this.#assertActive();
-    return buildRuntimeInventory(this.cwd, this.report, await this.resolveModel());
+    if (options.harness === undefined) return buildRuntimeInventory(this.cwd, this.report, await this.resolveModel());
+    const harness = await this.getHarness(options.harness);
+    const errors = agentErrors(harness);
+    if (errors) throw new AgentSdkError("harness", `Agent "${harness.name}" does not resolve: ${errors}`);
+    return withHarness(harness, async () => buildRuntimeInventory(this.cwd, this.report, await this.resolveModel()));
+  }
+
+  /**
+   * Experimental. Resolve an Agent for this workspace: every Harness setting,
+   * the layer it came from, and values a layer set but could not apply.
+   * Without a target, the Agent this runtime's sessions use, as of the
+   * current settings files. `name` resolves another Agent and `spec` a spec
+   * object over its `extends`; sessions do not use those.
+   */
+  async getHarness(target: HarnessTarget = {}): Promise<ResolvedHarness> {
+    this.#assertActive();
+    if (target.spec === undefined && target.name === undefined) return refreshHarness();
+    return resolveHarness({
+      cwd: this.cwd,
+      ...(target.spec !== undefined ? { spec: target.spec } : target.name !== undefined ? { name: target.name } : {}),
+    });
+  }
+
+  /**
+   * Experimental. Compare the resolved settings of two Agents, key by key.
+   * With `prompt`, also render the first request a new session of each Agent
+   * would send for it and compare the two by component (`request`). Rendering
+   * calls no model, runs no tool or hook, and saves nothing; token figures
+   * are estimated from sizes. Rejects with `harness` when either Agent does
+   * not resolve, and with `invalid_argument` when the prompt makes no model
+   * request (a local command).
+   */
+  async diffHarness(a: HarnessTarget, b: HarnessTarget, options: DiffHarnessOptions = {}): Promise<HarnessDiff> {
+    const [left, right] = await Promise.all([this.getHarness(a), this.getHarness(b)]);
+    const diff = diffHarnesses(left, right);
+    if (options.prompt === undefined) return diff;
+    for (const harness of [left, right]) {
+      const errors = agentErrors(harness);
+      if (errors) throw new AgentSdkError("harness", `Agent "${harness.name}" does not resolve: ${errors}`);
+    }
+    const prompt = options.prompt;
+    // One after the other: each rendering runs a turn, and the output must not depend on timing.
+    const renderedA = await renderFirstRequest(this.cwd, left, prompt);
+    const renderedB = await renderFirstRequest(this.cwd, right, prompt);
+    return {
+      ...diff,
+      request: diffRenderedRequests(
+        prompt,
+        { harness: diff.a, request: renderedA },
+        { harness: diff.b, request: renderedB },
+      ),
+    };
   }
 
   /** Reload skills, commands, sub-agents, output styles, and plugins; open sessions use them from their next turn. */
@@ -431,6 +584,7 @@ export class AgentRuntime {
   }
 
   getCapabilities(): RuntimeCapabilities {
+    this.#assertActive();
     return {
       builtinCommands: [...BUILTIN_COMMAND_NAMES].sort(),
       skills: getAllUserInvocableSkills().map(({ name, description }) => ({ name, description })),
@@ -441,11 +595,37 @@ export class AgentRuntime {
   }
 
   /** Close every open session and release the process for another runtime. */
-  async dispose(): Promise<void> {
-    if (this.#disposed) return;
-    await Promise.all([...this.#sessions.values()].map((session) => session.close()));
+  dispose(): Promise<void> {
+    if (this.#disposal) return this.#disposal;
     this.#disposed = true;
-    if (activeRuntime === this) activeRuntime = null;
+    this.#disposal = (async () => {
+      try {
+        await Promise.all([...this.#sessions.values()].map((session) => session.close()));
+      } finally {
+        try {
+          await disposeRuntimeScope(this.#scope);
+        } finally {
+          if (activeRuntime === this) activeRuntime = null;
+        }
+      }
+    })();
+    return this.#disposal;
+  }
+
+  /**
+   * Compare the Agent a session last ran with and the one it opens with, and
+   * record the new one when they differ (persisted sessions only).
+   */
+  async #bindHarness(
+    restored: RestoredSession,
+    harness: ResolvedHarness,
+    persist: boolean,
+  ): Promise<SessionHarnessCheck> {
+    try {
+      return await bindSessionHarness(this.cwd, restored, harness, persist);
+    } catch (error) {
+      throw new AgentSdkError("session_storage", (error as Error).message, { cause: error });
+    }
   }
 
   async #restore(sessionId?: string): Promise<RestoredSession> {
@@ -477,7 +657,9 @@ export class AgentRuntime {
     options: AgentSessionOptions;
     permissionSettings: PermissionSettings;
     restored: RestoredSession | null;
+    harnessCheck?: SessionHarnessCheck;
   }): Promise<AgentSession> {
+    this.#assertActive();
     const controller = await SessionController.create({
       scope: createSessionScope(),
       cwd: this.cwd,
@@ -499,7 +681,11 @@ export class AgentRuntime {
         this.#sessions.delete(sessionId);
       },
     });
-    const session = new AgentSession(params.sessionId, controller);
+    if (this.#disposed) {
+      await controller.close();
+      this.#assertActive();
+    }
+    const session = new AgentSession(params.sessionId, controller, params.harnessCheck ?? null);
     this.#sessions.set(params.sessionId, session);
     return session;
   }
@@ -519,17 +705,25 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
     throw new AgentSdkError("runtime_active", "Another runtime is already active in this process.");
   }
   bootstrapping = true;
-  let runtime: AgentRuntime;
-  try {
-    const report = await loadWorkspace(options);
-    await activateWorkspace(options);
-    runtime = new AgentRuntime(options, report);
-    activeRuntime = runtime;
-  } finally {
-    bootstrapping = false;
-  }
-  if (options.services !== false) await runtime.startServices(options.services ?? {});
-  return runtime;
+  const scope = createRuntimeScope();
+  return runInRuntimeScope(scope, async () => {
+    let runtime: AgentRuntime | undefined;
+    try {
+      const report = await loadWorkspace(options);
+      await activateWorkspace(options);
+      runtime = new AgentRuntime(options, report);
+      activeRuntime = runtime;
+      setDefaultRuntimeScope(scope);
+      if (options.services !== false) await runtime.startServices(options.services ?? {});
+      return runtime;
+    } catch (error) {
+      if (runtime) await runtime.dispose();
+      else await disposeRuntimeScope(scope);
+      throw error;
+    } finally {
+      bootstrapping = false;
+    }
+  });
 }
 
 /** A missing transcript is `not_found`; anything else keeps the caller's code. */

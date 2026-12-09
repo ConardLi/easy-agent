@@ -20,6 +20,8 @@
  *   - A change to the static block (an output style that drops the coding
  *     instructions) rebuilds the prompt, because that block cannot be patched
  *     from the tail.
+ *   - Explicit Harness composition changes rebuild it too: excluded sources
+ *     must stop appearing in the system prompt on the next turn.
  *
  * `reset()` drops the snapshot; the next turn builds a fresh prompt. Callers
  * reset after /clear, compaction, and session restore, when the conversation
@@ -27,13 +29,18 @@
  */
 
 import { CONTEXT_UPDATE_MARKER } from "../constants/systemPromptMarkers.js";
+import type { ResolvedHarness } from "../harness/resolve.js";
 import { shouldIgnoreMemory } from "./memory/memdir.js";
+import { describeSystemPrompt } from "../trace/requestTrace.js";
 import {
   assembleSystemPrompt,
   buildStaticSystemParts,
   collectDynamicSections,
   getLocalDateString,
   getRuntimeEnvironmentContext,
+  promptHarnessFor,
+  renderSystemPrompt,
+  systemPromptLayout,
   type PromptSection,
   type PromptSectionName,
   type RuntimeEnvironmentContext,
@@ -52,6 +59,9 @@ const SECTION_TITLES: Record<PromptSectionName, string> = {
   agents: "Available sub-agents",
   team: "Agent team",
 };
+
+/** A section the Agent adds is titled by its name. */
+const sectionTitle = (name: string): string => SECTION_TITLES[name as PromptSectionName] ?? name;
 
 export interface PreparedTurnContext {
   /** System prompt parts for this turn's requests. */
@@ -72,13 +82,14 @@ export interface SessionPromptContext {
 }
 
 interface Snapshot {
+  composition: string;
   environment: RuntimeEnvironmentContext;
   staticParts: string[];
   systemParts: string[];
   /** Dynamic sections in `systemParts`, as built. */
   sections: PromptSection[];
   /** Section text as the model last saw it, from the prompt or a later update. */
-  seen: Map<PromptSectionName, string>;
+  seen: Map<string, string>;
   /** Last date the model was told about. */
   seenDate: string;
 }
@@ -89,33 +100,54 @@ export interface SessionPromptContextOptions {
   now?: () => Date;
 }
 
+/** Only composition settings invalidate the prefix; ordinary file edits still use tail updates. */
+function compositionOf(harness: ResolvedHarness | undefined): string {
+  return JSON.stringify(
+    Object.entries(harness?.values ?? {})
+      .filter(([key]) => key === "prompt.sections" || /^(context|skills|agents|plugins|rules)\./.test(key))
+      .map(([key, entry]) => [key, entry.value])
+      .sort(([a], [b]) => String(a).localeCompare(String(b))),
+  );
+}
+
 export function createSessionPromptContext(options: SessionPromptContextOptions): SessionPromptContext {
   const now = options.now ?? (() => new Date());
   let snapshot: Snapshot | null = null;
 
-  const collect = (environment: RuntimeEnvironmentContext): Promise<PromptSection[]> =>
+  const collect = (
+    environment: RuntimeEnvironmentContext,
+    harness: ResolvedHarness | undefined,
+  ): Promise<PromptSection[]> =>
     collectDynamicSections({
       cwd: options.cwd,
       environment,
       additionalInstructions: options.additionalInstructions,
+      harness,
     });
 
-  async function build(): Promise<Snapshot> {
+  async function build(harness: ResolvedHarness | undefined): Promise<Snapshot> {
     const environment = await getRuntimeEnvironmentContext(options.cwd, now());
-    const staticParts = buildStaticSystemParts();
-    const sections = await collect(environment);
+    const staticParts = buildStaticSystemParts(harness);
+    const sections = await collect(environment, harness);
+    const systemParts = assembleSystemPrompt(staticParts, sections);
     return {
+      composition: compositionOf(harness),
       environment,
       staticParts,
-      systemParts: assembleSystemPrompt(staticParts, sections),
+      systemParts,
       sections,
       seen: new Map(sections.map((section) => [section.name, section.text])),
       seenDate: environment.date,
     };
   }
 
+  /** Tell request records which component each part of the turn's prompt comes from. */
+  function describe(built: Snapshot): void {
+    describeSystemPrompt(renderSystemPrompt(built.systemParts), systemPromptLayout(built.staticParts, built.sections));
+  }
+
   async function peek(): Promise<{ systemParts: string[]; sections: PromptSection[] }> {
-    snapshot ??= await build();
+    snapshot ??= await build(await promptHarnessFor(options.cwd));
     return { systemParts: snapshot.systemParts, sections: snapshot.sections };
   }
 
@@ -125,9 +157,16 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
         turn.userQuery && shouldIgnoreMemory(turn.userQuery)
           ? "The user asked not to use memory for this turn. Do not read or rely on the memory index when answering."
           : null;
+      // One read of the Agent per turn, so the static block and the sections agree.
+      const harness = await promptHarnessFor(options.cwd);
 
-      if (!snapshot || !sameParts(snapshot.staticParts, buildStaticSystemParts())) {
-        snapshot = await build();
+      if (
+        !snapshot ||
+        snapshot.composition !== compositionOf(harness) ||
+        !sameParts(snapshot.staticParts, buildStaticSystemParts(harness))
+      ) {
+        snapshot = await build(harness);
+        describe(snapshot);
         return {
           systemParts: snapshot.systemParts,
           update: formatUpdate(ignoreMemoryNote ? [["Memory", ignoreMemoryNote]] : []),
@@ -140,17 +179,24 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
         entries.push(["Date", `Today's date is now ${today}.`]);
         snapshot.seenDate = today;
       }
-      for (const section of await collect(snapshot.environment)) {
+      const current = await collect(snapshot.environment, harness);
+      const currentNames = new Set(current.map((section) => section.name));
+      // A section the Agent no longer adds is reported as removed.
+      const gone = [...snapshot.seen.keys()]
+        .filter((name) => !currentNames.has(name))
+        .map((name) => ({ name, text: "" }));
+      for (const section of [...current, ...gone]) {
         if (section.name === "environment") continue;
         const previous = snapshot.seen.get(section.name) ?? "";
         if (section.text === previous) continue;
         entries.push([
-          SECTION_TITLES[section.name],
+          sectionTitle(section.name),
           section.text || "This section no longer applies. Disregard the earlier version.",
         ]);
         snapshot.seen.set(section.name, section.text);
       }
       if (ignoreMemoryNote) entries.push(["Memory", ignoreMemoryNote]);
+      describe(snapshot);
       return { systemParts: snapshot.systemParts, update: formatUpdate(entries) };
     },
 

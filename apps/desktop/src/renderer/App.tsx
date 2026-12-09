@@ -3,24 +3,29 @@ import { Tooltip } from "radix-ui";
 import { useEffect, useLayoutEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { MenuCommand, Theme } from "../shared/contract";
+import { AgentsView } from "./features/agents/AgentsView";
 import { Composer } from "./features/composer/Composer";
 import { CustomizeView } from "./features/customize/CustomizeView";
 import { RightPanel } from "./features/panels/RightPanel";
+import { ComparisonDialog } from "./features/requests/ComparisonDialog";
 import { SettingsView } from "./features/settings/SettingsView";
 import { Conversation } from "./features/session/Conversation";
 import { RewindDialog } from "./features/session/RewindDialog";
+import { ResumeModelDialog } from "./features/session/ResumeModelDialog";
 import { Toasts } from "./features/shell/Toasts";
 import { TopBar } from "./features/shell/TopBar";
 import { FirstRun } from "./features/workspace/FirstRun";
+import { AgentNotice } from "./features/composer/AgentNotice";
 import { HostBanner } from "./features/workspace/HostBanner";
 import { Sidebar } from "./features/workspace/Sidebar";
 import { useSessionList } from "./features/workspace/sessionList";
 import { Welcome } from "./features/workspace/Welcome";
 import { desktop } from "./lib/desktop";
 import { newSession, openFolder } from "./state/actions";
+import { useAgents } from "./state/agents";
 import { useCustomize } from "./state/customize";
 import { usePrefs } from "./state/prefs";
-import { useActiveView } from "./state/sessions";
+import { useActiveView, useSessions } from "./state/sessions";
 import { useSettings } from "./state/settings";
 import { useUi } from "./state/ui";
 import { useActiveWorkspace } from "./state/workspaces";
@@ -71,13 +76,15 @@ function Main() {
   const workspace = useActiveWorkspace();
   const view = useActiveView();
   const items = useSessionList(workspace?.id);
+  const agentOf = useSessions((s) => (view ? s.agentOf[view.id] : undefined));
   if (!workspace) return <FirstRun />;
   if (!view) return <Welcome workspace={workspace} />;
   return (
     <>
       <Conversation view={view} workspaceName={workspace.name} startedAt={items.find((i) => i.id === view.id)?.startedAt} />
       <div className="mx-auto w-full max-w-[796px] px-8 empty:hidden">
-        <HostBanner workspace={workspace} className="mb-3" />
+        <AgentNotice sessionId={view.id} />
+        <HostBanner workspace={workspace} agent={agentOf} className="mb-3" />
       </div>
       <Composer />
     </>
@@ -107,6 +114,9 @@ export function App() {
   const hasSession = !!useActiveView();
   const settingsOpen = useSettings((s) => s.open);
   const customizeOpen = useCustomize((s) => s.open);
+  const hasWorkspace = !!useActiveWorkspace();
+  const agentsOpen = useAgents((s) => s.open) && hasWorkspace;
+  const fullPage = settingsOpen || customizeOpen || agentsOpen;
 
   return (
     <Tooltip.Provider delayDuration={350} skipDelayDuration={200}>
@@ -132,6 +142,8 @@ export function App() {
               <SettingsView />
             ) : customizeOpen ? (
               <CustomizeView />
+            ) : agentsOpen ? (
+              <AgentsView />
             ) : (
               <section className="flex min-w-0 flex-1 flex-col">
                 <TopBar />
@@ -139,7 +151,7 @@ export function App() {
               </section>
             )}
             <AnimatePresence initial={false}>
-              {rightPanel && hasSession && !settingsOpen && !customizeOpen && (
+              {rightPanel && hasSession && !fullPage && (
                 <motion.div
                   key="right"
                   initial={{ width: 0, opacity: 0 }}
@@ -157,6 +169,8 @@ export function App() {
       </div>
       <Toasts />
       <RewindDialog />
+      <ResumeModelDialog />
+      <ComparisonDialog />
     </Tooltip.Provider>
   );
 }

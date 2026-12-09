@@ -1,18 +1,50 @@
-# Visual comparison with the style reference
+# Client UI checks
 
-The style reference (`web-ui/`, kept outside this repository) decides how the client looks. Each scenario in `scenarios.ts` is a state of the reference, opened with URL parameters, and the preferences that put the client in the same state. `baseline/<name>.png` is the reference's screenshot of that state.
+The Electron client is the maintained interface. UI work and validation happen
+in this application; there is no separate prototype server or reference-image
+generator.
 
-`npm run test:visual` starts the built client for every scenario and compares its window with the baseline. Native traffic lights and the OS user name differ for reasons other than styling, so elements marked `data-visual-mask` are painted over on both sides.
+`npm test` runs unit and e2e tests. `npm run test:visual` runs the twelve UI
+scenarios in `scenarios.ts` against the built client. It checks visible content,
+control states, themes, sidebar visibility and whether the primary view fits
+the window without horizontal page overflow. It does not compare pixels or
+require baseline images.
 
-## Capturing the baseline
+## Running
 
-The baseline only ever comes from the reference (`updateSnapshots` is `none`), so a client change cannot make its own screenshot the new standard.
+Build the Agent in the repository root with `npm run build`, then in
+`apps/desktop/`:
 
-1. Start the reference: `npm run dev` in `web-ui/` (port 5180).
-2. In `apps/desktop/`: `WEB_UI_URL=http://localhost:5180 npm run visual:baseline`.
+```sh
+npm run build
+npm run test:visual
+```
 
-The reference is rendered in the same Electron build as the client, at a 1280×800 viewport and a device scale factor of 1, so fonts and compositing match. Chinese text falls back to the system's CJK font, whose glyphs change between macOS versions, so a baseline only holds on the machine (or macOS version) that captured it. CI runs the e2e tests only; run `npm run test:visual` locally before a pull request that touches the interface, and capture the baseline again after a macOS upgrade.
+For local screenshot inspection:
 
-## When the design changes
+```sh
+CAPTURE_UI=1 npm run test:visual
+```
 
-Change the reference first, capture the baseline again, then change the client until `npm run test:visual` passes. New states the client needs get a reference state (a URL parameter) and a scenario before the client implements them.
+Images go to Playwright's ignored test output directory, or the directory passed
+with `--output`. Screenshots, reports and any privately maintained comparison
+images must not be committed. This suite never turns current client screenshots
+into expected results.
+
+## Coverage
+
+- Four first-run states: dark, light, ember accent and hidden sidebar.
+- Context details and request comparison in both themes.
+- Session model recovery with available and empty model lists in both themes.
+
+Tests start real Electron windows. Workspaces, configuration and transcripts are
+isolated in temporary directories, and Agent requests use the local fixture
+provider. `requestFixtures.ts` supplies deterministic responses at the test IPC
+boundary for context and comparison presentation; no preview mode or fake data
+is added to production code.
+
+`tests/e2e/requestContext.spec.ts` covers actual request provenance, configuration
+changes and comparison errors. `tests/e2e/sessionRecovery.spec.ts` covers resume,
+restart, cancellation, settings round trips and stale profile selections.
+These behavioral checks complement the UI scenarios. They do not replace live
+provider validation when connection behavior changes.

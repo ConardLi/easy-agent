@@ -12,40 +12,40 @@ Every switch that changes how Easy Agent behaves: settings keys, environment var
 
 ## Settings keys
 
+Agent resource selectors (`plugins.include`/`exclude`, `hooks.include`/`exclude`, `rules.include`/`exclude`, and `hooks.enabled`) belong to the **agent** category inside user-owned `harnesses`. They can restrict available resources; trust, global disables, and managed hooks still apply. See [resource-library.md](./resource-library.md) for identifiers and reload behavior.
+
 Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.json`), local (`.easy-agent/settings.local.json`), flag (CLI flags and `--settings`), and policy (managed settings).
 
 | Key | Category | Security | Read from layers | Takes effect | Default | Summary |
 |---|---|---|---|---|---|---|
 | `additionalDirectories` | environment | yes | all; project and local need trust | restart | `[]` | Extra directories the file tools may access. |
+| `agentMdExcludes` | resource |  | all, also untrusted | next turn |  | Globs of AGENTS.md and AGENT.md files not to load. |
 | `allow` | agent | yes | all; project and local need trust | config command | `[]` | Permission rules that skip confirmation. |
-| `alwaysThinkingEnabled` | agent |  | all; project and local need trust | restart |  | Extended thinking on by default when unset or true. |
-| `apiKeyHelper` | environment | yes | all; project and local need trust | restart |  | Command that prints an API token when none is set. |
 | `ask` | agent | yes | all; project and local need trust | config command | `[]` | Accepted and listed by /config; permission checks do not apply these rules. |
 | `autoMode` | agent | yes | user, flag, policy | config command | `false` | Same as `mode: "auto"` when true. |
-| `checkpointingEnabled` | agent |  | all; project and local need trust | next checkpoint | `true` | File checkpoints before Write, Edit, and MultiEdit. |
-| `claudeMdExcludes` | resource |  | all, also untrusted | restart |  | Globs of AGENTS.md and AGENT.md files not to load. |
+| `checkpointingEnabled` | agent |  | all; project and local need trust | next session | `true` | File checkpoints before Write, Edit, and MultiEdit. |
 | `cleanupPeriodDays` | environment |  | all; project and local need trust | restart |  | Days to keep session transcripts; 0 stops writing them. |
-| `defaultModel` | agent |  | all; project and local need trust | next turn |  | Profile or model used when nothing else selects one. |
 | `deny` | agent | yes | all, also untrusted | config command | `[]` | Permission rules that reject a call. |
 | `disableAllHooks` | resource | yes | all, also untrusted | next event | `false` | Turns off hooks and the status line command when any layer sets it. |
 | `disabledMcpjsonServers` | resource | yes | all, also untrusted | restart |  | Rejected servers from the project .mcp.json. |
-| `effortLevel` | agent |  | all; project and local need trust | restart |  | Default reasoning effort: low, medium, high, or max. |
 | `enableAllProjectMcpServers` | resource | yes | all; project and local need trust | restart | `false` | Approve every server in the project .mcp.json. |
 | `enabledMcpjsonServers` | resource | yes | all; project and local need trust | restart |  | Approved servers from the project .mcp.json. |
 | `enabledPlugins` | resource | yes | all; project and local need trust | plugin reload | `{}` | Plugins turned on or off in this layer. |
 | `env` | environment | yes | all; project and local need trust | restart |  | Environment variables applied to the process and to commands it starts. Project and local values cannot replace a credential-shaped variable the parent process already set. |
-| `harnesses` | agent | yes | user file only | restart |  | User-defined Agents: name to Harness spec. Not selectable yet. |
+| `harness` | agent | yes | local file only, needs trust | restart |  | The Agent this workspace uses when none is selected: a name from harnesses. |
+| `harnesses` | agent | yes | user file only | restart |  | User-defined Agents: name to Harness spec, selected with --harness. |
 | `hooks` | resource | yes | all; project and local need trust | next event |  | Shell commands run on lifecycle events. |
 | `language` | agent |  | all; project and local need trust | next turn |  | Language the agent replies in. |
 | `maxTurns` | agent |  | all; project and local need trust | next turn |  | Tool-turn limit for one request of the main session. |
 | `mcpServers` | resource | yes | all; project and local need trust | MCP reconnect |  | MCP server definitions. |
 | `mode` | agent | yes | user, flag, policy | config command | `"default"` | Permission mode at startup: default, plan, or auto. |
-| `model` | agent |  | all; project and local need trust | next turn |  | Main model or model profile. |
-| `modelRoles` | agent |  | all; project and local need trust | next invocation/request | `{}` | Models for the background, think, and longContext roles. |
+| `model` | agent |  | all; project and local need trust | next session |  | Main model profile ID. |
+| `modelRoles` | agent |  | all; project and local need trust | next request | `{}` | Models for the background, think, and longContext roles. |
 | `models` | environment | yes | all; project and local need trust | next request |  | Model profiles: protocol, model, endpoint, credentials, headers. |
 | `outputStyle` | agent |  | all; project and local need trust | output-style command or restart |  | Active output style. |
 | `prefersReducedMotion` | environment |  | all; project and local need trust | restart | `false` | Terminal UI turns off animations. |
-| `respectGitignore` | agent |  | all; project and local need trust | next search | `true` | Glob and Grep skip files ignored by git. |
+| `reasoning` | agent |  | all; project and local need trust | next request | `{"mode":"auto"}` | Reasoning intent: mode (auto/on/off), budgetTokens, and effort. |
+| `respectGitignore` | agent |  | all; project and local need trust | next request | `true` | Glob and Grep skip files ignored by git. |
 | `sandbox` | environment | yes | all; project and local need trust | next shell execution |  | Shell sandbox: filesystem and network limits. |
 | `statusLine` | environment | yes | all; project and local need trust | restart |  | Command whose output the terminal UI shows as its status line. |
 | `syntaxHighlightingDisabled` | environment |  | all; project and local need trust | restart | `false` | Terminal UI renders code without highlighting. |
@@ -54,46 +54,46 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 
 ## Environment variables
 
-`use` means the value is read each time the code path runs; `session` means it is read when a session starts. `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.
+`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.
 
 | Variable | Category | Security | Read | Default | Settings or flag | Summary | Read in |
 |---|---|---|---|---|---|---|---|
-| `ANTHROPIC_API_KEY` | environment | yes | use |  |  | Counts as configured credentials in the credential check and /doctor. | `src/core/queryEngine/commands/diagnostics.ts`, `src/sdk/runtime.ts` |
-| `ANTHROPIC_AUTH_TOKEN` | environment | yes | use |  |  | API token for Anthropic-protocol requests; the shared default client keeps the value it started with. | `src/core/queryEngine/commands/diagnostics.ts`, `src/entrypoint/login.ts`, `src/sdk/bootstrap.ts`, `src/sdk/runtime.ts`, `src/services/api/client.ts`, `src/services/api/streaming.ts` |
-| `ANTHROPIC_BASE_URL` | environment | yes | use | https://api.anthropic.com |  | Endpoint for Anthropic-protocol requests and server-side web search. | `src/core/agenticLoop.ts`, `src/core/queryEngine/commands/diagnostics.ts`, `src/core/queryEngine/contextBreakdown.ts`, `src/entrypoint/login.ts`, `src/sdk/inventory.ts`, `src/sdk/runtime.ts`, `src/services/api/client.ts`, `src/services/api/errors.ts`, `src/services/api/providers/profile.ts`, `src/tools/webSearch/adapters.ts` |
-| `ANTHROPIC_MODEL` | agent |  | use | claude-sonnet-4-20250514 | `model` | Model used when no setting or flag selects one. | `src/context/compaction.ts`, `src/core/queryEngine/commands/diagnostics.ts`, `src/entrypoint/login.ts`, `src/harness/keys.ts`, `src/permissions/autoClassifier.ts`, `src/services/api/client.ts`, `src/utils/tokens.ts` |
-| `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT` | agent |  | use |  |  | Any value treats every model as supporting the effort parameter. | `src/harness/keys.ts`, `src/utils/thinking.ts` |
-| `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` | agent |  | use |  |  | Any value sends a thinking budget instead of adaptive thinking. | `src/harness/keys.ts`, `src/services/api/streaming.ts` |
-| `CLAUDE_CODE_DISABLE_THINKING` | agent |  | use |  |  | Any value removes thinking from requests. | `src/harness/keys.ts`, `src/services/api/providers/providerStream.ts`, `src/services/api/streaming.ts` |
-| `DISABLE_INTERLEAVED_THINKING` | agent |  | use |  |  | Any value leaves out the interleaved-thinking beta header. | `src/harness/keys.ts`, `src/services/api/streaming.ts` |
-| `EASY_AGENT_AUTO_MODE_MODEL` | agent |  | use | ANTHROPIC_MODEL, then claude-3-5-haiku-latest |  | Model for the Auto Mode classifier. | `src/permissions/autoClassifier.ts` |
-| `EASY_AGENT_DEBUG` | environment |  | use |  |  | Any value writes debug logs to stderr. | `src/utils/log.ts` |
-| `EASY_AGENT_DEBUG_STREAM` | environment |  | use |  |  | 1 writes raw model stream events to a private log file. | `src/utils/streamDebug.ts` |
-| `EASY_AGENT_DISABLE_CHECKPOINTING` | agent |  | session |  | `checkpointingEnabled` | 1, true, yes, or on turns off file checkpoints. | `src/harness/keys.ts`, `src/session/fileHistory.ts` |
-| `EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS`, `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | agent |  | use |  |  | 1, true, yes, or on leaves out experimental beta request fields. | `src/harness/keys.ts`, `src/utils/experimentalBetas.ts` |
-| `EASY_AGENT_DISABLE_HOOKS` | resource | yes | use |  | `disableAllHooks` | 1, true, or yes turns off hooks. | `src/hooks/settings.ts` |
-| `EASY_AGENT_DISABLE_PROMPT_CACHING` | agent |  | use |  |  | 1, true, yes, or on removes prompt-cache markers and keys from requests. | `src/harness/keys.ts`, `src/services/api/promptCache.ts` |
-| `EASY_AGENT_ENABLE_TOOL_SEARCH`, `ENABLE_TOOL_SEARCH` | agent |  | use |  | `toolSearch`, `toolSearchAutoThreshold`, `--tool-search` | Deprecated ToolSearch switch: true, false, auto, or auto:N. | `src/config/features.ts`, `src/harness/keys.ts`, `src/utils/toolSearch.ts` |
-| `EASY_AGENT_MAX_CONTEXT_TOKENS`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | agent |  | use | the model's context window (200000 when unknown) |  | Context window size used for warnings and auto-compaction. | `src/harness/keys.ts`, `src/utils/tokens.ts` |
-| `EASY_AGENT_MAX_RETRIES`, `CLAUDE_CODE_MAX_RETRIES` | agent |  | use | 10 |  | Retries for a failed model request. | `src/harness/keys.ts`, `src/services/api/withRetry.ts` |
-| `EASY_AGENT_POWERSHELL` | environment | yes | use | powershell.exe |  | PowerShell executable for the PowerShell tool. | `src/tools/powerShellTool.ts` |
-| `EASY_AGENT_SKILL_CHAR_BUDGET` | agent |  | use | 8000 |  | Character budget for the skill listing in the system prompt. | `src/harness/keys.ts`, `src/services/skills/budget.ts` |
-| `EASY_AGENT_TEAMS` | agent |  | use |  | `--agent-teams` | 1, true, yes, or on turns on Agent Teams. | `src/harness/keys.ts`, `src/utils/agentTeamsEnabled.ts` |
-| `HOME` | system |  | use |  |  | Shortens paths in the memory picker. | `src/ui/components/MemoryPicker.tsx` |
-| `MAX_THINKING_TOKENS` | agent |  | use |  | `alwaysThinkingEnabled` | 0 turns extended thinking off; N > 0 turns it on with a budget of N tokens. | `src/harness/keys.ts`, `src/utils/thinking.ts` |
-| `MCP_CONNECT_TIMEOUT` | resource |  | use | 30000 |  | MCP connection timeout in milliseconds. | `src/services/mcp/client.ts` |
-| `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Location of the managed settings file on Windows. | `src/config/managedPath.ts` |
-| `SHELL` | system | yes | use |  |  | Shell for Bash, the status line command, and apiKeyHelper. | `src/sandbox/runtime.ts`, `src/services/api/apiKeyHelper.ts`, `src/tools/bashTool.ts`, `src/ui/hooks/useStatusLine.ts` |
-| `VISUAL`, `EDITOR` | system |  | use |  |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |
-| `WEB_SEARCH_ADAPTER` | agent |  | use |  |  | Forces the WebSearch backend: bing or api. | `src/harness/keys.ts`, `src/tools/webSearch/adapters.ts` |
+| `EASY_AGENT_API_KEY` | environment | yes | runtime | unset |  | Single credential for the temporary connection or an explicit profile reference. | `src/services/api/providers/profile.ts` |
+| `EASY_AGENT_AUTO_MODE_MODEL` | agent |  | runtime | main profile |  | Profile ID for the Auto Mode classifier. | `src/harness/keys.ts` |
+| `EASY_AGENT_BASE_URL` | environment | yes | runtime | official URL of the selected protocol |  | Service URL for the temporary connection. | `src/services/api/providers/profile.ts` |
+| `EASY_AGENT_DEBUG` | environment |  | runtime | false |  | Enable debug logs with credential redaction. | `src/utils/log.ts` |
+| `EASY_AGENT_DEBUG_STREAM` | environment |  | runtime | false |  | Write model stream diagnostics to a private log. | `src/utils/streamDebug.ts` |
+| `EASY_AGENT_DISABLE_CHECKPOINTING` | agent |  | runtime | false |  | Disable file checkpoints. | `src/harness/keys.ts` |
+| `EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS` | agent |  | runtime | false |  | Disable protocol experimental fields. | `src/harness/keys.ts` |
+| `EASY_AGENT_DISABLE_HOOKS` | resource | yes | runtime | false |  | Disable hooks; false cannot undo another disabling source. | `src/hooks/settings.ts` |
+| `EASY_AGENT_DISABLE_PROMPT_CACHING` | agent |  | runtime | false |  | Disable protocol-supported prompt caching. | `src/harness/keys.ts` |
+| `EASY_AGENT_MAX_CONTEXT_TOKENS` | agent |  | runtime | model metadata; unknown: 32000 (estimate) |  | Positive context window used by token budgeting. | `src/harness/keys.ts` |
+| `EASY_AGENT_MAX_RETRIES` | agent |  | runtime | 10 |  | Non-negative retry count; 0 disables retries. | `src/harness/keys.ts` |
+| `EASY_AGENT_MCP_CONNECT_TIMEOUT_MS` | resource |  | runtime | 30000 |  | Positive connection timeout in milliseconds. | `src/services/mcp/client.ts` |
+| `EASY_AGENT_MODEL` | environment |  | runtime | unset |  | Upstream model name for the temporary connection; requires an explicit protocol. | `src/services/api/providers/profile.ts` |
+| `EASY_AGENT_POWERSHELL` | environment | yes | runtime | powershell.exe |  | Trusted PowerShell executable. | `src/tools/powerShellTool.ts` |
+| `EASY_AGENT_PROFILE` | agent |  | runtime | unset |  | Select a saved profile ID; shortcut target variables cannot accompany it. | `src/harness/keys.ts`, `src/services/api/providers/profile.ts`, `src/utils/loadEnv.ts` |
+| `EASY_AGENT_PROTOCOL` | environment |  | runtime | unset |  | Temporary connection: anthropic, openai-chat, openai-responses, or gemini. | `src/services/api/providers/profile.ts` |
+| `EASY_AGENT_REASONING` | agent |  | runtime | auto |  | Reasoning intent: auto, on, or off. | `src/harness/keys.ts` |
+| `EASY_AGENT_REASONING_BUDGET_TOKENS` | agent |  | runtime | unset |  | Positive reasoning budget, within output and context limits. | `src/harness/keys.ts` |
+| `EASY_AGENT_SKILL_CHAR_BUDGET` | agent |  | runtime | 8000 |  | Positive character budget for the skill listing. | `src/harness/keys.ts` |
+| `EASY_AGENT_TEAMS` | agent |  | runtime | false |  | Enable Agent Teams. | `src/harness/keys.ts` |
+| `EASY_AGENT_WEB_SEARCH_BACKEND` | agent |  | runtime | selected connection capabilities |  | WebSearch backend: bing or api. | `src/harness/keys.ts` |
+| `HOME` | system |  | use | unset |  | User home directory. | `src/ui/components/MemoryPicker.tsx` |
+| `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Managed settings location on Windows. | `src/config/managedPath.ts` |
+| `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/sandbox/runtime.ts`, `src/services/api/apiKeyHelper.ts`, `src/tools/shellExecution.ts`, `src/ui/hooks/useStatusLine.ts` |
+| `VISUAL`, `EDITOR` | system |  | use | unset |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |
 
 Variables named by configuration are read too:
 
-- `src/services/api/providers/profile.ts`: `${VAR}` references in model profile fields.
+- `src/config/values.ts`: Strict `${VAR}` references and credential source validation against the runtime snapshot.
+- `src/config/environment.ts`: Runtime snapshot, credential protection and owned process environment restoration.
+- `src/harness/keys.ts`: Strict parsers for canonical names declared in the Harness key table.
+- `src/services/api/providers/profile.ts`: Complete connection selection from the runtime environment snapshot.
 - `src/services/mcp/remoteHeaders.ts`: `headersEnv` of a remote MCP server names the variables to send as headers.
 - `src/services/mcp/oauth.ts`: `clientSecretEnv` of an MCP OAuth config names the variable holding the client secret.
 - `src/utils/loadEnv.ts`: Writes `env` settings and the workspace `.env` into the process environment.
-- `src/config/features.ts`: Picks EASY_AGENT_ENABLE_TOOL_SEARCH or ENABLE_TOOL_SEARCH, both listed.
+- `src/harness/resolve.ts`: Notices a change in any variable a Harness key reads, all listed.
 
 ## `process.argv` checks outside the CLI parser
 
@@ -101,8 +101,7 @@ The CLI parser in `src/entrypoint/` reads the flags that `eagent --help` lists. 
 
 | Flag | File | Summary |
 |---|---|---|
-| `--agent-teams` | `src/utils/agentTeamsEnabled.ts` | Turns on Agent Teams for the process, like EASY_AGENT_TEAMS. |
-| `--agent-teams` | `src/harness/resolve.ts` | The Harness resolver records it as the flag-layer value of features.agentTeams. |
+| `--agent-teams` | `src/harness/resolve.ts` | Turns on Agent Teams for the process, like EASY_AGENT_TEAMS: the flag-layer value of features.agentTeams. |
 
 ## Behavior constants
 
@@ -110,29 +109,28 @@ Fixed values that change behavior and have no setting yet.
 
 | Component | Declaration | File | Summary |
 |---|---|---|---|
-| model | `const FALLBACK_MODEL = "claude-sonnet-4-20250514";` | `src/services/api/client.ts` | Model when no setting, flag, or ANTHROPIC_MODEL selects one. |
-| model | `?? "claude-3-5-haiku-latest"` | `src/permissions/autoClassifier.ts` | Auto Mode classifier model when EASY_AGENT_AUTO_MODE_MODEL and ANTHROPIC_MODEL are unset. |
+| model | `export const UNKNOWN_CONTEXT_WINDOW = 32_000;` | `src/config/modelMetadata.ts` | Conservative, explicitly labelled context estimate for unknown models. No fixed default model. |
 | model | `export const CAPPED_DEFAULT_MAX_TOKENS = 8_000;` | `src/services/api/client.ts` | Default max output tokens per request. |
 | model | `export const ESCALATED_MAX_TOKENS = 64_000;` | `src/services/api/client.ts` | Max output tokens after a response is cut off at the default limit. |
-| model | `export const DEFAULT_MAX_RETRIES = 10;` | `src/services/api/withRetry.ts` | Retries for a failed model request (EASY_AGENT_MAX_RETRIES). |
+| model | `export const DEFAULT_MAX_RETRIES = 10;` | `src/harness/keys.ts` | Retries for a failed model request (EASY_AGENT_MAX_RETRIES). |
 | loop | `export const MAX_TOOL_TURNS = 50;` | `src/core/agenticLoop.ts` | Tool-turn limit per request when --max-turns, the maxTurns setting, and the SDK defaultMaxTurns are unset; Headless runs use it. |
 | loop | `export const INTERACTIVE_MAX_TOOL_TURNS = 200;` | `src/core/agenticLoop.ts` | Tool-turn limit per request in the terminal UI, RPC, and ACP. |
 | loop | `const MAX_TOOL_USE_CONCURRENCY = 10;` | `src/core/agenticLoop.ts` | Concurrency-safe tool calls run at the same time. |
-| compaction | `export const MODEL_CONTEXT_WINDOW_DEFAULT = 200_000;` | `src/utils/tokens.ts` | Context window of a model with no known size. |
+| compaction | `export const MODEL_CONTEXT_WINDOW_DEFAULT = UNKNOWN_CONTEXT_WINDOW;` | `src/utils/tokens.ts` | Shared context estimate; profile and known catalogue metadata take precedence. |
 | compaction | `export const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20_000;` | `src/utils/tokens.ts` | Tokens kept free for the compaction summary, at most 20% of the window. |
-| compaction | `export const AUTOCOMPACT_BUFFER_TOKENS = 13_000;` | `src/utils/tokens.ts` | Auto-compaction starts this far below the effective window. |
+| compaction | `export const AUTOCOMPACT_BUFFER_TOKENS = 13_000;` | `src/utils/tokens.ts` | Auto-compaction starts this far below the effective window unless compaction.autoThreshold is set. |
 | compaction | `export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000;` | `src/utils/tokens.ts` | The context warning starts this far below the effective window. |
 | compaction | `const MICROCOMPACT_MIN_MESSAGES = 10;` | `src/context/compaction.ts` | Messages before old tool results are cleared. |
-| compaction | `const MICROCOMPACT_KEEP_RECENT_MESSAGES = 8;` | `src/context/compaction.ts` | Recent messages whose tool results are kept when clearing. |
-| tools | `const DEFAULT_TIMEOUT_MS = 120_000;` | `src/tools/bashTool.ts` | Bash command timeout when the call sets none. |
-| tools | `const MAX_OUTPUT_BYTES = 30_000;` | `src/tools/bashTool.ts` | Bash output kept for the model. |
-| tools | `export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;` | `src/tools/Tool.ts` | Tool result size before it is truncated, unless the tool sets its own. |
+| compaction | `export const DEFAULT_KEEP_RECENT_MESSAGES = 8;` | `src/harness/keys.ts` | Recent messages compaction keeps as they are: tool results not cleared, kept after a summary (compaction.keepRecentMessages). |
+| tools | `export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs). |
+| tools | `export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes). |
+| tools | `export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;` | `src/tools/Tool.ts` | Tool result size before it is truncated, unless the tool sets its own (tools.config.<tool>.maxResultChars). |
 | context | `export const MAX_ENTRYPOINT_LINES = 200;` | `src/context/memory/memdir.ts` | Lines of MEMORY.md loaded into the system prompt. |
 | context | `export const MAX_ENTRYPOINT_BYTES = 25_000;` | `src/context/memory/memdir.ts` | Bytes of MEMORY.md loaded into the system prompt. |
 | context | `const TURNS_BETWEEN_ATTACHMENTS = 5;` | `src/context/planAttachments.ts` | Turns between Plan Mode reminders. |
-| skills | `const DEFAULT_BUDGET_CHARS = 8000;` | `src/services/skills/budget.ts` | Characters for the skill listing (EASY_AGENT_SKILL_CHAR_BUDGET). |
+| skills | `export const DEFAULT_BUDGET_CHARS = 8000;` | `src/harness/keys.ts` | Characters for the skill listing (skills.listingBudgetChars, EASY_AGENT_SKILL_CHAR_BUDGET). |
 | permissions | `export const CLASSIFIER_FAILURE_LIMIT = 3;` | `src/permissions/autoModeState.ts` | Consecutive classifier failures after which Auto Mode stops calling the classifier in the session. |
 | hooks | `const DEFAULT_HOOK_TIMEOUT_SEC = 60;` | `src/hooks/settings.ts` | Hook command timeout when the hook sets none. |
-| mcp | `const CONNECT_TIMEOUT_MS = 30_000;` | `src/services/mcp/client.ts` | MCP connection timeout (MCP_CONNECT_TIMEOUT). |
+| mcp | `const CONNECT_TIMEOUT_MS = 30_000;` | `src/services/mcp/client.ts` | MCP connection timeout (EASY_AGENT_MCP_CONNECT_TIMEOUT_MS). |
 | session | `export const DEFAULT_CLEANUP_PERIOD_DAYS = 30;` | `src/session/storage.ts` | Days to keep transcripts when cleanupPeriodDays is unset. |
 | session | `const MAX_SNAPSHOTS = 100;` | `src/session/fileHistory.ts` | File checkpoints kept per session. |

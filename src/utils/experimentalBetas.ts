@@ -1,6 +1,9 @@
-/** Explicit compatibility switch for endpoints that reject beta fields. */
+import { harnessSetting } from "../harness/active.js";
+
+/**
+ * Explicit compatibility switch for endpoints that reject beta fields: the
+ * Agent's `features.experimentalBetas`, resolved from canonical configuration.
+ */
 export function areExperimentalBetasDisabled(): boolean {
-  return [process.env.EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS, process.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS].some(
-    (value) => /^(1|true|yes|on)$/i.test(value?.trim() ?? ""),
-  );
+  return !harnessSetting<boolean>("features.experimentalBetas");
 }

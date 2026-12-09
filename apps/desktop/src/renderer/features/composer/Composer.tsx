@@ -7,13 +7,14 @@ import { cn, Kbd, Menu, MenuContent, MenuItem, MenuTrigger, MOD, Tooltip } from 
 import { desktop } from "../../lib/desktop";
 import { basename, dirname, uid } from "../../lib/format";
 import { aliasFor, GROUP_LABEL, listSlash, matchSlash, type SlashEntry, type SlashGroup } from "../../lib/slash";
+import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
 import { interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
-import { useActiveWorkspace, useRuntime } from "../../state/workspaces";
-import { EffortPicker, MODES, ModelPicker, ModePicker } from "./Pickers";
+import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
+import { AgentPicker, EffortPicker, MODES, ModelPicker, ModePicker } from "./Pickers";
 
 type Suggest = { kind: "slash"; query: string } | { kind: "mention"; query: string; start: number } | null;
 
@@ -63,7 +64,10 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
 
-  const status = runtime.status;
+  const fallbackAgent = defaultAgentOf(runtime);
+  const sessionAgent = useSessions((s) => (view ? s.agentOf[view.id] : s.draft.agent));
+  // Capabilities and readiness come from the process that runs (or will run) this session's Agent.
+  const status = hostStatusOf(runtime, sessionAgent);
   const ready = status.state === "ready";
   const running = view?.busy ?? false;
   const waiting = (view?.pendingRequests.length ?? 0) > 0;
@@ -105,8 +109,15 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
     });
   }, [inject]);
 
-  const inventory = useCustomize((s) => (workspace ? s.inventories[workspace.id] : undefined));
-  const entries = useMemo(() => listSlash(status.state === "ready" ? status.init.capabilities : undefined, inventory), [status, inventory]);
+  const agentName = sessionAgent ?? fallbackAgent;
+  const inventory = useAgents((s) => {
+    const key = workspace ? keyOf(workspace.id, agentName) : "";
+    return s.errors[key] ? undefined : s.data[key]?.inventory;
+  });
+  useEffect(() => {
+    if (workspace && runtime.status.state === "ready") void loadAgent(workspace.id, agentName);
+  }, [workspace, runtime.status, agentName]);
+  const entries = useMemo(() => listSlash(undefined, inventory ?? undefined), [inventory]);
   const commands = useMemo(() => (suggest?.kind === "slash" ? matchSlash(entries, suggest.query) : []), [suggest, entries]);
   /** The skill or command the message starts with, shown above the text. */
   const invoked = useMemo(() => {
@@ -535,6 +546,13 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
               </MenuItem>
             </MenuContent>
           </Menu>
+          <AgentPicker
+            agents={runtime.agents ?? []}
+            fallback={fallbackAgent}
+            agent={sessionAgent}
+            locked={!!view}
+            onChange={(agent) => useSessions.getState().setDraft({ agent })}
+          />
           <ModePicker mode={settings.mode} onChange={(mode) => void setMode(mode)} />
           <ModelPicker
             model={settings.model}

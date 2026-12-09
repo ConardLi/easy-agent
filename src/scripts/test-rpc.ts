@@ -39,9 +39,9 @@ const PROJECT_ROOT = path.resolve(import.meta.dirname, "../..");
 const CLI_PATH = path.join(PROJECT_ROOT, "src", "entrypoint", "cli.ts");
 const TSX_IMPORT = import.meta.resolve("tsx");
 
-const { createAnthropicFixture, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+const { createAnthropicFixture, fixtureProfile, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
 const fixture = createAnthropicFixture();
-await fixture.start();
+await fixture.start(home);
 
 const protocol = await import("../rpc/protocol.js");
 const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -53,9 +53,7 @@ const childEnv = {
   ...process.env,
   HOME: home,
   USERPROFILE: home,
-  ANTHROPIC_MODEL: FIXTURE_MODEL,
   EASY_AGENT_DISABLE_HOOKS: "1",
-  EASY_AGENT_ENABLE_TOOL_SEARCH: "false",
   NO_COLOR: "1",
 };
 
@@ -338,11 +336,14 @@ try {
     const request = opened(rpc, sessionId)[0]!;
     assert.equal(request.kind, "permission");
     const started = rpc.eventsOf(sessionId, "tool_started").at(-1)!;
+    assert.deepEqual(started.render, { kind: "diff", summaryKey: "file_path" });
+    assert.deepEqual(request.render, started.render);
     assert.equal(request.toolUseId, started.toolUseId);
     const deltas = rpc.eventsOf(sessionId, "tool_input_delta").filter((delta) => delta.toolUseId === started.toolUseId);
     assert.ok(deltas.length > 1, "the input streams in fragments");
     assert.deepEqual(JSON.parse(deltas.map((delta) => delta.partialJson).join("")), input);
     const state = await rpc.call<Json>("session/state", { sessionId });
+    assert.deepEqual((state.toolDisplay as Json).Write, started.render);
     assert.deepEqual(
       (state.pendingRequests as Json[]).map((pending) => pending.id),
       [request.id],
@@ -472,6 +473,7 @@ try {
     "config/read shows sources and effective values; config/write validates, keeps secrets, refuses escalation",
     async () => {
       const userFile = path.join(home, ".easy-agent", "settings.json");
+      const savedSettings = JSON.parse(await readFile(userFile, "utf8"));
       let config = await rpc.call<Json>("config/read", {});
       assert.equal(config.workspaceTrusted, false);
       const sources = config.sources as Json[];
@@ -534,7 +536,9 @@ try {
 
       await rpc.call("config/write", { scope: "user", key: "models", value: null });
       await rpc.call("config/write", { scope: "user", key: "maxTurns", value: null });
-      assert.deepEqual(JSON.parse(await readFile(userFile, "utf8")), { deny: ["WebFetch"] });
+      const { models: _models, ...withoutModels } = savedSettings;
+      assert.deepEqual(JSON.parse(await readFile(userFile, "utf8")), withoutModels);
+      await rpc.call("config/write", { scope: "user", key: "models", value: savedSettings.models });
     },
   );
 
@@ -581,6 +585,60 @@ try {
     await rejects(rpc.call("mcp/reconnect", { name: "echo" }), protocol.RpcErrorCode.AgentError, "not_found");
     // The .mcp.json stays for the trusted-process check below.
     await rm(path.join(cwd, ".easy-agent", "skills"), { recursive: true, force: true });
+  });
+
+  await check("runtime/harness resolves the default, an inline spec, and reports unknown Agents", async () => {
+    const base = await rpc.call<Json>("runtime/harness");
+    assert.equal(base.name, "default");
+    assert.deepEqual(base.chain, []);
+    assert.match(String(base.hash), /^[0-9a-f]{16}$/);
+    const mode = (base.values as Record<string, Json>)["permissions.mode"];
+    assert.equal(mode?.value, "default");
+    assert.equal(mode?.source, "built-in");
+
+    const inline = await rpc.call<Json>("runtime/harness", { spec: { features: { maxTurns: 4 } } });
+    assert.equal(inline.name, "(inline)");
+    assert.equal((inline.values as Record<string, Json>)["features.maxTurns"]?.value, 4);
+
+    const ghost = await rpc.call<Json>("runtime/harness", { name: "ghost" });
+    assert.ok(
+      (ghost.issues as Json[]).some((issue) => issue.level === "error" && /"ghost"/.test(String(issue.message))),
+    );
+    const badParent = await rpc.call<Json>("runtime/harness", { spec: { extends: "missing" } });
+    assert.ok((badParent.issues as Json[]).some((issue) => /no Agent named "missing"/.test(String(issue.message))));
+
+    await rejects(rpc.call("runtime/harness", { name: "" }, { valid: false }), protocol.RpcErrorCode.InvalidParams);
+  });
+
+  await check("runtime/diffHarness compares settings, and with a prompt the rendered first requests", async () => {
+    const spec = { tools: { exclude: ["Write"] }, prompt: { identity: "You review code." } };
+    const plain = await rpc.call<Json>("runtime/diffHarness", { a: {}, b: { spec } });
+    assert.equal(plain.request, undefined);
+    assert.deepEqual(
+      (plain.differences as Json[]).map((difference) => difference.path),
+      ["tools.exclude", "prompt.identity"],
+    );
+
+    const sent = fixture.requests.length;
+    const diff = await rpc.call<Json>("runtime/diffHarness", { a: {}, b: { spec }, prompt: "Look at app.ts" });
+    assert.equal(fixture.requests.length, sent, "rendering sent nothing");
+    const request = diff.request as Json;
+    assert.equal(request.estimated, true);
+    const changes = Object.fromEntries(
+      (request.components as Json[]).map((component) => [component.id, component.change]),
+    );
+    assert.equal(changes["tool:Write"], "removed");
+    assert.equal(changes["prompt_section:identity"], "changed");
+
+    await rejects(
+      rpc.call("runtime/diffHarness", { a: {}, b: { name: "ghost" }, prompt: "x" }),
+      protocol.RpcErrorCode.AgentError,
+      "harness",
+    );
+    await rejects(
+      rpc.call("runtime/diffHarness", { a: {}, b: {}, prompt: "" }, { valid: false }),
+      protocol.RpcErrorCode.InvalidParams,
+    );
   });
 
   await check("plugins and marketplaces: preview, confirmed install, enable, disable, uninstall", async () => {
@@ -668,9 +726,17 @@ try {
     const before = rpc.events.length;
     await rpc.call("session/command", { sessionId, name: "context" });
     const output = rpc.events.slice(before).find((event) => event.type === "command_output");
+    assert.equal(context.basis, "request", "the session has sent a request");
     assert.match(
       String(output?.message),
-      new RegExp(`Estimated used: ${(context.used as number).toLocaleString("en-US")} `),
+      new RegExp(`Used: ${(context.used as number).toLocaleString("en-US")} / .*, read from the last request`),
+    );
+    const components = context.components as Array<{ bytes: number; part: string }>;
+    const request = context.request as { bytes: number; protocol: string; unsent: { bytes: number } };
+    assert.equal(
+      sum(components.map((component) => component.bytes)) - request.unsent.bytes,
+      request.bytes,
+      "the components account for every byte of the request",
     );
     await rejects(rpc.call("session/context", { sessionId: "nope" }), protocol.RpcErrorCode.SessionNotFound);
   });
@@ -904,6 +970,292 @@ try {
     assert.ok(Array.isArray((await list).sessions));
     assert.equal(await piped.exited, 0);
   });
+
+  await check("initialize and --harness select the Agent; one that does not resolve fails initialize", async () => {
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const saved = await readFile(userSettings, "utf8");
+    const specFile = path.join(root, "rpc-agent.json");
+    await writeFile(
+      userSettings,
+      JSON.stringify({
+        ...JSON.parse(saved),
+        harnesses: {
+          reviewer: { model: { main: "reviewer-model" }, permissions: { deny: ["Bash"] } },
+          looped: { extends: "loopback" },
+          loopback: { extends: "looped" },
+        },
+      }),
+    );
+    await writeFile(specFile, JSON.stringify({ extends: "reviewer", model: { main: "file-model" } }));
+    const agentOf = async (client: RpcClient) => {
+      const harness = await client.call<Json>("runtime/harness");
+      const values = harness.values as Record<string, Json>;
+      const created = await client.call<{ state: Json }>("session/create", { persist: false });
+      return {
+        name: harness.name,
+        model: created.state.model,
+        deny: values["permissions.deny"]?.value,
+      };
+    };
+    try {
+      const named = startClient();
+      await named.initialize({ harness: { name: "reviewer" } });
+      assert.deepEqual(await agentOf(named), { name: "reviewer", model: "reviewer-model", deny: ["WebFetch", "Bash"] });
+      assert.equal(await named.shutdown(), 0);
+
+      const inline = startClient();
+      await inline.initialize({ harness: { spec: { model: { main: "inline-model" } } } });
+      assert.deepEqual(await agentOf(inline), { name: "(inline)", model: "inline-model", deny: ["WebFetch"] });
+      assert.equal(await inline.shutdown(), 0);
+
+      const flagged = startClient(["--harness", specFile]);
+      await flagged.initialize();
+      assert.deepEqual(
+        await agentOf(flagged),
+        { name: "(inline)", model: "file-model", deny: ["WebFetch", "Bash"] },
+        "--harness <file> is the default for initialize",
+      );
+      assert.equal(await flagged.shutdown(), 0);
+
+      const overridden = startClient(["--harness", "reviewer"]);
+      await overridden.initialize({ harness: { name: "default" } });
+      assert.equal((await agentOf(overridden)).name, "default", "the initialize parameter wins over --harness");
+      assert.equal(await overridden.shutdown(), 0);
+
+      const ghost = startClient();
+      const unknown = await rejects(
+        ghost.initialize({ harness: { name: "ghost" } }),
+        protocol.RpcErrorCode.AgentError,
+        "harness",
+      );
+      assert.match(unknown.message, /no Agent named "ghost"/);
+      await rejects(ghost.call("session/list"), protocol.RpcErrorCode.NotInitialized);
+      await ghost.initialize({ harness: { name: "reviewer" } });
+      assert.equal((await agentOf(ghost)).name, "reviewer", "initialize can be retried after a failed selection");
+      assert.equal(await ghost.shutdown(), 0);
+
+      const looped = startClient();
+      const cycle = await rejects(
+        looped.initialize({ harness: { name: "looped" } }),
+        protocol.RpcErrorCode.AgentError,
+        "harness",
+      );
+      assert.match(cycle.message, /extends cycle/);
+      await rejects(
+        looped.call("initialize", { protocolVersion: 1, harness: { name: "reviewer", spec: {} } }, { valid: false }),
+        protocol.RpcErrorCode.InvalidParams,
+      );
+      looped.child.stdin.end();
+      assert.equal(await looped.exited, 0);
+
+      const missing = startClient(["--harness", path.join(root, "missing.json")]);
+      assert.equal(await missing.exited, 1);
+      assert.match(missing.stderr, /--harness: cannot read/);
+    } finally {
+      await writeFile(userSettings, saved);
+    }
+  });
+
+  await check("harness/* manage Agents; two server processes writing at once keep each other's Agents", async () => {
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const localSettings = path.join(cwd, ".easy-agent", "settings.local.json");
+    const saved = await readFile(userSettings, "utf8");
+    const first = startClient();
+    const second = startClient();
+    try {
+      await rejects(first.call("harness/list"), protocol.RpcErrorCode.NotInitialized);
+      await first.initialize({ trust: "session" });
+      await second.initialize();
+
+      const created = await first.call<Json>("harness/write", {
+        name: "reviewer",
+        spec: { description: "Reviews code", permissions: { deny: ["Bash"] } },
+      });
+      assert.deepEqual(
+        { created: created.created, affected: created.affected, reloaded: created.reloaded },
+        { created: true, affected: ["reviewer"], reloaded: false },
+      );
+      const read = await second.call<Json>("harness/read", { name: "reviewer" });
+      assert.deepEqual(read.spec, { description: "Reviews code", permissions: { deny: ["Bash"] } });
+
+      await Promise.all(
+        Array.from({ length: 4 }, (_, i) =>
+          (i % 2 ? first : second).call("harness/write", { name: `agent-${i}`, spec: { extends: "reviewer" } }),
+        ),
+      );
+      const listing = await first.call<{ harnesses: Json[]; projectDefault: Json | null }>("harness/list");
+      assert.deepEqual(
+        listing.harnesses.map((agent) => agent.name),
+        ["default", "agent-0", "agent-1", "agent-2", "agent-3", "reviewer"],
+      );
+      assert.deepEqual(JSON.parse(await readFile(userSettings, "utf8")).deny, ["WebFetch"], "other keys stay");
+
+      const broken = await rejects(
+        first.call("harness/write", { name: "reviewer", spec: { extends: "agent-0" } }),
+        protocol.RpcErrorCode.AgentError,
+        "harness",
+      );
+      assert.match(broken.message, /extends cycle/);
+      await rejects(first.call("harness/delete", { name: "reviewer" }), protocol.RpcErrorCode.AgentError, "harness");
+      await rejects(first.call("harness/read", { name: "ghost" }), protocol.RpcErrorCode.AgentError, "not_found");
+      await rejects(first.call("harness/write", { name: "x" }, { valid: false }), protocol.RpcErrorCode.InvalidParams);
+
+      const renamed = await first.call<Json>("harness/rename", { from: "agent-3", to: "agent-9" });
+      assert.deepEqual(renamed.affected, ["agent-3", "agent-9"]);
+      const deleted = await first.call<Json>("harness/delete", { name: "agent-9" });
+      assert.equal(deleted.deleted, true);
+
+      const exported = await first.call<Json>("harness/export", { name: "reviewer" });
+      const preview = await second.call<Json>("harness/previewImport", { data: exported });
+      assert.equal(preview.exists, true);
+      assert.deepEqual((preview.permissions as Json).deny, ["Bash"]);
+      const imported = await second.call<Json>("harness/import", {
+        data: exported,
+        fingerprint: preview.fingerprint,
+        name: "reviewer-copy",
+      });
+      assert.equal(imported.created, true);
+
+      await rejects(
+        second.call("harness/setProjectDefault", { name: "reviewer" }),
+        protocol.RpcErrorCode.AgentError,
+        "untrusted",
+      );
+      const project = await first.call<Json>("harness/setProjectDefault", { name: "reviewer" });
+      assert.deepEqual(project, { name: "reviewer", path: localSettings });
+      const after = await first.call<{ projectDefault: Json }>("harness/list");
+      assert.equal(after.projectDefault.name, "reviewer");
+      assert.equal(after.projectDefault.applied, true);
+      await first.call("harness/setProjectDefault", { name: null });
+      assert.equal(Object.hasOwn(JSON.parse(await readFile(localSettings, "utf8")), "harness"), false);
+
+      const prompt = await first.call<Json>("harness/writePrompt", { name: "reviewer.identity.md", text: "Review." });
+      assert.deepEqual(prompt, {
+        file: "prompts/reviewer.identity.md",
+        path: path.join(home, ".easy-agent", "prompts", "reviewer.identity.md"),
+      });
+      await rejects(
+        first.call("harness/writePrompt", { name: "../x.md", text: "x" }),
+        protocol.RpcErrorCode.AgentError,
+        "invalid_argument",
+      );
+      await first.call("harness/write", {
+        name: "reviewer",
+        spec: { tools: { exclude: ["Bash"] }, prompt: { identity: { file: prompt.file } } },
+      });
+      const inventory = await first.call<{ tools: Json[]; promptSections: Json[]; contextSources: Json[] }>(
+        "runtime/inventory",
+        { harness: { name: "reviewer" } },
+      );
+      assert.equal(inventory.tools.find((tool) => tool.name === "Bash")?.enabled, false);
+      assert.equal(inventory.promptSections.find((section) => section.name === "identity")?.text, "Review.");
+      assert.ok(inventory.contextSources.length > 0);
+      const own = await first.call<{ tools: Json[] }>("runtime/inventory");
+      assert.equal(own.tools.find((tool) => tool.name === "Bash")?.enabled, true);
+      await rejects(
+        first.call("runtime/inventory", { harness: { name: "ghost" } }),
+        protocol.RpcErrorCode.AgentError,
+        "harness",
+      );
+    } finally {
+      assert.equal(await first.shutdown(), 0);
+      assert.equal(await second.shutdown(), 0);
+      await writeFile(userSettings, saved);
+    }
+  });
+
+  await check("a server whose Agent is changed reloads it; the workspace default picks the Agent", async () => {
+    const userSettings = path.join(home, ".easy-agent", "settings.json");
+    const localSettings = path.join(cwd, ".easy-agent", "settings.local.json");
+    const saved = await readFile(userSettings, "utf8");
+    await writeFile(
+      userSettings,
+      JSON.stringify({ ...JSON.parse(saved), harnesses: { reviewer: { model: { main: "reviewer-model" } } } }),
+    );
+    await writeFile(localSettings, JSON.stringify({ harness: "reviewer" }));
+    const client = startClient();
+    try {
+      await client.initialize({ trust: "session" });
+      const harness = await client.call<Json>("runtime/harness");
+      assert.equal(harness.name, "reviewer", "initialize without harness uses the workspace default");
+      assert.deepEqual(harness.selectedBy, { source: "local", path: localSettings });
+      const changed = await client.call<Json>("harness/write", {
+        name: "reviewer",
+        spec: { model: { main: "changed-model" } },
+      });
+      assert.equal(changed.reloaded, true);
+      const other = await client.call<Json>("harness/write", { name: "other", spec: {} });
+      assert.equal(other.reloaded, false);
+      const created = await client.call<{ state: Json }>("session/create", { persist: false });
+      assert.equal(created.state.model, "changed-model");
+    } finally {
+      assert.equal(await client.shutdown(), 0);
+      await writeFile(userSettings, saved);
+      await rm(localSettings, { force: true });
+    }
+  });
+
+  await check(
+    "sessions list their Agent; initialize can start with a session's Agent; resume compares them",
+    async () => {
+      const userSettings = path.join(home, ".easy-agent", "settings.json");
+      const saved = await readFile(userSettings, "utf8");
+      const withReviewer = (spec: Json) =>
+        writeFile(
+          userSettings,
+          JSON.stringify({
+            ...JSON.parse(saved),
+            models: {
+              ...JSON.parse(saved).models,
+              "reviewer-model": fixtureProfile(fixture.baseURL, "reviewer-model"),
+              "edited-model": fixtureProfile(fixture.baseURL, "edited-model"),
+            },
+            harnesses: { reviewer: spec },
+          }),
+        );
+      await withReviewer({ model: { main: "reviewer-model" } });
+      try {
+        const writer = startClient();
+        await writer.initialize({ harness: { name: "reviewer" } });
+        const { sessionId } = await writer.call<{ sessionId: string }>("session/create");
+        const listed = (await writer.call<{ sessions: Json[] }>("session/list")).sessions.find(
+          (session) => session.sessionId === sessionId,
+        );
+        const recorded = (await writer.call<Json>("runtime/harness")).hash;
+        assert.deepEqual(listed?.harness, { name: "reviewer", hash: recorded });
+        assert.equal(await writer.shutdown(), 0);
+
+        await withReviewer({ model: { main: "edited-model" } });
+        const reader = startClient();
+        await reader.initialize({ harness: { session: sessionId } });
+        const harness = await reader.call<Json>("runtime/harness");
+        assert.equal(harness.name, "reviewer");
+        assert.deepEqual(harness.selectedBy, { source: "session", sessionId });
+        const resumed = await reader.call<{ harness: Json }>("session/resume", { sessionId });
+        assert.equal(resumed.harness.status, "changed");
+        assert.deepEqual(resumed.harness.changed, ["model.main"]);
+        assert.match(
+          String(resumed.harness.message),
+          /Agent "reviewer" has changed since this session last ran: model\.main/,
+        );
+        assert.equal(await reader.shutdown(), 0);
+
+        const both = startClient();
+        await rejects(
+          both.call(
+            "initialize",
+            { protocolVersion: 1, harness: { name: "reviewer", session: sessionId } },
+            { valid: false },
+          ),
+          protocol.RpcErrorCode.InvalidParams,
+        );
+        both.child.stdin.end();
+        assert.equal(await both.exited, 0);
+      } finally {
+        await writeFile(userSettings, saved);
+      }
+    },
+  );
 
   await check("the --rpc flag cannot be combined with --print", async () => {
     const bad = startClient(["--print", "hi"]);

@@ -18,6 +18,13 @@ interface FileEditInput {
 export const fileEditTool: Tool = {
   name: "Edit",
   searchHint: "modify file contents in place",
+  capabilities: {
+    reads: "workspace",
+    writes: "workspace",
+    planModeAllowed: false,
+    targets: { pathKeys: ["file_path"] },
+  },
+  render: { kind: "diff", summaryKey: "file_path" },
   description:
     "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
   inputSchema: {

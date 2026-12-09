@@ -80,6 +80,8 @@ export const askUserQuestionTool: Tool = {
   name: "AskUserQuestion",
   searchHint: "prompt the user with a multiple-choice question",
   shouldDefer: true,
+  capabilities: { planModeAllowed: false },
+  render: { kind: "question" },
   description:
     "Ask the user one or more multiple-choice questions and wait for their " +
     "answer. Use this when you need the user to make a decision among " +

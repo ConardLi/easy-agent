@@ -8,14 +8,23 @@
  *
  * `applied: false` marks keys that a spec may already carry but that no code
  * reads yet; the resolver reports them when a spec sets one.
+ *
+ * This module must not import a module that reads the active harness: the
+ * import cycle would evaluate the key table before that module's defaults
+ * exist. Defaults of such modules are declared here and re-exported there.
  */
 
-import { DEFAULT_MAX_RETRIES } from "../services/api/withRetry.js";
-import { FALLBACK_MODEL } from "../services/api/client.js";
-import { DEFAULT_BUDGET_CHARS } from "../services/skills/budget.js";
-import { parseLegacyToolSearch } from "../config/features.js";
 import type { SettingScope } from "../config/catalog.js";
 import type { HarnessComponent } from "./spec.js";
+import { configBoolean, configInteger, configEnum, configString } from "../config/values.js";
+import { ENVIRONMENT_PROFILE_ID } from "../config/modelSchema.js";
+
+/** Retries for a failed model request when nothing sets `features.maxRetries`. */
+export const DEFAULT_MAX_RETRIES = 10;
+/** Characters for the skill listing when nothing sets `skills.listingBudgetChars`. */
+export const DEFAULT_BUDGET_CHARS = 8000;
+/** Recent messages compaction keeps as they are when nothing sets `compaction.keepRecentMessages`. */
+export const DEFAULT_KEEP_RECENT_MESSAGES = 8;
 
 export type HarnessLayerSource =
   | "built-in"
@@ -32,7 +41,7 @@ export interface HarnessSettingsInput {
   key: string;
   /** The value in one settings layer, or undefined when that layer does not set it. */
   read: (raw: Record<string, unknown>) => unknown;
-  scope: Exclude<SettingScope, "user-file">;
+  scope: Exclude<SettingScope, "user-file" | "local-file">;
 }
 
 export type HarnessEnvRead =
@@ -43,12 +52,6 @@ export type HarnessEnvRead =
 export interface HarnessEnvInput {
   names: readonly string[];
   read: (env: NodeJS.ProcessEnv) => HarnessEnvRead;
-  /**
-   * - `default`: stands in for the built-in default; any settings layer wins over it.
-   * - `override`: above user, project, and local settings, below flags and policy.
-   * - `top`: above every settings layer, policy included.
-   */
-  position: "default" | "override" | "top";
 }
 
 export interface HarnessKey {
@@ -59,8 +62,6 @@ export interface HarnessKey {
   /** `union` concatenates every accepted layer (rule lists); `replace` keeps the last one. */
   merge: "replace" | "union";
   settings?: HarnessSettingsInput;
-  /** Read only when no layer and no spec sets the main value, as `defaultModel` after `model`. */
-  fallbackSettings?: HarnessSettingsInput;
   env?: HarnessEnvInput;
   /** Set by `--agent-teams` on the command line. */
   argvAgentTeams?: boolean;
@@ -114,36 +115,25 @@ function positiveInteger(raw: Record<string, unknown>, key: string): number | un
 
 // ─── Environment readers ───────────────────────────────────────────────
 
-const TRUTHY = new Set(["1", "true", "yes", "on"]);
-const isTruthy = (value: string | undefined) => Boolean(value) && TRUTHY.has(value!.trim().toLowerCase());
-
-/** Set to any non-empty value. */
-const present = (value: string | undefined) => Boolean(value);
-
-function positiveIntegerFrom(value: string | undefined): number | undefined {
-  if (!value) return undefined;
-  const parsed = Number.parseInt(value, 10);
-  return !Number.isNaN(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function legacyToolSearch(env: NodeJS.ProcessEnv): { raw: string; name: string } | undefined {
-  if (env.EASY_AGENT_ENABLE_TOOL_SEARCH !== undefined) {
-    return { raw: env.EASY_AGENT_ENABLE_TOOL_SEARCH, name: "EASY_AGENT_ENABLE_TOOL_SEARCH" };
-  }
-  if (env.ENABLE_TOOL_SEARCH !== undefined) return { raw: env.ENABLE_TOOL_SEARCH, name: "ENABLE_TOOL_SEARCH" };
-  return undefined;
-}
-
-const legacyToolSearchField =
-  (field: "toolSearch" | "toolSearchAutoThreshold") =>
-  (env: NodeJS.ProcessEnv): HarnessEnvRead => {
-    const legacy = legacyToolSearch(env);
-    if (!legacy) return undefined;
-    const parsed = parseLegacyToolSearch(legacy.raw);
-    return parsed
-      ? { value: parsed[field], name: legacy.name }
-      : { invalid: "expected on, off, auto or auto:N", name: legacy.name, raw: legacy.raw };
+function envValue(name: string, parse: (value: string | undefined, name: string) => unknown): HarnessEnvInput {
+  return {
+    names: [name],
+    read: (env) => {
+      const value = parse(env[name], name);
+      return value === undefined ? undefined : { value, name };
+    },
   };
+}
+const envInteger = (name: string, min = 1) => envValue(name, (value, field) => configInteger(value, field, min));
+const envBoolean = (name: string, invert = false) =>
+  envValue(name, (value, field) => {
+    const parsed = configBoolean(value, field);
+    return parsed === undefined ? undefined : invert ? !parsed : parsed;
+  });
+const reasoningField =
+  (key: string) =>
+  (raw: Record<string, unknown>): unknown =>
+    raw.reasoning && typeof raw.reasoning === "object" ? (raw.reasoning as Record<string, unknown>)[key] : undefined;
 
 // ─── Keys ──────────────────────────────────────────────────────────────
 
@@ -156,28 +146,46 @@ const specOnly = (path: string, component: HarnessComponent, summary: string, de
   applied: false,
 });
 
-const selection = (component: HarnessComponent, noun: string): HarnessKey[] => [
-  specOnly(`${component}.include`, component, `Only these ${noun}.`),
-  specOnly(`${component}.exclude`, component, `Leave out these ${noun}.`),
+const selection = (component: HarnessComponent, noun: string, applied = false): HarnessKey[] => [
+  { ...specOnly(`${component}.include`, component, `Only these ${noun}.`), applied },
+  { ...specOnly(`${component}.exclude`, component, `Leave out these ${noun}.`), applied },
 ];
 
 export const HARNESS_KEYS: readonly HarnessKey[] = [
   {
     path: "model.main",
     component: "model",
-    summary: "Main model or model profile.",
-    defaultValue: FALLBACK_MODEL,
+    summary: "Main model profile ID; unset selects the only available profile.",
+    defaultValue: "",
     merge: "replace",
     settings: { key: "model", read: trimmedString("model"), scope: "trusted" },
-    fallbackSettings: { key: "defaultModel", read: trimmedString("defaultModel"), scope: "trusted" },
     env: {
-      names: ["ANTHROPIC_MODEL"],
-      read: (env) => (env.ANTHROPIC_MODEL ? { value: env.ANTHROPIC_MODEL, name: "ANTHROPIC_MODEL" } : undefined),
-      position: "default",
+      names: ["EASY_AGENT_PROFILE", "EASY_AGENT_PROTOCOL", "EASY_AGENT_MODEL", "EASY_AGENT_BASE_URL"],
+      read: (env) => {
+        const canonical = env;
+        if (
+          configString(canonical.EASY_AGENT_PROFILE) &&
+          ["EASY_AGENT_PROTOCOL", "EASY_AGENT_MODEL", "EASY_AGENT_BASE_URL"].some((name) =>
+            configString(canonical[name]),
+          )
+        ) {
+          return { value: ENVIRONMENT_PROFILE_ID, name: "environment.connection" };
+        }
+        if (configString(canonical.EASY_AGENT_PROFILE))
+          return { value: canonical.EASY_AGENT_PROFILE!.trim(), name: "EASY_AGENT_PROFILE" };
+        if (
+          ["EASY_AGENT_PROTOCOL", "EASY_AGENT_MODEL", "EASY_AGENT_BASE_URL"].some((name) =>
+            configString(canonical[name]),
+          )
+        ) {
+          return { value: ENVIRONMENT_PROFILE_ID, name: "EASY_AGENT_PROTOCOL/EASY_AGENT_MODEL" };
+        }
+        return undefined;
+      },
     },
     applied: true,
   },
-  ...(["background", "think", "longContext"] as const).map(
+  ...(["background", "think", "longContext", "compaction", "webFetch"] as const).map(
     (role): HarnessKey => ({
       path: `model.roles.${role}`,
       component: "model",
@@ -187,11 +195,24 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       applied: true,
     }),
   ),
-  specOnly("model.roles.classifier", "model", "Model for the Auto Mode classifier."),
-  specOnly("model.roles.compaction", "model", "Model for compaction summaries."),
-  specOnly("model.roles.webFetch", "model", "Model for WebFetch summaries."),
+  {
+    path: "model.roles.classifier",
+    component: "model",
+    summary: "Model for the Auto Mode classifier; unset uses the session's model.",
+    merge: "replace",
+    env: envValue("EASY_AGENT_AUTO_MODE_MODEL", (value) => configString(value)),
+    applied: true,
+  },
 
-  ...selection("tools", "tools"),
+  ...selection("tools", "tools", true),
+  {
+    ...specOnly(
+      "tools.config",
+      "tools",
+      "Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars.",
+    ),
+    applied: true,
+  },
   {
     path: "tools.respectGitignore",
     component: "tools",
@@ -206,18 +227,11 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     component: "tools",
     summary: "WebSearch backend; unset picks one from the model endpoint.",
     merge: "replace",
-    env: {
-      names: ["WEB_SEARCH_ADAPTER"],
-      read: (env) =>
-        env.WEB_SEARCH_ADAPTER === "bing" || env.WEB_SEARCH_ADAPTER === "api"
-          ? { value: env.WEB_SEARCH_ADAPTER, name: "WEB_SEARCH_ADAPTER" }
-          : undefined,
-      position: "override",
-    },
+    env: envValue("EASY_AGENT_WEB_SEARCH_BACKEND", (value, name) => configEnum(value, name, ["bing", "api"])),
     applied: true,
   },
 
-  specOnly("prompt.identity", "prompt", "Identity section text."),
+  { ...specOnly("prompt.identity", "prompt", "Identity section text; empty leaves it out."), applied: true },
   {
     path: "prompt.language",
     component: "prompt",
@@ -226,37 +240,58 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     settings: { key: "language", read: trimmedString("language"), scope: "trusted" },
     applied: true,
   },
-  specOnly("prompt.sections", "prompt", "Dynamic sections turned off, replaced, or added."),
+  {
+    ...specOnly("prompt.sections", "prompt", "Dynamic sections turned off, replaced, moved, or added."),
+    applied: true,
+  },
 
-  specOnly("context.agentMd", "context", "Load AGENTS.md and AGENT.md files.", true),
-  specOnly("context.memory", "context", "Load project memory.", true),
-  specOnly("context.environment", "context", "Include the environment section.", true),
-  specOnly("context.gitStatus", "context", "Include the git status snapshot.", true),
-  specOnly("context.skills", "context", "Include the skill listing.", true),
-  specOnly("context.agents", "context", "Include the sub-agent listing.", true),
+  ...(
+    [
+      ["context.agentMd", "Load AGENTS.md and AGENT.md files."],
+      ["context.memory", "Load the project memory index."],
+      ["context.environment", "Include the working directory, date, and operating system."],
+      ["context.gitStatus", "Include the git snapshot taken when the session starts."],
+      ["context.skills", "Include the skill listing."],
+      ["context.agents", "Include the sub-agent listing."],
+    ] as const
+  ).map(([keyPath, summary]): HarnessKey => ({ ...specOnly(keyPath, "context", summary, true), applied: true })),
 
-  specOnly("compaction.auto", "compaction", "Compact automatically near the context limit.", true),
-  specOnly("compaction.autoThreshold", "compaction", "Fraction of the effective window that starts auto-compaction."),
-  specOnly("compaction.microcompact", "compaction", "Clear old tool results before compacting.", true),
-  specOnly("compaction.keepRecentMessages", "compaction", "Recent messages kept when clearing tool results."),
+  {
+    ...specOnly(
+      "compaction.auto",
+      "compaction",
+      "Summarize the conversation automatically near the context limit and after a prompt-too-long error.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.autoThreshold",
+      "compaction",
+      "Fraction of the effective window that starts auto-compaction; unset starts it a fixed buffer below the window.",
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly("compaction.microcompact", "compaction", "Clear old tool results and images before each turn.", true),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.keepRecentMessages",
+      "compaction",
+      "Recent messages compaction keeps as they are: their tool results are not cleared, and a summary keeps them after it.",
+      DEFAULT_KEEP_RECENT_MESSAGES,
+    ),
+    applied: true,
+  },
   {
     path: "compaction.contextWindow",
     component: "compaction",
     summary: "Context window size; unset uses the model's.",
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_MAX_CONTEXT_TOKENS", "CLAUDE_CODE_MAX_CONTEXT_TOKENS"],
-      read: (env) => {
-        const name = env.EASY_AGENT_MAX_CONTEXT_TOKENS
-          ? "EASY_AGENT_MAX_CONTEXT_TOKENS"
-          : "CLAUDE_CODE_MAX_CONTEXT_TOKENS";
-        const raw = env.EASY_AGENT_MAX_CONTEXT_TOKENS ?? env.CLAUDE_CODE_MAX_CONTEXT_TOKENS;
-        if (!raw) return undefined;
-        const value = positiveIntegerFrom(raw);
-        return value === undefined ? { invalid: "expected a positive integer", name, raw } : { value, name };
-      },
-      position: "override",
-    },
+    env: envInteger("EASY_AGENT_MAX_CONTEXT_TOKENS"),
     applied: true,
   },
 
@@ -298,26 +333,21 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   },
 
   specOnly("sandbox.enabled", "sandbox", "Run shell commands in the sandbox."),
-  specOnly("hooks.enabled", "hooks", "Run command hooks.", true),
+  { ...specOnly("hooks.enabled", "hooks", "Run command hooks.", true), applied: true },
+  ...selection("hooks", "hook selection keys", true),
+  ...selection("rules", "rule file paths (memory for the memory index)", true),
 
-  ...selection("skills", "skills"),
+  ...selection("skills", "skills", true),
   {
     path: "skills.listingBudgetChars",
     component: "skills",
     summary: "Characters for the skill listing.",
     defaultValue: DEFAULT_BUDGET_CHARS,
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_SKILL_CHAR_BUDGET"],
-      read: (env) => {
-        const value = positiveIntegerFrom(env.EASY_AGENT_SKILL_CHAR_BUDGET);
-        return value === undefined ? undefined : { value, name: "EASY_AGENT_SKILL_CHAR_BUDGET" };
-      },
-      position: "override",
-    },
+    env: envInteger("EASY_AGENT_SKILL_CHAR_BUDGET"),
     applied: true,
   },
-  ...selection("agents", "sub-agents"),
+  ...selection("agents", "sub-agents", true),
   ...selection("commands", "commands"),
   {
     path: "outputStyle",
@@ -327,8 +357,8 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     settings: { key: "outputStyle", read: trimmedString("outputStyle"), scope: "trusted" },
     applied: true,
   },
-  ...selection("mcpServers", "MCP servers"),
-  ...selection("plugins", "plugins"),
+  ...selection("mcpServers", "MCP servers", true),
+  ...selection("plugins", "plugins", true),
 
   {
     path: "features.agentTeams",
@@ -336,12 +366,26 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     summary: "Agent Teams tools.",
     defaultValue: false,
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_TEAMS"],
-      read: (env) => (isTruthy(env.EASY_AGENT_TEAMS) ? { value: true, name: "EASY_AGENT_TEAMS" } : undefined),
-      position: "override",
-    },
+    env: envBoolean("EASY_AGENT_TEAMS"),
     argvAgentTeams: true,
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.tasks",
+      "features",
+      "Task tracking a session starts with: task (persistent task list) or todo (session-only list).",
+      "task",
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.autoModeClassifier",
+      "features",
+      "Auto Mode asks the classifier about actions no rule decides; off asks the user.",
+      true,
+    ),
     applied: true,
   },
   {
@@ -351,11 +395,6 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     defaultValue: "on",
     merge: "replace",
     settings: { key: "toolSearch", read: (raw) => raw.toolSearch, scope: "trusted" },
-    env: {
-      names: ["EASY_AGENT_ENABLE_TOOL_SEARCH", "ENABLE_TOOL_SEARCH"],
-      read: legacyToolSearchField("toolSearch"),
-      position: "override",
-    },
     applied: true,
   },
   {
@@ -369,120 +408,36 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       read: (raw) => raw.toolSearchAutoThreshold,
       scope: "trusted",
     },
-    env: {
-      names: ["EASY_AGENT_ENABLE_TOOL_SEARCH", "ENABLE_TOOL_SEARCH"],
-      read: legacyToolSearchField("toolSearchAutoThreshold"),
-      position: "override",
-    },
     applied: true,
   },
   {
-    path: "features.thinking",
-    component: "features",
-    summary: "Extended thinking on by default.",
-    defaultValue: true,
+    path: "reasoning.mode",
+    component: "reasoning",
+    summary: "Reasoning intent: auto uses confirmed model capabilities.",
+    defaultValue: "auto",
     merge: "replace",
-    settings: { key: "alwaysThinkingEnabled", read: boolean("alwaysThinkingEnabled"), scope: "trusted" },
-    env: {
-      names: ["MAX_THINKING_TOKENS"],
-      read: (env) =>
-        env.MAX_THINKING_TOKENS === undefined
-          ? undefined
-          : { value: Number.parseInt(env.MAX_THINKING_TOKENS, 10) > 0, name: "MAX_THINKING_TOKENS" },
-      position: "top",
-    },
+    settings: { key: "reasoning.mode", read: reasoningField("mode"), scope: "trusted" },
+    env: envValue("EASY_AGENT_REASONING", (value, name) => configEnum(value, name, ["auto", "on", "off"])),
     applied: true,
   },
   {
-    path: "features.thinkingBudget",
-    component: "features",
-    summary: "Fixed thinking budget in tokens; unset lets the model decide.",
+    path: "reasoning.budgetTokens",
+    component: "reasoning",
+    summary: "Reasoning budget in tokens.",
     merge: "replace",
-    env: {
-      names: ["MAX_THINKING_TOKENS"],
-      read: (env) => {
-        const value = positiveIntegerFrom(env.MAX_THINKING_TOKENS);
-        return value === undefined ? undefined : { value, name: "MAX_THINKING_TOKENS" };
-      },
-      position: "top",
-    },
+    settings: { key: "reasoning.budgetTokens", read: reasoningField("budgetTokens"), scope: "trusted" },
+    env: envInteger("EASY_AGENT_REASONING_BUDGET_TOKENS"),
     applied: true,
   },
   {
-    path: "features.thinkingInRequests",
-    component: "features",
-    summary: "Send thinking parameters to the model.",
-    defaultValue: true,
-    merge: "replace",
-    env: {
-      names: ["CLAUDE_CODE_DISABLE_THINKING"],
-      read: (env) =>
-        present(env.CLAUDE_CODE_DISABLE_THINKING) ? { value: false, name: "CLAUDE_CODE_DISABLE_THINKING" } : undefined,
-      position: "top",
-    },
-    applied: true,
-  },
-  {
-    path: "features.adaptiveThinking",
-    component: "features",
-    summary: "Use adaptive thinking where the model supports it.",
-    defaultValue: true,
-    merge: "replace",
-    env: {
-      names: ["CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"],
-      read: (env) =>
-        present(env.CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING)
-          ? { value: false, name: "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING" }
-          : undefined,
-      position: "top",
-    },
-    applied: true,
-  },
-  {
-    path: "features.interleavedThinking",
-    component: "features",
-    summary: "Send the interleaved-thinking beta header.",
-    defaultValue: true,
-    merge: "replace",
-    env: {
-      names: ["DISABLE_INTERLEAVED_THINKING"],
-      read: (env) =>
-        present(env.DISABLE_INTERLEAVED_THINKING) ? { value: false, name: "DISABLE_INTERLEAVED_THINKING" } : undefined,
-      position: "top",
-    },
-    applied: true,
-  },
-  {
-    path: "features.effort",
-    component: "features",
+    path: "reasoning.effort",
+    component: "reasoning",
     summary: "Default reasoning effort; unset lets the model decide.",
     merge: "replace",
     settings: {
-      key: "effortLevel",
-      read: (raw) =>
-        raw.effortLevel === "low" ||
-        raw.effortLevel === "medium" ||
-        raw.effortLevel === "high" ||
-        raw.effortLevel === "max"
-          ? raw.effortLevel
-          : undefined,
+      key: "reasoning.effort",
+      read: reasoningField("effort"),
       scope: "trusted",
-    },
-    applied: true,
-  },
-  {
-    path: "features.effortForAllModels",
-    component: "features",
-    summary: "Treat every model as supporting the effort parameter.",
-    defaultValue: false,
-    merge: "replace",
-    env: {
-      names: ["CLAUDE_CODE_ALWAYS_ENABLE_EFFORT"],
-      read: (env) =>
-        present(env.CLAUDE_CODE_ALWAYS_ENABLE_EFFORT)
-          ? { value: true, name: "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT" }
-          : undefined,
-      position: "top",
     },
     applied: true,
   },
@@ -492,14 +447,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     summary: "Prompt-cache markers and keys in requests.",
     defaultValue: true,
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_DISABLE_PROMPT_CACHING"],
-      read: (env) =>
-        /^(1|true|yes|on)$/i.test(env.EASY_AGENT_DISABLE_PROMPT_CACHING?.trim() ?? "")
-          ? { value: false, name: "EASY_AGENT_DISABLE_PROMPT_CACHING" }
-          : undefined,
-      position: "top",
-    },
+    env: envBoolean("EASY_AGENT_DISABLE_PROMPT_CACHING", true),
     applied: true,
   },
   {
@@ -508,20 +456,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     summary: "Experimental beta request fields.",
     defaultValue: true,
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"],
-      read: (env) => {
-        const truthy = (value: string | undefined) => /^(1|true|yes|on)$/i.test(value?.trim() ?? "");
-        if (truthy(env.EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS)) {
-          return { value: false, name: "EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS" };
-        }
-        if (truthy(env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS)) {
-          return { value: false, name: "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS" };
-        }
-        return undefined;
-      },
-      position: "top",
-    },
+    env: envBoolean("EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS", true),
     applied: true,
   },
   {
@@ -530,19 +465,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     summary: "Retries for a failed model request.",
     defaultValue: DEFAULT_MAX_RETRIES,
     merge: "replace",
-    env: {
-      names: ["EASY_AGENT_MAX_RETRIES", "CLAUDE_CODE_MAX_RETRIES"],
-      read: (env) => {
-        const name = env.EASY_AGENT_MAX_RETRIES !== undefined ? "EASY_AGENT_MAX_RETRIES" : "CLAUDE_CODE_MAX_RETRIES";
-        const raw = env.EASY_AGENT_MAX_RETRIES ?? env.CLAUDE_CODE_MAX_RETRIES;
-        if (!raw) return undefined;
-        const parsed = Number.parseInt(raw, 10);
-        return Number.isFinite(parsed) && parsed >= 0
-          ? { value: parsed, name }
-          : { invalid: "expected a non-negative integer", name, raw };
-      },
-      position: "override",
-    },
+    env: envInteger("EASY_AGENT_MAX_RETRIES", 0),
     applied: true,
   },
   {
@@ -561,17 +484,18 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     defaultValue: true,
     merge: "replace",
     settings: { key: "checkpointingEnabled", read: boolean("checkpointingEnabled"), scope: "trusted" },
-    env: {
-      names: ["EASY_AGENT_DISABLE_CHECKPOINTING"],
-      read: (env) =>
-        isTruthy(env.EASY_AGENT_DISABLE_CHECKPOINTING)
-          ? { value: false, name: "EASY_AGENT_DISABLE_CHECKPOINTING" }
-          : undefined,
-      position: "top",
-    },
+    env: envBoolean("EASY_AGENT_DISABLE_CHECKPOINTING", true),
     applied: true,
   },
-  specOnly("trace.level", "trace", "Request record level.", "off"),
+  {
+    ...specOnly(
+      "trace.level",
+      "trace",
+      "Request records: summary writes each request's parts (sizes, tokens, hashes) next to the transcript; off writes none.",
+      "summary",
+    ),
+    applied: true,
+  },
 ];
 
 export const HARNESS_KEY_BY_PATH: ReadonlyMap<string, HarnessKey> = new Map(HARNESS_KEYS.map((key) => [key.path, key]));

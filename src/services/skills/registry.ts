@@ -12,13 +12,25 @@
  * Two sources of skills (user / project) are merged at load time with
  * project overriding user when names collide. After load a skill's origin
  * doesn't matter for execution — it only affects the discovery listing.
+ *
+ * The registry holds every loaded skill; the lookups below return only the
+ * ones the Agent keeps (`skills.include` / `skills.exclude`), whether they
+ * come from the user, the project, or a plugin. `getRegisteredSkills()`
+ * returns all of them, for views that show what the Agent leaves out.
  */
 
+import { activeHarness } from "../../harness/active.js";
+import type { ResolvedHarness } from "../../harness/resolve.js";
+import { selectionOffReason } from "../../harness/selection.js";
+import { pluginOffByAgent } from "../../harness/resources.js";
 import type { Skill } from "../../types/types.js";
+import { defineRuntimeState } from "../../state/runtimeScope.js";
 
-const dynamic = new Map<string, Skill>();
-const conditional = new Map<string, Skill>();
-let initialized = false;
+const state = defineRuntimeState("skills", () => ({
+  dynamic: new Map<string, Skill>(),
+  conditional: new Map<string, Skill>(),
+  initialized: false,
+}));
 
 /**
  * Replace the registry with a freshly-loaded set. Called once at startup
@@ -26,6 +38,7 @@ let initialized = false;
  * here based on whether `frontmatter.paths` is present.
  */
 export function setSkills(skills: Skill[]): void {
+  const { dynamic, conditional } = state();
   dynamic.clear();
   conditional.clear();
   for (const skill of skills) {
@@ -35,20 +48,30 @@ export function setSkills(skills: Skill[]): void {
       dynamic.set(skill.name, skill);
     }
   }
-  initialized = true;
+  state().initialized = true;
 }
 
 /** Has bootstrapSkills() ever been called? Useful for warning suppression. */
 export function isSkillsInitialized(): boolean {
-  return initialized;
+  return state().initialized;
 }
+
+/** Why the Agent leaves out the skill `name`, or undefined when it keeps it. */
+export function skillOffByAgent(name: string, resolved: ResolvedHarness = activeHarness()): string | undefined {
+  const { dynamic, conditional } = state();
+  const skill = dynamic.get(name) ?? conditional.get(name);
+  return pluginOffByAgent(skill?.pluginId, resolved) ?? selectionOffReason(resolved, "skills", name);
+}
+
+const kept = (skills: Iterable<Skill>, resolved: ResolvedHarness): Skill[] =>
+  [...skills].filter((skill) => !skillOffByAgent(skill.name, resolved));
 
 /**
  * Skills currently visible to the model — used to build the discovery
  * listing in the system prompt. EXCLUDES `disable-model-invocation` skills.
  */
-export function getModelVisibleSkills(): Skill[] {
-  return [...dynamic.values()].filter((s) => !s.frontmatter.disableModelInvocation);
+export function getModelVisibleSkills(resolved: ResolvedHarness = activeHarness()): Skill[] {
+  return kept(state().dynamic.values(), resolved).filter((s) => !s.frontmatter.disableModelInvocation);
 }
 
 /**
@@ -57,13 +80,28 @@ export function getModelVisibleSkills(): Skill[] {
  * the user can still trigger them) and conditional ones (so users aren't
  * surprised by "command not found" before the file path matches).
  */
-export function getAllUserInvocableSkills(): Skill[] {
+export function getAllUserInvocableSkills(resolved: ResolvedHarness = activeHarness()): Skill[] {
+  const { dynamic, conditional } = state();
+  return kept([...dynamic.values(), ...conditional.values()], resolved);
+}
+
+/** Every loaded skill, including the ones the Agent leaves out. */
+export function getRegisteredSkills(): Skill[] {
+  const { dynamic, conditional } = state();
   return [...dynamic.values(), ...conditional.values()];
 }
 
-/** Look up by name across both maps; returns undefined if not loaded. */
+/** Look up by name across both maps; undefined if not loaded or left out by the Agent. */
 export function findSkill(name: string): Skill | undefined {
-  return dynamic.get(name) ?? conditional.get(name);
+  const { dynamic, conditional } = state();
+  const skill = dynamic.get(name) ?? conditional.get(name);
+  return skill && !skillOffByAgent(name) ? skill : undefined;
+}
+
+/** Why a loaded skill is left out by the Agent; undefined when it is kept or no such skill is loaded. */
+export function loadedSkillOffByAgent(name: string): string | undefined {
+  const { dynamic, conditional } = state();
+  return dynamic.has(name) || conditional.has(name) ? skillOffByAgent(name) : undefined;
 }
 
 /**
@@ -72,6 +110,7 @@ export function findSkill(name: string): Skill | undefined {
  * UI ("activated skill X").
  */
 export function activateConditional(name: string): boolean {
+  const { dynamic, conditional } = state();
   const skill = conditional.get(name);
   if (!skill) return false;
   conditional.delete(name);
@@ -79,14 +118,15 @@ export function activateConditional(name: string): boolean {
   return true;
 }
 
-/** Iterate over the conditional skills (read-only view). */
+/** The conditional skills the Agent keeps that are not activated yet (read-only view). */
 export function listConditionalSkills(): Skill[] {
-  return [...conditional.values()];
+  return kept(state().conditional.values(), activeHarness());
 }
 
 /** Drop everything — only used by tests / hot reload. */
 export function clearSkills(): void {
+  const { dynamic, conditional } = state();
   dynamic.clear();
   conditional.clear();
-  initialized = false;
+  state().initialized = false;
 }

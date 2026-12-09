@@ -28,6 +28,8 @@ export const listMcpResourcesTool: Tool = {
   name: "ListMcpResources",
   searchHint: "list resources from connected MCP servers",
   shouldDefer: true,
+  capabilities: { reads: "any", planModeAllowed: true },
+  render: { kind: "generic", summaryKey: "server" },
   description:
     "List resources available from connected MCP servers. Optionally filter to a single server. Returns resource URIs you can read with ReadMcpResource.",
   inputSchema: {

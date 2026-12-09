@@ -52,7 +52,8 @@ import { clearTodos, getTodos, setTodos, subscribeTodos } from "../../state/todo
 import { clearAllToolStatus, subscribeToolStatus } from "../../state/toolStatusStore.js";
 import { bashTool } from "../../tools/bashTool.js";
 import { base64ImageAsBlock } from "../../tools/imageUtils.js";
-import { getToolsApiParams } from "../../tools/index.js";
+import { getAllTools, getToolsApiParams } from "../../tools/index.js";
+import { resolveToolRenderMetadata } from "../../tools/capabilities.js";
 import { parseTodos, todoWriteTool } from "../../tools/todoWriteTool.js";
 import {
   toolResultText,
@@ -67,7 +68,6 @@ import {
   buildDefaultThinkingConfig,
   type EffortLevel,
   getSessionEffortLevel,
-  modelSupportsAdaptiveThinking,
   setSessionEffortLevel,
   setSessionThinkingConfig,
   type ThinkingConfig,
@@ -102,6 +102,8 @@ import { EventHub } from "./eventHub.js";
 import { InteractionBroker } from "./interactions.js";
 import { TranscriptRecorder } from "./transcriptRecorder.js";
 import { TurnIndex } from "./turnIndex.js";
+import { configureRequestTrace } from "../../trace/requestTrace.js";
+import { flushRequestTraces } from "../../trace/traceStore.js";
 
 /** Rules a plan approval with "accept edits" adds for the rest of the session. */
 export const PLAN_ACCEPT_EDITS_RULES = ["Write", "Edit", "Bash(npm *)", "Bash(npx *)"] as const;
@@ -220,6 +222,12 @@ export class SessionController {
       if (persist && init.fileHistorySnapshots.length > 0) restoreFileHistorySnapshots(init.fileHistorySnapshots);
       const controller = new SessionController(init);
       controller.#observeStores();
+      configureRequestTrace({
+        cwd: init.cwd,
+        sessionId: () => controller.#sessionId,
+        persist,
+        turnId: () => controller.#engine.getCurrentMessageId(),
+      });
       return controller;
     });
   }
@@ -238,6 +246,7 @@ export class SessionController {
     return this.#inScope(() => {
       const effort = getSessionEffortLevel();
       return {
+        toolDisplay: Object.fromEntries(getAllTools().map((tool) => [tool.name, resolveToolRenderMetadata(tool)])),
         sessionId: this.#sessionId,
         cwd: this.cwd,
         busy: this.#busy,
@@ -294,10 +303,7 @@ export class SessionController {
     this.#assertOpen();
     let config: ThinkingConfig;
     if (setting === "off") config = { type: "disabled" };
-    else if (setting === "on")
-      config = modelSupportsAdaptiveThinking(this.#model)
-        ? { type: "adaptive" }
-        : { type: "enabled", budgetTokens: 10_000 };
+    else if (setting === "on") config = { type: "adaptive" };
     else if (Number.isInteger(setting) && setting > 0) config = { type: "enabled", budgetTokens: setting };
     else throw new AgentSdkError("invalid_argument", 'Thinking must be "on", "off", or a positive token budget.');
     this.#inScope(() => setSessionThinkingConfig(config));
@@ -550,6 +556,7 @@ export class SessionController {
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.hub.close();
     this.#init.onClosed(this.#sessionId);
+    await flushRequestTraces();
   }
 
   async #runTurn(text: string, source: TurnSource): Promise<TurnResult> {
@@ -673,6 +680,7 @@ export class SessionController {
           type: "tool_started",
           toolUseId: event.id,
           name: event.name,
+          render: this.#toolRender(event.name),
           ...(seeded ? { subAgentProgress: seeded } : {}),
         });
         await this.#recorder?.toolStarted(event.name);
@@ -692,6 +700,7 @@ export class SessionController {
           type: "tool_completed",
           toolUseId: event.id,
           name: event.name,
+          render: this.#toolRender(event.name),
           input: event.input,
           result: event.result,
         });
@@ -854,6 +863,11 @@ export class SessionController {
 
   // ─── Permission and question bridges ────────────────────────────────────
 
+  #toolRender(name: string) {
+    const tool = getAllTools().find((candidate) => candidate.name === name);
+    return resolveToolRenderMetadata(tool ?? { name });
+  }
+
   async #onPermissionRequest(request: PermissionRequest): Promise<PermissionDecision> {
     if (request.toolName !== "ExitPlanMode") {
       const response: PermissionResponse = await this.#broker.request<"permission">({
@@ -861,6 +875,7 @@ export class SessionController {
         turnId: this.#turnId,
         toolUseId: request.toolUseId ?? null,
         toolName: request.toolName,
+        render: this.#toolRender(request.toolName),
         input: request.input,
         summary: request.summary,
         risk: request.risk,

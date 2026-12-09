@@ -10,38 +10,52 @@
 
 import * as path from "node:path";
 import { formatAgentListingLine } from "../agents/promptInjection.js";
-import { getAllAgents } from "../agents/registry.js";
+import { getRegisteredAgents, subAgentOffByAgent } from "../agents/registry.js";
 import { BUILTIN_COMMAND_HELP } from "../commands/builtinCommandHelp.js";
 import { BUILTIN_COMMAND_NAMES } from "../commands/builtinCommandNames.js";
-import { getAllUserCommands } from "../commands/userCommands/registry.js";
+import { getRegisteredUserCommands } from "../commands/userCommands/registry.js";
+import { hookOffByAgent, hookSelectionKey, pluginOffByAgent, ruleOffByAgent } from "../harness/resources.js";
 import { loadFeatureSettings } from "../config/features.js";
 import { isProjectTrusted } from "../config/globalState.js";
 import { redactUrlForDisplay } from "../config/redaction.js";
 import { isTrustedScopeForSensitiveKeys } from "../config/sources.js";
-import { listAgentMdFiles } from "../context/claudeMd.js";
+import { listAgentMdFiles } from "../context/agentMd.js";
 import { getProjectMemoryDir, MEMORY_ENTRYPOINT, readMemoryEntrypoint } from "../context/memory/memdir.js";
 import { buildPluginView } from "../core/queryEngine/commands/pluginView.js";
 import { hooksGloballyDisabled, listConfiguredHooks, refreshHookDisableFromSettings } from "../hooks/settings.js";
 import { getActivePlugins } from "../plugins/runtime.js";
-import { resolveProfile } from "../services/api/providers/profile.js";
+import { loadProfiles, getProfileBaseURL } from "../services/api/providers/profile.js";
+import { mcpServerOffByAgent } from "../services/mcp/bootstrap.js";
 import { getProjectMcpJsonPath, loadMcpConfigs } from "../services/mcp/config.js";
 import { getMcpRegistry } from "../services/mcp/registry.js";
 import { formatSkillListingLines } from "../services/skills/budget.js";
 import {
-  getAllUserInvocableSkills,
   getModelVisibleSkills,
+  getRegisteredSkills,
   listConditionalSkills,
+  skillOffByAgent,
 } from "../services/skills/registry.js";
 import { getActiveOutputStyleName, getAllOutputStyles } from "../styles/registry.js";
 import { getRegisteredTools, getToolsForMode } from "../tools/index.js";
 import { type Tool, toolToApiParam } from "../tools/Tool.js";
 import type { ScopedMcpServerConfig } from "../types/mcp.js";
+import { activeHarness, harnessOverridden } from "../harness/active.js";
+import { componentId, listBuiltInComponents, PROMPT_SECTIONS, toolOffReason } from "../harness/components.js";
+import {
+  contextSourceLoaded,
+  contextSourceOffReason,
+  identityText,
+  promptSectionOffReason,
+  promptSectionSettings,
+} from "../harness/prompt.js";
+import { BUILT_IN_IDENTITY_TEXT } from "../context/systemPrompt.js";
 import { estimateJsonTokens, estimateTextTokens } from "../utils/tokens.js";
 import { prepareToolSearchRequest } from "../utils/toolSearch.js";
 import type { WorkspaceReport } from "./bootstrap.js";
 import type {
   AgentInventoryItem,
   CommandInventoryItem,
+  ContextSourceInventoryItem,
   HookInventoryItem,
   InventorySource,
   McpServerInventoryItem,
@@ -49,6 +63,7 @@ import type {
   McpToolInfo,
   OutputStyleInventoryItem,
   PluginInventoryItem,
+  PromptSectionInventoryItem,
   RuleInventoryItem,
   RuntimeInventory,
   SkillInventoryItem,
@@ -98,19 +113,22 @@ export async function buildRuntimeInventory(
     hooks,
     rules,
     tools: listTools(deferred),
+    ...listPromptComponents(),
   };
 }
 
 /** Tools ToolSearch defers for the runtime's model in the default mode. */
 async function deferredToolNames(cwd: string, model: string): Promise<Set<string>> {
-  const profile = await resolveProfile(model, cwd);
+  const loaded = await loadProfiles(cwd);
+  const profile = loaded.profiles[model || loaded.defaultModel || ""];
+  if (!profile) return new Set();
   const shaped = prepareToolSearchRequest({
     tools: getToolsForMode("default"),
     messages: [],
     model: profile.model,
     env: {
       protocol: profile.protocol,
-      baseURL: profile.baseURL ?? process.env.ANTHROPIC_BASE_URL,
+      baseURL: getProfileBaseURL(profile),
       settings: await loadFeatureSettings(cwd),
     },
     source: "inventory",
@@ -123,24 +141,26 @@ function listSkills(): SkillInventoryItem[] {
   const lines = formatSkillListingLines(visible);
   const listing = new Map(visible.map((skill, index) => [skill.name, lines[index] ?? ""]));
   const latent = new Set(listConditionalSkills().map((skill) => skill.name));
-  return getAllUserInvocableSkills().map((skill) => {
+  return getRegisteredSkills().map((skill) => {
     const { frontmatter } = skill;
+    const offByAgent = skillOffByAgent(skill.name);
     const invocation = frontmatter.disableModelInvocation ? "manual" : frontmatter.paths?.length ? "paths" : "model";
-    const activated = invocation === "paths" ? !latent.has(skill.name) : undefined;
+    const activated = invocation === "paths" && !offByAgent ? !latent.has(skill.name) : undefined;
     const reason =
-      invocation === "manual"
+      offByAgent ??
+      (invocation === "manual"
         ? `Hidden from the model; run it with /${skill.name}.`
         : activated === false
           ? "Listed to the model once a matching file is read or edited."
-          : undefined;
+          : undefined);
     return {
       kind: "skill",
-      id: `skill:${skill.source}:${skill.name}`,
+      id: componentId.skill(skill.source, skill.name),
       name: skill.name,
       source: skill.source,
       ...(skill.pluginId ? { pluginId: skill.pluginId } : {}),
       path: skill.filePath,
-      enabled: true,
+      enabled: !offByAgent,
       ...(reason ? { reason } : {}),
       description: skill.description,
       ...(skill.whenToUse ? { whenToUse: skill.whenToUse } : {}),
@@ -162,22 +182,23 @@ function listCommands(): CommandInventoryItem[] {
   const builtins = [...BUILTIN_COMMAND_NAMES].sort().map(
     (name): CommandInventoryItem => ({
       kind: "command",
-      id: `command:built-in:${name}`,
+      id: componentId.command("built-in", name),
       name,
       source: "built-in",
       enabled: true,
       description: help(name),
     }),
   );
-  const custom = getAllUserCommands().map(
+  const custom = getRegisteredUserCommands().map(
     (command): CommandInventoryItem => ({
       kind: "command",
-      id: `command:${command.source}:${command.name}`,
+      id: componentId.command(command.source, command.name),
       name: command.name,
       source: command.source,
       ...(command.pluginId ? { pluginId: command.pluginId } : {}),
       path: command.filePath,
-      enabled: true,
+      enabled: !pluginOffByAgent(command.pluginId),
+      ...(pluginOffByAgent(command.pluginId) ? { reason: pluginOffByAgent(command.pluginId) } : {}),
       description: command.description,
       ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
     }),
@@ -186,26 +207,30 @@ function listCommands(): CommandInventoryItem[] {
 }
 
 function listAgents(): AgentInventoryItem[] {
-  return getAllAgents().map((agent) => ({
-    kind: "agent",
-    id: `agent:${agent.source}:${agent.agentType}`,
-    name: agent.agentType,
-    source: agent.source,
-    ...(agent.pluginId ? { pluginId: agent.pluginId } : {}),
-    ...(agent.filePath ? { path: agent.filePath } : {}),
-    enabled: true,
-    description: agent.whenToUse,
-    ...(agent.model ? { model: agent.model } : {}),
-    ...(agent.tools ? { tools: [...agent.tools] } : {}),
-    listing: textTokens(formatAgentListingLine(agent)),
-  }));
+  return getRegisteredAgents().map((agent) => {
+    const reason = subAgentOffByAgent(agent.agentType);
+    return {
+      kind: "agent",
+      id: componentId.agent(agent.source, agent.agentType),
+      name: agent.agentType,
+      source: agent.source,
+      ...(agent.pluginId ? { pluginId: agent.pluginId } : {}),
+      ...(agent.filePath ? { path: agent.filePath } : {}),
+      enabled: !reason,
+      ...(reason ? { reason } : {}),
+      description: agent.whenToUse,
+      ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.tools ? { tools: [...agent.tools] } : {}),
+      listing: textTokens(reason ? "" : formatAgentListingLine(agent)),
+    };
+  });
 }
 
 function listOutputStyles(): OutputStyleInventoryItem[] {
   const active = getActiveOutputStyleName();
   return getAllOutputStyles().map((style) => ({
     kind: "output_style",
-    id: `output_style:${style.source}:${style.name}`,
+    id: componentId.outputStyle(style.source, style.name),
     name: style.name,
     source: style.source,
     ...(style.pluginId ? { pluginId: style.pluginId } : {}),
@@ -242,8 +267,17 @@ function pluginOfServer(): Map<string, string> {
   return owners;
 }
 
+const NOT_STARTED = "Not started in this process; a process that runs this Agent starts it.";
+
+/** Listing another Agent: a running server it leaves out is off for it. */
+function offFor(name: string): Partial<Pick<McpServerInventoryItem, "enabled" | "reason">> {
+  if (!harnessOverridden()) return {};
+  const reason = mcpServerOffByAgent(name);
+  return reason ? { enabled: false, reason } : {};
+}
+
 async function listMcpServers(cwd: string, deferred: Set<string>): Promise<McpServerInventoryItem[]> {
-  const { projectServers = [] } = await loadMcpConfigs(cwd, { quiet: true });
+  const { servers: configured, projectServers = [] } = await loadMcpConfigs(cwd, { quiet: true });
   const projectFile = getProjectMcpJsonPath(cwd);
   const fromProjectFile = new Set(projectServers.filter((s) => s.state === "approved").map((s) => s.name));
   const owners = pluginOfServer();
@@ -254,7 +288,7 @@ async function listMcpServers(cwd: string, deferred: Set<string>): Promise<McpSe
     const source: InventorySource = pluginId ? "plugin" : connection.config.scope;
     return {
       kind: "mcp_server",
-      id: `mcp_server:${connection.name}`,
+      id: componentId.mcpServer(connection.name),
       name: connection.name,
       source,
       ...(pluginId ? { pluginId } : {}),
@@ -262,6 +296,7 @@ async function listMcpServers(cwd: string, deferred: Set<string>): Promise<McpSe
         ? { path: projectFile }
         : {}),
       enabled: status === "connected" || status === "pending",
+      ...offFor(connection.name),
       ...transportOf(connection.config),
       status,
       ...(connection.type === "failed" ? { error: connection.error } : {}),
@@ -282,7 +317,7 @@ async function listMcpServers(cwd: string, deferred: Set<string>): Promise<McpSe
           : UNTRUSTED;
     items.push({
       kind: "mcp_server",
-      id: `mcp_server:${server.name}`,
+      id: componentId.mcpServer(server.name),
       name: server.name,
       source: "project",
       path: projectFile,
@@ -290,6 +325,40 @@ async function listMcpServers(cwd: string, deferred: Set<string>): Promise<McpSe
       reason,
       ...transportOf(server.config),
       status,
+      tools: [],
+    });
+  }
+
+  // Configured servers the Agent leaves out are never started.
+  const leftOut: { name: string; config: ScopedMcpServerConfig; pluginId?: string }[] = [
+    ...Object.entries(configured).map(([name, config]) => ({ name, config })),
+    ...getActivePlugins().flatMap((plugin) =>
+      plugin.mcpServers.map((server) => ({
+        name: server.namespacedName,
+        config: server.config,
+        pluginId: plugin.pluginId,
+      })),
+    ),
+  ];
+  for (const server of leftOut) {
+    if (registered.has(server.name)) continue;
+    const reason = mcpServerOffByAgent(server.name);
+    // Listing another Agent: a server it keeps that this process's Agent did not start.
+    if (!reason && !harnessOverridden()) continue;
+    registered.add(server.name);
+    items.push({
+      kind: "mcp_server",
+      id: componentId.mcpServer(server.name),
+      name: server.name,
+      source: server.pluginId ? "plugin" : server.config.scope,
+      ...(server.pluginId ? { pluginId: server.pluginId } : {}),
+      ...(!server.pluginId && server.config.scope === "project" && fromProjectFile.has(server.name)
+        ? { path: projectFile }
+        : {}),
+      enabled: !reason,
+      ...(reason ? { reason } : { reason: NOT_STARTED }),
+      ...transportOf(server.config),
+      status: "disabled",
       tools: [],
     });
   }
@@ -301,14 +370,17 @@ type PluginView = Awaited<ReturnType<typeof buildPluginView>>;
 function listPlugins(view: PluginView): PluginInventoryItem[] {
   return view.installed.map((row) => {
     const limited = row.enabled && row.hasExecutableComponents && !row.executablesTrusted;
+    const reason =
+      pluginOffByAgent(row.pluginId) ??
+      (limited ? `${UNTRUSTED} Its hooks, MCP servers, and LSP servers do not run.` : undefined);
     return {
       kind: "plugin",
-      id: `plugin:${row.pluginId}`,
+      id: componentId.plugin(row.pluginId),
       name: row.name,
       source: row.scope ?? "user",
       pluginId: row.pluginId,
-      enabled: row.enabled,
-      ...(limited ? { reason: `${UNTRUSTED} Its hooks, MCP servers, and LSP servers do not run.` } : {}),
+      enabled: row.enabled && !pluginOffByAgent(row.pluginId),
+      ...(reason ? { reason } : {}),
       marketplace: row.marketplace,
       version: row.version,
       ...(row.description ? { description: row.description } : {}),
@@ -349,10 +421,18 @@ async function listHooks(
 
   for (const entry of await listConfiguredHooks(cwd)) {
     const applies = isTrustedScopeForSensitiveKeys(entry.source) || workspaceTrusted;
-    const reason = globallyDisabled ? off : applies ? undefined : UNTRUSTED;
+    const selectionKey = hookSelectionKey(entry.source, entry.event, entry.matcher, entry.hook);
+    const reason = globallyDisabled
+      ? off
+      : !applies
+        ? UNTRUSTED
+        : entry.source === "policy"
+          ? undefined
+          : hookOffByAgent(selectionKey);
     items.push({
       kind: "hook",
-      id: nextId(`hook:${entry.source}:${entry.event}`),
+      selectionKey,
+      id: nextId(componentId.hookPrefix(entry.source, entry.event)),
       name: entry.matcher ? `${entry.event} ${entry.matcher}` : entry.event,
       source: entry.source,
       ...(entry.path ? { path: entry.path } : {}),
@@ -368,12 +448,18 @@ async function listHooks(
 
   const trustedPlugins = new Map(plugins.map((row) => [row.pluginId, row.executablesTrusted]));
   for (const plugin of getActivePlugins()) {
-    const reason = globallyDisabled ? off : trustedPlugins.get(plugin.pluginId) === false ? UNTRUSTED : undefined;
     for (const entry of plugin.hooks) {
       for (const hook of entry.hooks) {
+        const selectionKey = hookSelectionKey(`plugin:${plugin.pluginId}`, entry.event, entry.matcher, hook);
+        const reason = globallyDisabled
+          ? off
+          : trustedPlugins.get(plugin.pluginId) === false
+            ? UNTRUSTED
+            : (pluginOffByAgent(plugin.pluginId) ?? hookOffByAgent(selectionKey));
         items.push({
           kind: "hook",
-          id: nextId(`hook:plugin:${plugin.pluginId}:${entry.event}`),
+          selectionKey,
+          id: nextId(componentId.pluginHookPrefix(plugin.pluginId, entry.event)),
           name: entry.matcher ? `${entry.event} ${entry.matcher}` : entry.event,
           source: "plugin",
           pluginId: plugin.pluginId,
@@ -394,28 +480,41 @@ async function listHooks(
 const lineCount = (text: string): number => (text ? text.split("\n").length : 0);
 
 async function listRules(cwd: string): Promise<RuleInventoryItem[]> {
-  const items: RuleInventoryItem[] = (await listAgentMdFiles(cwd)).map((file) => ({
-    kind: "rule",
-    id: `rule:${file.filePath}`,
-    name: path.basename(file.filePath),
-    source: file.scope === "global" ? "user" : "project",
-    path: file.filePath,
-    enabled: !file.excluded,
-    ...(file.excluded ? { reason: "Matched by claudeMdExcludes." } : {}),
-    scope: file.scope,
-    excluded: file.excluded,
-    lines: lineCount(file.content),
-    tokens: textTokens(file.content),
-  }));
+  const harness = activeHarness();
+  const agentMdOff = contextSourceLoaded(harness, "agent_md")
+    ? undefined
+    : (contextSourceOffReason(harness, "agent_md") ?? promptSectionOffReason(harness, "agent_md") ?? REPLACED);
+  const items: RuleInventoryItem[] = (await listAgentMdFiles(cwd)).map((file) => {
+    const reason = file.excluded
+      ? "Matched by agentMdExcludes."
+      : (agentMdOff ?? ruleOffByAgent(file.filePath, harness));
+    return {
+      kind: "rule",
+      id: componentId.rule(file.filePath),
+      name: path.basename(file.filePath),
+      source: file.scope === "global" ? "user" : "project",
+      path: file.filePath,
+      enabled: !reason,
+      ...(reason ? { reason } : {}),
+      scope: file.scope,
+      excluded: file.excluded,
+      lines: lineCount(file.content),
+      tokens: textTokens(file.content),
+    };
+  });
   const memory = await readMemoryEntrypoint(cwd).catch(() => null);
   if (memory) {
+    const reason = contextSourceLoaded(harness, "memory")
+      ? ruleOffByAgent("memory", harness)
+      : (contextSourceOffReason(harness, "memory") ?? promptSectionOffReason(harness, "memory") ?? REPLACED);
     items.push({
       kind: "rule",
-      id: "rule:memory",
+      id: componentId.memoryRule(),
       name: MEMORY_ENTRYPOINT,
       source: "project",
       path: path.join(await getProjectMemoryDir(cwd), MEMORY_ENTRYPOINT),
-      enabled: true,
+      enabled: !reason,
+      ...(reason ? { reason } : {}),
       scope: "memory",
       excluded: false,
       lines: lineCount(memory),
@@ -423,6 +522,50 @@ async function listRules(cwd: string): Promise<RuleInventoryItem[]> {
     });
   }
   return items;
+}
+
+const REPLACED = "The Agent replaces the section that would show it (prompt.sections).";
+
+/** Prompt sections and context sources, on or off for the active Agent. */
+function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "contextSources"> {
+  const harness = activeHarness();
+  const sections = promptSectionSettings(harness);
+  const blocks = new Map(PROMPT_SECTIONS.map((section) => [section.name, section.block]));
+  const promptSections: PromptSectionInventoryItem[] = [];
+  const contextSources: ContextSourceInventoryItem[] = [];
+  for (const component of listBuiltInComponents(harness)) {
+    const base = {
+      id: component.id,
+      name: component.name,
+      enabled: component.enabled,
+      ...(component.reason ? { reason: component.reason } : {}),
+      description: component.description,
+    };
+    if (component.kind === "context_source") {
+      contextSources.push({ kind: "context_source", ...base, source: "built-in", specKey: component.specKey! });
+      continue;
+    }
+    if (component.kind !== "prompt_section") continue;
+    const setting = sections[component.name];
+    const own = typeof setting === "object" ? setting : undefined;
+    const identity = harness.values["prompt.identity"]?.value as { file?: string } | undefined;
+    const text =
+      component.name === "identity" ? (identityText(harness) ?? BUILT_IN_IDENTITY_TEXT) : (own?.text ?? undefined);
+    const file = component.name === "identity" ? identity?.file : own?.file;
+    promptSections.push({
+      kind: "prompt_section",
+      ...base,
+      // Agents live in the user settings file, so a section an Agent adds comes from there.
+      source: component.source === "harness" ? "user" : "built-in",
+      block: blocks.get(component.name) ?? "dynamic",
+      ...(component.replacedBy ? { replacedBy: component.replacedBy } : {}),
+      ...(text !== undefined ? { text } : {}),
+      ...(file ? { file } : {}),
+      ...(own?.after ? { after: own.after } : {}),
+      ...(component.specKey ? { specKey: component.specKey } : {}),
+    });
+  }
+  return { promptSections, contextSources };
 }
 
 function listTools(deferred: Set<string>): ToolInventoryItem[] {
@@ -438,17 +581,18 @@ function listTools(deferred: Set<string>): ToolInventoryItem[] {
       });
     }
   }
+  const harness = activeHarness();
   return getRegisteredTools().map((tool) => {
     const server = servers.get(tool.name);
-    const enabled = tool.isEnabled();
+    const reason = pluginOffByAgent(server?.pluginId, harness) ?? toolOffReason(tool, harness);
     return {
       kind: "tool",
-      id: `tool:${tool.name}`,
+      id: componentId.tool(tool.name),
       name: tool.name,
       source: server?.source ?? "built-in",
       ...(server?.pluginId ? { pluginId: server.pluginId } : {}),
-      enabled,
-      ...(enabled ? {} : { reason: "Turned off by its feature setting or not available on this platform." }),
+      enabled: !reason,
+      ...(reason ? { reason } : {}),
       description: summary(tool.description),
       readOnly: tool.isReadOnly(),
       ...(server ? { mcpServer: server.name } : {}),

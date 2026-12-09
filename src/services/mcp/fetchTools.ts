@@ -4,12 +4,14 @@ import type { ListToolsResult, Tool as McpTool } from "@modelcontextprotocol/sdk
 import { ListToolsResultSchema, ResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectedMcpServer } from "../../types/mcp.js";
 import type { Tool, ToolContext, ToolResult } from "../../tools/Tool.js";
+import { capabilitiesFromMcpAnnotations, DEFAULT_TOOL_RENDER } from "../../tools/capabilities.js";
 import { debugLog, logWarn } from "../../utils/log.js";
 import { buildMcpToolName } from "./mcpStringUtils.js";
 import { adaptMcpToolResult } from "./resultContent.js";
 import { getMcpRegistryEntry } from "./registry.js";
 import { requestMcpReconnect } from "./client.js";
 import { setMcpProgress, clearMcpProgress } from "../../state/mcpProgressStore.js";
+import { bindRuntimeScope, runtimeScopeClosed, withRuntimeScope } from "../../state/runtimeScope.js";
 
 /** Bound tool descriptions before they enter the model request. */
 const MAX_MCP_DESCRIPTION_LENGTH = 2048;
@@ -36,16 +38,21 @@ function buildToolAdapter(connection: ConnectedMcpServer, mcpTool: McpTool): Too
     typeof meta?.["anthropic/searchHint"] === "string" ? (meta["anthropic/searchHint"] as string) : undefined;
   const alwaysLoad = meta?.["anthropic/alwaysLoad"] === true;
 
+  const capabilities = capabilitiesFromMcpAnnotations(mcpTool.annotations);
+
   return {
     name: fullName,
     description,
     inputSchema,
     isMcp: true,
+    capabilities,
+    render: DEFAULT_TOOL_RENDER,
     ...(searchHint ? { searchHint } : {}),
     ...(alwaysLoad ? { alwaysLoad: true } : {}),
     isReadOnly: () => isReadOnly,
     isEnabled: () => true,
-    async call(rawInput: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+    call: bindRuntimeScope(async (rawInput: Record<string, unknown>, context: ToolContext): Promise<ToolResult> => {
+      if (runtimeScopeClosed()) return { content: "The MCP tool's runtime is closed.", isError: true };
       const current = getMcpRegistryEntry(connection.name)?.connection;
       const active = current?.type === "connected" ? current : connection;
       const invoke = async (server: ConnectedMcpServer): Promise<ToolResult> => {
@@ -92,7 +99,7 @@ function buildToolAdapter(connection: ConnectedMcpServer, mcpTool: McpTool): Too
       } finally {
         if (context.toolUseId) clearMcpProgress(context.toolUseId);
       }
-    },
+    }),
   };
 }
 
@@ -101,7 +108,7 @@ function buildToolAdapter(connection: ConnectedMcpServer, mcpTool: McpTool): Too
  * our local Tool interface. Returns `[]` if the server doesn't declare the
  * `tools` capability or if the request fails (logged).
  */
-export async function fetchToolsForConnection(connection: ConnectedMcpServer): Promise<Tool[]> {
+export const fetchToolsForConnection = withRuntimeScope(async (connection: ConnectedMcpServer): Promise<Tool[]> => {
   if (!connection.capabilities?.tools) {
     debugLog("mcp", `[${connection.name}] no 'tools' capability declared, skipping tools/list`);
     return [];
@@ -125,4 +132,4 @@ export async function fetchToolsForConnection(connection: ConnectedMcpServer): P
   }
   debugLog("mcp", `[${connection.name}] discovered ${tools.length} tool(s)`);
   return tools;
-}
+});

@@ -34,6 +34,7 @@ export interface Extra {
 }
 
 export interface SessionView {
+  toolDisplay?: SessionState["toolDisplay"];
   id: string;
   workspaceId: string;
   seq: number;
@@ -86,6 +87,7 @@ function withRequestBlocks(view: SessionView): SessionView {
 
 export function viewFromState(workspaceId: string, state: SessionState, seq: number, previous?: SessionView): SessionView {
   return withRequestBlocks({
+    toolDisplay: state.toolDisplay,
     id: state.sessionId,
     workspaceId,
     seq,
@@ -126,7 +128,13 @@ function notice(view: SessionView, tone: NoticeTone, icon: NoticeIcon, text: str
 
 /** Blocks of the committed conversation with the extras pinned between them. */
 function committedBlocks(view: SessionView): Block[] {
-  const projected = projectMessages(view.messages, { tools: view.tools, busy: view.busy, cwd: view.cwd, thinkingMs: view.thinkingMs });
+  const projected = projectMessages(view.messages, {
+    tools: view.tools,
+    busy: view.busy,
+    cwd: view.cwd,
+    thinkingMs: view.thinkingMs,
+    toolDisplay: view.toolDisplay,
+  });
   const out: Block[] = [];
   let next = 0;
   const extras = [...view.extras].sort((a, b) => a.anchor - b.anchor);
@@ -205,6 +213,7 @@ export function blocksOf(view: SessionView): Block[] {
       tool: toolCall({
         id,
         name: live.name,
+        render: live.render ?? view.toolDisplay?.[live.name],
         running: view.busy,
         cwd: view.cwd,
         ...(input ? { input } : {}),
@@ -304,6 +313,7 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "tool_started": {
       const out = patchTool(next, event.toolUseId, {
         name: event.name,
+        render: event.render,
         startedAt: now,
         ...(event.subAgentProgress ? { subagent: event.subAgentProgress } : {}),
       });
@@ -323,6 +333,7 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
       const { inputJson: _, ...live } = next.tools[event.toolUseId] ?? { name: event.name };
       return patchTool({ ...next, tools: { ...next.tools, [event.toolUseId]: live } }, event.toolUseId, {
         name: event.name,
+        render: event.render,
         input: event.input,
         result: { text: resultText(event.result.content), isError: event.result.isError === true },
         completedAt: now,

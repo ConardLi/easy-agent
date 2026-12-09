@@ -2,6 +2,7 @@
  * Agentic Loop — Core loop orchestration for one user query.
  */
 
+import { randomUUID } from "node:crypto";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import {
   checkPermission,
@@ -12,16 +13,18 @@ import {
   type PermissionSettings,
 } from "../permissions/permissions.js";
 import { streamMessage } from "../services/api/streaming.js";
-import { loadFeatureSettings } from "../config/features.js";
+import { featureSettingsOf } from "../config/features.js";
 import { getFlagSettings } from "../config/sources.js";
+import { activeHarness, harnessFor, refreshHarness } from "../harness/active.js";
+import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
 import { compactMessages } from "../context/compaction.js";
-import { findToolByName } from "../tools/index.js";
+import { findToolByName, toolOffByAgent } from "../tools/index.js";
 import { hasValidToolInputSchema, validateToolInput } from "../tools/inputValidation.js";
 import { truncateToolResult, type Tool, type ToolContext, type ToolResult } from "../tools/Tool.js";
 import { appendTextToContent, prependTextToContent } from "../tools/contentBlocks.js";
-import { resolveProfile } from "../services/api/providers/profile.js";
+import { resolveProfile, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
@@ -29,9 +32,11 @@ import { tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
 import { setToolStatus } from "../state/toolStatusStore.js";
 import * as path from "node:path";
-import { calculateTokenWarningState, type TokenWarningResult } from "../context/autoCompact.js";
+import { calculateTokenWarningState, isAutoCompactEnabled, type TokenWarningResult } from "../context/autoCompact.js";
 import type { ContentBlock, TextBlock, ToolUseBlock, Usage } from "../types/message.js";
 import { runPreToolUseHooks, runPostToolUseHooks, runStopHooks, runSubagentStopHooks } from "../hooks/index.js";
+import { runInRequestFrame } from "../trace/requestTrace.js";
+import { markMessageSource } from "./messageSources.js";
 
 /** Default tool-turn limit for one request; Headless runs keep this value. */
 export const MAX_TOOL_TURNS = 50;
@@ -329,8 +334,11 @@ async function runOneToolBlock(
       block.input && typeof block.input === "object" && !Array.isArray(block.input)
         ? (block.input as Record<string, unknown>)
         : {};
+    const offByAgent = toolOffByAgent(block.name);
     const result: ToolResult = {
-      content: `Error: Unknown tool "${block.name}"`,
+      content: offByAgent
+        ? `Error: Tool "${block.name}" is turned off for this Agent. ${offByAgent}`
+        : `Error: Unknown tool "${block.name}"`,
       isError: true,
     };
     return {
@@ -505,7 +513,10 @@ async function runOneToolBlock(
     const rawResult = await tool.call(toolInput, callContext);
     let result: ToolResult = {
       ...rawResult,
-      content: truncateToolResult(rawResult.content, tool.maxResultSizeChars),
+      content: truncateToolResult(
+        rawResult.content,
+        toolConfigOf(activeHarness(), tool.name).maxResultChars ?? tool.maxResultSizeChars,
+      ),
     };
 
     // A failed call to a deferred tool whose schema was never loaded is
@@ -648,7 +659,7 @@ export async function runTools(
   }));
 
   return {
-    toolResultsMessage: { role: "user", content: toolResults as any },
+    toolResultsMessage: markMessageSource({ role: "user", content: toolResults as any }, "tool_result"),
     executions,
     permissionRequests,
   };
@@ -702,6 +713,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
   let hasAttemptedReactiveCompact = false;
+  // The request whose output the loop is acting on; requests the loop's tools
+  // and compaction make name it as their parent.
+  let lastRequestId: string | undefined;
+  const turnId = params.toolContext.messageId;
 
   while (state.turnCount < maxTurns) {
     if (params.abortSignal?.aborted) {
@@ -717,6 +732,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         for (const message of incoming) yield { type: "tool_result_message", message };
       }
     }
+
+    // Pick up edited settings files; everything this request reads comes
+    // from one snapshot of the Agent's settings.
+    await refreshHarness();
 
     const nextTurnCount = state.turnCount + 1;
 
@@ -757,7 +776,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // <available-deferred-tools> block prepended to the API copy of the
     // history. `state.messages` itself is never mutated by this step.
     const currentTools = ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema);
-    const featureSettings = await loadFeatureSettings(params.toolContext.cwd);
+    const featureSettings = featureSettingsOf(await harnessFor(params.toolContext.cwd));
     // Explicit per-invocation model selection remains authoritative for child
     // agents. Main requests can route thinking or oversized context by role.
     const { buildDefaultThinkingConfig } = await import("../utils/thinking.js");
@@ -767,7 +786,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     const contextTokens = tokenCountWithEstimation(state.messages, { systemPrompt: params.systemPrompt });
     const roleModel =
       !params.subagentInfo && !params.explicitModel && typeof getFlagSettings()?.model !== "string"
-        ? ((contextTokens > getContextWindowForModel(baseProfile.model) * 0.8
+        ? ((contextTokens > getContextWindowForModel(baseProfile.id) * 0.8
             ? featureSettings.modelRoles.longContext
             : undefined) ?? (thinking.type !== "disabled" ? featureSettings.modelRoles.think : undefined))
         : undefined;
@@ -779,15 +798,17 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       model: profile.model,
       env: {
         protocol: profile.protocol,
-        baseURL: profile.baseURL ?? process.env.ANTHROPIC_BASE_URL,
+        baseURL: getProfileBaseURL(profile),
         settings: featureSettings,
       },
       hasPendingMcpServers: hasPendingMcpServers(),
       source: params.subagentInfo ? "subagent" : "query",
     });
+    lastRequestId = randomUUID();
     const stream = streamMessage({
       messages: prepared.messages,
       model: requestModel,
+      profile,
       system: params.systemPrompt,
       tools: prepared.tools.length > 0 ? prepared.tools : undefined,
       toolSearchEnabled: prepared.enabled,
@@ -797,6 +818,14 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       ...(maxOutputTokensOverride !== undefined ? { maxTokens: maxOutputTokensOverride } : {}),
       querySource: params.querySource,
       ...(params.toolContext.sessionId ? { promptCacheKey: params.toolContext.sessionId } : {}),
+      trace: {
+        purpose: params.subagentInfo ? "subagent" : "main",
+        requestId: lastRequestId,
+        ...(params.subagentInfo
+          ? { agent: { id: params.subagentInfo.agentId, type: params.subagentInfo.agentType } }
+          : { conversation: state.messages }),
+        ...(turnId ? { turnId } : {}),
+      },
     });
 
     let assistantContent: ContentBlock[] = [];
@@ -879,16 +908,24 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       };
     }
     if (streamError) {
-      // Prompt-too-long → summarize the history once and retry the turn.
-      // Guarded by hasAttemptedReactiveCompact so we never loop on it.
-      if (streamError.category === "prompt_too_long" && !hasAttemptedReactiveCompact && state.messages.length > 0) {
+      // Prompt-too-long → summarize the history once and retry the turn,
+      // unless the Agent turned automatic compaction off. Guarded by
+      // hasAttemptedReactiveCompact so we never loop on it.
+      if (
+        streamError.category === "prompt_too_long" &&
+        !hasAttemptedReactiveCompact &&
+        state.messages.length > 0 &&
+        isAutoCompactEnabled()
+      ) {
         hasAttemptedReactiveCompact = true;
         try {
-          const compactResult = await compactMessages(state.messages, undefined, {
-            systemPrompt: params.systemPrompt,
-            model: params.model,
-            force: true,
-          });
+          const compactResult = await runInRequestFrame({ requestId: lastRequestId, turnId }, () =>
+            compactMessages(state.messages, undefined, {
+              systemPrompt: params.systemPrompt,
+              model: params.model,
+              force: true,
+            }),
+          );
           if (compactResult.didCompact) {
             state = {
               messages: [...compactResult.messages],
@@ -945,10 +982,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
           turnCount: state.turnCount,
         };
 
-        const recoveryMessage: MessageParam = {
-          role: "user",
-          content: MAX_OUTPUT_TOKENS_RECOVERY_PROMPT,
-        };
+        const recoveryMessage: MessageParam = markMessageSource(
+          { role: "user", content: MAX_OUTPUT_TOKENS_RECOVERY_PROMPT },
+          "meta",
+        );
         state = {
           messages: [...state.messages, recoveryMessage],
           turnCount: state.turnCount,
@@ -1027,10 +1064,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         const continuationText = stopOutcome.blockingError || stopOutcome.additionalContext;
         if (continuationText) {
           stopHookFired = true;
-          const continuationMessage: MessageParam = {
-            role: "user",
-            content: `[stop-hook]\n${continuationText}`,
-          };
+          const continuationMessage: MessageParam = markMessageSource(
+            { role: "user", content: `[stop-hook]\n${continuationText}` },
+            "hook_output",
+          );
           state = {
             messages: [...state.messages, continuationMessage],
             turnCount: state.turnCount,
@@ -1045,23 +1082,27 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       return { state, usage: totalUsage, lastCallUsage, reason: "completed" };
     }
 
-    const { toolResultsMessage, executions, permissionRequests } = await runTools(
-      assistantContent,
-      {
-        ...params.toolContext,
-        abortSignal: params.abortSignal,
-      },
-      {
-        permissionMode: params.permissionMode,
-        permissionSettings: params.permissionSettings,
-        sessionPermissionRules: params.sessionPermissionRules,
-        onPermissionRequest: params.onPermissionRequest,
-        shouldAvoidPermissionPrompts: params.shouldAvoidPermissionPrompts,
-        conversationMessages: state.messages,
-        model: params.model,
-        availableTools: currentTools,
-        toolSearchEnabled: prepared.enabled,
-      },
+    const { toolResultsMessage, executions, permissionRequests } = await runInRequestFrame(
+      { requestId: lastRequestId, turnId },
+      () =>
+        runTools(
+          assistantContent,
+          {
+            ...params.toolContext,
+            abortSignal: params.abortSignal,
+          },
+          {
+            permissionMode: params.permissionMode,
+            permissionSettings: params.permissionSettings,
+            sessionPermissionRules: params.sessionPermissionRules,
+            onPermissionRequest: params.onPermissionRequest,
+            shouldAvoidPermissionPrompts: params.shouldAvoidPermissionPrompts,
+            conversationMessages: state.messages,
+            model: params.model,
+            availableTools: currentTools,
+            toolSearchEnabled: prepared.enabled,
+          },
+        ),
     );
 
     for (const request of permissionRequests) {

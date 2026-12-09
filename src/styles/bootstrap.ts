@@ -10,8 +10,9 @@
  * fire-and-forget every subsystem with the same idiom.
  */
 
-import { readMergedStringSetting } from "../utils/settings.js";
+import { harnessSettingFor } from "../harness/active.js";
 import { loadAllOutputStyles } from "./loadOutputStylesDir.js";
+import { withRuntimeScope } from "../state/runtimeScope.js";
 import {
   getActiveOutputStyleName,
   resolveOutputStyle,
@@ -29,14 +30,16 @@ export interface OutputStylesBootstrapResult {
   warnings: string[];
 }
 
-export async function bootstrapOutputStyles(cwd: string): Promise<OutputStylesBootstrapResult> {
+export const bootstrapOutputStyles = withRuntimeScope(async (cwd: string): Promise<OutputStylesBootstrapResult> => {
   const { styles, warnings } = await loadAllOutputStyles(cwd);
   setCustomOutputStyles(styles);
 
   // Apply the persisted default style, if any and if it resolves to a
   // known style. An unknown persisted value (e.g. a custom style whose
   // file was deleted) silently falls back to `default`.
-  const persisted = await readMergedStringSetting(cwd, "outputStyle").catch(() => undefined);
+  const persisted = await harnessSettingFor<string | undefined>(cwd, "outputStyle", { current: true }).catch(
+    () => undefined,
+  );
   if (persisted && resolveOutputStyle(persisted)) {
     setActiveOutputStyle(persisted);
   }
@@ -51,4 +54,4 @@ export async function bootstrapOutputStyles(cwd: string): Promise<OutputStylesBo
     activeStyle: getActiveOutputStyleName(),
     warnings,
   };
-}
+});

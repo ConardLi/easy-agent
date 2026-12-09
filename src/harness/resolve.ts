@@ -13,9 +13,9 @@
  * remove capabilities, such as deny rules) are read everywhere. A value that
  * a layer sets but may not apply is kept in `ignored` with the reason.
  *
- * The result is a frozen snapshot. Nothing at runtime reads it yet; it is
- * the data the `--harness` option, `harness show`, and the desktop Agent
- * views build on.
+ * The result is a frozen snapshot. A runtime resolves one when it starts and
+ * installs it (see `active.ts`); `harness show` and the desktop Agent views
+ * read the same data.
  */
 
 import { createHash } from "node:crypto";
@@ -27,6 +27,8 @@ import { loadSettingSources, type LoadedSource, type SettingSource } from "../co
 import { getUserSettingsPath } from "../utils/paths.js";
 import { HARNESS_KEYS, type HarnessKey, type HarnessLayerSource, type HarnessSettingsInput } from "./keys.js";
 import { BUILT_IN_HARNESSES, HARNESS_NAME, HarnessSpecSchema, type HarnessSpec, type TextSource } from "./spec.js";
+import { configurationEnvironment } from "../config/environment.js";
+import { ConfigurationError } from "../config/values.js";
 
 export interface HarnessContribution {
   source: HarnessLayerSource;
@@ -62,6 +64,12 @@ export interface HarnessIssue {
 export interface ResolvedHarness {
   /** The requested Agent, or `(inline)` for a spec passed directly. */
   name: string;
+  /**
+   * Set when `name` was not selected explicitly: the workspace's default
+   * Agent (`harness` in the local settings file), or the Agent a saved
+   * session last ran with.
+   */
+  selectedBy?: { source: "local"; path: string | null } | { source: "session"; sessionId: string };
   /** Specs applied over the built-in default, base first. */
   chain: readonly string[];
   values: Readonly<Record<string, ResolvedHarnessValue>>;
@@ -83,8 +91,10 @@ export interface HarnessInputs {
   env: NodeJS.ProcessEnv;
   /** `--agent-teams` was passed. */
   agentTeamsFlag?: boolean;
-  /** Agent to resolve; defaults to `default`. */
+  /** Agent to resolve; defaults to the workspace's default Agent, then `default`. */
   name?: string;
+  /** Recorded in the result with `name`: the workspace default chose that name earlier. */
+  selectedBy?: ResolvedHarness["selectedBy"];
   /** A spec passed directly (CLI file or SDK object), resolved over its `extends`. */
   spec?: unknown;
   /** Reads a text file referenced by the spec. Throws when it cannot. */
@@ -95,7 +105,8 @@ export interface HarnessInputs {
 }
 
 const INLINE = "(inline)";
-const MAX_TEXT_BYTES = 256 * 1024;
+/** Largest text file a spec can reference. */
+export const MAX_TEXT_BYTES = 256 * 1024;
 const SETTINGS_REASON = {
   untrusted: "workspace is not trusted",
   userOnly: "only user settings, flags, and managed policy can set this",
@@ -139,7 +150,52 @@ function parseSpec(name: string, raw: unknown, issues: HarnessIssue[]): HarnessS
   return undefined;
 }
 
-function buildChain(inputs: HarnessInputs, issues: HarnessIssue[]): { name: string; chain: ChainEntry[] } {
+/**
+ * The workspace's default Agent: `harness` in the local settings file of a
+ * trusted workspace. The key in any other layer, or in an untrusted
+ * workspace, is ignored with a warning. A name no Agent has falls back to
+ * `default` with a warning, since the Agent may have been deleted since.
+ */
+export function projectHarnessSelection(
+  inputs: Pick<HarnessInputs, "layers" | "workspaceTrusted">,
+  definitions: Readonly<Record<string, unknown>>,
+  issues: HarnessIssue[] = [],
+): { name: string; path: string | null } | undefined {
+  let selected: { name: string; path: string | null } | undefined;
+  for (const layer of inputs.layers) {
+    const value = layer.raw?.harness;
+    if (value === undefined) continue;
+    const where = `${layer.source} settings${layer.path ? ` (${layer.path})` : ""}`;
+    if (layer.source !== "local") {
+      issues.push({
+        level: "warning",
+        message: `harness in ${where} is ignored; the workspace's default Agent is set only in the local settings file`,
+      });
+    } else if (!inputs.workspaceTrusted) {
+      issues.push({ level: "warning", message: `harness in ${where} is ignored: ${SETTINGS_REASON.untrusted}` });
+    } else if (typeof value === "string" && value.trim()) {
+      selected = { name: value.trim(), path: layer.path };
+    }
+  }
+  if (!selected) return undefined;
+  if (
+    !Object.hasOwn(definitions, selected.name) &&
+    !(BUILT_IN_HARNESSES as readonly string[]).includes(selected.name)
+  ) {
+    issues.push({
+      level: "warning",
+      harness: selected.name,
+      message: `the workspace's default Agent "${selected.name}"${selected.path ? ` (${selected.path})` : ""} does not exist; using default`,
+    });
+    return undefined;
+  }
+  return selected;
+}
+
+function buildChain(
+  inputs: HarnessInputs,
+  issues: HarnessIssue[],
+): { name: string; chain: ChainEntry[]; selectedBy?: ResolvedHarness["selectedBy"] } {
   const definitions = readHarnessDefinitions(inputs, issues);
   const builtIn = new Set<string>(BUILT_IN_HARNESSES);
 
@@ -178,8 +234,20 @@ function buildChain(inputs: HarnessInputs, issues: HarnessIssue[]): { name: stri
     if (!spec) return { name: INLINE, chain: [] };
     return { name: INLINE, chain: [...resolveName(spec.extends ?? "default", [INLINE]), { name: INLINE, spec }] };
   }
-  const name = inputs.name ?? "default";
-  return { name, chain: resolveName(name, []) };
+  if (inputs.name !== undefined) {
+    return {
+      name: inputs.name,
+      chain: resolveName(inputs.name, []),
+      ...(inputs.selectedBy ? { selectedBy: inputs.selectedBy } : {}),
+    };
+  }
+  const project = projectHarnessSelection(inputs, definitions, issues);
+  if (!project) return { name: "default", chain: resolveName("default", []) };
+  return {
+    name: project.name,
+    chain: resolveName(project.name, []),
+    selectedBy: { source: "local", path: project.path },
+  };
 }
 
 function valueAt(spec: unknown, dotted: string): unknown {
@@ -285,9 +353,10 @@ function resolveKey(
 ): ResolvedHarnessValue {
   const layer = (source: SettingSource) => inputs.layers.find((candidate) => candidate.source === source);
   const envRead = key.env?.read(inputs.env);
+  if (envRead && "invalid" in envRead) throw new ConfigurationError(envRead.name, envRead.invalid, "environment");
   const envCandidate: Candidate | undefined = envRead
     ? "invalid" in envRead
-      ? { source: "environment", detail: envRead.name, value: envRead.raw, ignoredReason: envRead.invalid }
+      ? undefined
       : { source: "environment", detail: envRead.name, value: envRead.value }
     : undefined;
 
@@ -306,24 +375,17 @@ function resolveKey(
       withHarness ? harnessCandidate : undefined,
       settingsAt(input, "project"),
       settingsAt(input, "local"),
-      key.env?.position === "override" ? envCandidate : undefined,
+      envCandidate,
       settingsAt(input, "flag"),
       key.argvAgentTeams && inputs.agentTeamsFlag
         ? ({ source: "flag", detail: "--agent-teams", value: true } satisfies Candidate)
         : undefined,
       settingsAt(input, "policy"),
-      key.env?.position === "top" ? envCandidate : undefined,
     ].filter((candidate): candidate is Candidate => candidate !== undefined);
 
-  let candidates = ordered(key.settings, true);
-  if (key.fallbackSettings && !candidates.some((candidate) => !candidate.ignoredReason)) {
-    candidates = [...candidates, ...ordered(key.fallbackSettings, false)];
-  }
+  const candidates = ordered(key.settings, true);
 
-  const base: HarnessContribution =
-    key.env?.position === "default" && envCandidate && !envCandidate.ignoredReason
-      ? envCandidate
-      : { source: "built-in", value: key.defaultValue };
+  const base: HarnessContribution = { source: "built-in", value: key.defaultValue };
   const accepted = candidates.filter((candidate) => !candidate.ignoredReason);
   const ignored = candidates
     .filter((candidate) => candidate.ignoredReason)
@@ -394,15 +456,29 @@ function deepFreeze<T>(value: T): T {
 /** Resolve a harness from already-loaded inputs. Pure apart from reading referenced text files. */
 export function resolveHarnessFromInputs(inputs: HarnessInputs): ResolvedHarness {
   const issues: HarnessIssue[] = [];
-  const { name, chain } = buildChain(inputs, issues);
+  const { name, chain, selectedBy } = buildChain(inputs, issues);
   const values: Record<string, ResolvedHarnessValue> = {};
   for (const key of HARNESS_KEYS) values[key.path] = resolveKey(key, chain, inputs, issues);
+  if (values["trace.level"]?.value === "full") {
+    issues.push({
+      level: "warning",
+      path: "trace.level",
+      message: "trace.level full is not available yet; requests are recorded at summary level",
+    });
+  }
   const effective = Object.fromEntries(Object.entries(values).map(([keyPath, entry]) => [keyPath, entry.value]));
   const hash = createHash("sha256")
     .update(JSON.stringify(sortKeys(effective)))
     .digest("hex")
     .slice(0, 16);
-  return deepFreeze({ name, chain: chain.map((entry) => entry.name), values, issues, hash });
+  return deepFreeze({
+    name,
+    ...(selectedBy ? { selectedBy } : {}),
+    chain: chain.map((entry) => entry.name),
+    values,
+    issues,
+    hash,
+  });
 }
 
 export interface ResolveHarnessOptions {
@@ -410,7 +486,10 @@ export interface ResolveHarnessOptions {
   name?: string;
   spec?: unknown;
   env?: NodeJS.ProcessEnv;
+  selectedBy?: ResolvedHarness["selectedBy"];
 }
+
+const hasAgentTeamsFlag = () => process.argv.includes("--agent-teams");
 
 /** Resolve a harness for a workspace from its settings files, trust decision, environment, and flags. */
 export async function resolveHarness(options: ResolveHarnessOptions): Promise<ResolvedHarness> {
@@ -418,16 +497,68 @@ export async function resolveHarness(options: ResolveHarnessOptions): Promise<Re
     loadSettingSources(options.cwd),
     isProjectTrusted(options.cwd),
   ]);
-  const agentTeamsFlag = process.argv.includes("--agent-teams");
   return resolveHarnessFromInputs({
-    layers: sources.map(({ source, path: file, raw }: LoadedSource) => ({ source, path: file, raw })),
+    layers: sources,
     workspaceTrusted,
-    env: options.env ?? process.env,
-    agentTeamsFlag,
+    env: options.env ?? configurationEnvironment(),
+    agentTeamsFlag: hasAgentTeamsFlag(),
     ...(options.name !== undefined ? { name: options.name } : {}),
     ...(options.spec !== undefined ? { spec: options.spec } : {}),
+    ...(options.selectedBy ? { selectedBy: options.selectedBy } : {}),
     configDir: path.dirname(getUserSettingsPath()),
   });
+}
+
+/**
+ * The workspace's default Agent for `cwd`, and the warnings about the
+ * `harness` key (set outside the local file, untrusted workspace, unknown
+ * name). Undefined when the workspace sets none that applies.
+ */
+export async function resolveProjectHarness(
+  cwd: string,
+): Promise<{ selection?: { name: string; path: string | null }; issues: HarnessIssue[] }> {
+  const [sources, workspaceTrusted] = await Promise.all([loadSettingSources(cwd), isProjectTrusted(cwd)]);
+  const layers = sources.map(({ source, path: file, raw }: LoadedSource) => ({ source, path: file, raw }));
+  const issues: HarnessIssue[] = [];
+  const definitions = readHarnessDefinitions({ layers, workspaceTrusted, env: {} }, []);
+  const selection = projectHarnessSelection({ layers, workspaceTrusted }, definitions, issues);
+  return { ...(selection ? { selection } : {}), issues };
+}
+
+/** Whether an Agent named `name` exists: a built-in one, or one in `harnesses` of the user settings file. */
+export async function harnessDefined(cwd: string, name: string): Promise<boolean> {
+  if ((BUILT_IN_HARNESSES as readonly string[]).includes(name)) return true;
+  const sources = await loadSettingSources(cwd);
+  const layers = sources.map(({ source, path: file, raw }: LoadedSource) => ({ source, path: file, raw }));
+  return Object.hasOwn(readHarnessDefinitions({ layers, workspaceTrusted: false, env: {} }, []), name);
+}
+
+const ENVIRONMENT_NAMES = [...new Set(HARNESS_KEYS.flatMap((key) => key.env?.names ?? []))];
+let processHarness: { fingerprint: string; resolved: ResolvedHarness } | undefined;
+
+/** Capture Harness environment inputs so later process mutations do not apply. */
+export function harnessEnvironment(env: NodeJS.ProcessEnv = configurationEnvironment()): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    ENVIRONMENT_NAMES.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]),
+  );
+}
+
+/**
+ * The built-in default over the process environment and flags, without
+ * settings files. Used when no runtime has installed a harness; the result is
+ * reused until one of the variables it reads changes.
+ */
+export function resolveProcessHarness(): ResolvedHarness {
+  const env = configurationEnvironment();
+  const agentTeamsFlag = hasAgentTeamsFlag();
+  const fingerprint = JSON.stringify([agentTeamsFlag, ...ENVIRONMENT_NAMES.map((name) => env[name] ?? null)]);
+  if (processHarness?.fingerprint !== fingerprint) {
+    processHarness = {
+      fingerprint,
+      resolved: resolveHarnessFromInputs({ layers: [], workspaceTrusted: false, env, agentTeamsFlag }),
+    };
+  }
+  return processHarness.resolved;
 }
 
 /** The resolved value of one key. */

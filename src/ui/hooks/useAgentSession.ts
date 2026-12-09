@@ -57,6 +57,7 @@ import {
   turnCompleteNotice,
 } from "./useAgentSession/notices.js";
 import { extractBashOutput, formatToolInputPreview } from "../utils/toolCardFormat.js";
+import { toolInputPreview, type ToolRenderMetadata } from "../../sdk/toolDisplay.js";
 
 interface UseAgentSessionOptions {
   runtime: AgentRuntime;
@@ -134,10 +135,12 @@ export function useAgentSession({
   openEditor,
 }: UseAgentSessionOptions) {
   const [messages, setMessages] = useState<MessageParam[]>([]);
+  const [toolDisplay, setToolDisplay] = useState<Record<string, ToolRenderMetadata>>({});
   const [isLoading, setIsLoading] = useState(false);
   const [spinnerLabel, setSpinnerLabel] = useState("Thinking");
   const [streamingText, setStreamingText] = useState("");
   const [toolCalls, setToolCalls] = useState<ToolCallInfo[]>([]);
+  const toolInputJson = useRef(new Map<string, string>());
   const [lastUsage, setLastUsage] = useState<UsageSummary | null>(null);
   const [totalUsage, setTotalUsage] = useState<UsageSummary | null>(null);
   const [systemNotice, setSystemNotice] = useState<SystemNotice | null>(null);
@@ -226,6 +229,7 @@ export function useAgentSession({
       switch (event.type) {
         case "state_snapshot":
           setMessages(event.state.messages);
+          setToolDisplay(event.state.toolDisplay ?? {});
           setTodosState(event.state.todos);
           setTasksState(event.state.tasks);
           setTaskModeState(event.state.taskMode);
@@ -233,6 +237,7 @@ export function useAgentSession({
           setActivePermissionMode(event.state.permissionMode);
           return;
         case "turn_started": {
+          toolInputJson.current.clear();
           const isCompact = event.input.startsWith("/compact");
           cancelPendingText();
           setStreamingText("");
@@ -295,21 +300,33 @@ export function useAgentSession({
         case "redacted_thinking":
           return;
         case "tool_started":
+          toolInputJson.current.set(event.toolUseId, "");
+          if (event.render) setToolDisplay((prev) => ({ ...prev, [event.name]: event.render! }));
           setToolCalls((prev) => [
             ...prev,
             {
               id: event.toolUseId,
               name: event.name,
+              render: event.render,
               ...(event.subAgentProgress ? { subAgentProgress: event.subAgentProgress } : {}),
             },
           ]);
           return;
+        case "tool_input_delta": {
+          const json = (toolInputJson.current.get(event.toolUseId) ?? "") + event.partialJson;
+          toolInputJson.current.set(event.toolUseId, json);
+          const input = toolInputPreview(json);
+          if (input)
+            setToolCalls((prev) => prev.map((call) => (call.id === event.toolUseId ? { ...call, input } : call)));
+          return;
+        }
         case "tool_progress":
           setToolCalls((prev) =>
             prev.map((card) => (card.id === event.toolUseId ? applyToolProgress(card, event.progress) : card)),
           );
           return;
         case "tool_completed": {
+          toolInputJson.current.delete(event.toolUseId);
           const resultText = toolResultText(event.result.content);
           const isPlanFileWrite =
             (event.name === "Write" || event.name === "Edit") && resultText.includes(getPlansRoot());
@@ -493,6 +510,7 @@ export function useAgentSession({
             risk: request.risk,
             ruleHint: request.ruleHint,
             input: request.input,
+            render: request.kind === "permission" ? request.render : undefined,
             isPlanExit,
             planContent: isPlanExit ? (request.planContent ?? undefined) : undefined,
             planFilePath: isPlanExit ? request.planFilePath : undefined,
@@ -521,6 +539,7 @@ export function useAgentSession({
           setSystemNotice(apiRetryNotice(event));
           return;
         case "stream_restart":
+          toolInputJson.current.clear();
           // The turn re-runs (max_tokens escalation or reactive compact); drop
           // partially streamed text so the re-run renders cleanly.
           cancelPendingText();
@@ -583,10 +602,11 @@ export function useAgentSession({
         if (shouldResume) {
           const state = session.getState();
           setTotalUsage({ input: state.usage.total.input_tokens, output: state.usage.total.output_tokens });
+          const agentNote = session.harnessCheck?.message;
           setSystemNotice({
             tone: "info",
             title: "Session restored",
-            body: `Resumed session ${session.id} with ${state.messages.length} messages.`,
+            body: `Resumed session ${session.id} with ${state.messages.length} messages.${agentNote ? `\n${agentNote}` : ""}`,
           });
         }
         setCurrentModel(model);
@@ -774,6 +794,7 @@ export function useAgentSession({
   return {
     state: {
       messages,
+      toolDisplay,
       isLoading,
       spinnerLabel,
       streamingText,

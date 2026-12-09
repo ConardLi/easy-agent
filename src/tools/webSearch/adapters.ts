@@ -10,15 +10,24 @@
  * scrapes public search HTML.
  *
  * Selection:
- *   - env WEB_SEARCH_ADAPTER=api|bing forces a backend
+ *   - the Agent's tools.webSearchBackend (EASY_AGENT_WEB_SEARCH_BACKEND=api|bing) forces a backend
  *   - first-party Anthropic endpoint → API server-side search
  *   - otherwise                      → Bing scrape fallback
  */
 
 import type Anthropic from "@anthropic-ai/sdk";
 import he from "he";
+import { harnessSetting } from "../../harness/active.js";
 import { getAnthropicClientForProfile } from "../../services/api/client.js";
-import { resolveProfile } from "../../services/api/providers/profile.js";
+import {
+  resolveProfile,
+  resolveProfileConfiguration,
+  getProfileBaseURL,
+} from "../../services/api/providers/profile.js";
+import { profileRequestHeaders } from "../../services/api/providers/authentication.js";
+import { classifyAPIError } from "../../services/api/errors.js";
+import { markMessageSource } from "../../core/messageSources.js";
+import { startRequestTrace } from "../../trace/requestTrace.js";
 
 export interface SearchResult {
   title: string;
@@ -77,7 +86,7 @@ export class AnthropicApiSearchAdapter implements WebSearchAdapter {
 
   async search(query: string, options: SearchOptions): Promise<SearchResult[]> {
     const profile = await resolveProfile(this.modelHandle ?? "");
-    const client = getAnthropicClientForProfile(profile);
+    profileRequestHeaders(profile);
 
     const webSearchTool = {
       type: "web_search_20250305",
@@ -87,16 +96,48 @@ export class AnthropicApiSearchAdapter implements WebSearchAdapter {
       ...(options.blockedDomains?.length ? { blocked_domains: options.blockedDomains } : {}),
     };
 
-    const response = await client.messages.create(
-      {
-        model: profile.model,
-        max_tokens: 2048,
-        system: "You are an assistant performing a web search. Use the web_search tool to answer the query.",
-        messages: [{ role: "user", content: `Perform a web search for the query: ${query}` }],
-        tools: [webSearchTool] as unknown as Anthropic.MessageCreateParamsNonStreaming["tools"],
+    const body = {
+      model: profile.model,
+      max_tokens: 2048,
+      system: "You are an assistant performing a web search. Use the web_search tool to answer the query.",
+      messages: [
+        markMessageSource(
+          { role: "user" as const, content: `Perform a web search for the query: ${query}` },
+          "search_query",
+        ),
+      ],
+      tools: [webSearchTool] as unknown as Anthropic.MessageCreateParamsNonStreaming["tools"],
+    };
+    const trace = startRequestTrace({ purpose: "webSearch" }, this.modelHandle || undefined);
+    trace.sent({
+      protocol: profile.protocol,
+      model: profile.model,
+      system: body.system,
+      tools: body.tools as object[],
+      messages: body.messages,
+      sourceMessages: body.messages,
+      body,
+      params: {
+        maxTokens: body.max_tokens,
+        betas: [],
+        toolSearch: false,
+        promptCaching: false,
+        cacheMarkers: 0,
+        promptCacheKey: false,
       },
-      options.signal ? { signal: options.signal } : undefined,
-    );
+    });
+    let response: Anthropic.Message;
+    try {
+      const client = getAnthropicClientForProfile(profile);
+      response = await client.messages.create(body, options.signal ? { signal: options.signal } : undefined);
+    } catch (error) {
+      trace.fail(classifyAPIError(error));
+      throw error;
+    }
+    trace.complete({
+      stopReason: response.stop_reason ?? "end_turn",
+      usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
+    });
 
     const results: SearchResult[] = [];
     for (const block of response.content as Array<{ type: string; content?: unknown }>) {
@@ -195,11 +236,9 @@ export function resolveBingUrl(rawUrl: string): string | undefined {
 
 // ─── Adapter selection ───────────────────────────────────────────────────
 
-function isFirstPartyAnthropic(baseURL: string | undefined): boolean {
-  const url = baseURL ?? process.env.ANTHROPIC_BASE_URL ?? "";
-  if (!url) return true; // default endpoint is api.anthropic.com
+function isFirstPartyAnthropic(url: string): boolean {
   try {
-    return new URL(url).hostname.endsWith("anthropic.com");
+    return new URL(url).hostname === "api.anthropic.com";
   } catch {
     return false;
   }
@@ -211,14 +250,21 @@ function isFirstPartyAnthropic(baseURL: string | undefined): boolean {
  * usable adapter — no external key required.
  */
 export async function createAdapter(modelHandle?: string): Promise<WebSearchAdapter> {
-  const override = process.env.WEB_SEARCH_ADAPTER;
+  const override = harnessSetting<"bing" | "api" | undefined>("tools.webSearchBackend");
   if (override === "bing") return new BingSearchAdapter();
-  if (override === "api") return new AnthropicApiSearchAdapter(modelHandle);
+  if (override === "api") {
+    const profile = await resolveProfileConfiguration(modelHandle ?? "");
+    if (profile.protocol !== "anthropic")
+      throw new Error(
+        "The API search backend requires an Anthropic profile; use EASY_AGENT_WEB_SEARCH_BACKEND=bing for this connection.",
+      );
+    return new AnthropicApiSearchAdapter(modelHandle);
+  }
 
   if (modelHandle) {
     try {
-      const profile = await resolveProfile(modelHandle);
-      if (profile.protocol === "anthropic" && isFirstPartyAnthropic(profile.baseURL)) {
+      const profile = await resolveProfileConfiguration(modelHandle);
+      if (profile.protocol === "anthropic" && isFirstPartyAnthropic(getProfileBaseURL(profile))) {
         return new AnthropicApiSearchAdapter(modelHandle);
       }
     } catch {

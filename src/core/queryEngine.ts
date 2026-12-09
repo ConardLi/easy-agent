@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { query, type LoopTerminationReason } from "./agenticLoop.js";
+import { markLeadingSource, markMessageSource, USER_CONTEXT_PREFIX } from "./messageSources.js";
 import {
   loadPermissionSettings,
   type PermissionDecision,
@@ -29,13 +30,13 @@ import type { Usage } from "../types/message.js";
 import type { ModelProfile } from "../services/api/providers/profile.js";
 import { getPlanFilePath, planExists as checkPlanExists } from "../context/plans.js";
 import { getPlanModeAttachment, getPlanModeExitAttachment } from "../context/planAttachments.js";
-import { getTaskMode, setTaskMode } from "../state/taskModeStore.js";
+import { defaultTaskMode, getTaskMode, setTaskMode, type TaskMode } from "../state/taskModeStore.js";
 import { resetTaskList } from "../state/taskStore.js";
 import { resolveTaskScope } from "../tools/taskScope.js";
 import { getActiveTeam } from "../state/teamContext.js";
 import { TEAM_LEAD_NAME } from "../utils/teamHelpers.js";
 import { drainUnreadMessages, formatMailboxAttachment, readMailbox } from "../utils/teammateMailbox.js";
-import { findSkill } from "../services/skills/registry.js";
+import { findSkill, loadedSkillOffByAgent } from "../services/skills/registry.js";
 import { drainPendingNotifications, pendingNotificationCount } from "../state/notificationStore.js";
 import type { Skill } from "../types/types.js";
 import { findUserCommand } from "../commands/userCommands/registry.js";
@@ -48,13 +49,10 @@ import { runSessionStartHooks, runUserPromptSubmitHooks } from "../hooks/index.j
 import {
   type ThinkingConfig,
   type EffortLevel,
-  hasUltrathinkKeyword,
-  modelSupportsAdaptiveThinking,
   setSessionThinkingConfig,
   getSessionThinkingConfig,
   setSessionEffortLevel,
   getSessionEffortLevel,
-  ULTRATHINK_META_MESSAGE,
 } from "../utils/thinking.js";
 
 // Public types live in ./queryEngine/types.ts — imported for internal use and
@@ -104,7 +102,9 @@ import { createEmptyUsage } from "./queryEngine/helpers.js";
 // Extracted slash-command handlers + the context seam they run against.
 import type { CommandContext } from "./queryEngine/commands/context.js";
 import { handleStatusCommand, handleContextCommand, handleDoctorCommand } from "./queryEngine/commands/diagnostics.js";
+import { handleHarnessCommand } from "./queryEngine/commands/harness.js";
 import { computeContextBreakdown, type ContextBreakdown } from "./queryEngine/contextBreakdown.js";
+import { getLatestMainRequest } from "../trace/requestTrace.js";
 import { handleDiffCommand } from "./queryEngine/commands/diff.js";
 import { handleCopyCommand, handleExportCommand, handleResumeCommand } from "./queryEngine/commands/sessionExport.js";
 import {
@@ -388,10 +388,10 @@ export class QueryEngine {
       // using the same visible-marker + hidden-body pattern as skills.
       const promptExpansion = tryExpandBuiltinPromptCommand(trimmed);
       if (promptExpansion) {
-        const markerMessage: MessageParam = {
-          role: "user",
-          content: promptExpansion.markerContent,
-        };
+        const markerMessage: MessageParam = markMessageSource(
+          { role: "user", content: promptExpansion.markerContent },
+          "command",
+        );
         this.messages = [...this.messages, markerMessage];
         yield { type: "messages_updated", messages: [...this.messages] };
         return yield* this.submitInternal(promptExpansion.bodyText);
@@ -407,10 +407,10 @@ export class QueryEngine {
         if (userExpansion.model) {
           this.turnModelOverride = userExpansion.model;
         }
-        const markerMessage: MessageParam = {
-          role: "user",
-          content: userExpansion.markerContent,
-        };
+        const markerMessage: MessageParam = markMessageSource(
+          { role: "user", content: userExpansion.markerContent },
+          "command",
+        );
         this.messages = [...this.messages, markerMessage];
         yield { type: "messages_updated", messages: [...this.messages] };
         return yield* this.submitInternal(userExpansion.bodyText);
@@ -454,7 +454,10 @@ export class QueryEngine {
               role: "assistant",
               content: typeof result.content === "string" ? result.content : JSON.stringify(result.content),
             };
-            this.messages.push({ role: "user", content: skillExpansion.markerContent }, message);
+            this.messages.push(
+              markMessageSource({ role: "user", content: skillExpansion.markerContent }, "command"),
+              message,
+            );
             yield { type: "assistant_message", message };
             yield { type: "messages_updated", messages: [...this.messages] };
             return { handled: true, reason: result.isError ? "model_error" : "completed" };
@@ -462,10 +465,10 @@ export class QueryEngine {
             this.abortController = null;
           }
         }
-        const markerMessage: MessageParam = {
-          role: "user",
-          content: skillExpansion.markerContent,
-        };
+        const markerMessage: MessageParam = markMessageSource(
+          { role: "user", content: skillExpansion.markerContent },
+          "command",
+        );
         this.messages = [...this.messages, markerMessage];
         yield { type: "messages_updated", messages: [...this.messages] };
         return yield* this.submitInternal(skillExpansion.bodyText);
@@ -615,10 +618,10 @@ export class QueryEngine {
       });
       const startCtx = startOutcome.additionalContext;
       if (startCtx) {
-        const startMessage: MessageParam = {
-          role: "user",
-          content: `[session-start]\n${startCtx}`,
-        };
+        const startMessage: MessageParam = markMessageSource(
+          { role: "user", content: `[session-start]\n${startCtx}` },
+          "hook_output",
+        );
         this.messages = [...this.messages, startMessage];
         yield { type: "messages_updated", messages: [...this.messages] };
       }
@@ -640,6 +643,7 @@ export class QueryEngine {
     // calls are the background-notification drain path — there's no
     // user prompt to feed the hook.
     let promptToSubmit = trimmed;
+    let hookContextPrefix: string | null = null;
     if (trimmed.length > 0) {
       const userOutcome = await runUserPromptSubmitHooks({
         prompt: trimmed,
@@ -654,7 +658,8 @@ export class QueryEngine {
         return { handled: true };
       }
       if (userOutcome.additionalContext) {
-        promptToSubmit = `[user-context]\n${userOutcome.additionalContext}\n\n${trimmed}`;
+        hookContextPrefix = `${USER_CONTEXT_PREFIX}${userOutcome.additionalContext}\n\n`;
+        promptToSubmit = `${hookContextPrefix}${trimmed}`;
       }
       if (userOutcome.systemMessage) {
         yield {
@@ -746,16 +751,19 @@ export class QueryEngine {
     if (activeTeam) {
       const teamMessages = await drainUnreadMessages(TEAM_LEAD_NAME, activeTeam.teamName);
       if (teamMessages.length > 0) {
-        this.messages = [...this.messages, { role: "user", content: formatMailboxAttachment(teamMessages) }];
+        this.messages = [
+          ...this.messages,
+          markMessageSource({ role: "user", content: formatMailboxAttachment(teamMessages) }, "team_message"),
+        ];
         yield { type: "messages_updated", messages: [...this.messages] };
       }
     }
     const pendingNotifs = drainPendingNotifications();
     for (const notif of pendingNotifs) {
-      const notifMessage: MessageParam = {
-        role: "user",
-        content: `[task-notification]\n${notif.text}`,
-      };
+      const notifMessage: MessageParam = markMessageSource(
+        { role: "user", content: `[task-notification]\n${notif.text}` },
+        "background_notification",
+      );
       this.messages = [...this.messages, notifMessage];
     }
     if (pendingNotifs.length > 0) {
@@ -766,25 +774,17 @@ export class QueryEngine {
     // memory index, skills, output style, a new date, ...) goes at the end of
     // the conversation so the cached prompt prefix stays byte-identical.
     if (turnContext.update) {
-      this.messages = [...this.messages, { role: "user", content: turnContext.update }];
+      this.messages = [
+        ...this.messages,
+        markMessageSource({ role: "user", content: turnContext.update }, "context_update"),
+      ];
     }
     if (this.pendingContextNotes.length > 0) {
-      this.messages = [...this.messages, { role: "user", content: formatContextNote(this.pendingContextNotes) }];
+      this.messages = [
+        ...this.messages,
+        markMessageSource({ role: "user", content: formatContextNote(this.pendingContextNotes) }, "context_update"),
+      ];
       this.pendingContextNotes = [];
-    }
-
-    // ─── Ultrathink keyword ────────────────────────────────────────
-    // When the user prompt contains the whole-word keyword "ultrathink",
-    // inject a hidden meta user message asking the model for high reasoning
-    // effort. It does NOT change
-    // the thinking budget — it only nudges effort via a meta message. The
-    // marker prefix keeps it out of the human-visible transcript.
-    if (promptToSubmit.length > 0 && hasUltrathinkKeyword(promptToSubmit)) {
-      const ultrathinkMessage: MessageParam = {
-        role: "user",
-        content: `[ultrathink]\n${ULTRATHINK_META_MESSAGE}`,
-      };
-      this.messages = [...this.messages, ultrathinkMessage];
     }
 
     // When this turn was triggered by a background-agent
@@ -810,6 +810,7 @@ export class QueryEngine {
         role: "user",
         content: built.content as MessageParam["content"],
       };
+      if (hookContextPrefix) markLeadingSource(userMessage, "hook_output", hookContextPrefix);
       this.messages = [...this.messages, userMessage];
       yield { type: "messages_updated", messages: [...this.messages] };
     }
@@ -951,6 +952,8 @@ export class QueryEngine {
       permissionMode: this.currentPermissionMode,
       messages: this.messages,
       systemPrompt: await this.promptContext.peek(),
+      lastRequest: getLatestMainRequest(),
+      busy: this.abortController !== null,
     });
   }
 
@@ -963,7 +966,7 @@ export class QueryEngine {
           type: "command",
           kind: "info",
           message:
-            "Commands: /help /clear /config [list|get|set] /cost /model [name|list|default] /mode [default|plan|auto] /think [on|off|<budget>] /effort [low|medium|high|max] /tasks [task|todo|reset] /mcp [tools <name>|reconnect <name>] /plugin [install|enable|disable|marketplace|reload ...] /reload-plugins /skills [reload] /agents /hooks /output-style [name] /history /compact /rewind [n] /status /context /doctor /copy [n] /export [file] /resume [n|id] /diff [n] /init /permissions [allow|deny|remove <rule>] /memory [edit <n>] /<skill-or-command> [args] /exit /quit /bye",
+            "Commands: /help /clear /config [list|get|set] /cost /model [name|list|default] /mode [default|plan|auto] /think [on|off|<budget>] /effort [low|medium|high|max] /tasks [task|todo|reset] /mcp [tools <name>|reconnect <name>] /plugin [install|enable|disable|marketplace|reload ...] /reload-plugins /skills [reload] /agents /hooks /output-style [name] /history /compact /rewind [n] /status /context [details] /doctor /copy [n] /export [file] /resume [n|id] /diff [n] /init /permissions [allow|deny|remove <rule>] /memory [edit <n>] /<skill-or-command> [args] /exit /quit /bye",
         };
         return { handled: true };
       case "config":
@@ -1022,14 +1025,16 @@ export class QueryEngine {
         const arg = args[0]?.trim();
         const current = getTaskMode();
         if (!arg) {
+          const agentDefault = defaultTaskMode();
+          const mark = (mode: TaskMode) => (mode === agentDefault ? " (default)" : "");
           yield {
             type: "command",
             kind: "info",
             message: [
               "Task system status",
               `- Active: ${current} (${current === "task" ? "persistent task list" : "session-only todo list"})`,
-              "- Usage: /tasks task      Use the persistent task list (default)",
-              "- Usage: /tasks todo      Use a session-only todo list",
+              `- Usage: /tasks task      Use the persistent task list${mark("task")}`,
+              `- Usage: /tasks todo      Use a session-only todo list${mark("todo")}`,
               "- Usage: /tasks reset     Delete every task in the current task list",
             ].join("\n"),
           };
@@ -1108,7 +1113,7 @@ export class QueryEngine {
               ids.length
                 ? `- Declared profiles: ${ids.join(", ")}`
                 : "- Declared profiles: none (set them in settings.json `models`)",
-              "- Usage: /model <name|profile> to override for this session",
+              "- Usage: /model <profile-id> to override for this session",
               "- Usage: /model list to see profiles, /model default to clear the override",
             ].join("\n"),
           };
@@ -1163,8 +1168,18 @@ export class QueryEngine {
 
         // Annotate the switch with the resolved protocol when it matches a
         // declared profile (helps the user confirm they hit the right one).
-        const { profiles } = await loadProfiles(this.toolContext.cwd).catch(() => ({ profiles: emptyProfiles }));
-        const matched = profiles[nextModel];
+        const { resolveProfileConfiguration } = await import("../services/api/providers/profile.js");
+        let matched: Awaited<ReturnType<typeof resolveProfileConfiguration>>;
+        try {
+          matched = await resolveProfileConfiguration(nextModel, this.toolContext.cwd);
+        } catch (error) {
+          yield {
+            type: "command",
+            kind: "error",
+            message: error instanceof Error ? error.message : "Invalid model profile.",
+          };
+          return { handled: true };
+        }
         this.sessionModelOverride = nextModel;
         yield { type: "model_changed", model: nextModel, source: "session" };
         yield {
@@ -1173,9 +1188,7 @@ export class QueryEngine {
           message: [
             "Model updated",
             `- Active model: ${nextModel}`,
-            matched
-              ? `- Protocol: ${matched.protocol} · upstream model: ${matched.model}`
-              : "- Protocol: anthropic (raw model name)",
+            `- Protocol: ${matched.protocol} · upstream model: ${matched.model}`,
             "- Source: session",
             `- Default model remains: ${this.defaultModel}`,
           ].join("\n"),
@@ -1222,7 +1235,9 @@ export class QueryEngine {
       case "status":
         return yield* handleStatusCommand(this.commandContext());
       case "context":
-        return yield* handleContextCommand(this.commandContext());
+        return yield* handleContextCommand(this.commandContext(), args);
+      case "harness":
+        return yield* handleHarnessCommand(this.commandContext(), args);
       case "doctor":
         return yield* handleDoctorCommand(this.commandContext());
       case "copy":
@@ -1270,12 +1285,10 @@ export class QueryEngine {
         if (arg === "off" || arg === "false" || arg === "0") {
           next = { type: "disabled" };
         } else if (arg === "on" || arg === "true" || arg === "adaptive") {
-          next = modelSupportsAdaptiveThinking(this.getActiveModel())
-            ? { type: "adaptive" }
-            : { type: "enabled", budgetTokens: 10_000 };
+          next = { type: "adaptive" };
         } else {
-          const budget = parseInt(arg, 10);
-          if (!Number.isFinite(budget) || budget <= 0) {
+          const budget = Number(arg);
+          if (!/^\d+$/.test(arg) || !Number.isSafeInteger(budget) || budget <= 0) {
             yield {
               type: "command",
               kind: "error",
@@ -1324,13 +1337,17 @@ export class QueryEngine {
         yield { type: "command", kind: "info", message: `Reasoning effort: ${arg}` };
         return { handled: true };
       }
-      default:
+      default: {
+        const skillOff = loadedSkillOffByAgent(name);
         yield {
           type: "command",
           kind: "error",
-          message: `Unknown command: /${name}. Try /help.`,
+          message: skillOff
+            ? `Skill /${name} is turned off for this Agent. ${skillOff}`
+            : `Unknown command: /${name}. Try /help.`,
         };
         return { handled: true };
+      }
     }
   }
 

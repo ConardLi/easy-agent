@@ -1,10 +1,10 @@
 # Easy Agent
 
-在终端里干活的 Coding Agent：读代码、改文件、跑命令，每一步都在你定的权限规则里。
+通用的开源 Agent Harness：通过 CLI、SDK、RPC/ACP 和桌面客户端配置与运行 Agent。
 
 ![Easy Agent banner](https://raw.githubusercontent.com/ConardLi/easy-agent/main/public/img/banner.jpeg)
 
-Easy Agent（命令 `eagent`）就在你的仓库旁边运行。把任务说给它，它会先想好怎么做，再读文件、改代码、跑测试或 Shell 命令，最后把结果告诉你。凡是会改动机器的操作，都要先过权限规则和工作区信任检查，需要的话还可以放进系统级沙箱里跑。模型方面支持 Anthropic、OpenAI 兼容接口、Gemini 和本地模型。
+Easy Agent（命令 `eagent`）把模型接入、执行循环、工具、上下文、权限、会话和扩展机制组织在同一个运行时中。按任务配置 Agent，再通过终端、脚本、SDK、编辑器协议或桌面客户端使用同一套核心能力。默认 Agent 可以阅读代码、修改文件和运行命令，操作受权限规则、工作区信任和可选系统级沙箱约束。模型方面支持 Anthropic、OpenAI 兼容接口、Gemini 和本地模型。
 
 代码除了能跑，也照着让人读懂来写。模型通信、Agentic Loop、工具、权限、上下文管理和各套扩展机制分层放置。下文链接的文档讲清了安全相关部分怎么工作、为什么这样设计；[学习路线](./docs/learning-path.zh-CN.md)按顺序把各层串起来，附带代码快照，适合想自己造一个 Agent、或者在它基础上做定制的工程师。
 
@@ -12,6 +12,7 @@ Easy Agent（命令 `eagent`）就在你的仓库旁边运行。把任务说给�
 
 ## 能用它做什么
 
+- 通过 SDK 或 RPC 把 Agent 会话嵌入自己的应用，配置每个 Agent 使用的工具、提示词、上下文来源和扩展。
 - 熟悉一个陌生的代码库：问它某段逻辑在哪儿处理、一个流程怎么走、改一处会牵连哪些地方。
 - 跨多个文件改代码，看完 diff 再决定留不留，改错了用 `/rewind` 撤回。
 - 跑构建和测试，读报错，一轮轮修到通过。
@@ -45,7 +46,9 @@ curl -fsSL https://raw.githubusercontent.com/ConardLi/easy-agent/main/install.sh
 ## 快速上手
 
 ```bash
-export ANTHROPIC_AUTH_TOKEN="your-token"
+export EASY_AGENT_PROTOCOL="openai-chat"
+export EASY_AGENT_MODEL="gpt-4.1"
+export EASY_AGENT_API_KEY="your-api-key"
 cd your-project
 eagent
 ```
@@ -97,16 +100,18 @@ Easy Agent 不上报任何统计或遥测数据。它只会向这些地方发请
 1. 用户级：`~/.easy-agent/settings.json`
 2. 项目级：`<project>/.easy-agent/settings.json`（可提交共享，目录受信任后才生效）
 3. 本地级：`<project>/.easy-agent/settings.local.json`（个人配置，目录受信任后才生效）
-4. 命令行：`--settings <file>`、`--model`、`--permission-mode` 等参数
-5. 托管策略：macOS 为 `/Library/Application Support/EasyAgent/managed-settings.json`，Linux 为 `/etc/easy-agent/managed-settings.json`，Windows 为 `%PROGRAMDATA%\EasyAgent\managed-settings.json`
+4. 进程环境
+5. 显式 CLI、SDK、会话覆盖
+6. 托管策略：macOS 为 `/Library/Application Support/EasyAgent/managed-settings.json`，Linux 为 `/etc/easy-agent/managed-settings.json`，Windows 为 `%PROGRAMDATA%\EasyAgent\managed-settings.json`
 
 项目里的 `.env` 在项目级和本地级配置之后应用，同样只在目录受信任时生效。各项功能开关见[配置与功能开关](./docs/configuration.md)。
 
-使用原始 Anthropic 模型名时，配好环境变量就够了：
+所选 Harness 位于用户设置与项目设置之间。临时连接必须明确提供协议和上游模型：
 
 ```bash
-export ANTHROPIC_AUTH_TOKEN="your-token"
-export ANTHROPIC_MODEL="claude-sonnet-4-20250514" # 可选
+export EASY_AGENT_PROTOCOL="anthropic"
+export EASY_AGENT_MODEL="claude-sonnet-4-20250514"
+export EASY_AGENT_API_KEY="your-api-key"
 eagent
 ```
 
@@ -114,7 +119,7 @@ eagent
 
 ```json
 {
-  "defaultModel": "gpt",
+  "model": "gpt",
   "models": {
     "gpt": {
       "protocol": "openai-chat",
@@ -130,24 +135,30 @@ eagent
     "ollama": {
       "protocol": "openai-chat",
       "model": "qwen2.5-coder",
-      "baseURL": "http://localhost:11434/v1"
+      "baseURL": "http://localhost:11434/v1",
+      "authentication": { "type": "none" }
     }
   }
 }
 ```
 
-用 `eagent --model gpt` 启动，或在 REPL 里执行 `/model gpt` 切换 Profile。
+用 `EASY_AGENT_PROFILE=gpt`、`eagent --model gpt` 或 `/model gpt` 选择已保存的 Profile。Profile ID 与上游模型名分开；未知 ID 会报错，不猜测协议。多个 Profile 时需要选定默认值。`eagent --login` 可为四种协议创建 Profile，只输入一个 API Key。
 
 | 环境变量 | 用途 |
 |---|---|
-| `ANTHROPIC_AUTH_TOKEN` | Anthropic API Token 或兼容网关 Token |
-| `ANTHROPIC_BASE_URL` | 可选的 Anthropic 兼容端点 |
-| `ANTHROPIC_MODEL` | 默认的原始 Anthropic 模型名 |
+| `EASY_AGENT_API_KEY` | 临时连接的唯一 API Key，或 Profile 明确引用的来源 |
+| `EASY_AGENT_PROTOCOL` | 临时连接的明确协议 |
+| `EASY_AGENT_MODEL` | 临时连接的上游模型 |
+| `EASY_AGENT_BASE_URL` | 该连接的可选地址 |
+| `EASY_AGENT_PROFILE` | 选择已保存的 Profile，不覆盖其连接 |
 | `OPENAI_API_KEY` | OpenAI 兼容 Profile 引用的 Key |
 | `GEMINI_API_KEY` | Gemini Profile 引用的 Key |
-| `WEB_SEARCH_API_KEY` | 可选的 WebSearch 服务 Key |
 
 运行 `/config list`、`/model list` 或 `/doctor` 可以查看最终生效的配置，凭据值一律脱敏显示。
+
+Profile 支持单一 API Key 来源、明确的自定义认证或无认证策略、能力覆盖和协议选项。通用推理配置是 `reasoning.mode`（`auto`、`on`、`off`）、`budgetTokens` 和 `effort`。未知模型使用标注为估算的 32000-token 窗口、未知价格和保守的自动推理。详见[模型 Profile](./docs/model-profiles.md)和[环境变量目录](./docs/configuration-inventory.md)。
+
+配置只接受文档定义的 schema。未知字段返回校验错误；无关环境变量被忽略，Profile 显式引用的变量除外。可通过 `eagent --login` 或模型设置页创建连接。
 
 ## 数据存放位置
 
@@ -191,7 +202,7 @@ git diff | eagent -p "审查这个补丁"              # 合并 stdin 与 Prompt
 |---|---|
 | `/help` | 查看命令和快捷键 |
 | `/model`、`/mode`、`/think`、`/effort` | 控制模型与推理行为 |
-| `/config`、`/status`、`/doctor`、`/context` | 检查配置和运行状态 |
+| `/config`、`/status`、`/doctor`、`/context [details]` | 检查配置、运行状态，以及上一次请求带了什么 |
 | `/resume`、`/history`、`/export`、`/copy` | 管理会话与输出 |
 | `/rewind`、`/diff` | 查看或恢复文件改动 |
 | `/permissions` | 查看权限规则 |
