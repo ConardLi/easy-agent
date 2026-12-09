@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { agentFromConfig, writesFor } from "../../src/renderer/features/settings/agentSettings";
 import { changeProviderConnection, modelsMapFor, providersFromConfig, reconcileProviders } from "../../src/renderer/features/settings/providers";
+import { TEMPLATES } from "../../src/renderer/lib/models";
 import type { ConfigSnapshot } from "../../src/shared/agent";
 
 function config(user: Record<string, unknown>, project: Record<string, unknown> = {}, trusted = true): ConfigSnapshot {
@@ -159,4 +160,39 @@ test("changing a connection clears its credential and incompatible protocol decl
     baseURL: "https://new.example/v1",
     authentication: { type: "default" },
   });
+});
+
+test("MiniMax template includes current models and regional endpoints", () => {
+  const template = TEMPLATES.find((item) => item.id === "minimax");
+  expect(template).toBeDefined();
+  expect(template?.catalog.filter((model) => ["MiniMax-M4", "MiniMax-M3.1-Flash", "MiniMax-M3"].includes(model.model))).toEqual([
+    expect.objectContaining({
+      model: "MiniMax-M4",
+      contextWindow: 1_000_000,
+      maxOutput: 262_144,
+      capabilities: { tools: true, vision: true, reasoning: true, cache: true },
+    }),
+    expect.objectContaining({
+      model: "MiniMax-M3.1-Flash",
+      contextWindow: 1_000_000,
+      maxOutput: 131_072,
+      capabilities: { tools: true, vision: true, reasoning: true, cache: true },
+      price: { input: 0.15, output: 0.6, cacheRead: 0.015 },
+    }),
+    expect.objectContaining({
+      model: "MiniMax-M3",
+      contextWindow: 1_000_000,
+      maxOutput: 131_072,
+      capabilities: { tools: true, vision: true, reasoning: true, cache: true },
+      price: { input: 0.3, output: 1.2, cacheRead: 0.06 },
+    }),
+  ]);
+  expect([template?.baseURL, ...(template?.endpoints ?? []).map((endpoint) => endpoint.baseURL)]).toEqual(
+    expect.arrayContaining([
+      "https://api.minimax.io/v1",
+      "https://api.minimax.io/anthropic",
+      "https://api.minimaxi.com/v1",
+      "https://api.minimaxi.com/anthropic",
+    ]),
+  );
 });
