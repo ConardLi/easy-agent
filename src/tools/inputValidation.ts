@@ -83,22 +83,17 @@ function inspectJson(value: unknown, maxBytes: number, maxNodes: number): string
   return undefined;
 }
 
-function compileSchema(tool: Tool): CompiledSchema {
-  const cached = compiledSchemas.get(tool);
-  if (cached?.schema === tool.inputSchema) return cached;
-  const compiled: CompiledSchema = { schema: tool.inputSchema };
-  compiledSchemas.set(tool, compiled);
-  const schema = tool.inputSchema as unknown;
+/** Compile a schema, or say why it cannot be used. Nothing is cached or logged. */
+function buildValidator(schema: unknown): { validate?: ValidateFunction; problem?: string } {
   let schemaError: string | undefined;
   try {
     schemaError = inspectJson(schema, MAX_SCHEMA_BYTES, MAX_SCHEMA_NODES);
   } catch {
     schemaError = "invalid schema";
   }
-  if (!schema || typeof schema !== "object" || Array.isArray(schema) || schemaError) {
-    logWarn(`Tool '${tool.name}' has an invalid input schema and is unavailable`);
-    return compiled;
-  }
+  if (!schema || typeof schema !== "object" || Array.isArray(schema))
+    return { problem: "must be a JSON Schema object" };
+  if (schemaError) return { problem: schemaError };
   try {
     const dialect = (schema as { $schema?: unknown }).$schema;
     const Validator =
@@ -109,12 +104,27 @@ function compileSchema(tool: Tool): CompiledSchema {
           : Ajv;
     const ajv = new Validator(ajvOptions);
     const validate = ajv.compile(schema);
-    compiled.validate = (validate as ValidateFunction & { $async?: boolean }).$async ? undefined : validate;
-  } catch {
-    compiled.validate = undefined;
+    if ((validate as ValidateFunction & { $async?: boolean }).$async)
+      return { problem: "async schemas are not supported" };
+    return { validate };
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : "does not compile" };
   }
+}
+
+function compileSchema(tool: Tool): CompiledSchema {
+  const cached = compiledSchemas.get(tool);
+  if (cached?.schema === tool.inputSchema) return cached;
+  const compiled: CompiledSchema = { schema: tool.inputSchema };
+  compiledSchemas.set(tool, compiled);
+  compiled.validate = buildValidator(tool.inputSchema).validate;
   if (!compiled.validate) logWarn(`Tool '${tool.name}' has an invalid input schema and is unavailable`);
   return compiled;
+}
+
+/** Why `schema` cannot validate tool input, or undefined when it can. */
+export function toolInputSchemaProblem(schema: unknown): string | undefined {
+  return buildValidator(schema).problem;
 }
 
 export function hasValidToolInputSchema(tool: Tool): boolean {

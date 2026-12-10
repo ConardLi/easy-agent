@@ -111,14 +111,20 @@ export function formatHarness(
     for (const kind of ["tool", "prompt_section", "context_source"] as const) {
       const ofKind = components.filter((item) => item.kind === kind);
       const off = ofKind.filter((item) => !item.enabled);
-      lines.push(
-        `  ${kind.padEnd(16)} ${ofKind
-          .filter((item) => item.enabled)
+      const enabledIds = (source: "sdk" | "other") =>
+        ofKind
+          .filter((item) => item.enabled && (item.source === "sdk") === (source === "sdk"))
           .map((item) => item.id)
-          .join(", ")}`,
-      );
+          .join(", ");
+      lines.push(`  ${kind.padEnd(16)} ${enabledIds("other")}`);
+      // Tools the SDK caller defined are not built in; they get their own line.
+      if (ofKind.some((item) => item.enabled && item.source === "sdk")) {
+        lines.push(`  ${"".padEnd(16)} sdk: ${enabledIds("sdk")}`);
+      }
       if (off.length)
-        lines.push(`  ${"".padEnd(16)} off: ${off.map((item) => `${item.id} (${item.reason})`).join(", ")}`);
+        lines.push(
+          `  ${"".padEnd(16)} off: ${off.map((item) => `${item.id} (${item.source === "sdk" ? "sdk; " : ""}${item.reason})`).join(", ")}`,
+        );
       const replaced = ofKind.filter((item) => item.enabled && item.replacedBy);
       if (replaced.length)
         lines.push(`  ${"".padEnd(16)} text: ${replaced.map((item) => `${item.id} (${item.replacedBy})`).join(", ")}`);

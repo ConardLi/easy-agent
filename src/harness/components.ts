@@ -9,7 +9,7 @@
  */
 
 import type { SettingSource } from "../config/sources.js";
-import { getRegisteredTools } from "../tools/index.js";
+import { getRegisteredTools, isSdkTool } from "../tools/index.js";
 import type { Tool } from "../tools/Tool.js";
 import { activeHarness } from "./active.js";
 import {
@@ -51,8 +51,8 @@ export interface BuiltInComponent {
   id: string;
   kind: BuiltInComponentKind;
   name: string;
-  /** `harness` for a prompt section the Agent adds. */
-  source: "built-in" | "harness";
+  /** `harness` for a prompt section the Agent adds; `sdk` for a tool the SDK caller defined. */
+  source: "built-in" | "harness" | "sdk";
   enabled: boolean;
   reason?: string;
   description: string;
@@ -82,7 +82,7 @@ export function toolOffReason(tool: Tool, resolved: ResolvedHarness): string | u
 }
 
 /**
- * Built-in tools (MCP tools excluded), prompt sections (with the ones the
+ * Built-in and SDK-defined tools (MCP tools excluded), prompt sections (with the ones the
  * Agent adds), and context sources, each on or off for `resolved`. A prompt
  * section that is on can still be empty when it has nothing to show, such as
  * the team section without a team.
@@ -96,7 +96,7 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
         id: componentId.tool(tool.name),
         kind: "tool",
         name: tool.name,
-        source: "built-in",
+        source: isSdkTool(tool.name) ? "sdk" : "built-in",
         enabled: !reason,
         ...(reason ? { reason } : {}),
         description:

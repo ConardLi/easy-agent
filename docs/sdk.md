@@ -60,6 +60,7 @@ const runtime = await createAgentRuntime({
   services: { mcpServers: true, wait: true }, // or false, then call runtime.startServices()
   logger: { warn, error },   // startup warnings; defaults to the console
   harness: { name: "reviewer" }, // experimental: the Agent sessions use, or { spec } or { session }; default: the workspace's default Agent
+  tools: [lookupTicket],     // experimental: tools from defineTool(); see Custom tools
 });
 ```
 
@@ -101,7 +102,7 @@ const runtime = await createAgentRuntime({
 | --- | --- |
 | `id` | Unique within its list |
 | `kind`, `name` | What it is |
-| `source` | `built-in`, `user`, `project`, `local`, `flag`, `policy`, or `plugin`; `pluginId` names the plugin |
+| `source` | `built-in`, `user`, `project`, `local`, `flag`, `policy`, `plugin`, or `sdk` (a tool from `createAgentRuntime({ tools })`); `pluginId` names the plugin |
 | `path` | The file that defines it, when there is one |
 | `enabled` | Whether sessions use it: listed to the model, connected, loaded, or run |
 | `reason` | Why it is off or limited, such as an untrusted workspace, `agentMdExcludes`, or hooks turned off |
@@ -187,6 +188,65 @@ const { harnesses, projectDefault } = await listHarnesses({ cwd });
 - **The workspace's default Agent** is `harness` in `<cwd>/.easy-agent/settings.local.json`, which is personal and not committed. `setProjectHarness` needs a trusted workspace (`untrusted` otherwise) and an Agent that resolves. A runtime started without `harness` uses it and keeps it until it stops. When it names an Agent that no longer exists, the runtime warns and uses `default`; when that Agent does not resolve, startup rejects with `harness`. The key is ignored with a warning in an untrusted workspace and in every other settings file.
 
 Errors carry the SDK codes `not_found`, `invalid_argument`, `harness`, and `untrusted`. RPC offers the same operations as `harness/*` methods.
+
+### Custom tools
+
+Experimental. `defineTool()` from `eagent/sdk/experimental` describes a tool your code implements, and `createAgentRuntime({ tools })` adds it to that runtime. The model calls it like a built-in tool. A complete program is in [examples/custom-tool.mjs](../examples/custom-tool.mjs).
+
+```ts
+import { createAgentRuntime } from "eagent/sdk";
+import { defineTool } from "eagent/sdk/experimental";
+
+const lookupTicket = defineTool<{ id: string }>({
+  name: "LookupTicket",
+  description: "Read a ticket from the issue tracker.",
+  inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  capabilities: { network: true },
+  readOnly: true,
+  async call(input, context) {
+    return await fetchTicket(input.id, context.signal);
+  },
+});
+
+const runtime = await createAgentRuntime({ cwd, tools: [lookupTicket] });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Starts with a letter; letters, digits, `_`, `-`; at most 64 characters. Names starting with `mcp__` belong to MCP tools |
+| `description` | What the model reads to decide when to call the tool |
+| `inputSchema` | A JSON Schema with `type: "object"`. Input that does not match is rejected before the permission check and before `call` |
+| `capabilities` | Required. What the tool touches: `reads` and `writes` (`"workspace"` or `"any"`), `exec: "shell"` with `commandSyntax: "posix"`, `network` (`true`, or `{ urlKey }` / `{ domainKey }` for per-domain rules), `alwaysAsk`, `planModeAllowed`, and `targets` (`pathKeys`, `commandKey`, `urlKey`, `domainKey`, `ruleTargetKey`), which name the input fields that hold the call's targets. `{}` declares a tool that touches nothing. `coordination` and `hints` are reserved |
+| `render` | A kind (`"generic"`, `"terminal"`, `"diff"`, `"read"`, `"search"`, `"web"`) or `{ kind, summaryKey }`; see [Events](#events). Default `generic` |
+| `readOnly` | The tool has no side effects, so calls run without confirmation. It cannot declare `writes` or `exec`. Default `false`: every call asks unless a rule allows it |
+| `concurrencySafe` | `true`, or a function of the input: calls in one model reply may run at the same time as other such calls. Default `false` |
+| `deferLoading`, `searchHint` | With ToolSearch on, the schema is sent only after the model searches for the tool; the hint adds words the search matches |
+| `maxResultChars` | Text results are cut to this length. Default 100,000; the Agent's `tools.config.<name>.maxResultChars` overrides it |
+| `call(input, context)` | Returns text, or `{ content, isError? }` where `content` is text or an array of text and base64 image blocks. A thrown error becomes an error result carrying its message |
+
+`defineTool` rejects an invalid definition with code `tool` and lists every problem. An input field named by `targets`, `network`, or `render.summaryKey` must be a property of `inputSchema`. The declaration is copied; the returned handle is read-only and does not carry the function.
+
+`context` holds only these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `cwd` | Workspace directory of the session that makes the call |
+| `signal` | Aborted when the turn is interrupted or the runtime is disposed. Pass it to whatever the tool waits on. A call still running when it fires ends with an error result, and what the function returns afterwards is dropped |
+| `sessionId`, `toolUseId` | The calling session (a sub-agent has its own id) and this call; `tool_started` and `tool_completed` carry the same `toolUseId` |
+| `services.logger` | `warn(message)` and `error(message)` on the runtime's logger |
+| `services.resolveWorkspacePath(path)` | The absolute path with symbolic links resolved; rejects when it is outside the directories the built-in file tools may touch. The file may not exist yet |
+
+`input` is a copy, so changing it does not change the conversation.
+
+How a defined tool takes part in a session:
+
+- **Selection.** The Agent's `tools.include` and `tools.exclude` select it by name, and `tools.config.<name>` applies. A tool the Agent leaves out is not sent to the model, and a call to it is refused.
+- **Permissions.** The declaration goes through the same permission steps as a built-in tool with the same declaration: deny and allow rules (`Name`, and `Name(pattern)` for a command, domain, or `ruleTargetKey` target), Plan Mode (refused unless `planModeAllowed` permits it), Auto Mode, and the confirmation request, which carries the tool's `render`. A denied call never reaches `call`.
+- **Sandbox.** `call` is not sandboxed. Sandbox auto-allow applies only to commands the built-in shell executor runs, so it never applies to a defined tool. Rules for a tool that declares file `targets.pathKeys` add to the sandbox profile of Bash commands as `Read`, `Write`, and `Edit` rules do.
+- **Names.** A name that a built-in tool or another tool in the list already has, in any letter case, fails `createAgentRuntime` with code `tool`. So does a value `defineTool()` did not return. Nothing is replaced, and no runtime is left behind.
+- **Source.** `getInventory().tools`, `/harness`, and the context breakdown list it with `source: "sdk"`; request records carry it as `tool:<name>`.
+
+Trust boundary: the function runs in your Node process with your process's rights. The capability declaration decides how calls are scheduled and which permission checks they get. It does not confine the function, and Easy Agent cannot verify that the function does only what it declares. File changes a defined tool makes are not recorded for `/rewind`.
 
 ## Sessions
 
@@ -329,4 +389,4 @@ The SDK uses the same checks as the terminal:
 
 ## Errors
 
-Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.
+Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.

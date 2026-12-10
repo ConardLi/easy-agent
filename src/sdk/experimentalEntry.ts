@@ -9,6 +9,7 @@
 import { __experimental } from "./sdkEntry.js";
 
 export const {
+  defineTool,
   deleteHarness,
   exportHarness,
   importHarness,

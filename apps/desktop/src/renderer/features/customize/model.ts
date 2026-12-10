@@ -5,7 +5,7 @@
 
 import type { ContextCategoryId, HookInventoryItem, InventorySource, McpServerInventoryItem, RuntimeInventory, SessionContext } from "../../../shared/agent";
 
-export type OriginKind = "user" | "project" | "local" | "flag" | "policy" | "plugin" | "builtin";
+export type OriginKind = "user" | "project" | "local" | "flag" | "policy" | "plugin" | "builtin" | "sdk";
 
 /** Where an item comes from, as the scope badges show it. */
 export interface Origin {

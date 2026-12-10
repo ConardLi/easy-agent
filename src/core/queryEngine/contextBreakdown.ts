@@ -32,7 +32,7 @@ import { getActivePlugins } from "../../plugins/runtime.js";
 import { resolveProfileConfiguration, getProfileBaseURL } from "../../services/api/providers/profile.js";
 import { getMcpRegistry, hasPendingMcpServers } from "../../services/mcp/registry.js";
 import { findSkill } from "../../services/skills/registry.js";
-import { getToolsForMode } from "../../tools/index.js";
+import { getToolsForMode, isSdkTool } from "../../tools/index.js";
 import type { PermissionMode } from "../../permissions/permissions.js";
 import {
   buildTokenBudgetSnapshot,
@@ -65,7 +65,7 @@ export interface ContextItem {
   id: string;
   label: string;
   tokens: number;
-  /** Where the item is configured: `built-in`, a settings layer, or `plugin`. */
+  /** Where the item is configured: `built-in`, a settings layer, `plugin`, or `sdk` for a tool the SDK caller defined. */
   source?: string;
   pluginId?: string;
 }
@@ -299,7 +299,7 @@ function promptPieces(
 
 type Placement = Pick<Piece, "category" | "item">;
 
-/** Where a tool is counted: built-in tools by name, MCP tools by server, plugin tools by plugin. */
+/** Where a tool is counted: built-in and SDK-defined tools by name, MCP tools by server, plugin tools by plugin. */
 function toolPlacer(pluginNames: Map<string, string>): (name: string) => Placement {
   const serverOf = new Map<string, { name: string; scope: string }>();
   for (const entry of getMcpRegistry()) {
@@ -313,7 +313,9 @@ function toolPlacer(pluginNames: Map<string, string>): (name: string) => Placeme
   }
   return (name) => {
     const server = serverOf.get(name);
-    if (!server) return { category: "tools", item: { id: name, label: name, source: "built-in" } };
+    if (!server) {
+      return { category: "tools", item: { id: name, label: name, source: isSdkTool(name) ? "sdk" : "built-in" } };
+    }
     const pluginId = pluginOfServer.get(server.name);
     if (pluginId) {
       return {

@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createAnthropicFixture } from "./fixtures/anthropicFixture.js";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DIST_FILE = path.join(PROJECT_ROOT, "dist", "eagent.js");
@@ -483,21 +484,31 @@ try {
   );
 
   const packedFiles = dryRun?.[0]?.files.map((file) => file.path).sort() ?? [];
-  // The SDK and experimental entry share these public types. Rollup emits one
-  // content-addressed declaration chunk; it must ship with both entrypoints.
-  const capabilityDeclarations = packedFiles.filter((file) => /^dist\/capabilities-[A-Za-z0-9_-]+\.d\.ts$/.test(file));
-  assert(capabilityDeclarations.length === 1, "exactly one shared capability declaration is packaged");
-  for (const entry of ["sdk.d.ts", "sdk-experimental.d.ts"]) {
-    const declaration = await fs.readFile(path.join(PROJECT_ROOT, "dist", entry), "utf8");
+  // The SDK and experimental entries share public types. The declaration build
+  // puts them in content-addressed chunks named after a source module; each
+  // chunk must ship, and nothing else may.
+  const entryDeclarations = ["dist/sdk.d.ts", "dist/sdk-experimental.d.ts"];
+  const sharedDeclarations = packedFiles.filter(
+    (file) => /^dist\/[A-Za-z0-9_]+-[A-Za-z0-9_-]+\.d\.ts$/.test(file) && !entryDeclarations.includes(file),
+  );
+  const referenced = new Set<string>();
+  for (const entry of entryDeclarations) {
+    const declaration = await fs.readFile(path.join(PROJECT_ROOT, entry), "utf8");
     const localImports = [...declaration.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map(
       (match) => `dist/${match[1]!.slice(2).replace(/\.js$/, ".d.ts")}`,
     );
+    for (const file of localImports) referenced.add(file);
     assert(
-      localImports.length > 0 && localImports.every((file) => capabilityDeclarations.includes(file)),
-      `${entry} references only the packaged capability declarations`,
+      localImports.length > 0 && localImports.every((file) => sharedDeclarations.includes(file)),
+      `${path.basename(entry)} references only packaged shared declarations`,
       localImports.join(", "),
     );
   }
+  assert(
+    sharedDeclarations.length > 0 && sharedDeclarations.every((file) => referenced.has(file)),
+    "every packaged shared declaration is referenced by an SDK entry",
+    sharedDeclarations.join(", "),
+  );
   const expectedFiles = [
     "LICENSE",
     "README.md",
@@ -512,7 +523,7 @@ try {
     "dist/sdk.js",
     "dist/sdk.js.map",
     "package.json",
-    ...capabilityDeclarations,
+    ...sharedDeclarations,
   ].sort();
   assert(
     JSON.stringify(packedFiles) === JSON.stringify(expectedFiles),
@@ -638,6 +649,144 @@ try {
       "eagent/sdk/experimental loads and shares the eagent/sdk module instance",
       experimentalImport.stderr || experimentalImport.stdout,
     );
+
+    // The experimental tool API: runtime exports, declarations, and the example.
+    const toolApi = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
+          "const { defineTool } = await import('eagent/sdk/experimental');",
+          "const base = { description: 'x', inputSchema: { type: 'object' }, capabilities: {}, call: () => 'x' };",
+          "const tool = defineTool({ ...base, name: 'Ping', readOnly: true });",
+          "let invalid = false; try { defineTool({ ...base, name: 'mcp__x__y' }); } catch (error) { invalid = isAgentSdkError(error, 'tool'); }",
+          "let conflict = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, tools: [defineTool({ ...base, name: 'Read' })] }); } catch (error) { conflict = isAgentSdkError(error, 'tool'); }",
+          "const runtime = await createAgentRuntime({ cwd: process.cwd(), services: false, tools: [tool] });",
+          "const item = (await runtime.getInventory()).tools.find((entry) => entry.name === 'Ping');",
+          "await runtime.dispose();",
+          "console.log(Object.isFrozen(tool), invalid, conflict, item.source, item.readOnly);",
+        ].join(" "),
+      ],
+      { cwd: sdkProject, env: isolatedCliEnv(path.join(tempRoot, "sdk-home")) },
+    );
+    assert(
+      toolApi.status === 0 && toolApi.stdout.trim() === "true true true sdk true",
+      "installed eagent/sdk/experimental defines tools and the runtime registers them",
+      toolApi.stderr || toolApi.stdout,
+    );
+
+    await fs.writeFile(
+      path.join(sdkProject, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          module: "nodenext",
+          moduleResolution: "nodenext",
+          target: "es2022",
+          lib: ["es2022", "dom"],
+          types: [],
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        files: ["consumer.ts"],
+      }),
+    );
+    await fs.writeFile(
+      path.join(sdkProject, "consumer.ts"),
+      [
+        'import { type AgentRuntimeOptions, createAgentRuntime } from "eagent/sdk";',
+        'import { type DefinedTool, defineTool, type ToolCallResult, type ToolContext, type ToolDefinition } from "eagent/sdk/experimental";',
+        "const tool: DefinedTool = defineTool<{ id: string }>({",
+        '  name: "LookupTicket",',
+        '  description: "Read a ticket.",',
+        '  inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },',
+        "  capabilities: { network: true },",
+        '  render: "generic",',
+        "  readOnly: true,",
+        "  async call(input, context) {",
+        "    const id: string = input.id;",
+        "    const signal: AbortSignal = context.signal;",
+        '    const file: string = await context.services.resolveWorkspacePath("a.txt");',
+        "    context.services.logger.warn(id + context.cwd + file + String(signal.aborted));",
+        "    // @ts-expect-error internal callbacks are not part of the public context",
+        "    context.setPermissionMode;",
+        "    // @ts-expect-error the input type comes from the type argument",
+        "    input.missing;",
+        '    const result: ToolCallResult = { content: [{ type: "text", text: id }] };',
+        "    return result;",
+        "  },",
+        "});",
+        'const options: AgentRuntimeOptions = { cwd: "/", tools: [tool] };',
+        "// @ts-expect-error the handle is read-only",
+        'tool.name = "Other";',
+        "// @ts-expect-error a definition needs a capability declaration",
+        'defineTool({ name: "X", description: "x", inputSchema: { type: "object" }, call: () => "x" });',
+        'const base = { name: "X", description: "x", inputSchema: { type: "object" as const }, call: () => "x" };',
+        "// @ts-expect-error coordination is reserved for built-in tools",
+        "const reserved: ToolDefinition = { ...base, capabilities: { coordination: true } };",
+        "// @ts-expect-error a string is not a tool",
+        'const wrong: AgentRuntimeOptions = { cwd: "/", tools: ["Read"] };',
+        "const context = null as unknown as ToolContext;",
+        "// @ts-expect-error the context is read-only",
+        'context.cwd = "/tmp";',
+        "void [createAgentRuntime, options, reserved, wrong];",
+        "",
+      ].join("\n"),
+    );
+    const typecheck = run(process.execPath, [
+      path.join(PROJECT_ROOT, "node_modules", "typescript", "bin", "tsc"),
+      "-p",
+      sdkProject,
+    ]);
+    assert(
+      typecheck.status === 0,
+      "installed declarations type a tool definition, its context, and the runtime option",
+      typecheck.stdout || typecheck.stderr,
+    );
+
+    const exampleHome = path.join(tempRoot, "example-home");
+    const exampleProject = path.join(tempRoot, "example-project");
+    await fs.mkdir(exampleProject, { recursive: true });
+    await fs.writeFile(path.join(exampleProject, "README.md"), "# Example\n\nTwo more lines.");
+    const exampleSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "custom-tool.mjs"), "utf8");
+    const specifiers = [...exampleSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
+    assert(
+      specifiers.length > 0 &&
+        specifiers.every(
+          (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
+        ),
+      "examples/custom-tool.mjs imports only the package's public entries and Node built-ins",
+      specifiers.join(", "),
+    );
+    await fs.writeFile(path.join(sdkProject, "custom-tool.mjs"), exampleSource);
+    const modelFixture = createAnthropicFixture();
+    await modelFixture.start(exampleHome);
+    try {
+      modelFixture.script([
+        { kind: "tool", name: "CountLines", input: { path: "README.md" } },
+        { kind: "text", text: "README.md has 3 lines." },
+      ]);
+      const example = await runAsync(process.execPath, [path.join(sdkProject, "custom-tool.mjs"), "Count the lines."], {
+        cwd: exampleProject,
+        env: isolatedCliEnv(exampleHome),
+        timeoutMs: 60_000,
+      });
+      const offered = (modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [];
+      assert(
+        example.status === 0 &&
+          example.stdout.includes("README.md has 3 lines.") &&
+          example.stdout.includes("[stopped: completed]") &&
+          example.stderr.includes("[CountLines] README.md: 3 lines") &&
+          offered.some((tool) => tool.name === "CountLines") &&
+          JSON.stringify(modelFixture.requests[1]?.messages).includes("README.md: 3 lines"),
+        "examples/custom-tool.mjs runs a turn against the installed package and the model calls its tool",
+        `${example.stderr}${example.stdout}`.slice(-2_000),
+      );
+    } finally {
+      await modelFixture.close();
+    }
 
     section("[6] installed CLI");
     const cliEnv = isolatedCliEnv(cliHome);

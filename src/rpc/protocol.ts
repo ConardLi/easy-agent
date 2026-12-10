@@ -151,7 +151,7 @@ const SessionStateSchema = z
   .loose();
 
 const TokenCountSchema = z.object({ value: z.number().int().nonnegative(), estimated: z.boolean() });
-const InventorySourceSchema = z.enum(["built-in", "user", "project", "local", "flag", "policy", "plugin"]);
+const InventorySourceSchema = z.enum(["built-in", "user", "project", "local", "flag", "policy", "plugin", "sdk"]);
 const McpServerStatusSchema = z.enum([
   "connected",
   "pending",
