@@ -311,9 +311,20 @@ const RuntimeInventorySchema = z
         file: z.string().optional(),
         after: z.string().optional(),
         specKey: z.string().optional(),
+        evaluation: z.enum(["session", "turn"]).optional(),
+        maxChars: z.number().int().positive().optional(),
       }),
     ),
-    contextSources: z.array(inventoryItem("context_source", { description: z.string(), specKey: z.string() })),
+    contextSources: z.array(
+      inventoryItem("context_source", {
+        description: z.string(),
+        specKey: z.string(),
+        replacedBy: z.string().optional(),
+        after: z.string().optional(),
+        evaluation: z.enum(["session", "turn"]).optional(),
+        maxChars: z.number().int().positive().optional(),
+      }),
+    ),
   })
   .loose();
 

@@ -732,6 +732,26 @@ try {
         "// @ts-expect-error the context is read-only",
         'context.cwd = "/tmp";',
         "void [createAgentRuntime, options, reserved, wrong];",
+        'import { type DefinedContextSource, type DefinedPromptSection, defineContextSource, definePromptSection, type PromptSectionContext } from "eagent/sdk/experimental";',
+        'const section: DefinedPromptSection = definePromptSection({ name: "policy", after: "environment", text: "Be brief." });',
+        "const source: DefinedContextSource = defineContextSource({",
+        '  name: "ticket",',
+        '  evaluation: "turn",',
+        "  maxChars: 500,",
+        "  async load(ctx: PromptSectionContext) {",
+        "    const signal: AbortSignal = ctx.signal;",
+        "    const rendering: boolean = ctx.rendering;",
+        "    return ctx.sessionId ?? String(signal.aborted && rendering);",
+        "  },",
+        "});",
+        'const promptOptions: AgentRuntimeOptions = { cwd: "/", promptSections: [section], contextSources: [source] };',
+        "// @ts-expect-error a context source is not a prompt section",
+        'const swapped: AgentRuntimeOptions = { cwd: "/", promptSections: [source] };',
+        "// @ts-expect-error evaluation is session or turn",
+        'definePromptSection({ name: "x", text: () => "x", evaluation: "always" });',
+        "// @ts-expect-error the handle is read-only",
+        "section.maxChars = 10;",
+        "void [promptOptions, swapped];",
         "",
       ].join("\n"),
     );
@@ -786,6 +806,75 @@ try {
       );
     } finally {
       await modelFixture.close();
+    }
+
+    // The experimental prompt API: runtime exports and the example.
+    const promptApi = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
+          "const { definePromptSection, defineContextSource } = await import('eagent/sdk/experimental');",
+          "const section = definePromptSection({ name: 'policy', text: 'Be brief.' });",
+          "let invalid = false; try { definePromptSection({ name: 'environment', text: 'x' }); } catch (error) { invalid = isAgentSdkError(error, 'prompt'); }",
+          "let unplaced = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, promptSections: [definePromptSection({ name: 'x', after: 'nowhere', text: 'x' })] }); } catch (error) { unplaced = isAgentSdkError(error, 'prompt'); }",
+          "const runtime = await createAgentRuntime({ cwd: process.cwd(), services: false, promptSections: [section], contextSources: [defineContextSource({ name: 'ticket', load: () => 'T-1' })] });",
+          "const inventory = await runtime.getInventory();",
+          "const item = inventory.promptSections.find((entry) => entry.name === 'policy');",
+          "const src = inventory.contextSources.find((entry) => entry.name === 'ticket');",
+          "await runtime.dispose();",
+          "console.log(Object.isFrozen(section), invalid, unplaced, item.source, src.source);",
+        ].join(" "),
+      ],
+      { cwd: sdkProject, env: isolatedCliEnv(path.join(tempRoot, "sdk-home")) },
+    );
+    assert(
+      promptApi.status === 0 && promptApi.stdout.trim() === "true true true sdk sdk",
+      "installed eagent/sdk/experimental defines prompt sections and context sources and the runtime registers them",
+      promptApi.stderr || promptApi.stdout,
+    );
+
+    const promptExampleHome = path.join(tempRoot, "prompt-example-home");
+    const promptExampleProject = path.join(tempRoot, "prompt-example-project");
+    await fs.mkdir(promptExampleProject, { recursive: true });
+    await fs.writeFile(path.join(promptExampleProject, "TODO.md"), "- [ ] Ship the release\n- [x] Write notes\n");
+    const promptExampleSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "prompt-context.mjs"), "utf8");
+    const promptSpecifiers = [...promptExampleSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
+    assert(
+      promptSpecifiers.length > 0 &&
+        promptSpecifiers.every(
+          (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
+        ),
+      "examples/prompt-context.mjs imports only the package's public entries and Node built-ins",
+      promptSpecifiers.join(", "),
+    );
+    await fs.writeFile(path.join(sdkProject, "prompt-context.mjs"), promptExampleSource);
+    const promptFixture = createAnthropicFixture();
+    await promptFixture.start(promptExampleHome);
+    try {
+      promptFixture.script([{ kind: "text", text: "Ship the release first." }]);
+      const example = await runAsync(process.execPath, [path.join(sdkProject, "prompt-context.mjs"), "What next?"], {
+        cwd: promptExampleProject,
+        env: isolatedCliEnv(promptExampleHome),
+        timeoutMs: 60_000,
+      });
+      const system = JSON.stringify(promptFixture.requests[0]?.system ?? "");
+      assert(
+        example.status === 0 &&
+          example.stdout.includes("Ship the release first.") &&
+          example.stdout.includes("[stopped: completed]") &&
+          system.includes("Name the file you plan to change before you change it.") &&
+          system.includes("Open items in TODO.md:\\n- [ ] Ship the release") &&
+          !system.includes("Write notes") &&
+          example.stderr.includes("[context] Working agreement:") &&
+          example.stderr.includes("[context] Open items in TODO.md:"),
+        "examples/prompt-context.mjs runs a turn against the installed package with its section and source in the prompt",
+        `${example.stderr}${example.stdout}${system}`.slice(-2_000),
+      );
+    } finally {
+      await promptFixture.close();
     }
 
     section("[6] installed CLI");

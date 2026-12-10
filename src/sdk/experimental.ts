@@ -46,6 +46,17 @@ export {
   type ToolResultBlock,
   type ToolServices,
 } from "./defineTool.js";
+export {
+  defineContextSource,
+  definePromptSection,
+  type ContextSourceDefinition,
+  type DefinedContextSource,
+  type DefinedPromptSection,
+  type PromptEvaluation,
+  type PromptSectionContext,
+  type PromptSectionDefinition,
+  type PromptText,
+} from "./definePrompt.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

@@ -61,6 +61,8 @@ const runtime = await createAgentRuntime({
   logger: { warn, error },   // startup warnings; defaults to the console
   harness: { name: "reviewer" }, // experimental: the Agent sessions use, or { spec } or { session }; default: the workspace's default Agent
   tools: [lookupTicket],     // experimental: tools from defineTool(); see Custom tools
+  promptSections: [policy],  // experimental: see Prompt sections and context sources
+  contextSources: [ticket],
 });
 ```
 
@@ -248,6 +250,57 @@ How a defined tool takes part in a session:
 
 Trust boundary: the function runs in your Node process with your process's rights. The capability declaration decides how calls are scheduled and which permission checks they get. It does not confine the function, and Easy Agent cannot verify that the function does only what it declares. File changes a defined tool makes are not recorded for `/rewind`.
 
+### Prompt sections and context sources
+
+Experimental. `definePromptSection()` and `defineContextSource()` from `eagent/sdk/experimental` add text your code produces to the system prompt; `createAgentRuntime({ promptSections, contextSources })` gives them to that runtime. A prompt section is instruction text. A context source is content the session should know about, shown under its title (`Current ticket:` and the content on the next line). A complete program is in [examples/prompt-context.mjs](../examples/prompt-context.mjs).
+
+```ts
+import { createAgentRuntime } from "eagent/sdk";
+import { defineContextSource, definePromptSection } from "eagent/sdk/experimental";
+
+const releasePolicy = definePromptSection({
+  name: "release_policy",
+  after: "environment",
+  text: "Release only from the main branch.",
+});
+
+const currentTicket = defineContextSource({
+  name: "ticket",
+  title: "Current ticket",
+  evaluation: "turn",
+  maxChars: 2_000,
+  async load(context) {
+    return await fetchTicketSummary(context.signal);
+  },
+});
+
+const runtime = await createAgentRuntime({ cwd, promptSections: [releasePolicy], contextSources: [currentTicket] });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Starts with a letter; letters, digits, `_`, `-`; at most 64 characters. Built-in section and context source names (`identity`, `instructions`, `environment`, `agent_md`, `git_status`, …) are reserved in any letter case |
+| `title`, `description` | How `/context`, the inventory, and context updates label it, and what it holds. Default title: the name |
+| `text` (section) | Fixed text, or a function of the context that returns text |
+| `load(context)` (source) | Returns the content |
+| `after` | The section it follows: `instructions` (first in the dynamic block), a built-in dynamic section (`output_style`, `language`, `environment`, `agent_md`, `memory`, `session_instructions`, `skills`, `agents`, `team`), or another section or source given to the same runtime. Several behind one section keep the order given. Without `after` it goes after the built-in sections |
+| `evaluation` | `"session"` (default): evaluated when a session's prompt is built. `"turn"`: evaluated at the start of every turn. Fixed text is always `"session"` |
+| `maxChars` | Characters the text (for a source, its content) may hold. Default 4,000, at most 200,000. Longer text is cut and ends with a line that says so |
+| `timeoutMs` | How long one evaluation may take. Default 5,000, at most 60,000 |
+
+The function receives `cwd`, `sessionId`, `signal`, `evaluation`, and `rendering` (true while `diffHarness` renders a request without sending it). It returns text, or `null`/`undefined` to leave the section out this time. `signal` is aborted when the turn is interrupted, the time limit passes, or the runtime is disposed.
+
+Behavior:
+
+- **Errors.** `definePromptSection` and `defineContextSource` reject an invalid definition with code `prompt` and list every problem. `createAgentRuntime` fails with code `prompt` for a value they did not return, a name given twice (prompt sections and context sources share names), an `after` that names no section, and an `after` cycle; nothing is registered and no runtime is left behind.
+- **Failures.** A function that throws, returns something other than text, or runs past `timeoutMs` leaves its section out of that prompt, and the runtime logger gets a warning. Text over `maxChars` is cut to it, with a warning. The request never carries more than the limit, and nothing a section returns changes permissions, tools, or the Agent's settings.
+- **Cancellation.** An interrupt while sections are evaluated aborts their signal and ends the turn before any request is sent. The next turn evaluates again.
+- **Caching.** A `session` section is part of the system prompt, which stays the same for the session so the provider can reuse its cached prefix. It is evaluated again only when the prompt is built again: after `/clear`, compaction, a resume, or a change to the Agent's composition settings. A `turn` section is evaluated every turn; when its text changes, the new text reaches the model as a context update at the end of the conversation and the system prompt stays as it was, so the cached prefix stays valid, as for other context that changes during a session. The updates add to the conversation, so keep per-turn text short and stable.
+- **The Agent.** `prompt.sections` applies to these by name as to built-in sections: `false` leaves one out (it is not evaluated), `{ text }` or `{ file }` replaces its text (it is not evaluated), and `{ after }` moves it.
+- **Where it shows.** Request records carry the text as `prompt_section:<name>` or `context_source:<name>`; `/context` and `getContext()` list it under the system prompt with its title and `source: "sdk"`; `getInventory()` lists it in `promptSections` or `contextSources` with `source: "sdk"`, its `after`, `evaluation`, and `maxChars`; `/harness` lists it on an `sdk:` line; `diffHarness(a, b, { prompt })` compares its text. None of these evaluates a section: before a session's first turn, its sections are empty in the context estimate.
+
+Trust boundary: the functions run in your Node process with your process's rights, before each request they apply to. Easy Agent limits what reaches the request, not what the function does.
+
 ## Sessions
 
 ```ts
@@ -389,4 +442,4 @@ The SDK uses the same checks as the terminal:
 
 ## Errors
 
-Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.
+Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.

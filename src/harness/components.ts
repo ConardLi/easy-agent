@@ -9,6 +9,7 @@
  */
 
 import type { SettingSource } from "../config/sources.js";
+import { codeSectionSettings, codeSections } from "../context/codeSections.js";
 import { getRegisteredTools, isSdkTool } from "../tools/index.js";
 import type { Tool } from "../tools/Tool.js";
 import { activeHarness } from "./active.js";
@@ -19,6 +20,7 @@ import {
   DYNAMIC_SECTIONS,
   promptSectionOffReason,
   promptSectionReplacement,
+  promptSectionSettings,
 } from "./prompt.js";
 import type { ResolvedHarness } from "./resolve.js";
 import { selectionOffReason } from "./selection.js";
@@ -51,7 +53,7 @@ export interface BuiltInComponent {
   id: string;
   kind: BuiltInComponentKind;
   name: string;
-  /** `harness` for a prompt section the Agent adds; `sdk` for a tool the SDK caller defined. */
+  /** `harness` for a prompt section the Agent adds; `sdk` for a tool, prompt section, or context source the SDK caller defined. */
   source: "built-in" | "harness" | "sdk";
   enabled: boolean;
   reason?: string;
@@ -60,6 +62,11 @@ export interface BuiltInComponent {
   replacedBy?: string;
   /** The Harness key that turns it on or off, when there is one. */
   specKey?: string;
+  /** For a section or source the SDK caller defined: the section it follows, after the Agent's settings. */
+  after?: string;
+  /** For a section or source the SDK caller defined: when it is evaluated, and its size limit. */
+  evaluation?: "session" | "turn";
+  maxChars?: number;
 }
 
 /** Built-in prompt sections in built-in order: the static block first, then the dynamic sections. */
@@ -149,5 +156,34 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
       specKey: source.specKey,
     };
   });
-  return [...tools, ...sections, ...added, ...contextSources];
+  // Sections and sources the SDK caller defined; prompt.sections applies to them by name.
+  const placement = codeSectionSettings(promptSectionSettings(resolved));
+  const code = codeSections().map((section): BuiltInComponent => {
+    const reason = promptSectionOffReason(resolved, section.name);
+    const replacedBy = reason ? undefined : promptSectionReplacement(resolved, section.name);
+    const setting = placement[section.name];
+    const after = typeof setting === "object" ? setting.after : undefined;
+    return {
+      id: `${section.kind}:${section.name}`,
+      kind: section.kind,
+      name: section.name,
+      source: "sdk",
+      enabled: !reason,
+      ...(reason ? { reason } : {}),
+      description: section.description,
+      ...(replacedBy ? { replacedBy } : {}),
+      specKey: "prompt.sections",
+      ...(after ? { after } : {}),
+      evaluation: section.evaluation,
+      maxChars: section.maxChars,
+    };
+  });
+  return [
+    ...tools,
+    ...sections,
+    ...added,
+    ...code.filter((item) => item.kind === "prompt_section"),
+    ...contextSources,
+    ...code.filter((item) => item.kind === "context_source"),
+  ];
 }

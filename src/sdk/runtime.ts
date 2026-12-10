@@ -56,6 +56,7 @@ import { activateWorkspace, agentErrors, consoleLogger, loadWorkspace, type Work
 import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } from "./config.js";
 import { ConfigurationError } from "../config/values.js";
 import { registerDefinedTools } from "./defineTool.js";
+import { registerDefinedPromptSections } from "./definePrompt.js";
 import { AgentSdkError } from "./errors.js";
 import { approveMcpServer, reconnectMcpServer, reloadExtensions } from "./extensions.js";
 import { buildRuntimeInventory } from "./inventory.js";
@@ -713,6 +714,7 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       // Before the workspace loads: a bad tool list fails creation without side
       // effects, and the Agent's tool selection is checked against these names too.
       if (options.tools !== undefined) registerDefinedTools(options.tools, options.logger ?? consoleLogger);
+      registerDefinedPromptSections(options.promptSections, options.contextSources, options.logger ?? consoleLogger);
       const report = await loadWorkspace(options);
       await activateWorkspace(options);
       runtime = new AgentRuntime(options, report);

@@ -45,6 +45,7 @@ const TESTS: TestDefinition[] = [
   { id: "interactive-session", group: "core", file: "src/scripts/test-interactive-session-characterization.tsx" },
   { id: "session-sdk", group: "core", file: "src/scripts/test-sdk-session.ts" },
   { id: "sdk-tools", group: "core", file: "src/scripts/test-sdk-tools.ts" },
+  { id: "sdk-prompt-sections", group: "core", file: "src/scripts/test-sdk-prompt-sections.ts" },
   { id: "runtime-registries", group: "core", file: "src/scripts/test-runtime-registries.ts" },
   { id: "headless-session", group: "core", file: "src/scripts/test-headless-session.ts" },
   { id: "headless-harness", group: "core", file: "src/scripts/test-headless-harness.ts" },

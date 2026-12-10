@@ -541,11 +541,42 @@ function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "cont
       ...(component.reason ? { reason: component.reason } : {}),
       description: component.description,
     };
+    const code =
+      component.source === "sdk"
+        ? {
+            ...(component.replacedBy ? { replacedBy: component.replacedBy } : {}),
+            ...(component.after ? { after: component.after } : {}),
+            evaluation: component.evaluation!,
+            maxChars: component.maxChars!,
+          }
+        : undefined;
     if (component.kind === "context_source") {
-      contextSources.push({ kind: "context_source", ...base, source: "built-in", specKey: component.specKey! });
+      contextSources.push({
+        kind: "context_source",
+        ...base,
+        source: component.source === "sdk" ? "sdk" : "built-in",
+        specKey: component.specKey!,
+        ...code,
+      });
       continue;
     }
     if (component.kind !== "prompt_section") continue;
+    if (code) {
+      // The text of an SDK-defined section is known only once a session evaluates it.
+      const own = sections[component.name];
+      const replaced = typeof own === "object" ? own : undefined;
+      promptSections.push({
+        kind: "prompt_section",
+        ...base,
+        source: "sdk",
+        block: "dynamic",
+        ...code,
+        ...(replaced?.text !== undefined ? { text: replaced.text } : {}),
+        ...(replaced?.file ? { file: replaced.file } : {}),
+        specKey: component.specKey!,
+      });
+      continue;
+    }
     const setting = sections[component.name];
     const own = typeof setting === "object" ? setting : undefined;
     const identity = harness.values["prompt.identity"]?.value as { file?: string } | undefined;

@@ -30,7 +30,9 @@ export type AgentSdkErrorCode =
   /** The selected Agent does not resolve: unknown name, invalid spec, or a broken `extends` chain. */
   | "harness"
   /** A tool definition is invalid, or a tool given to the runtime has a name another tool already has. */
-  | "tool";
+  | "tool"
+  /** A prompt section or context source definition is invalid, or the runtime cannot place it. */
+  | "prompt";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;
