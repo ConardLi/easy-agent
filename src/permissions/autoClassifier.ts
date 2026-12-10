@@ -17,6 +17,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { harnessSetting } from "../harness/active.js";
+import { ConfigurationError } from "../config/values.js";
+import { resolveSideRequestModel } from "../services/api/roleModel.js";
 import { createMessage } from "../services/api/streaming.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
@@ -38,6 +40,10 @@ export interface AutoClassifierInput extends AutoClassifierPromptOptions {
   toolInput: Record<string, unknown>;
   /** The session's model; the Agent's classifier role wins over it. */
   model?: string;
+  /** Workspace of the session; the classifier role's profile is resolved there. */
+  cwd?: string;
+  /** Aborted when the turn is interrupted; the verdict is then unavailable. */
+  signal?: AbortSignal;
 }
 
 export interface AutoClassifierResult {
@@ -81,13 +87,6 @@ const CLASSIFY_RESULT_TOOL: Anthropic.Tool = {
     required: ["thinking", "shouldBlock", "reason"],
   },
 };
-
-/** The Agent's classifier role (EASY_AGENT_AUTO_MODE_MODEL), else the session's model, else the Agent's main model. */
-function resolveClassifierModel(sessionModel?: string): string {
-  return (
-    harnessSetting<string | undefined>("model.roles.classifier") ?? sessionModel ?? harnessSetting<string>("model.main")
-  );
-}
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -162,7 +161,27 @@ export function formatActionForClassifier(toolName: string, toolInput: Record<st
  * `{ unavailable: true, shouldBlock: true }` so callers degrade safely.
  */
 export async function classifyAutoModeAction(input: AutoClassifierInput): Promise<AutoClassifierResult> {
-  const model = resolveClassifierModel(input.model);
+  // The Agent's classifier role (EASY_AGENT_AUTO_MODE_MODEL), else the session's model, else the Agent's main model.
+  const configured = harnessSetting<string | undefined>("model.roles.classifier");
+  let model = configured ?? input.model ?? harnessSetting<string>("model.main");
+  let target: Awaited<ReturnType<typeof resolveSideRequestModel>>;
+  try {
+    target = await resolveSideRequestModel("classifier", input.model, input.cwd);
+  } catch (error) {
+    // A classifier role that names no usable profile: ask, and say which setting to fix.
+    const message = error instanceof Error ? error.message : String(error);
+    debugLog("autoClassifier", "model_unavailable", { message });
+    return {
+      shouldBlock: true,
+      unavailable: true,
+      reason:
+        error instanceof ConfigurationError
+          ? `Classifier model is not configured correctly: ${message}`
+          : "Classifier API call failed.",
+      model,
+    };
+  }
+  model = target.model ?? model;
   const systemPrompt = buildAutoClassifierSystemPrompt({
     allowRules: input.allowRules,
     denyRules: input.denyRules,
@@ -180,7 +199,8 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
 
   try {
     const response = await createMessage({
-      model,
+      model: target.model,
+      ...(target.profile ? { profile: target.profile } : {}),
       maxTokens: CLASSIFIER_MAX_TOKENS,
       system: systemPrompt,
       messages: [markMessageSource({ role: "user", content: userContent }, "classifier_input")],
@@ -189,7 +209,8 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
       querySource: "background",
       // The classifier prompt and tool are identical on every call.
       cacheStablePrefix: true,
-      trace: { purpose: "classifier" },
+      ...(input.signal ? { signal: input.signal } : {}),
+      trace: { purpose: "classifier", role: target.role },
     });
 
     const toolUse = response.content.find((block) => block.type === "tool_use" && block.name === "classify_result");

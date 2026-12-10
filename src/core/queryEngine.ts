@@ -694,6 +694,7 @@ export class QueryEngine {
         usageAnchorIndex: this.usageAnchorIndex,
         systemPrompt: previewSystemPrompt,
         model: this.getActiveModel(),
+        cwd: this.toolContext.cwd,
       });
       if (microResult.didMicroCompact || microResult.didCompact) {
         this.messages = [...microResult.messages];
@@ -712,6 +713,7 @@ export class QueryEngine {
         usage: this.lastCallUsage,
         usageAnchorIndex: this.usageAnchorIndex,
         systemPrompt: previewSystemPrompt,
+        cwd: this.toolContext.cwd,
       });
       if (didAutoCompact) {
         this.messages = [...autoResult.messages];
@@ -1225,6 +1227,7 @@ export class QueryEngine {
           usageAnchorIndex: this.usageAnchorIndex,
           systemPrompt: manualSystemPrompt,
           model: this.getActiveModel(),
+          cwd: this.toolContext.cwd,
           force: true,
         });
         this.messages = [...result.messages];

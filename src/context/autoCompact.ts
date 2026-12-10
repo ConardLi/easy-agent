@@ -97,6 +97,7 @@ export async function autoCompactIfNeeded(
     usageAnchorIndex?: number;
     systemPrompt?: string;
     querySource?: string;
+    cwd?: string;
   },
 ): Promise<{ result: CompactionResult; didAutoCompact: boolean }> {
   const estimatedTokens = tokenCountWithEstimation(messages, options);
@@ -120,6 +121,7 @@ export async function autoCompactIfNeeded(
       usageAnchorIndex: options.usageAnchorIndex,
       systemPrompt: options.systemPrompt,
       model,
+      ...(options.cwd ? { cwd: options.cwd } : {}),
       force: true,
     });
     autoCompactFailures().consecutive = 0;

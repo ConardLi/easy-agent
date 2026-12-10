@@ -88,4 +88,6 @@ export interface PermissionCheckParams {
    * (which would fail auth for non-Anthropic-only setups).
    */
   model?: string;
+  /** Aborted when the turn is interrupted; stops a classifier request in flight. */
+  signal?: AbortSignal;
 }

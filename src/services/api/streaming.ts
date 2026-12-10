@@ -611,7 +611,7 @@ function errorStreamResult(): StreamResult {
  * we don't need incremental output.
  */
 export async function createMessage(
-  params: Omit<StreamRequestParams, "signal">,
+  params: StreamRequestParams,
 ): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
   params = { ...params, profile: params.profile ?? (await resolveProfile(params.model ?? getDefaultModel())) };
   const trace = startRequestTrace(params.trace, params.model ?? getDefaultModel());
@@ -620,7 +620,7 @@ export async function createMessage(
     trace.complete(result);
     return result;
   } catch (error) {
-    trace.fail(classifyAPIError(error));
+    trace.fail(params.signal?.aborted ? "aborted" : classifyAPIError(error));
     if (error instanceof Error) {
       error.message = redactConnectionMessage(error.message, params.profile);
       if (error.stack) error.stack = redactConnectionMessage(error.stack, params.profile);
@@ -630,7 +630,7 @@ export async function createMessage(
 }
 
 async function createMessageTraced(
-  params: Omit<StreamRequestParams, "signal">,
+  params: StreamRequestParams,
   trace: RequestTrace,
 ): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
   const profile = params.profile ?? (await resolveProfile(params.model ?? getDefaultModel()));
@@ -646,6 +646,7 @@ async function createMessageTraced(
   if (profile.protocol !== "anthropic") {
     return await callWithRetry(() => collectViaProvider(profile, params, trace), {
       querySource: params.querySource ?? "background",
+      ...(params.signal ? { signal: params.signal } : {}),
       onRetry,
     });
   }
@@ -711,13 +712,15 @@ async function createMessageTraced(
         },
       });
       const client = getAnthropicClientForProfile(profile);
-      return client.messages.create(
-        body,
-        params.betaHeaders?.length ? { headers: { "anthropic-beta": params.betaHeaders.join(",") } } : undefined,
-      );
+      const options = {
+        ...(params.betaHeaders?.length ? { headers: { "anthropic-beta": params.betaHeaders.join(",") } } : {}),
+        ...(params.signal ? { signal: params.signal } : {}),
+      };
+      return client.messages.create(body, Object.keys(options).length > 0 ? options : undefined);
     },
     {
       querySource: params.querySource ?? "background",
+      ...(params.signal ? { signal: params.signal } : {}),
       onRetry,
     },
   );

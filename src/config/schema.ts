@@ -35,6 +35,7 @@ export const SettingsSchema = z.strictObject({
       longContext: z.string().trim().min(1).optional(),
       compaction: z.string().trim().min(1).optional(),
       webFetch: z.string().trim().min(1).optional(),
+      classifier: z.string().trim().min(1).optional(),
     })
     .strict()
     .optional(),

@@ -41,6 +41,17 @@ import { appendRequestRecord, appendTokenCount } from "./traceStore.js";
 
 export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction";
 
+/**
+ * The model role a request beside the main loop was made for, and where its
+ * model came from: `harness:<Agent>`, `<layer>:modelRoles.<role>` for a
+ * settings file, `environment:<NAME>`, or, with no role set, `session` (the
+ * session's model) or `main` (the Agent's main model).
+ */
+export interface RequestRole {
+  name: "classifier" | "compaction" | "webFetch";
+  source: string;
+}
+
 /** What the caller knows about a request: why it is made, and by which sub-agent. */
 export interface RequestTraceContext {
   purpose: RequestPurpose;
@@ -48,6 +59,8 @@ export interface RequestTraceContext {
   requestId?: string;
   agent?: { id: string; type: string };
   turnId?: string;
+  /** For a request beside the main loop: its model role and where the model came from. */
+  role?: RequestRole;
   /** The conversation a main-loop request was made from; kept in memory with the latest record, never written. */
   conversation?: readonly MessageParam[];
 }
@@ -134,6 +147,7 @@ export type RequestTokenCount =
 export interface RequestRecord {
   requestId: string;
   purpose: RequestPurpose;
+  role?: RequestRole;
   parentRequestId?: string;
   sessionId?: string;
   turnId?: string;
@@ -606,6 +620,7 @@ export class RequestTrace {
       this.#record = {
         requestId: this.requestId,
         purpose,
+        ...(this.#context.role ? { role: { ...this.#context.role } } : {}),
         ...(this.#parentRequestId ? { parentRequestId: this.#parentRequestId } : {}),
         ...(sinkSessionId ? { sessionId: sinkSessionId } : {}),
         ...(this.#turnId ? { turnId: this.#turnId } : {}),

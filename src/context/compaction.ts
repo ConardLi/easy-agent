@@ -1,4 +1,5 @@
 import { createMessage } from "../services/api/streaming.js";
+import { resolveSideRequestModel } from "../services/api/roleModel.js";
 import { harnessSetting } from "../harness/active.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
@@ -84,8 +85,12 @@ export interface CompactionCheckOptions {
   usageAnchorIndex?: number;
   systemPrompt?: string;
   force?: boolean;
-  /** Model handle used for the summarization call. Falls back to the default model when omitted. */
+  /** The conversation's model; the Agent's compaction role wins over it, and the main model stands in without either. */
   model?: string;
+  /** Workspace of the session; the compaction role's profile is resolved there. */
+  cwd?: string;
+  /** Aborted when the turn is interrupted; stops the summary request. */
+  signal?: AbortSignal;
 }
 
 function isContentBlocks(content: unknown): content is ContentBlockParam[] {
@@ -230,12 +235,23 @@ function findPreservedTailStart(messages: MessageParam[], desiredCount: number):
   return 0;
 }
 
-async function summarizeMessages(messages: MessageParam[], focus?: string, model?: string): Promise<string> {
+async function summarizeMessages(
+  messages: MessageParam[],
+  focus: string | undefined,
+  options: Pick<CompactionCheckOptions, "model" | "cwd" | "signal">,
+): Promise<string> {
   const extraInstruction = focus ? `\n\n## Compact Instructions\n${focus}` : "";
-  debugLog("compact", "summary_request", { messageCount: messages.length, focus: focus ?? null, model: model ?? null });
+  const target = await resolveSideRequestModel("compaction", options.model, options.cwd);
+  debugLog("compact", "summary_request", {
+    messageCount: messages.length,
+    focus: focus ?? null,
+    model: target.model ?? null,
+    role: target.role.source,
+  });
 
   const response = await createMessage({
-    model: harnessSetting<string | undefined>("model.roles.compaction") ?? model,
+    model: target.model,
+    ...(target.profile ? { profile: target.profile } : {}),
     maxTokens: 8000,
     system: NO_TOOLS_PREAMBLE + BASE_COMPACT_PROMPT + extraInstruction,
     messages: [
@@ -244,7 +260,8 @@ async function summarizeMessages(messages: MessageParam[], focus?: string, model
         "compaction_input",
       ),
     ],
-    trace: { purpose: "compaction" },
+    ...(options.signal ? { signal: options.signal } : {}),
+    trace: { purpose: "compaction", role: target.role },
   });
 
   const text = response.content
@@ -324,7 +341,7 @@ export async function compactMessages(
   // replaced by the summary.
   const discoveredTools = [...extractDiscoveredToolNames(microCompacted)].sort();
 
-  const summary = await summarizeMessages(microCompacted, focus, options.model);
+  const summary = await summarizeMessages(microCompacted, focus, options);
   const desiredTailCount = keepRecentMessages();
   const tailStart =
     microCompacted.length <= desiredTailCount

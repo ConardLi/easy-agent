@@ -9,7 +9,7 @@ import { resolveHarnessFromInputs, type ResolvedHarness, type ResolvedHarnessVal
 import { loadTrustedSettingSources, type LoadedSource } from "./sources.js";
 
 export type ToolSearchSetting = "off" | "auto" | "on";
-export type ModelRole = "background" | "think" | "longContext" | "compaction" | "webFetch";
+export type ModelRole = "background" | "think" | "longContext" | "compaction" | "webFetch" | "classifier";
 export interface FeatureSettings {
   toolSearch: ToolSearchSetting;
   toolSearchAutoThreshold: number;
@@ -20,7 +20,14 @@ export interface FeatureSettings {
   warnings: string[];
 }
 
-const MODEL_ROLES: readonly ModelRole[] = ["background", "think", "longContext", "compaction", "webFetch"];
+const MODEL_ROLES: readonly ModelRole[] = [
+  "background",
+  "think",
+  "longContext",
+  "compaction",
+  "webFetch",
+  "classifier",
+];
 const LAYER_ORDER = ["built-in", "user", "harness", "project", "local", "environment", "flag", "policy"];
 
 function sourceLabel(entry: Pick<ResolvedHarnessValue, "source" | "detail">): string {
