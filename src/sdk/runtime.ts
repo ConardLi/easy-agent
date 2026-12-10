@@ -55,6 +55,7 @@ import type { McpServerConfig } from "../types/mcp.js";
 import { activateWorkspace, agentErrors, consoleLogger, loadWorkspace, type WorkspaceReport } from "./bootstrap.js";
 import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } from "./config.js";
 import { ConfigurationError } from "../config/values.js";
+import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
@@ -717,6 +718,7 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       if (options.tools !== undefined) registerDefinedTools(options.tools, options.logger ?? consoleLogger);
       registerDefinedPromptSections(options.promptSections, options.contextSources, options.logger ?? consoleLogger);
       if (options.compaction !== undefined) registerCompactionStrategy(options.compaction);
+      if (options.permissionSteps !== undefined) registerDefinedPermissionSteps(options.permissionSteps);
       const report = await loadWorkspace(options);
       await activateWorkspace(options);
       runtime = new AgentRuntime(options, report);

@@ -88,6 +88,7 @@
     "test:model-replay": "node --import tsx src/scripts/test-model-replay.ts",
     "test:permission-decisions": "node --import tsx src/scripts/test-permission-decisions-characterization.ts",
     "test:permission-steps": "node --import tsx src/scripts/test-permission-steps.ts",
+    "test:permission-custom-steps": "node --import tsx src/scripts/test-permission-custom-steps.ts",
     "test:prompt-caching": "node --import tsx src/scripts/test-prompt-caching.ts && node --import tsx src/scripts/test-session-prompt-context.ts",
     "test:command-help": "node --import tsx src/scripts/test-command-help.ts",
     "test:notices": "tsx src/scripts/test-useagentsession-notices.ts",

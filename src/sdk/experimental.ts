@@ -67,6 +67,15 @@ export {
   type CompactionTrigger,
   type DefinedCompactionStrategy,
 } from "./defineCompactionStrategy.js";
+export {
+  definePermissionStep,
+  type DefinedPermissionStep,
+  type PermissionStepCall,
+  type PermissionStepContext,
+  type PermissionStepDefinition,
+  type PermissionStepVerdict,
+  type ReplaceablePermissionStep,
+} from "./definePermissionStep.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

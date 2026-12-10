@@ -406,6 +406,8 @@ async function runOneToolBlock(
       messages: options.conversationMessages,
       model: options.model,
       ...(context.abortSignal ? { signal: context.abortSignal } : {}),
+      ...(context.sessionId ? { sessionId: context.sessionId } : {}),
+      toolUseId: block.id,
     });
 
     // PreToolUse hook can override the rule-based decision via its

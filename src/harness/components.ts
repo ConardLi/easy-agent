@@ -12,6 +12,8 @@ import type { SettingSource } from "../config/sources.js";
 import { codeSectionSettings, codeSections } from "../context/codeSections.js";
 import { getRegisteredTools, isSdkTool } from "../tools/index.js";
 import type { Tool } from "../tools/Tool.js";
+import { listPermissionSteps } from "../permissions/steps.js";
+import type { PermissionMode } from "../permissions/types.js";
 import { activeHarness } from "./active.js";
 import {
   addedPromptSections,
@@ -44,16 +46,17 @@ export const componentId = {
   hookPrefix: (source: string, event: string) => `hook:${source}:${event}`,
   pluginHookPrefix: (pluginId: string, event: string) => `hook:plugin:${pluginId}:${event}`,
   rule: (filePath: string) => `rule:${filePath}`,
+  permissionStep: (name: string) => `permission_step:${name}`,
   memoryRule: () => "rule:memory",
 } as const;
 
-export type BuiltInComponentKind = "tool" | "prompt_section" | "context_source";
+export type BuiltInComponentKind = "tool" | "prompt_section" | "context_source" | "permission_step";
 
 export interface BuiltInComponent {
   id: string;
   kind: BuiltInComponentKind;
   name: string;
-  /** `harness` for a prompt section the Agent adds; `sdk` for a tool, prompt section, or context source the SDK caller defined. */
+  /** `harness` for a prompt section the Agent adds; `sdk` for a tool, prompt section, context source, or permission step the SDK caller defined. */
   source: "built-in" | "harness" | "sdk";
   enabled: boolean;
   reason?: string;
@@ -67,6 +70,8 @@ export interface BuiltInComponent {
   /** For a section or source the SDK caller defined: when it is evaluated, and its size limit. */
   evaluation?: "session" | "turn";
   maxChars?: number;
+  /** For a permission step: its index in each mode's evaluation order. */
+  order?: Partial<Record<PermissionMode, number>>;
 }
 
 /** Built-in prompt sections in built-in order: the static block first, then the dynamic sections. */
@@ -90,7 +95,8 @@ export function toolOffReason(tool: Tool, resolved: ResolvedHarness): string | u
 
 /**
  * Built-in and SDK-defined tools (MCP tools excluded), prompt sections (with the ones the
- * Agent adds), and context sources, each on or off for `resolved`. A prompt
+ * Agent adds), context sources, each on or off for `resolved`, and the permission
+ * steps of the runtime in scope with their order per mode. A prompt
  * section that is on can still be empty when it has nothing to show, such as
  * the team section without a team.
  */
@@ -178,6 +184,18 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
       maxChars: section.maxChars,
     };
   });
+  const permissionSteps = listPermissionSteps().map(
+    (step): BuiltInComponent => ({
+      id: componentId.permissionStep(step.name),
+      kind: "permission_step",
+      name: step.name,
+      source: step.source,
+      enabled: !step.replacedBy,
+      ...(step.replacedBy ? { reason: `Replaced by the permission step "${step.replacedBy}".` } : {}),
+      description: step.description,
+      order: step.order,
+    }),
+  );
   return [
     ...tools,
     ...sections,
@@ -185,5 +203,6 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
     ...code.filter((item) => item.kind === "prompt_section"),
     ...contextSources,
     ...code.filter((item) => item.kind === "context_source"),
+    ...permissionSteps,
   ];
 }

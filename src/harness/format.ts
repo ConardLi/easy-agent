@@ -130,6 +130,20 @@ export function formatHarness(
         lines.push(`  ${"".padEnd(16)} text: ${replaced.map((item) => `${item.id} (${item.replacedBy})`).join(", ")}`);
     }
   }
+  const steps = components.filter((item) => item.kind === "permission_step");
+  if (steps.length > 0) {
+    lines.push("", "Permission steps (in evaluation order)");
+    for (const mode of ["default", "plan", "auto"] as const) {
+      const ordered = steps
+        .filter((item) => item.order?.[mode] !== undefined)
+        .sort((a, b) => a.order![mode]! - b.order![mode]!)
+        .map((item) => (item.source === "sdk" ? `${item.name} (sdk)` : item.name));
+      lines.push(`  ${mode.padEnd(16)} ${ordered.join(", ")}`);
+    }
+    const replaced = steps.filter((item) => !item.enabled);
+    if (replaced.length)
+      lines.push(`  ${"".padEnd(16)} replaced: ${replaced.map((item) => `${item.name} (${item.reason})`).join(", ")}`);
+  }
   if (leftOut.length > 0) {
     lines.push("", "Left out");
     for (const kind of ["skill", "agent"] as const) {

@@ -62,6 +62,7 @@ const TESTS: TestDefinition[] = [
     file: "src/scripts/test-permission-decisions-characterization.ts",
   },
   { id: "permission-steps", group: "core", file: "src/scripts/test-permission-steps.ts" },
+  { id: "permission-custom-steps", group: "core", file: "src/scripts/test-permission-custom-steps.ts" },
   { id: "prompt-caching", group: "core", file: "src/scripts/test-prompt-caching.ts" },
   { id: "session-prompt-context", group: "core", file: "src/scripts/test-session-prompt-context.ts" },
   { id: "project-memory-files", group: "core", file: "src/scripts/test-project-memory-files.ts" },

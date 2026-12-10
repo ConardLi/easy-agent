@@ -42,6 +42,22 @@ export type PermissionStepName =
   | "dangerous-shell"
   | "default-ask";
 
+/** A built-in step's name, or the id of a step an SDK caller added. */
+export type PermissionStepId = PermissionStepName | (string & {});
+
+/**
+ * Limits a permission step an SDK caller added cannot get past: deny rules,
+ * Plan Mode, the Auto Mode high-risk command list, tools that always ask, an
+ * untrusted workspace, and a request to run outside the sandbox.
+ */
+export type PermissionBoundaryName =
+  | "deny-rules"
+  | "plan-mode"
+  | "shell-hard-deny"
+  | "always-ask"
+  | "workspace-trust"
+  | "sandbox";
+
 /** Where a matched permission rule came from. */
 export type PermissionRuleSource = "session" | "settings";
 
@@ -54,11 +70,15 @@ export interface PermissionMatchedRule {
 /** How `checkPermission` reached its decision. */
 export interface PermissionResolution {
   /** Step that produced the decision. */
-  step: PermissionStepName;
+  step: PermissionStepId;
   /** Steps that applied to the call, in evaluation order, ending with `step`. */
-  path: PermissionStepName[];
+  path: PermissionStepId[];
   /** Rule that produced the decision, when one did. */
   rule?: PermissionMatchedRule;
+  /** `sdk` when `step` is a step an SDK caller added. */
+  source?: "sdk";
+  /** The boundary that overrode what that step returned, when one did. */
+  boundary?: { name: PermissionBoundaryName; overridden: PermissionBehavior };
 }
 
 export interface PermissionResponse {
@@ -90,4 +110,7 @@ export interface PermissionCheckParams {
   model?: string;
   /** Aborted when the turn is interrupted; stops a classifier request in flight. */
   signal?: AbortSignal;
+  /** Session and tool call the check is for; given to permission steps an SDK caller added. */
+  sessionId?: string;
+  toolUseId?: string;
 }

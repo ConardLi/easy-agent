@@ -34,7 +34,9 @@ export type AgentSdkErrorCode =
   /** A prompt section or context source definition is invalid, or the runtime cannot place it. */
   | "prompt"
   /** A compaction strategy definition is invalid, or the runtime was given a value that is not one. */
-  | "compaction";
+  | "compaction"
+  /** A permission step definition is invalid, or the runtime's permission steps conflict. */
+  | "permission_step";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;
