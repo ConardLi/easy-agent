@@ -243,6 +243,7 @@ An Agent is a Harness spec: the model, tools, prompt, context sources, compactio
 - `compaction.microcompact` (default `true`) clears old tool results of Read, Grep, Glob, Bash, Edit, and Write, and old images, before each turn once the conversation has 10 messages. With `false` the conversation keeps them until it is summarized.
 - `compaction.keepRecentMessages` (default 8) is how many recent messages compaction keeps as they are: clearing leaves their tool results, and a summary keeps them verbatim after it (more when a kept tool result needs its call).
 - `compaction.contextWindow` sets the window size, as `EASY_AGENT_MAX_CONTEXT_TOKENS` does; the variable wins over the spec.
+- An SDK runtime can replace the summary request with its own strategy (`createAgentRuntime({ compaction })`, see [Custom compaction](./sdk.md#custom-compaction)). The settings above still decide whether and when it runs. The strategy is code of the SDK caller and runs in that process, not a setting: no settings file, Agent spec, or environment variable selects one.
 - The settings apply from the next turn after an edit.
 
 ### Feature switches

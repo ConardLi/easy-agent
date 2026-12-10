@@ -19,6 +19,7 @@ import {
 } from "../context/sessionPromptContext.js";
 import { loadMaxTurnsSetting } from "../config/features.js";
 import { compactMessages } from "../context/compaction.js";
+import { CompactionStrategyError } from "../context/compactionStrategy.js";
 import { autoCompactIfNeeded, calculateTokenWarningState } from "../context/autoCompact.js";
 import { formatSessionUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { formatProjectSessionHistory } from "../session/history.js";
@@ -688,39 +689,57 @@ export class QueryEngine {
 
     // Only run compaction when there's meaningful conversation history
     if (this.messages.length > 0) {
-      // Micro-compact old tool results first
-      const microResult = await compactMessages(this.messages, undefined, {
-        usage: this.lastCallUsage,
-        usageAnchorIndex: this.usageAnchorIndex,
-        systemPrompt: previewSystemPrompt,
-        model: this.getActiveModel(),
-        cwd: this.toolContext.cwd,
-      });
-      if (microResult.didMicroCompact || microResult.didCompact) {
-        this.messages = [...microResult.messages];
-        compactedThisTurn ||= microResult.didCompact;
-        this.invalidateUsageAnchor();
-        yield { type: "messages_updated", messages: [...this.messages] };
-        yield {
-          type: "compacted",
-          summary: microResult.summary,
-          trigger: microResult.didCompact ? "auto" : "micro",
-        };
-      }
+      // An interrupt while compacting cancels it and leaves the conversation as
+      // it was; the turn then starts interrupted, like one before its request.
+      const compactAbort = this.beginAbortable();
+      try {
+        // Micro-compact old tool results first
+        const microResult = await compactMessages(this.messages, undefined, {
+          usage: this.lastCallUsage,
+          usageAnchorIndex: this.usageAnchorIndex,
+          systemPrompt: previewSystemPrompt,
+          model: this.getActiveModel(),
+          cwd: this.toolContext.cwd,
+          signal: compactAbort.signal,
+        });
+        if (microResult.didMicroCompact || microResult.didCompact) {
+          this.messages = [...microResult.messages];
+          compactedThisTurn ||= microResult.didCompact;
+          this.invalidateUsageAnchor();
+          yield { type: "messages_updated", messages: [...this.messages] };
+          yield {
+            type: "compacted",
+            summary: microResult.summary,
+            trigger: microResult.didCompact ? "auto" : "micro",
+            ...(microResult.strategy ? { strategy: microResult.strategy } : {}),
+          };
+        }
 
-      // Auto-compact with circuit breaker if still over threshold
-      const { result: autoResult, didAutoCompact } = await autoCompactIfNeeded(this.messages, this.getActiveModel(), {
-        usage: this.lastCallUsage,
-        usageAnchorIndex: this.usageAnchorIndex,
-        systemPrompt: previewSystemPrompt,
-        cwd: this.toolContext.cwd,
-      });
-      if (didAutoCompact) {
-        this.messages = [...autoResult.messages];
-        compactedThisTurn = true;
-        this.invalidateUsageAnchor();
-        yield { type: "messages_updated", messages: [...this.messages] };
-        yield { type: "compacted", summary: autoResult.summary, trigger: "auto" };
+        // Auto-compact with circuit breaker if still over threshold
+        const { result: autoResult, didAutoCompact } = await autoCompactIfNeeded(this.messages, this.getActiveModel(), {
+          usage: this.lastCallUsage,
+          usageAnchorIndex: this.usageAnchorIndex,
+          systemPrompt: previewSystemPrompt,
+          cwd: this.toolContext.cwd,
+          signal: compactAbort.signal,
+        });
+        if (didAutoCompact) {
+          this.messages = [...autoResult.messages];
+          compactedThisTurn = true;
+          this.invalidateUsageAnchor();
+          yield { type: "messages_updated", messages: [...this.messages] };
+          yield {
+            type: "compacted",
+            summary: autoResult.summary,
+            trigger: "auto",
+            ...(autoResult.strategy ? { strategy: autoResult.strategy } : {}),
+          };
+        }
+      } catch (error) {
+        if (!compactAbort.signal.aborted) throw error;
+      } finally {
+        if (this.abortController === compactAbort) this.abortController = null;
+        if (compactAbort.signal.aborted) this.interruptRequested = true;
       }
 
       // Emit token warning if approaching limits
@@ -1222,14 +1241,28 @@ export class QueryEngine {
       case "compact": {
         const focus = args.join(" ").trim();
         const manualSystemPrompt = renderSystemPrompt(await this.promptContext.peekSystemParts());
-        const result = await compactMessages(this.messages, focus || undefined, {
-          usage: this.lastCallUsage,
-          usageAnchorIndex: this.usageAnchorIndex,
-          systemPrompt: manualSystemPrompt,
-          model: this.getActiveModel(),
-          cwd: this.toolContext.cwd,
-          force: true,
-        });
+        const compactAbort = this.beginAbortable();
+        let result: Awaited<ReturnType<typeof compactMessages>>;
+        try {
+          result = await compactMessages(this.messages, focus || undefined, {
+            usage: this.lastCallUsage,
+            usageAnchorIndex: this.usageAnchorIndex,
+            systemPrompt: manualSystemPrompt,
+            model: this.getActiveModel(),
+            cwd: this.toolContext.cwd,
+            signal: compactAbort.signal,
+            trigger: "manual",
+            force: true,
+          });
+        } catch (error) {
+          // The runtime's strategy failed, returned something unusable, or was
+          // interrupted: the conversation is unchanged and the reason is shown.
+          if (!(error instanceof CompactionStrategyError)) throw error;
+          yield { type: "command", kind: error.reason === "cancelled" ? "info" : "error", message: error.message };
+          return { handled: true };
+        } finally {
+          if (this.abortController === compactAbort) this.abortController = null;
+        }
         this.messages = [...result.messages];
         if (result.didCompact) this.promptContext.reset();
         if (result.didCompact || result.didMicroCompact) {
@@ -1241,6 +1274,7 @@ export class QueryEngine {
             type: "compacted",
             summary: result.summary,
             trigger: focus ? "manual" : result.didCompact ? "manual" : "micro",
+            ...(result.strategy ? { strategy: result.strategy } : {}),
           };
         } else {
           yield { type: "command", kind: "info", message: "Conversation did not need compaction." };

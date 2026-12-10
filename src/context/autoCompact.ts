@@ -98,6 +98,7 @@ export async function autoCompactIfNeeded(
     systemPrompt?: string;
     querySource?: string;
     cwd?: string;
+    signal?: AbortSignal;
   },
 ): Promise<{ result: CompactionResult; didAutoCompact: boolean }> {
   const estimatedTokens = tokenCountWithEstimation(messages, options);
@@ -122,11 +123,16 @@ export async function autoCompactIfNeeded(
       systemPrompt: options.systemPrompt,
       model,
       ...(options.cwd ? { cwd: options.cwd } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
       force: true,
     });
     autoCompactFailures().consecutive = 0;
     return { result, didAutoCompact: result.didCompact };
   } catch (error) {
+    // An interrupt is not a failure of compaction.
+    if (options.signal?.aborted) {
+      return { result: { messages, didCompact: false, didMicroCompact: false }, didAutoCompact: false };
+    }
     autoCompactFailures().consecutive++;
     debugLog("autoCompact", "failure", {
       error: error instanceof Error ? error.message : String(error),

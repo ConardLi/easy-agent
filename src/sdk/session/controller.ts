@@ -772,6 +772,7 @@ export class SessionController {
           type: "compacted",
           trigger: event.trigger,
           ...(event.summary !== undefined ? { summary: event.summary } : {}),
+          ...(event.strategy ? { strategy: structuredClone(event.strategy) } : {}),
         });
         this.#turns.rebase(this.#engine.getState().messages);
         await this.#recorder?.compacted(event.trigger, this.#engine.getState().messages);

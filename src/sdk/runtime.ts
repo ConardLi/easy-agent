@@ -57,6 +57,7 @@ import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } fr
 import { ConfigurationError } from "../config/values.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
+import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
 import { AgentSdkError } from "./errors.js";
 import { approveMcpServer, reconnectMcpServer, reloadExtensions } from "./extensions.js";
 import { buildRuntimeInventory } from "./inventory.js";
@@ -715,6 +716,7 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       // effects, and the Agent's tool selection is checked against these names too.
       if (options.tools !== undefined) registerDefinedTools(options.tools, options.logger ?? consoleLogger);
       registerDefinedPromptSections(options.promptSections, options.contextSources, options.logger ?? consoleLogger);
+      if (options.compaction !== undefined) registerCompactionStrategy(options.compaction);
       const report = await loadWorkspace(options);
       await activateWorkspace(options);
       runtime = new AgentRuntime(options, report);

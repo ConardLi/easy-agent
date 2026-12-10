@@ -677,6 +677,31 @@ try {
       toolApi.stderr || toolApi.stdout,
     );
 
+    // The experimental compaction strategy API.
+    const compactionApi = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
+          "const { defineCompactionStrategy } = await import('eagent/sdk/experimental');",
+          "const strategy = defineCompactionStrategy({ id: 'tail', compact: (context) => ({ summary: 's', messages: [] }) });",
+          "let invalid = false; try { defineCompactionStrategy({ id: 'summary', compact: () => ({}) }); } catch (error) { invalid = isAgentSdkError(error, 'compaction'); }",
+          "let forged = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, compaction: { id: 'x', description: '' } }); } catch (error) { forged = isAgentSdkError(error, 'compaction'); }",
+          "const runtime = await createAgentRuntime({ cwd: process.cwd(), services: false, compaction: strategy });",
+          "await runtime.dispose();",
+          "console.log(Object.isFrozen(strategy), strategy.id, invalid, forged);",
+        ].join(" "),
+      ],
+      { cwd: sdkProject, env: isolatedCliEnv(path.join(tempRoot, "sdk-home")) },
+    );
+    assert(
+      compactionApi.status === 0 && compactionApi.stdout.trim() === "true tail true true",
+      "installed eagent/sdk/experimental defines compaction strategies and the runtime takes only defined ones",
+      compactionApi.stderr || compactionApi.stdout,
+    );
+
     await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
@@ -755,6 +780,50 @@ try {
         "",
       ].join("\n"),
     );
+    await fs.writeFile(
+      path.join(sdkProject, "compaction.ts"),
+      [
+        'import type { AgentRuntimeOptions, SessionEvent } from "eagent/sdk";',
+        "import {",
+        "  type CompactionContext,",
+        "  type CompactionReport,",
+        "  type CompactionResultInput,",
+        "  type DefinedCompactionStrategy,",
+        "  defineCompactionStrategy,",
+        '} from "eagent/sdk/experimental";',
+        "const strategy: DefinedCompactionStrategy = defineCompactionStrategy({",
+        '  id: "tail",',
+        "  async compact(context: CompactionContext): Promise<CompactionResultInput> {",
+        '    const trigger: "auto" | "manual" | "reactive" = context.trigger;',
+        "    const room: number = context.budget.maxTokens - context.budget.systemPromptTokens;",
+        "    const used: number = context.estimateTokens(context.messages);",
+        "    const signal: AbortSignal = context.signal;",
+        "    // @ts-expect-error the context is read-only",
+        "    context.messages = [];",
+        "    return { summary: `${trigger} ${room - used} ${signal.aborted}`, messages: context.messages.slice(-2) };",
+        "  },",
+        "});",
+        'const options: AgentRuntimeOptions = { cwd: "/", compaction: strategy };',
+        "// @ts-expect-error the handle is read-only",
+        'strategy.id = "other";',
+        "// @ts-expect-error a strategy returns a summary",
+        'defineCompactionStrategy({ id: "x", compact: () => ({ messages: [] }) });',
+        "// @ts-expect-error a definition is not a strategy",
+        'const wrong: AgentRuntimeOptions = { cwd: "/", compaction: { id: "x", compact: () => ({ summary: "s", messages: [] }) } };',
+        "function report(event: SessionEvent): CompactionReport | undefined {",
+        '  return event.type === "compacted" ? event.strategy : undefined;',
+        "}",
+        "void [options, wrong, report];",
+        "",
+      ].join("\n"),
+    );
+    await fs.writeFile(
+      path.join(sdkProject, "tsconfig.json"),
+      JSON.stringify({
+        ...JSON.parse(await fs.readFile(path.join(sdkProject, "tsconfig.json"), "utf8")),
+        files: ["consumer.ts", "compaction.ts"],
+      }),
+    );
     const typecheck = run(process.execPath, [
       path.join(PROJECT_ROOT, "node_modules", "typescript", "bin", "tsc"),
       "-p",
@@ -762,7 +831,7 @@ try {
     ]);
     assert(
       typecheck.status === 0,
-      "installed declarations type a tool definition, its context, and the runtime option",
+      "installed declarations type tool and compaction strategy definitions, their contexts, and the runtime options",
       typecheck.stdout || typecheck.stderr,
     );
 
@@ -803,6 +872,37 @@ try {
           JSON.stringify(modelFixture.requests[1]?.messages).includes("README.md: 3 lines"),
         "examples/custom-tool.mjs runs a turn against the installed package and the model calls its tool",
         `${example.stderr}${example.stdout}`.slice(-2_000),
+      );
+
+      const compactionSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "custom-compaction.mjs"), "utf8");
+      const compactionImports = [...compactionSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
+      assert(
+        compactionImports.length > 0 &&
+          compactionImports.every(
+            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
+          ),
+        "examples/custom-compaction.mjs imports only the package's public entries and Node built-ins",
+        compactionImports.join(", "),
+      );
+      await fs.writeFile(path.join(sdkProject, "custom-compaction.mjs"), compactionSource);
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "text", text: "First answer." },
+        { kind: "text", text: "Second answer." },
+      ]);
+      const compaction = await runAsync(
+        process.execPath,
+        [path.join(sdkProject, "custom-compaction.mjs"), "First prompt", "Second prompt"],
+        { cwd: exampleProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      assert(
+        compaction.status === 0 &&
+          compaction.stdout.includes("[recent-prompts, manual]") &&
+          compaction.stdout.includes("Earlier prompts:\n- First prompt\nFocus requested: keep file names") &&
+          compaction.stdout.includes("[messages after compaction: 4]") &&
+          modelFixture.requests.length === 2,
+        "examples/custom-compaction.mjs compacts with its strategy against the installed package, without a summary request",
+        `${compaction.stderr}${compaction.stdout}`.slice(-2_000),
       );
     } finally {
       await modelFixture.close();

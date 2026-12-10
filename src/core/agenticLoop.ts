@@ -926,6 +926,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               model: params.model,
               cwd: params.toolContext.cwd,
               ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+              trigger: "reactive",
               force: true,
             }),
           );
