@@ -55,7 +55,9 @@ import type { McpServerConfig } from "../types/mcp.js";
 import { activateWorkspace, agentErrors, consoleLogger, loadWorkspace, type WorkspaceReport } from "./bootstrap.js";
 import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } from "./config.js";
 import { ConfigurationError } from "../config/values.js";
+import { registerDefinedHooks } from "./defineHook.js";
 import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
+import { drainLifecycleEvents } from "../hooks/lifecycle.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
@@ -605,6 +607,7 @@ export class AgentRuntime {
     this.#disposal = (async () => {
       try {
         await Promise.all([...this.#sessions.values()].map((session) => session.close()));
+        await drainLifecycleEvents();
       } finally {
         try {
           await disposeRuntimeScope(this.#scope);
@@ -719,6 +722,7 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       registerDefinedPromptSections(options.promptSections, options.contextSources, options.logger ?? consoleLogger);
       if (options.compaction !== undefined) registerCompactionStrategy(options.compaction);
       if (options.permissionSteps !== undefined) registerDefinedPermissionSteps(options.permissionSteps);
+      if (options.hooks !== undefined) registerDefinedHooks(options.hooks, options.logger ?? consoleLogger);
       const report = await loadWorkspace(options);
       await activateWorkspace(options);
       runtime = new AgentRuntime(options, report);

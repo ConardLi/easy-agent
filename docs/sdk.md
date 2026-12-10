@@ -65,6 +65,7 @@ const runtime = await createAgentRuntime({
   contextSources: [ticket],
   compaction: recentPrompts, // experimental: a strategy from defineCompactionStrategy(); see Custom compaction
   permissionSteps: [noPush], // experimental: steps from definePermissionStep(); see Custom permission steps
+  hooks: [usage],            // experimental: hooks from defineHook(); see Lifecycle hooks
 });
 ```
 
@@ -398,6 +399,54 @@ What a step can and cannot change:
 
 Trust boundary: `decide` runs in your Node process as trusted code. Only an SDK caller can add steps; settings files, project configuration, and plugins cannot.
 
+### Lifecycle hooks
+
+Experimental. `defineHook()` from `eagent/sdk/experimental` defines a function that observes one kind of event, and `createAgentRuntime({ hooks })` registers it with that runtime. Hooks run in your process; they are separate from the shell hooks in the settings files, which keep working as before. A complete program is in [examples/lifecycle-hook.mjs](../examples/lifecycle-hook.mjs).
+
+```ts
+import { createAgentRuntime } from "eagent/sdk";
+import { defineHook } from "eagent/sdk/experimental";
+
+const usage = defineHook({
+  id: "usage",
+  event: "request.after",
+  run(event) {
+    metrics.record(event.sessionId, event.purpose, event.usage, event.durationMs);
+  },
+});
+
+const runtime = await createAgentRuntime({ cwd, hooks: [usage] });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Lowercase letters, digits, and `-`, starting with a letter; at most 64 characters; unique among the runtime's hooks |
+| `event` | One of the events below |
+| `timeoutMs` | How long the runtime waits for `run`. Default 5,000; at most 60,000 |
+| `run(event, context)` | Observes the event; may be async. `context.signal` aborts when the time runs out or the runtime is disposed |
+
+Every event has `event`, `time`, `sessionId` (the SDK session whose work produced it; a sub-agent's and a background task's events carry their parent session), and `agent` (`{ id, type }`) when a sub-agent did the work.
+
+| Event | When | Fields |
+| --- | --- | --- |
+| `request.before` | A model request goes out; once per attempt | `requestId`, `attempt` (1, then 2, … for retries of the same request), `purpose` (`main`, `subagent`, `compaction`, `classifier`, `webFetch`, `webSearch`), `protocol`, `model`, `request` (`system`, `tools`, `messages`, `params`, and for the Anthropic protocol the `body` sent; for other protocols the Anthropic shape before translation) |
+| `request.after` | A request that went out finished: once per request, after its retries | `requestId`, `purpose`, `model`, `outcome` (`completed` or `failed`), `attempts`, `stopReason`, `usage`, `error` for a failed request (`aborted` when the turn was interrupted), `durationMs` |
+| `permission.decided` | The permission check decided a tool call, before any confirmation request | `toolName`, `toolUseId`, `input`, `behavior` (`allow`, `ask`, `deny`), `reason`, `resolution` (see [Custom permission steps](#custom-permission-steps)). The user's answer to an `ask` comes as an interaction, see [Interaction requests](#interaction-requests) |
+| `compaction.before` | A full compaction starts (automatic, `/compact`, or after a prompt-too-long error) | `trigger` (`auto`, `manual`, `reactive`), `messageCount`, `messages` |
+| `compaction.after` | It finished | `trigger`, `outcome` (`compacted`, or `failed` with `error`: the conversation is unchanged), `messageCountBefore`, `messageCountAfter`, `summary`, `durationMs` |
+| `session.end` | A session closed, also when `dispose()` closes it | — |
+
+How hooks run:
+
+- **Observation only.** The event is a frozen copy made when it happens. Changing it throws inside the hook, and a hook cannot change a request (the request that goes out is the same byte for byte with or without hooks), a permission decision, a compaction, or a turn's result. Hooks are not a way to approve or deny anything; use a permission step for that.
+- **After the fact, in order.** The code that emits an event does not wait for hooks, so a slow hook never holds up a turn. A session's events reach the hooks in the order they happened, one at a time, and the hooks for one event run in the order of the `hooks` list. Events of different sessions are delivered independently.
+- **Failures are isolated.** A hook that throws or rejects is logged as a warning on the runtime's `logger` and the next hook runs. A hook still running when its time is up is logged too; the runtime stops waiting for it (it is not killed) and its `signal` aborts.
+- **Requests and retries.** A retried request has one `request.before` per attempt with the same `requestId`, and one `request.after`. A request the provider never received (an error before it was sent) has neither. Compaction's summary request comes between `compaction.before` and `compaction.after`.
+- **Rendering.** `diffHarness(a, b, { prompt })` renders requests without sending them and runs no hook.
+- **Shutdown.** `dispose()` closes the sessions (each emits `session.end`) and waits until every event emitted so far has reached the hooks, each bounded by its timeout, before the runtime is released. A disposed runtime's hooks receive nothing more.
+
+`defineHook` rejects an invalid definition with code `hook` and lists every problem; `createAgentRuntime` rejects with the same code a value `defineHook()` did not return and two hooks with one id. Hooks see the full requests and tool inputs of the runtime's sessions, which may hold secrets the model was given; treat what they receive accordingly.
+
 ## Sessions
 
 ```ts
@@ -539,4 +588,4 @@ The SDK uses the same checks as the terminal:
 
 ## Errors
 
-Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it), `compaction` (a compaction strategy definition is invalid, or `createAgentRuntime({ compaction })` was given a value `defineCompactionStrategy()` did not return), `permission_step` (a permission step definition is invalid, or the steps given to `createAgentRuntime({ permissionSteps })` conflict). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.
+Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it), `compaction` (a compaction strategy definition is invalid, or `createAgentRuntime({ compaction })` was given a value `defineCompactionStrategy()` did not return), `permission_step` (a permission step definition is invalid, or the steps given to `createAgentRuntime({ permissionSteps })` conflict), `hook` (a hook definition is invalid, or two hooks given to `createAgentRuntime({ hooks })` share an id). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.

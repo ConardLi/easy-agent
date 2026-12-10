@@ -49,6 +49,7 @@ import type { Usage } from "../types/message.js";
 import type { Task } from "../types/task.js";
 import type { TodoItem } from "../types/todo.js";
 import type { EffortLevel, ThinkingConfig } from "../utils/thinking.js";
+import type { DefinedHook } from "./defineHook.js";
 import type { DefinedPermissionStep } from "./definePermissionStep.js";
 import type { DefinedTool } from "./defineTool.js";
 import type { DefinedContextSource, DefinedPromptSection } from "./definePrompt.js";
@@ -180,6 +181,12 @@ export interface AgentRuntimeOptions {
    * step, or a position names no step.
    */
   permissionSteps?: readonly DefinedPermissionStep[];
+  /**
+   * Experimental. Hooks from `defineHook()` (`eagent/sdk/experimental`) that
+   * observe this runtime's model requests, permission decisions, compaction,
+   * and session ends. Creation fails with code `hook` when two share an id.
+   */
+  hooks?: readonly DefinedHook[];
 }
 
 /**

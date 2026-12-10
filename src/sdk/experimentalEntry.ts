@@ -11,6 +11,7 @@ import { __experimental } from "./sdkEntry.js";
 export const {
   defineCompactionStrategy,
   defineContextSource,
+  defineHook,
   definePermissionStep,
   definePromptSection,
   defineTool,

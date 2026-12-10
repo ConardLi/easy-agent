@@ -1,5 +1,6 @@
 import { createMessage } from "../services/api/streaming.js";
 import { resolveSideRequestModel } from "../services/api/roleModel.js";
+import { beginCompaction } from "../hooks/lifecycle.js";
 import { harnessSetting } from "../harness/active.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
@@ -99,7 +100,7 @@ export interface CompactionCheckOptions {
   cwd?: string;
   /** Aborted when the turn is interrupted; stops the summary request or the runtime's strategy. */
   signal?: AbortSignal;
-  /** Why compaction runs, for the runtime's strategy; unset is `manual` with a focus and `auto` without. */
+  /** Why compaction runs, for the runtime's strategy and lifecycle hooks; unset is `manual` with a focus and `auto` without. */
   trigger?: CompactionTrigger;
 }
 
@@ -395,14 +396,18 @@ async function fullCompaction(
     ...tail,
   ];
 
+  const trigger = options.trigger ?? (focus ? "manual" : "auto");
   const strategy = activeCompactionStrategy();
+  // Nothing to summarize: the strategy is not called and no compaction starts.
+  if (strategy && microCompacted.length === 0) {
+    return { messages: microCompacted, didCompact: false, didMicroCompact: false };
+  }
+  const compaction = beginCompaction(trigger, microCompacted);
   if (strategy) {
-    // Nothing to summarize: the strategy is not called.
-    if (microCompacted.length === 0) return { messages: microCompacted, didCompact: false, didMicroCompact: false };
     const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
     const outcome = await runCompactionStrategy(strategy, {
       messages: microCompacted,
-      trigger: options.trigger ?? (focus ? "manual" : "auto"),
+      trigger,
       ...(focus !== undefined ? { instructions: focus } : {}),
       budget: {
         tokens: context.budget.estimatedConversationTokens,
@@ -414,7 +419,8 @@ async function fullCompaction(
       ...(options.signal ? { signal: options.signal } : {}),
       cwd: options.cwd ?? process.cwd(),
       assemble: (output) => assemble(output.summary, output.messages),
-    });
+    }).catch(compaction.failed);
+    compaction.done(outcome.compacted, outcome.output.summary);
     return {
       messages: outcome.compacted,
       summary: outcome.output.summary,
@@ -424,7 +430,7 @@ async function fullCompaction(
     };
   }
 
-  const summary = await summarizeMessages(microCompacted, focus, options);
+  const summary = await summarizeMessages(microCompacted, focus, options).catch(compaction.failed);
   const desiredTailCount = keepRecentMessages();
   const tailStart =
     microCompacted.length <= desiredTailCount
@@ -440,6 +446,7 @@ async function fullCompaction(
     originalMessageCount: context.originalMessageCount,
     compactedMessageCount: compacted.length,
   });
+  compaction.done(compacted, summary);
 
   return {
     messages: compacted,

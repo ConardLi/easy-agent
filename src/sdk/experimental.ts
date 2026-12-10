@@ -76,6 +76,22 @@ export {
   type PermissionStepVerdict,
   type ReplaceablePermissionStep,
 } from "./definePermissionStep.js";
+export {
+  type CompactionAfterEvent,
+  type CompactionBeforeEvent,
+  type DefinedHook,
+  defineHook,
+  type HookAgent,
+  type HookContext,
+  type HookDefinition,
+  type HookEventBase,
+  type HookEventName,
+  type HookEvents,
+  type PermissionDecidedEvent,
+  type RequestAfterEvent,
+  type RequestBeforeEvent,
+  type SessionEndEvent,
+} from "./defineHook.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

@@ -37,6 +37,7 @@ import type { Usage } from "../types/message.js";
 import { debugLog } from "../utils/log.js";
 import { distributeTokens, estimateJsonTokens, estimateMessageTokens, estimateTextTokens } from "../utils/tokens.js";
 import { type RenderedContent, renderCapture, RequestNotSent } from "./requestRender.js";
+import { emitRequestAfter, emitRequestBefore } from "../hooks/lifecycle.js";
 import { appendRequestRecord, appendTokenCount } from "./traceStore.js";
 
 export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction";
@@ -600,6 +601,7 @@ export class RequestTrace {
       throw new RequestNotSent();
     }
     this.#measure(request);
+    emitRequestBefore(this.requestId, this.#attempts, this.#context, request);
   }
 
   #measure(request: SentRequest): void {
@@ -685,8 +687,17 @@ export class RequestTrace {
   }
 
   #finish(outcome: Pick<RequestResult, "stopReason" | "usage" | "error">): void {
-    if (this.#done || !this.#record) return;
+    if (this.#done) return;
     this.#done = true;
+    emitRequestAfter(
+      this.requestId,
+      this.#context,
+      this.#record?.model.sent ?? this.#requestedModel ?? "",
+      this.#attempts,
+      outcome,
+      Math.round(performance.now() - this.#started),
+    );
+    if (!this.#record) return;
     const record: RequestRecord = {
       ...this.#record,
       result: {

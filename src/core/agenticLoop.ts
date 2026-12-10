@@ -20,6 +20,7 @@ import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
 import { compactMessages } from "../context/compaction.js";
+import { emitPermissionDecided } from "../hooks/lifecycle.js";
 import { findToolByName, toolOffByAgent } from "../tools/index.js";
 import { hasValidToolInputSchema, validateToolInput } from "../tools/inputValidation.js";
 import { truncateToolResult, type Tool, type ToolContext, type ToolResult } from "../tools/Tool.js";
@@ -193,6 +194,8 @@ export interface QueryParams {
 }
 
 export interface RunToolsOptions {
+  /** The sub-agent whose calls these are; lifecycle hook events carry it. */
+  agent?: { id: string; type: string };
   permissionMode?: PermissionMode;
   permissionSettings?: PermissionSettings;
   sessionPermissionRules?: PermissionRuleSet;
@@ -428,6 +431,7 @@ async function runOneToolBlock(
       };
     }
 
+    emitPermissionDecided(block, toolInput, permission, options.agent);
     if (permission.behavior === "deny") {
       const result: ToolResult = {
         content: `Permission denied for ${block.name}: ${permission.reason}`,
@@ -1117,6 +1121,9 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             model: params.model,
             availableTools: currentTools,
             toolSearchEnabled: prepared.enabled,
+            ...(params.subagentInfo
+              ? { agent: { id: params.subagentInfo.agentId, type: params.subagentInfo.agentType } }
+              : {}),
           },
         ),
     );

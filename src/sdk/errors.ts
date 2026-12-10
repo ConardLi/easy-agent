@@ -36,7 +36,9 @@ export type AgentSdkErrorCode =
   /** A compaction strategy definition is invalid, or the runtime was given a value that is not one. */
   | "compaction"
   /** A permission step definition is invalid, or the runtime's permission steps conflict. */
-  | "permission_step";
+  | "permission_step"
+  /** A hook definition is invalid, or two hooks given to the runtime share an id. */
+  | "hook";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;

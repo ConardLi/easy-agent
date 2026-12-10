@@ -728,6 +728,32 @@ try {
       stepApi.stderr || stepApi.stdout,
     );
 
+    const hookApi = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
+          "const { defineHook } = await import('eagent/sdk/experimental');",
+          "const seen = [];",
+          "const hook = defineHook({ id: 'ended', event: 'session.end', run: (event) => { seen.push(Object.isFrozen(event)); } });",
+          "let invalid = false; try { defineHook({ id: 'x', event: 'nope', run: () => {} }); } catch (error) { invalid = isAgentSdkError(error, 'hook'); }",
+          "let conflict = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, hooks: [hook, hook] }); } catch (error) { conflict = isAgentSdkError(error, 'hook'); }",
+          "const runtime = await createAgentRuntime({ cwd: process.cwd(), services: false, hooks: [hook] });",
+          "await runtime.createSession({ persist: false });",
+          "await runtime.dispose();",
+          "console.log(Object.isFrozen(hook), invalid, conflict, seen.join(','));",
+        ].join(" "),
+      ],
+      { cwd: sdkProject, env: isolatedCliEnv(path.join(tempRoot, "sdk-home")) },
+    );
+    assert(
+      hookApi.status === 0 && hookApi.stdout.trim() === "true true true true",
+      "installed eagent/sdk/experimental defines hooks and dispose() delivers session.end",
+      hookApi.stderr || hookApi.stdout,
+    );
+
     await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
@@ -749,6 +775,7 @@ try {
       [
         'import { type AgentRuntimeOptions, createAgentRuntime } from "eagent/sdk";',
         'import { type DefinedTool, defineTool, type ToolCallResult, type ToolContext, type ToolDefinition } from "eagent/sdk/experimental";',
+        'import { type DefinedHook, defineHook, type HookContext, type RequestBeforeEvent, type SessionEndEvent } from "eagent/sdk/experimental";',
         'import { type DefinedPermissionStep, definePermissionStep, type PermissionStepCall, type PermissionStepContext, type PermissionStepDefinition, type PermissionStepVerdict } from "eagent/sdk/experimental";',
         "const tool: DefinedTool = defineTool<{ id: string }>({",
         '  name: "LookupTicket",',
@@ -822,7 +849,23 @@ try {
         "// @ts-expect-error the handle is read-only",
         'noPush.id = "other";',
         'const stepDefinition: PermissionStepDefinition = { id: "y", after: "no-push", timeoutMs: 100, decide: async () => ({ behavior: "ask" }) };',
-        "void [createAgentRuntime, options, reserved, wrong, withSteps, stepDefinition];",
+        'const audit: DefinedHook<"request.before"> = defineHook({',
+        '  id: "audit",',
+        '  event: "request.before",',
+        "  run(event: Readonly<RequestBeforeEvent>, hookContext: HookContext) {",
+        "    const attempt: number = event.attempt;",
+        "    const aborted: boolean = hookContext.signal.aborted;",
+        "    // @ts-expect-error events are read-only",
+        "    event.attempt = attempt + Number(aborted);",
+        "    // @ts-expect-error a request.before event has no outcome",
+        "    event.outcome;",
+        "  },",
+        "});",
+        'const ended = defineHook({ id: "ended", event: "session.end", run: (event: Readonly<SessionEndEvent>) => void event.sessionId });',
+        'const withHooks: AgentRuntimeOptions = { cwd: "/", hooks: [audit, ended] };',
+        "// @ts-expect-error not an event",
+        'defineHook({ id: "x", event: "turn.start", run: () => {} });',
+        "void [createAgentRuntime, options, reserved, wrong, withSteps, stepDefinition, withHooks];",
         "",
       ].join("\n"),
     );
@@ -877,7 +920,7 @@ try {
     ]);
     assert(
       typecheck.status === 0,
-      "installed declarations type tool, compaction strategy, and permission step definitions, their contexts, and the runtime options",
+      "installed declarations type tool, compaction strategy, permission step, and hook definitions, their contexts, and the runtime options",
       typecheck.stdout || typecheck.stderr,
     );
 
@@ -980,6 +1023,40 @@ try {
             .catch(() => false)),
         "examples/permission-step.mjs runs against the installed package and its step denies a write outside docs/",
         `${stepExample.stderr}${stepExample.stdout}`.slice(-2_000),
+      );
+
+      const hookSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "lifecycle-hook.mjs"), "utf8");
+      const hookSpecifiers = [...hookSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
+      assert(
+        hookSpecifiers.length > 0 &&
+          hookSpecifiers.every(
+            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
+          ),
+        "examples/lifecycle-hook.mjs imports only the package's public entries and Node built-ins",
+        hookSpecifiers.join(", "),
+      );
+      await fs.writeFile(path.join(sdkProject, "lifecycle-hook.mjs"), hookSource);
+      modelFixture.script([
+        { kind: "tool", name: "Read", input: { file_path: "README.md" } },
+        { kind: "text", text: "A short README." },
+      ]);
+      const hookExample = await runAsync(
+        process.execPath,
+        [path.join(sdkProject, "lifecycle-hook.mjs"), "Summarize."],
+        {
+          cwd: exampleProject,
+          env: isolatedCliEnv(exampleHome),
+          timeoutMs: 60_000,
+        },
+      );
+      assert(
+        hookExample.status === 0 &&
+          hookExample.stdout.includes("A short README.") &&
+          /\[hook\] Read: allow \(read-only\)/.test(hookExample.stderr) &&
+          /\[hook\] main request completed after 1 attempt\(s\)/.test(hookExample.stderr) &&
+          /\[hook\] session \S+ ended/.test(hookExample.stderr),
+        "examples/lifecycle-hook.mjs runs against the installed package and its hooks see the requests, the decision, and the end",
+        `${hookExample.stderr}${hookExample.stdout}`.slice(-2_000),
       );
     } finally {
       await modelFixture.close();
