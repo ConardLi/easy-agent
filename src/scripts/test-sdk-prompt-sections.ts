@@ -548,7 +548,8 @@ try {
           },
         }),
         definePromptSection({ name: "nothing", text: () => null }),
-        definePromptSection({ name: "number", text: (() => 42) as unknown as () => string }),
+        // A number no temporary path or hash in the prompt contains as a whole word.
+        definePromptSection({ name: "number", text: (() => 7_391_046_285) as unknown as () => string }),
         definePromptSection({
           name: "late",
           timeoutMs: 50,
@@ -568,7 +569,7 @@ try {
     await failing.send("Hello.");
     assert.ok(Date.now() - started < 3_000, "a late section does not hold the turn");
     const text = systemText();
-    assert.doesNotMatch(text, /tracker unreachable|TOO LATE|42/);
+    assert.doesNotMatch(text, /tracker unreachable|TOO LATE|\b7391046285\b/);
     const big = text.match(/B+\n\[cut to this section's size limit\]/)?.[0] ?? "";
     assert.equal(big.length, 200, "cut to its budget, the notice included");
     const source = text.match(/bigsource:\n(S+\n\[cut to this section's size limit\])/)?.[1] ?? "";
