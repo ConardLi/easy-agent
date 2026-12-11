@@ -325,6 +325,21 @@ const RuntimeInventorySchema = z
         maxChars: z.number().int().positive().optional(),
       }),
     ),
+    permissionSteps: z.array(
+      inventoryItem("permission_step", {
+        description: z.string(),
+        replaceable: z.boolean(),
+        position: z
+          .object({ before: z.string().optional(), after: z.string().optional(), replace: z.string().optional() })
+          .optional(),
+        replacedBy: z.string().optional(),
+        order: z.object({
+          default: z.number().int().optional(),
+          plan: z.number().int().optional(),
+          auto: z.number().int().optional(),
+        }),
+      }),
+    ),
   })
   .loose();
 

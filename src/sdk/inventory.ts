@@ -23,6 +23,7 @@ import { listAgentMdFiles } from "../context/agentMd.js";
 import { getProjectMemoryDir, MEMORY_ENTRYPOINT, readMemoryEntrypoint } from "../context/memory/memdir.js";
 import { buildPluginView } from "../core/queryEngine/commands/pluginView.js";
 import { hooksGloballyDisabled, listConfiguredHooks, refreshHookDisableFromSettings } from "../hooks/settings.js";
+import { listPermissionSteps } from "../permissions/steps.js";
 import { getActivePlugins } from "../plugins/runtime.js";
 import { loadProfiles, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { mcpServerOffByAgent } from "../services/mcp/bootstrap.js";
@@ -63,6 +64,7 @@ import type {
   McpToolInfo,
   OutputStyleInventoryItem,
   PluginInventoryItem,
+  PermissionStepInventoryItem,
   PromptSectionInventoryItem,
   RuleInventoryItem,
   RuntimeInventory,
@@ -114,6 +116,7 @@ export async function buildRuntimeInventory(
     rules,
     tools: listTools(deferred),
     ...listPromptComponents(),
+    permissionSteps: listPermissionStepItems(),
   };
 }
 
@@ -631,4 +634,21 @@ function listTools(deferred: Set<string>): ToolInventoryItem[] {
       schema: schemaTokens(tool),
     };
   });
+}
+
+/** Permission steps in evaluation order, with the ones the SDK caller added. */
+function listPermissionStepItems(): PermissionStepInventoryItem[] {
+  return listPermissionSteps().map((step) => ({
+    kind: "permission_step",
+    id: componentId.permissionStep(step.name),
+    name: step.name,
+    source: step.source,
+    enabled: !step.replacedBy,
+    ...(step.replacedBy ? { reason: `Replaced by the permission step "${step.replacedBy}".` } : {}),
+    description: step.description,
+    replaceable: step.replaceable,
+    ...(step.position ? { position: step.position } : {}),
+    ...(step.replacedBy ? { replacedBy: step.replacedBy } : {}),
+    order: step.order,
+  }));
 }

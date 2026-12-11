@@ -11,6 +11,7 @@ import { buildPermissionRequest } from "./requestSummary.js";
 import { findFirstMatchingRule, permissionRuleTargetFor, type PermissionRuleTarget } from "./rules.js";
 import type {
   PermissionBehavior,
+  PermissionBoundaryName,
   PermissionCheckParams,
   PermissionMatchedRule,
   PermissionMode,
@@ -52,6 +53,8 @@ export interface PermissionStepOutcome {
   behavior: PermissionBehavior;
   reason: string;
   rule?: PermissionMatchedRule;
+  /** Set when a boundary overrode what a step an SDK caller added returned. */
+  boundary?: { name: PermissionBoundaryName; overridden: PermissionBehavior };
 }
 
 export function buildPermissionContext(

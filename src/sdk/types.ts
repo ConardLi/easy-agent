@@ -49,6 +49,8 @@ import type { Usage } from "../types/message.js";
 import type { Task } from "../types/task.js";
 import type { TodoItem } from "../types/todo.js";
 import type { EffortLevel, ThinkingConfig } from "../utils/thinking.js";
+import type { DefinedHook } from "./defineHook.js";
+import type { DefinedPermissionStep } from "./definePermissionStep.js";
 import type { DefinedTool } from "./defineTool.js";
 import type { DefinedContextSource, DefinedPromptSection } from "./definePrompt.js";
 
@@ -171,6 +173,20 @@ export interface AgentRuntimeOptions {
    * for a value `defineCompactionStrategy()` did not return.
    */
   compaction?: import("./defineCompactionStrategy.js").DefinedCompactionStrategy;
+  /**
+   * Experimental. Permission steps from `definePermissionStep()`
+   * (`eagent/sdk/experimental`), placed among the built-in steps for every
+   * tool call of this runtime's sessions. Creation fails with code
+   * `permission_step` when two steps share an id, two replace one built-in
+   * step, or a position names no step.
+   */
+  permissionSteps?: readonly DefinedPermissionStep[];
+  /**
+   * Experimental. Hooks from `defineHook()` (`eagent/sdk/experimental`) that
+   * observe this runtime's model requests, permission decisions, compaction,
+   * and session ends. Creation fails with code `hook` when two share an id.
+   */
+  hooks?: readonly DefinedHook[];
 }
 
 /**
@@ -495,6 +511,24 @@ export interface PromptSectionInventoryItem extends InventoryItemBase {
   maxChars?: number;
 }
 
+/**
+ * A permission step: built in, or added by the SDK caller (`source: "sdk"`).
+ * `order` is its index in each permission mode's evaluation order, absent for
+ * a mode that does not run it; a replaced built-in step has `enabled: false`
+ * and names the step in its place.
+ */
+export interface PermissionStepInventoryItem extends InventoryItemBase {
+  kind: "permission_step";
+  description: string;
+  /** For a built-in step: a custom step may take its place. */
+  replaceable: boolean;
+  /** For a custom step: where it was placed. */
+  position?: { before?: string; after?: string; replace?: string };
+  /** For a replaced built-in step: the id of the custom step in its place. */
+  replacedBy?: string;
+  order: { default?: number; plan?: number; auto?: number };
+}
+
 /** Where dynamic context comes from: AGENT.md files, memory, the environment, git status, the skill and sub-agent listings. */
 export interface ContextSourceInventoryItem extends InventoryItemBase {
   kind: "context_source";
@@ -524,6 +558,8 @@ export interface RuntimeInventory {
   tools: ToolInventoryItem[];
   promptSections: PromptSectionInventoryItem[];
   contextSources: ContextSourceInventoryItem[];
+  /** Experimental. Built-in permission steps and the ones `createAgentRuntime({ permissionSteps })` added. */
+  permissionSteps: PermissionStepInventoryItem[];
 }
 
 export interface ReloadResult {

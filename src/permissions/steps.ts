@@ -3,14 +3,24 @@ import { findPermissionRule, type PermissionContext, type PermissionStepOutcome 
 import { resolvePlanModeDecision } from "./planMode.js";
 import { isDangerousBashCommand } from "./rules.js";
 import { resolveSandboxAutoAllow, runsInSandbox } from "./sandboxPolicy.js";
-import type { PermissionMode, PermissionStepName } from "./types.js";
+import { currentRuntimeScope } from "../state/runtimeScope.js";
+import {
+  type ComposedStep,
+  composeSteps,
+  customPermissionSteps,
+  REPLACEABLE_PERMISSION_STEPS,
+  runCustomStep,
+} from "./customSteps.js";
+import type { PermissionMode, PermissionStepId, PermissionStepName } from "./types.js";
 import { isDomainGated, resolveNetworkDomainDecision } from "./webFetchPolicy.js";
 
 type Outcome = PermissionStepOutcome | undefined;
 
 /** One named decision step. A step that does not apply to the call is skipped and left out of the decision path. */
 export interface PermissionStep {
-  readonly name: PermissionStepName;
+  readonly name: PermissionStepId;
+  /** `sdk` for a step an SDK caller added. */
+  readonly source?: "sdk";
   readonly applies?: (context: PermissionContext) => boolean;
   readonly run: (context: PermissionContext) => Outcome | Promise<Outcome>;
 }
@@ -130,7 +140,115 @@ export function modePermissionSteps(mode: PermissionMode): readonly PermissionSt
   return MODE_STEPS[mode].map((name) => STEPS[name]);
 }
 
-/** Names of the built-in steps for a mode, in evaluation order. */
-export function permissionStepOrder(mode: PermissionMode): PermissionStepName[] {
-  return [...GATE_STEPS, ...MODE_STEPS[mode]];
+/** The built-in step names: the gate steps and each mode's steps. */
+export function builtInPermissionSteps(): {
+  gate: readonly PermissionStepName[];
+  modes: Record<PermissionMode, readonly PermissionStepName[]>;
+} {
+  return { gate: GATE_STEPS, modes: { ...MODE_STEPS } };
+}
+
+function runnable(entry: ComposedStep): PermissionStep {
+  if (entry.kind === "built-in" && !entry.replacedBy) return STEPS[entry.name as StepName];
+  const step = entry.kind === "custom" ? entry.step : entry.replacedBy!;
+  const signal = currentRuntimeScope().signal;
+  return { name: step.id, source: "sdk", run: (context) => runCustomStep(step, context, signal) };
+}
+
+/**
+ * The gate steps and a mode's steps to run, with the custom steps of the
+ * runtime in scope placed among them. Without custom steps these are the
+ * built-in lists.
+ */
+export function permissionStepsFor(mode: PermissionMode): {
+  gate: readonly PermissionStep[];
+  mode: readonly PermissionStep[];
+} {
+  if (customPermissionSteps().length === 0) return { gate: gatePermissionSteps, mode: modePermissionSteps(mode) };
+  const composed = composeSteps(GATE_STEPS, MODE_STEPS[mode]);
+  return { gate: composed.gate.map(runnable), mode: composed.mode.map(runnable) };
+}
+
+/**
+ * Step ids for a mode, in evaluation order: the built-in steps and the custom
+ * steps of the runtime in scope. A replaced built-in step shows the id of the
+ * step that takes its place.
+ */
+export function permissionStepOrder(mode: PermissionMode): PermissionStepId[] {
+  const composed = composeSteps(GATE_STEPS, MODE_STEPS[mode]);
+  return [...composed.gate, ...composed.mode].map((entry) =>
+    entry.kind === "custom" ? entry.step.id : (entry.replacedBy?.id ?? entry.name),
+  );
+}
+
+const BUILT_IN_DESCRIPTIONS: Record<StepName, string> = {
+  "network-domain": "Per-domain decision for fetch-like tools: preapproved hosts, domain deny and allow rules.",
+  "shell-deny-rules": "Deny rules for shell commands, before any read-only fast path.",
+  coordination: "Allows tools whose side effects stay in Easy Agent's own coordination state.",
+  "plan-mode": "Plan Mode: read-only tools and commands, and writes to the plan file.",
+  "always-ask": "Tools that always ask for confirmation, such as entering Plan Mode.",
+  "shell-hard-deny": "High-risk shell commands that Auto Mode never runs.",
+  "read-only": "Allows read-only tools and read-only shell commands.",
+  "deny-rules": "Deny rules from the session and the settings.",
+  "allow-rules": "Allow rules from the session and the settings.",
+  "safe-allow-rules": "Allow rules in Auto Mode, without the ones that would bypass the classifier.",
+  "auto-classifier": "The Auto Mode classifier.",
+  "sandbox-auto-allow": "Allows shell commands that run in the OS sandbox, after per-subcommand deny rules.",
+  "dangerous-shell": "Asks before destructive shell commands.",
+  "default-ask": "Asks for confirmation.",
+};
+
+/** A permission step as the inventory and `/harness` list it. */
+export interface PermissionStepListing {
+  name: PermissionStepId;
+  source: "built-in" | "sdk";
+  description: string;
+  /** For a built-in step: a custom step may take its place. */
+  replaceable: boolean;
+  /** For a custom step: where it was placed. */
+  position?: { before?: string; after?: string; replace?: string };
+  /** For a replaced built-in step: the custom step in its place. */
+  replacedBy?: string;
+  /** Index in each mode's evaluation order; absent for a mode that does not run the step. */
+  order: Partial<Record<PermissionMode, number>>;
+}
+
+/**
+ * Every built-in step and every custom step of the runtime in scope, with
+ * its index in each mode's evaluation order (`permissionStepOrder`).
+ */
+export function listPermissionSteps(): PermissionStepListing[] {
+  const items = new Map<string, PermissionStepListing>();
+  for (const mode of ["default", "auto", "plan"] as const) {
+    const composed = composeSteps(GATE_STEPS, MODE_STEPS[mode]);
+    [...composed.gate, ...composed.mode].forEach((entry, index) => {
+      if (entry.kind === "built-in") {
+        const builtIn = items.get(entry.name) ?? {
+          name: entry.name,
+          source: "built-in" as const,
+          description: BUILT_IN_DESCRIPTIONS[entry.name as StepName],
+          replaceable: REPLACEABLE_PERMISSION_STEPS.includes(entry.name),
+          order: {},
+          ...(entry.replacedBy ? { replacedBy: entry.replacedBy.id } : {}),
+        };
+        items.set(entry.name, builtIn);
+        if (!entry.replacedBy) {
+          builtIn.order[mode] = index;
+          return;
+        }
+      }
+      const step = entry.kind === "custom" ? entry.step : entry.replacedBy!;
+      const custom = items.get(step.id) ?? {
+        name: step.id,
+        source: "sdk" as const,
+        description: step.description,
+        replaceable: false,
+        position: { ...step.position },
+        order: {},
+      };
+      items.set(step.id, custom);
+      custom.order[mode] = index;
+    });
+  }
+  return [...items.values()];
 }

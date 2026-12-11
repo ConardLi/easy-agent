@@ -6,8 +6,9 @@ import {
   summarizePermissionRequest,
 } from "./requestSummary.js";
 import { loadPermissionSettings, matchesPermissionRule } from "./rules.js";
-import { gatePermissionSteps, modePermissionSteps, permissionStepOrder, type PermissionStep } from "./steps.js";
-import type { PermissionCheckParams, PermissionResponse, PermissionStepName } from "./types.js";
+import { logWarn } from "../utils/log.js";
+import { permissionStepOrder, permissionStepsFor, type PermissionStep } from "./steps.js";
+import type { PermissionCheckParams, PermissionResponse, PermissionStepId } from "./types.js";
 
 export type {
   PermissionBehavior,
@@ -21,6 +22,8 @@ export type {
   PermissionRuleSet,
   PermissionRuleSource,
   PermissionSettings,
+  PermissionBoundaryName,
+  PermissionStepId,
   PermissionStepName,
 } from "./types.js";
 export {
@@ -40,7 +43,7 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 async function runPermissionSteps(
   steps: readonly PermissionStep[],
   context: PermissionContext,
-  path: PermissionStepName[],
+  path: PermissionStepId[],
 ): Promise<PermissionResponse | undefined> {
   for (const step of steps) {
     try {
@@ -52,15 +55,23 @@ async function runPermissionSteps(
         behavior: outcome.behavior,
         reason: outcome.reason,
         request: context.request,
-        resolution: { step: step.name, path: [...path], ...(outcome.rule ? { rule: outcome.rule } : {}) },
+        resolution: {
+          step: step.name,
+          path: [...path],
+          ...(outcome.rule ? { rule: outcome.rule } : {}),
+          ...(step.source ? { source: step.source } : {}),
+          ...(outcome.boundary ? { boundary: outcome.boundary } : {}),
+        },
       };
     } catch (error) {
       if (path.at(-1) !== step.name) path.push(step.name);
+      const reason = `permission step "${step.name}" failed: ${errorMessage(error)}`;
+      if (step.source) logWarn(`[permissions] ${reason}; the call is denied.`);
       return {
         behavior: "deny",
-        reason: `permission step "${step.name}" failed: ${errorMessage(error)}`,
+        reason,
         request: context.request,
-        resolution: { step: step.name, path: [...path] },
+        resolution: { step: step.name, path: [...path], ...(step.source ? { source: step.source } : {}) },
       };
     }
   }
@@ -77,7 +88,7 @@ async function runPermissionSteps(
 export async function checkPermission(params: PermissionCheckParams): Promise<PermissionResponse> {
   const settings = params.settings ?? (await loadPermissionSettings(params.cwd));
   const mode = params.mode ?? settings.mode;
-  const path: PermissionStepName[] = [];
+  const path: PermissionStepId[] = [];
 
   let context: PermissionContext;
   try {
@@ -91,7 +102,7 @@ export async function checkPermission(params: PermissionCheckParams): Promise<Pe
     };
   }
 
-  const gated = await runPermissionSteps(gatePermissionSteps, context, path);
+  const gated = await runPermissionSteps(permissionStepsFor(mode).gate, context, path);
   if (gated) return gated;
 
   // Auto Mode: replace the legacy "allow everything" short-circuit with a
@@ -108,7 +119,7 @@ export async function checkPermission(params: PermissionCheckParams): Promise<Pe
     stepMode = "default";
   }
 
-  const decided = await runPermissionSteps(modePermissionSteps(stepMode), context, path);
+  const decided = await runPermissionSteps(permissionStepsFor(stepMode).mode, context, path);
   if (decided) return decided;
   return {
     behavior: "ask",

@@ -4110,6 +4110,103 @@
                 ],
                 "additionalProperties": {}
               }
+            },
+            "permissionSteps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "permission_step"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "built-in",
+                      "user",
+                      "project",
+                      "local",
+                      "flag",
+                      "policy",
+                      "plugin",
+                      "sdk"
+                    ]
+                  },
+                  "pluginId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "replaceable": {
+                    "type": "boolean"
+                  },
+                  "position": {
+                    "type": "object",
+                    "properties": {
+                      "before": {
+                        "type": "string"
+                      },
+                      "after": {
+                        "type": "string"
+                      },
+                      "replace": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "replacedBy": {
+                    "type": "string"
+                  },
+                  "order": {
+                    "type": "object",
+                    "properties": {
+                      "default": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "plan": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "auto": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "name",
+                  "source",
+                  "enabled",
+                  "description",
+                  "replaceable",
+                  "order"
+                ],
+                "additionalProperties": {}
+              }
             }
           },
           "required": [
@@ -4125,7 +4222,8 @@
             "rules",
             "tools",
             "promptSections",
-            "contextSources"
+            "contextSources",
+            "permissionSteps"
           ],
           "additionalProperties": {}
         },

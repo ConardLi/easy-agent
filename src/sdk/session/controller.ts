@@ -103,6 +103,7 @@ import { InteractionBroker } from "./interactions.js";
 import { TranscriptRecorder } from "./transcriptRecorder.js";
 import { TurnIndex } from "./turnIndex.js";
 import { configureRequestTrace } from "../../trace/requestTrace.js";
+import { bindLifecycleSession, emitLifecycleEvent } from "../../hooks/lifecycle.js";
 import { flushRequestTraces } from "../../trace/traceStore.js";
 
 /** Rules a plan approval with "accept edits" adds for the rest of the session. */
@@ -228,6 +229,7 @@ export class SessionController {
         persist,
         turnId: () => controller.#engine.getCurrentMessageId(),
       });
+      bindLifecycleSession(() => controller.#sessionId);
       return controller;
     });
   }
@@ -556,6 +558,7 @@ export class SessionController {
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.hub.close();
     this.#init.onClosed(this.#sessionId);
+    this.#inScope(() => emitLifecycleEvent("session.end", () => ({})));
     await flushRequestTraces();
   }
 
