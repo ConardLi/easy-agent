@@ -210,7 +210,7 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
       // The classifier prompt and tool are identical on every call.
       cacheStablePrefix: true,
       ...(input.signal ? { signal: input.signal } : {}),
-      trace: { purpose: "classifier", role: target.role },
+      trace: { purpose: "classifier", role: target.role, requestId: target.requestId },
     });
 
     const toolUse = response.content.find((block) => block.type === "tool_use" && block.name === "classify_result");

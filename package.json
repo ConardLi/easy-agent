@@ -84,6 +84,7 @@
     "test:harness-minimal": "node --import tsx src/scripts/test-harness-minimal.ts",
     "test:request-trace": "node --import tsx src/scripts/test-request-trace.ts",
     "test:trace-full": "node --import tsx src/scripts/test-trace-full.ts",
+    "test:trace-decisions": "node --import tsx src/scripts/test-trace-decisions.ts",
     "test:context-coverage": "node --import tsx src/scripts/test-context-coverage.ts",
     "test:token-count": "node --import tsx src/scripts/test-token-count.ts",
     "perf:trace": "node --import tsx src/scripts/perf-request-trace.ts",

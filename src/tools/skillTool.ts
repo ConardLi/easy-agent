@@ -19,6 +19,8 @@
 import { findSkill, loadedSkillOffByAgent } from "../services/skills/registry.js";
 import type { Skill } from "../types/types.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
+import { recordDecision, summarizeInput } from "../trace/decisions.js";
+import type { SkillDecisionDetail } from "../trace/decisionTypes.js";
 
 interface SkillInput {
   skill: string;
@@ -97,9 +99,18 @@ export const skillTool: Tool = {
       };
     }
 
+    const record = (outcome: "loaded" | "rejected", detail: Partial<SkillDecisionDetail>, reason?: string) =>
+      recordDecision("skill", () => ({
+        source: "skills",
+        outcome,
+        ...(reason ? { reason } : {}),
+        ...(context.toolUseId ? { toolUseId: context.toolUseId } : {}),
+        detail: { skill: name, action: "invoked" as const, via: "tool" as const, ...detail },
+      }));
     const skill = findSkill(name);
     if (!skill) {
       const offByAgent = loadedSkillOffByAgent(name);
+      record("rejected", {}, offByAgent ? "turned off for this Agent" : "not found");
       return {
         content: offByAgent
           ? `Error: skill "${name}" is turned off for this Agent. ${offByAgent}`
@@ -109,6 +120,7 @@ export const skillTool: Tool = {
     }
 
     if (skill.frontmatter.disableModelInvocation) {
+      record("rejected", { source: skill.source }, "disable-model-invocation");
       return {
         content: `Error: skill "${name}" has disable-model-invocation: true and can only be invoked by the user via /${name}.`,
         isError: true,
@@ -116,6 +128,7 @@ export const skillTool: Tool = {
     }
 
     if (skill.frontmatter.hasForkContext) {
+      record("loaded", { mode: "fork", source: skill.source });
       const { executeForkSkill } = await import("../services/skills/fork.js");
       return executeForkSkill(skill, buildPromptText(skill, args ?? "", context.sessionId ?? "skill"), context);
     }
@@ -129,6 +142,7 @@ export const skillTool: Tool = {
 
     const sessionId = context.sessionId ?? "unknown-session";
     const promptText = buildPromptText(skill, args ?? "", sessionId);
+    record("loaded", { mode: "inline", source: skill.source, body: summarizeInput(promptText) });
 
     return {
       content:

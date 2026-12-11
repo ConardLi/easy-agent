@@ -58,6 +58,7 @@ import { ConfigurationError } from "../config/values.js";
 import { registerDefinedHooks } from "./defineHook.js";
 import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
 import { drainLifecycleEvents } from "../hooks/lifecycle.js";
+import { flushRequestTraces } from "../trace/traceStore.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
@@ -610,6 +611,8 @@ export class AgentRuntime {
       try {
         await Promise.all([...this.#sessions.values()].map((session) => session.close()));
         await drainLifecycleEvents();
+        // Hook runs delivered during the drain are recorded as decisions.
+        await flushRequestTraces();
       } finally {
         try {
           await disposeRuntimeScope(this.#scope);

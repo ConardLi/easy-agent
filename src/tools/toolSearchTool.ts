@@ -13,6 +13,9 @@ import { harnessSettingFor } from "../harness/active.js";
 import { getMcpRegistry } from "../services/mcp/registry.js";
 import { isDeferredTool, TOOL_SEARCH_TOOL_NAME } from "../utils/toolSearch.js";
 import { debugLog } from "../utils/log.js";
+import { recordDecision, summarizeInput } from "../trace/decisions.js";
+import { traceLevel } from "../trace/requestTrace.js";
+import { redactText } from "../trace/redact.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 
 const DEFAULT_MAX_RESULTS = 5;
@@ -252,6 +255,34 @@ export function runToolSearch(
   };
 }
 
+/** Which deferred tools a search loaded, as a decision record. The query is kept as size and hash. */
+function recordToolSearch(query: string, output: ToolSearchOutput, toolUseId: string | undefined): void {
+  recordDecision("tool_search", () => {
+    const select = /^select:(.+)$/i.exec(query);
+    const requested = select
+      ? select[1]!
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean)
+      : [];
+    const missing = select ? requested.length - output.matches.length : 0;
+    return {
+      source: `tool:${TOOL_SEARCH_TOOL_NAME}`,
+      outcome: output.matches.length > 0 ? "loaded" : "none",
+      ...(toolUseId ? { toolUseId } : {}),
+      detail: {
+        mode: select ? ("select" as const) : ("keyword" as const),
+        // The query is the model's text: kept only at full, redacted.
+        query: { ...summarizeInput(query), ...(traceLevel() === "full" ? { text: redactText(query).value } : {}) },
+        loaded: [...output.matches],
+        ...(missing > 0 ? { missing } : {}),
+        deferredTools: output.total_deferred_tools,
+        ...(output.pending_mcp_servers ? { pendingServers: [...output.pending_mcp_servers] } : {}),
+      },
+    };
+  });
+}
+
 // ─── Tool ──────────────────────────────────────────────────────────
 
 export const toolSearchTool: Tool = {
@@ -293,7 +324,9 @@ export const toolSearchTool: Tool = {
     const tools =
       context.availableTools ??
       (await import("./index.js")).getToolsForMode(context.getPermissionMode?.() === "plan" ? "plan" : "default");
-    const output = runToolSearch(query.trim(), maxResults, tools, getPendingMcpServerNames());
+    const trimmed = query.trim();
+    const output = runToolSearch(trimmed, maxResults, tools, getPendingMcpServerNames());
+    recordToolSearch(trimmed, output, context.toolUseId);
     return toolSearchOutputToResult(output);
   },
 

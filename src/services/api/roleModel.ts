@@ -11,7 +11,9 @@
  * profile fails with a `ConfigurationError` that says where the role was set.
  */
 
+import { randomUUID } from "node:crypto";
 import { activeHarness } from "../../harness/active.js";
+import { recordDecision } from "../../trace/decisions.js";
 import type { ResolvedHarnessValue } from "../../harness/resolve.js";
 import { ConfigurationError } from "../../config/values.js";
 import type { RequestRole } from "../../trace/requestTrace.js";
@@ -26,6 +28,8 @@ export interface SideRequestModel {
   role: RequestRole;
   /** The role's resolved profile; only when a role is set. */
   profile?: ModelProfile;
+  /** Id for the request made with this model; pass it as `trace.requestId` so the routing decision names it. */
+  requestId: string;
 }
 
 const SETTINGS_LAYERS = new Set(["user", "project", "local", "flag", "policy"]);
@@ -62,21 +66,43 @@ export async function resolveSideRequestModel(
   role: SideRequestRole,
   conversationModel: string | undefined,
   cwd?: string,
+  requestId: string = randomUUID(),
 ): Promise<SideRequestModel> {
   const entry = activeHarness().values[`model.roles.${role}`];
   const value = entry?.value;
-  if (entry && typeof value === "string" && value.trim()) {
-    const model = value.trim();
+  const roleSet = Boolean(entry && typeof value === "string" && value.trim());
+  const candidates = [
+    { source: roleSet && entry ? sourceLabel(entry) : `model.roles.${role}`, set: roleSet },
+    { source: "session", set: Boolean(conversationModel) },
+    { source: "main", set: true },
+  ];
+  const record = (outcome: "selected" | "failed", chosen: string, model?: string, error?: string) =>
+    recordDecision("model_route", () => ({
+      source: "model.roles",
+      outcome,
+      requestId,
+      ...(error ? { error: error.slice(0, 500) } : {}),
+      detail: { role, candidates, chosen, ...(model ? { model } : {}) },
+    }));
+  if (entry && roleSet) {
+    const model = (value as string).trim();
     let profile: ModelProfile;
     try {
       profile = await resolveProfile(model, cwd);
     } catch (error) {
       if (!(error instanceof ConfigurationError)) throw error;
       const where = locationOf(role, entry);
-      throw new ConfigurationError(where.field, remedyOf(error), where.source);
+      const failure = new ConfigurationError(where.field, remedyOf(error), where.source);
+      record("failed", sourceLabel(entry), model, failure.message);
+      throw failure;
     }
-    return { model, role: { name: role, source: sourceLabel(entry) }, profile };
+    record("selected", sourceLabel(entry), model);
+    return { model, role: { name: role, source: sourceLabel(entry) }, profile, requestId };
   }
-  if (conversationModel) return { model: conversationModel, role: { name: role, source: "session" } };
-  return { model: undefined, role: { name: role, source: "main" } };
+  if (conversationModel) {
+    record("selected", "session", conversationModel);
+    return { model: conversationModel, role: { name: role, source: "session" }, requestId };
+  }
+  record("selected", "main");
+  return { model: undefined, role: { name: role, source: "main" }, requestId };
 }
