@@ -77,6 +77,7 @@ All notable changes to Easy Agent are documented in this file.
 
 ### Fixed
 
+- On Windows, two sessions of one project that saved at the same moment could fail the turn with `EPERM` while replacing the project's pointer to its latest session. Atomic file writes now retry a rename that fails with `EPERM`, `EBUSY`, or `EACCES` on Windows a few times (about 0.3 s in total) before reporting the error; other platforms and other errors behave as before.
 - Session resume reports invalid configuration files and unresolved credentials before offering a replacement for a missing profile.
 - OpenAI Responses connection checks use the required minimum of 16 output tokens instead of sending an invalid budget of 1.
 - The desktop client offers model selection when an old session's saved profile is unavailable, including during startup. It preserves the conversation, links to model settings when needed, and can start a new conversation without retrying the old one on every launch. Explicit profile selections on session resume are recorded for subsequent resumes without rewriting historical messages or changing the workspace default.

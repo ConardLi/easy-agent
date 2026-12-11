@@ -50,6 +50,59 @@ export class ConcurrentFileModificationError extends Error {
   }
 }
 
+/**
+ * On Windows, replacing a file fails with EPERM, EBUSY, or EACCES while
+ * another handle has the target open for a moment: a concurrent rename onto
+ * the same file, a reader, or an antivirus scan. Those renames are retried
+ * after these delays (milliseconds); other platforms and other errors are not.
+ */
+const RENAME_RETRY_DELAYS = [5, 10, 20, 40, 80, 160] as const;
+const TRANSIENT_RENAME_ERRORS = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+/** @internal Exposed for tests. */
+export interface RenameRetryOptions {
+  platform?: NodeJS.Platform;
+  rename?: (from: string, to: string) => Promise<void>;
+  renameSync?: (from: string, to: string) => void;
+  delays?: readonly number[];
+}
+
+function transientRenameError(error: unknown, platform: NodeJS.Platform): boolean {
+  return platform === "win32" && TRANSIENT_RENAME_ERRORS.has((error as NodeJS.ErrnoException).code ?? "");
+}
+
+/** @internal Rename `from` onto `to`, retrying a transient Windows failure. */
+export async function renameReplacing(from: string, to: string, options: RenameRetryOptions = {}): Promise<void> {
+  const platform = options.platform ?? process.platform;
+  const rename = options.rename ?? fs.rename;
+  const delays = options.delays ?? RENAME_RETRY_DELAYS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= delays.length || !transientRenameError(error, platform)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+    }
+  }
+}
+
+/** @internal Synchronous `renameReplacing`. */
+export function renameReplacingSync(from: string, to: string, options: RenameRetryOptions = {}): void {
+  const platform = options.platform ?? process.platform;
+  const rename = options.renameSync ?? renameSync;
+  const delays = options.delays ?? RENAME_RETRY_DELAYS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rename(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= delays.length || !transientRenameError(error, platform)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt]);
+    }
+  }
+}
+
 export interface AtomicWriteOptions {
   mode?: number;
   preserveMode?: boolean;
@@ -77,7 +130,7 @@ async function atomicReplaceFile(
     await handle.close();
     handle = undefined;
     await options.beforeCommit?.();
-    await fs.rename(tempPath, filePath);
+    await renameReplacing(tempPath, filePath);
     await syncDirectory(parent);
   } catch (error) {
     await handle?.close().catch(() => {});
@@ -218,7 +271,7 @@ export function atomicWriteFileSync(
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
-    renameSync(tempPath, filePath);
+    renameReplacingSync(tempPath, filePath);
     syncDirectorySync(parent);
   } catch (error) {
     if (fd !== undefined) closeSync(fd);
