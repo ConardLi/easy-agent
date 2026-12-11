@@ -412,17 +412,33 @@ try {
 
       const slow = await shell.call({ command: `node -e "setTimeout(() => {}, 20000)"` }, { cwd });
       assert.equal(slow.content, "Command timed out after 1500ms");
-      // Output truncation is independent of the short timeout checked above.
-      // Give a cold PowerShell process enough time to launch Node on Windows runners.
+      // The checks below are about output limits and which timeout applies, not
+      // about speed. Windows runners can take many seconds to start PowerShell and
+      // then a nested Node process, so use PowerShell's own commands there and
+      // give the call a wall-clock limit far above any start-up delay.
+      const generous = 60_000;
       const loud = await shell.call(
-        { command: `node -e "process.stdout.write('y'.repeat(500))"`, timeout: 10_000 },
+        {
+          command:
+            process.platform === "win32"
+              ? `[Console]::Out.Write('y' * 500)`
+              : `node -e "process.stdout.write('y'.repeat(500))"`,
+          timeout: generous,
+        },
         { cwd },
       );
-      // PowerShell may add a line break to a native command's output, so the counts are bounds.
+      // PowerShell may add a line break to a command's output, so the counts are bounds.
       const kept = String(loud.content);
       assert.match(kept, /\n\.\.\.\[truncated 4[56]\d bytes\]\r?\n/, `output is cut to 40 bytes: ${kept}`);
       assert.ok(/y{30}/.test(kept) && !/y{41}/.test(kept), `the last 40 bytes are kept: ${kept}`);
-      const explicit = await shell.call({ command: `node -e "setTimeout(() => {}, 300)"`, timeout: 10_000 }, { cwd });
+      // Outlive the configured 1500 ms so only the call's own timeout lets it finish.
+      const explicit = await shell.call(
+        {
+          command: process.platform === "win32" ? "Start-Sleep -Milliseconds 2000" : "sleep 2",
+          timeout: generous,
+        },
+        { cwd },
+      );
       assert.notEqual(explicit.isError, true, `a timeout the call sets still wins: ${String(explicit.content)}`);
     } finally {
       await rm(path.join(cwd, "long.txt"), { force: true });
