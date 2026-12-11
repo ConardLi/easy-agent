@@ -501,5 +501,7 @@ try {
   console.log(`\n[pass] SDK hooks verified (${passed} checks)`);
 } finally {
   await fixture.close();
+  // Windows cannot remove the process's working directory.
+  process.chdir(os.tmpdir());
   await rm(root, { recursive: true, force: true });
 }
