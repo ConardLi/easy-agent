@@ -43,7 +43,7 @@ const fixture = createAnthropicFixture();
 await fixture.start(home);
 
 const sdk = await import("../sdk/index.js");
-const { defineHook } = await import("../sdk/experimental.js");
+const { defineCompactionStrategy, defineHook } = await import("../sdk/experimental.js");
 type AgentRuntime = import("../sdk/index.js").AgentRuntime;
 type DefinedHook = import("../sdk/experimental.js").DefinedHook;
 type HookEventBase = import("../sdk/experimental.js").HookEventBase;
@@ -96,7 +96,11 @@ function logged(): Logged {
 }
 
 async function withRuntime<T>(
-  options: { hooks?: DefinedHook[]; logger?: Logged["logger"] },
+  options: {
+    hooks?: DefinedHook[];
+    logger?: Logged["logger"];
+    compaction?: import("../sdk/experimental.js").DefinedCompactionStrategy;
+  },
   fn: (runtime: AgentRuntime) => Promise<T>,
 ): Promise<T> {
   const runtime = await sdk.createAgentRuntime({
@@ -105,6 +109,7 @@ async function withRuntime<T>(
     services: false,
     logger: options.logger ?? { warn() {}, error() {} },
     ...(options.hooks ? { hooks: options.hooks } : {}),
+    ...(options.compaction ? { compaction: options.compaction } : {}),
   });
   try {
     return await fn(runtime);
@@ -260,6 +265,50 @@ async function main(): Promise<void> {
       (event) => event.event === "request.after" && (event as HookEvents["request.after"]).purpose === "compaction",
     ) as HookEvents["request.after"];
     assert.equal(failedRequest.outcome, "failed");
+  });
+
+  await check("a runtime's compaction strategy is framed by compaction.before and compaction.after", async () => {
+    const keepLast = defineCompactionStrategy({
+      id: "keep-last",
+      compact: ({ messages }) => ({ summary: "Kept the last answer.", messages: messages.slice(-1) }),
+    });
+    const { hooks, seen } = recorder();
+    await withRuntime({ hooks, compaction: keepLast }, async (runtime) => {
+      const session = await runtime.createSession({ persist: false });
+      fixture.script([{ kind: "text", text: "Hello." }]);
+      await session.send("Hi");
+      fixture.requests.length = 0;
+      await session.send("/compact");
+      assert.equal(fixture.requests.length, 0, "the strategy sends no summary request");
+      await session.close();
+    });
+    assert.deepEqual(names(seen).slice(2), ["compaction.before", "compaction.after", "session.end"]);
+    const after = seen[3] as HookEvents["compaction.after"];
+    assert.equal(after.trigger, "manual");
+    assert.equal(after.outcome, "compacted");
+    assert.equal(after.messageCountBefore, 2);
+    assert.equal(after.summary, "Kept the last answer.");
+
+    const failing = defineCompactionStrategy({
+      id: "broken",
+      compact: () => {
+        throw new Error("strategy offline");
+      },
+    });
+    const failed = recorder();
+    await withRuntime({ hooks: failed.hooks, compaction: failing }, async (runtime) => {
+      const session = await runtime.createSession({ persist: false });
+      fixture.script([{ kind: "text", text: "Hello." }]);
+      await session.send("Hi");
+      await session.send("/compact").catch(() => {});
+      assert.equal(session.getState().messages.length, 2);
+      await session.close();
+    });
+    const failedAfter = failed.seen.find(
+      (event) => event.event === "compaction.after",
+    ) as HookEvents["compaction.after"];
+    assert.equal(failedAfter.outcome, "failed");
+    assert.match(failedAfter.error ?? "", /strategy offline/);
   });
 
   console.log("\n[3] hooks observe; they never change anything");
