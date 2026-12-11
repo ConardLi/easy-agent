@@ -57,6 +57,7 @@ import { universalToOpenAIChatMessages, universalToOpenAIResponsesInput } from "
 import { assembleOpenAIResponses } from "./openaiResponsesNative.js";
 import { isPromptCachingDisabled } from "../promptCache.js";
 import { profileRequestHeaders } from "./authentication.js";
+import { profileSecrets } from "../../../trace/redact.js";
 
 // ─── Protocol → llm-bridge provider + endpoint defaults ────────────────────
 
@@ -331,6 +332,9 @@ export async function* streamViaProvider(
       promptCacheKey: "prompt_cache_key" in prepared.body,
     },
     wireBytes: Buffer.byteLength(bodyText),
+    wire: { body: prepared.body, endpoint: prepared.url, headers: prepared.headers },
+    ...(profile.headers ? { profileHeaders: profile.headers } : {}),
+    secrets: () => profileSecrets(profile),
   });
 
   let response = await fetch(prepared.url, {
@@ -419,14 +423,14 @@ export async function* streamViaProvider(
   // Gemini gets a dedicated assembler that preserves thoughtSignature (which
   // llm-bridge's parser discards) — see assembleGemini / parseGeminiNative.
   if (prepared.provider === "google") {
-    return yield* assembleGemini(response.body);
+    return yield* assembleGemini(response.body, trace);
   }
 
   // Responses API gets a dedicated assembler too — llm-bridge's parser has no
   // case for the reasoning-summary event stream (see openaiResponsesNative.ts
   // for why), so `/think` would otherwise have zero visible effect.
   if (prepared.provider === "openai-responses") {
-    return yield* assembleOpenAIResponses(response.body);
+    return yield* assembleOpenAIResponses(response.body, trace);
   }
 
   const parse = parserFor(prepared.provider);
@@ -444,6 +448,7 @@ export async function* streamViaProvider(
 
   for await (const event of parse(observed?.stream ?? response.body)) {
     writeStreamDebug("provider_event", event);
+    trace?.streamEvent(event);
     switch (event.type) {
       case "message_start": {
         messageId = event.id;

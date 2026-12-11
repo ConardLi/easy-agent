@@ -322,7 +322,7 @@ Every model request leaves a record: the main loop, sub-agents, the Auto Mode cl
 
 - `summary` (default) appends them to `<session-id>.trace.ndjson`, next to the session's transcript in `~/.easy-agent/projects/<project>/`. The file has the transcript's permissions (owner only), is never uploaded, follows `cleanupPeriodDays` (a file older than the period is removed at startup, and `0` removes every file and writes none), and goes away with `deleteSession()`. A session that keeps no transcript (Headless, `persist: false`) writes none either.
 - `off` writes nothing. The latest record of each session stays in memory either way.
-- `full` is accepted but not available yet: it warns and records at `summary` level.
+- `full` writes what `summary` writes and adds, for each request, the body actually sent, the model's output, and the raw stream events, redacted (see [Full records](#full-records)).
 
 ```json
 { "harnesses": { "default": { "trace": { "level": "off" } } } }
@@ -347,7 +347,28 @@ Main-loop requests are also counted by the provider when it can: Anthropic-proto
 }
 ```
 
-The file is JSON lines. A `trace_meta` line starts it; `segments` lines give the sections of a system prompt or the tools of a tool list once, under the hash a request names; each `request` line is one finished request, whose `messages.segments` lists only the messages that differ from the previous request of the same main loop or sub-agent, with `messages.reused` naming that request and how many leading messages are the same. A request whose count settled after the request line was written gets a `token_count` line with its `requestId`. The name does not end in `.jsonl`, so earlier versions, which read every `*.jsonl` there as a transcript, leave it alone.
+The file is JSON lines. A `trace_meta` line starts it; `segments` lines give the sections of a system prompt or the tools of a tool list once, under the hash a request names; each `request` line is one finished request, whose `messages.segments` lists only the messages that differ from the previous request of the same main loop or sub-agent, with `messages.reused` naming that request and how many leading messages are the same. A request whose count settled after the request line was written gets a `token_count` line with its `requestId`. At `full`, `content` lines come before the request that first names them. A `dropped` line says how many records before it were not written because too many were waiting (at most 2000 wait per file). Readers skip line types they do not know. The name does not end in `.jsonl`, so earlier versions, which read every `*.jsonl` there as a transcript, leave it alone.
+
+#### Full records
+
+`trace.level: full` is for debugging providers and prompts. It replaces the `EASY_AGENT_DEBUG_STREAM` log: every request of the session is kept with its context in the session's record file instead of one process-wide log. The variable still works for now; it warns once per process that it is deprecated.
+
+```json
+{ "harnesses": { "debug": { "trace": { "level": "full" } } } }
+```
+
+What a `full` request line adds is `content`:
+
+- `body`: the body as sent on the wire, key by key in order. For OpenAI and Gemini profiles this is the translated body, not the Anthropic shape the summary measures. Small values are inline (`{ "value": … }`); a large one names a `content` line (`{ "blob": "<hash>" }`), and a conversation array (`messages`, `input`, `contents`) names one line per item (`{ "items": ["<hash>", …] }`). `bodyHash` is the first 16 hex digits of the SHA-256 of the body text sent: when nothing was redacted, left out, or cut, joining the parts reproduces that text byte for byte.
+- `output`: the model's output as content blocks; `events`: the raw stream events of the last attempt (at most 10,000 events or 2 MiB; `eventsTruncated` when more came).
+- `endpoint` (OpenAI, Gemini) and `headers`: the request headers Easy Agent sets. Credential headers and every header the profile adds keep their name with the value `[redacted]`; query values in the endpoint are redacted.
+- `redactions`, `omitted`, `truncated`: how many values were redacted, how many images and other inline data were replaced by `[omitted <type>: <bytes> bytes, sha256 <hash>]`, and how many content lines were cut.
+
+Each `content` line holds one value under the hash of its JSON as sent and is written once per file, before the first request that names it, so the messages a request repeats from the previous one, the system prompt, and the tool list cost one line each. A value whose JSON exceeds 1 MiB keeps its first 64 KiB (`truncated: true`, `head`) and its full size (`bytes`), and the body of a request that names it no longer rebuilds. A file stops taking `content` lines at 128 MiB; later requests have `content.skipped: "budget"` and keep their summary. Sessions without a record file (`persist: false`, `cleanupPeriodDays: 0`) keep no content.
+
+Redaction runs before anything is written: the profile's API key and header values (and their URL and JSON encodings) wherever they appear; string values under sensitive names (`apiKey`, `authorization`, `password`, `token`, `secret`, `credentials`, …); values assigned to such a name in text (`"password": "…"`, `API_KEY=…`); and known secret formats in text (Anthropic and OpenAI style API keys, AWS access keys, GitHub and Slack tokens, Google API keys, JSON Web Tokens, `Bearer`/`Basic` credentials, PEM private keys). Free text can hold a secret in any shape, so redaction cannot find all of them: a password typed into a prompt or a key in an unknown format is written as it was. Treat a `full` file as sensitive, and turn `full` off where that matters. The transcript itself is never redacted.
+
+Cost: on a 30-turn session against the fixture model (`npm run perf:trace`), `summary` writes 0.8× the transcript's size and `full` 3.5×. The content is built after the request finishes, never before it is sent: about 8 ms for a 240-message request seen for the first time (a resumed session) and about 1 ms for each following request, whose earlier messages were built before. Requests are byte-identical at `summary` and `full`.
 
 `--harness <name|file>` selects the Agent for one run: a name from `harnesses`, or a spec file (an argument with a path separator or a `.json` suffix) that is used for that run only and never written to the settings. It works for the terminal UI, Headless (`-p`), `--dump-system-prompt`, RPC (as the default for `initialize`), and ACP. The SDK takes `createAgentRuntime({ harness: { name } })` or `{ spec }`, and RPC `initialize` takes the same `harness` parameter. Headless `result` messages name the Agent a run used and the hash of its settings in `harness` (see [Headless output](./headless-output.md#result-message)).
 

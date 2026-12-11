@@ -28,6 +28,7 @@ import { profileRequestHeaders } from "../../services/api/providers/authenticati
 import { classifyAPIError } from "../../services/api/errors.js";
 import { markMessageSource } from "../../core/messageSources.js";
 import { startRequestTrace } from "../../trace/requestTrace.js";
+import { profileSecrets } from "../../trace/redact.js";
 
 export interface SearchResult {
   title: string;
@@ -117,6 +118,7 @@ export class AnthropicApiSearchAdapter implements WebSearchAdapter {
       messages: body.messages,
       sourceMessages: body.messages,
       body,
+      secrets: () => profileSecrets(profile),
       params: {
         maxTokens: body.max_tokens,
         betas: [],
@@ -135,6 +137,7 @@ export class AnthropicApiSearchAdapter implements WebSearchAdapter {
       throw error;
     }
     trace.complete({
+      content: response.content,
       stopReason: response.stop_reason ?? "end_turn",
       usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
     });

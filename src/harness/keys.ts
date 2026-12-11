@@ -492,7 +492,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "trace.level",
       "trace",
-      "Request records: summary writes each request's parts (sizes, tokens, hashes) next to the transcript; off writes none.",
+      "Request records: summary writes each request's parts (sizes, tokens, hashes) next to the transcript; full also keeps the redacted request bodies, model output, and stream events; off writes none.",
       "summary",
     ),
     applied: true,

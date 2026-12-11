@@ -18,7 +18,10 @@
  *
  * The latest record of each session stays in memory. A session that saves a
  * transcript also appends records to a file next to it (see traceStore.ts)
- * unless the Agent's `trace.level` is `off`.
+ * unless the Agent's `trace.level` is `off`. At `full` the record also keeps
+ * the body sent, the model's output, and the raw stream events, redacted
+ * (see content.ts and redact.ts); that work runs when the request finishes,
+ * never before it is sent.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -39,6 +42,8 @@ import { distributeTokens, estimateJsonTokens, estimateMessageTokens, estimateTe
 import { type RenderedContent, renderCapture, RequestNotSent } from "./requestRender.js";
 import { emitRequestAfter, emitRequestBefore } from "../hooks/lifecycle.js";
 import { appendRequestRecord, appendTokenCount } from "./traceStore.js";
+import { buildRequestContent, type ContentBlob, EventCapture, type RequestContent } from "./content.js";
+import { redactEndpoint, redactHeaders } from "./redact.js";
 
 export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction";
 
@@ -173,6 +178,8 @@ export interface RequestRecord {
   };
   result?: RequestResult;
   tokenCount?: RequestTokenCount;
+  /** At `trace.level: full`: the body sent, the output, and the stream events, by reference to content lines. */
+  content?: RequestContent;
 }
 
 /** The request as it goes out; the shape is the Anthropic Messages body. */
@@ -191,9 +198,20 @@ export interface SentRequest {
   wireBytes?: number;
   /** For the Anthropic protocol: the body sent, of which `system`, `tools`, and `messages` are the fields above. */
   body?: object;
+  /**
+   * For translated protocols: the body actually sent, its endpoint, and its
+   * headers. Read only at `trace.level: full`.
+   */
+  wire?: { body: object; endpoint?: string; headers?: Readonly<Record<string, string>> };
+  /** Request headers the Anthropic client adds to the profile's; read only at `full`. */
+  headers?: Readonly<Record<string, string>>;
+  /** Credential values to redact from a `full` record, such as the profile's API key; called only at `full`. */
+  secrets?: () => readonly string[];
+  /** Headers the profile adds, which a `full` record keeps by name only. */
+  profileHeaders?: Readonly<Record<string, string>>;
 }
 
-export type TraceLevel = "off" | "summary";
+export type TraceLevel = "off" | "summary" | "full";
 
 /** Where a session's records go. Set by the session when it opens. */
 export interface TraceSink {
@@ -219,6 +237,11 @@ const traceState = defineSessionState<TraceState>("requestTrace", () => ({
 /** Bind the active session scope's records to a session; null unbinds. */
 export function configureRequestTrace(sink: TraceSink | null): void {
   traceState().sink = sink;
+}
+
+/** Where the active session scope's records go; null outside a session. */
+export function currentTraceSink(): TraceSink | null {
+  return traceState().sink;
 }
 
 /** The latest finished request of the active session, or of one purpose. */
@@ -256,9 +279,10 @@ export function getLatestMainRequest(): { record: RequestRecord; conversation: r
   return record && conversation ? { record, conversation } : null;
 }
 
-/** `trace.level` of the running Agent; `full` records as `summary` until it exists. */
+/** `trace.level` of the running Agent. */
 export function traceLevel(): TraceLevel {
-  return harnessSetting<string>("trace.level") === "off" ? "off" : "summary";
+  const level = harnessSetting<string>("trace.level");
+  return level === "off" || level === "full" ? level : "summary";
 }
 
 // ─── Request frames ─────────────────────────────────────────────────────
@@ -266,6 +290,8 @@ export function traceLevel(): TraceLevel {
 interface RequestFrame {
   requestId?: string;
   turnId?: string;
+  /** The sub-agent doing the work, when one does. */
+  agent?: { id: string; type: string };
 }
 
 const frames = new AsyncLocalStorage<RequestFrame>();
@@ -277,6 +303,11 @@ const frames = new AsyncLocalStorage<RequestFrame>();
  */
 export function runInRequestFrame<T>(frame: RequestFrame, fn: () => T): T {
   return frames.run(frame, fn);
+}
+
+/** The frame of the current work: the request that caused it, its turn, and its sub-agent. */
+export function currentRequestFrame(): Readonly<RequestFrame> | undefined {
+  return frames.getStore();
 }
 
 // ─── System prompt layouts ─────────────────────────────────────────────
@@ -560,6 +591,10 @@ export class RequestTrace {
   #finished: RequestRecord | null = null;
   #count: Promise<RequestTokenCount> | null = null;
   #tokenCount: RequestTokenCount | undefined;
+  /** At `full`: the first attempt as sent, and the stream events of the last attempt. */
+  readonly #full: boolean;
+  #sentRequest: SentRequest | null = null;
+  #events: EventCapture | null = null;
 
   constructor(context: RequestTraceContext | undefined, requestedModel: string | undefined) {
     this.#context = context ?? { purpose: "main" };
@@ -571,12 +606,16 @@ export class RequestTrace {
     this.#parentRequestId = frame?.requestId;
     this.#turnId = this.#context.turnId ?? frame?.turnId ?? sink?.turnId() ?? undefined;
     let file: { cwd: string; sessionId: string } | null = null;
+    let level: TraceLevel = "summary";
     try {
-      if (sink?.persist && traceLevel() !== "off") file = { cwd: sink.cwd, sessionId: sink.sessionId() };
+      level = traceLevel();
+      if (sink?.persist && level !== "off") file = { cwd: sink.cwd, sessionId: sink.sessionId() };
     } catch {
       file = null;
     }
     this.#sink = file;
+    // Content is kept only where it is written: in the session's record file.
+    this.#full = level === "full" && file !== null;
   }
 
   /**
@@ -601,7 +640,17 @@ export class RequestTrace {
       throw new RequestNotSent();
     }
     this.#measure(request);
+    if (this.#full) {
+      this.#sentRequest ??= request;
+      // Each attempt streams anew; the record keeps the events of the last one.
+      this.#events = new EventCapture();
+    }
     emitRequestBefore(this.requestId, this.#attempts, this.#context, request);
+  }
+
+  /** A raw event the provider streamed. Kept only at `trace.level: full`. */
+  streamEvent(event: unknown): void {
+    this.#events?.add(event);
   }
 
   #measure(request: SentRequest): void {
@@ -678,15 +727,59 @@ export class RequestTrace {
     this.#retries.push(retry);
   }
 
-  complete(result: { stopReason: string; usage: Usage }): void {
-    this.#finish({ stopReason: result.stopReason, usage: { ...result.usage } });
+  /**
+   * The request finished. `assistantMessage` (streaming) or `content`
+   * (single-shot) is the model's output, which a `full` record keeps.
+   */
+  complete(result: {
+    stopReason: string;
+    usage: Usage;
+    assistantMessage?: { content: readonly unknown[] | string };
+    content?: readonly unknown[];
+  }): void {
+    const output = result.content ?? result.assistantMessage?.content;
+    this.#finish(
+      { stopReason: result.stopReason, usage: { ...result.usage } },
+      typeof output === "string" ? [{ type: "text", text: output }] : output,
+    );
   }
 
   fail(category: string): void {
     this.#finish({ stopReason: "error", usage: { input_tokens: 0, output_tokens: 0 }, error: category });
   }
 
-  #finish(outcome: Pick<RequestResult, "stopReason" | "usage" | "error">): void {
+  /** What a `full` record keeps of this request; null when it cannot be built. */
+  #content(output: readonly unknown[] | undefined): { content: RequestContent; blobs: ContentBlob[] } | null {
+    const sent = this.#sentRequest;
+    if (!sent) return null;
+    try {
+      const secrets = sent.secrets?.() ?? [];
+      const redact = { secrets };
+      const wire = sent.wire;
+      const headers = wire?.headers ?? sent.headers;
+      return buildRequestContent({
+        body: wire?.body ??
+          sent.body ?? {
+            model: sent.model,
+            ...(sent.system !== undefined ? { system: sent.system } : {}),
+            ...(sent.tools !== undefined ? { tools: sent.tools } : {}),
+            messages: sent.messages,
+          },
+        ...(wire?.endpoint ? { endpoint: redactEndpoint(wire.endpoint) } : {}),
+        ...(headers ? { headers: redactHeaders(headers, sent.profileHeaders, redact).value } : {}),
+        ...(output ? { output } : {}),
+        ...(this.#events && this.#events.events.length > 0
+          ? { events: this.#events.events, eventsTruncated: this.#events.truncated }
+          : {}),
+        redact,
+      });
+    } catch (error) {
+      debugLog("requestTrace", "content_failed", { message: error instanceof Error ? error.message : String(error) });
+      return null;
+    }
+  }
+
+  #finish(outcome: Pick<RequestResult, "stopReason" | "usage" | "error">, output?: readonly unknown[]): void {
     if (this.#done) return;
     this.#done = true;
     emitRequestAfter(
@@ -711,6 +804,10 @@ export class RequestTrace {
       },
       ...(this.#tokenCount ? { tokenCount: this.#tokenCount } : {}),
     };
+    const full = this.#full ? this.#content(output) : null;
+    if (full) record.content = full.content;
+    this.#sentRequest = null;
+    this.#events = null;
     this.#finished = record;
     if (this.#count && !this.#tokenCount) {
       const count = this.#count;
@@ -722,7 +819,7 @@ export class RequestTrace {
     this.#state.latest = record;
     this.#state.latestByPurpose.set(record.purpose, record);
     if (this.#context.conversation) conversations.set(record, this.#context.conversation);
-    if (this.#sink) appendRequestRecord(this.#sink, record);
+    if (this.#sink) appendRequestRecord(this.#sink, record, full?.blobs);
   }
 }
 

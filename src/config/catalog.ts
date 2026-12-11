@@ -460,7 +460,7 @@ export const ENVIRONMENT_VARIABLES: readonly EnvironmentVariableEntry[] = [
     "boolean",
     "environment",
     "logging",
-    "Write model stream diagnostics to a private log.",
+    "Deprecated: write model stream diagnostics to a private log; use trace.level full instead.",
     "false",
   ),
   environmentEntry(
