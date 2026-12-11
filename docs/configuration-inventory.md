@@ -40,7 +40,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `mcpServers` | resource | yes | all; project and local need trust | MCP reconnect |  | MCP server definitions. |
 | `mode` | agent | yes | user, flag, policy | config command | `"default"` | Permission mode at startup: default, plan, or auto. |
 | `model` | agent |  | all; project and local need trust | next session |  | Main model profile ID. |
-| `modelRoles` | agent |  | all; project and local need trust | next request | `{}` | Models for the background, think, and longContext roles. |
+| `modelRoles` | agent |  | all; project and local need trust | next request | `{}` | Models for the background, think, longContext, compaction, webFetch, and classifier roles. |
 | `models` | environment | yes | all; project and local need trust | next request |  | Model profiles: protocol, model, endpoint, credentials, headers. |
 | `outputStyle` | agent |  | all; project and local need trust | output-style command or restart |  | Active output style. |
 | `prefersReducedMotion` | environment |  | all; project and local need trust | restart | `false` | Terminal UI turns off animations. |

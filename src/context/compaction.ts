@@ -1,8 +1,15 @@
 import { createMessage } from "../services/api/streaming.js";
+import { resolveSideRequestModel } from "../services/api/roleModel.js";
 import { harnessSetting } from "../harness/active.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
-import { buildTokenBudgetSnapshot } from "../utils/tokens.js";
+import { buildTokenBudgetSnapshot, estimateSystemPromptTokens } from "../utils/tokens.js";
+import {
+  activeCompactionStrategy,
+  type CompactionStrategyReport,
+  type CompactionTrigger,
+  runCompactionStrategy,
+} from "./compactionStrategy.js";
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { Usage } from "../types/message.js";
 import { COMPACT_DISCOVERED_TOOLS_KEY, extractDiscoveredToolNames } from "../utils/toolSearch.js";
@@ -77,6 +84,8 @@ export interface CompactionResult {
   summary?: string;
   didCompact: boolean;
   didMicroCompact: boolean;
+  /** Set when the runtime's compaction strategy made the summary. */
+  strategy?: CompactionStrategyReport;
 }
 
 export interface CompactionCheckOptions {
@@ -84,8 +93,14 @@ export interface CompactionCheckOptions {
   usageAnchorIndex?: number;
   systemPrompt?: string;
   force?: boolean;
-  /** Model handle used for the summarization call. Falls back to the default model when omitted. */
+  /** The conversation's model; the Agent's compaction role wins over it, and the main model stands in without either. */
   model?: string;
+  /** Workspace of the session; the compaction role's profile is resolved there. */
+  cwd?: string;
+  /** Aborted when the turn is interrupted; stops the summary request or the runtime's strategy. */
+  signal?: AbortSignal;
+  /** Why compaction runs, for the runtime's strategy; unset is `manual` with a focus and `auto` without. */
+  trigger?: CompactionTrigger;
 }
 
 function isContentBlocks(content: unknown): content is ContentBlockParam[] {
@@ -230,12 +245,23 @@ function findPreservedTailStart(messages: MessageParam[], desiredCount: number):
   return 0;
 }
 
-async function summarizeMessages(messages: MessageParam[], focus?: string, model?: string): Promise<string> {
+async function summarizeMessages(
+  messages: MessageParam[],
+  focus: string | undefined,
+  options: Pick<CompactionCheckOptions, "model" | "cwd" | "signal">,
+): Promise<string> {
   const extraInstruction = focus ? `\n\n## Compact Instructions\n${focus}` : "";
-  debugLog("compact", "summary_request", { messageCount: messages.length, focus: focus ?? null, model: model ?? null });
+  const target = await resolveSideRequestModel("compaction", options.model, options.cwd);
+  debugLog("compact", "summary_request", {
+    messageCount: messages.length,
+    focus: focus ?? null,
+    model: target.model ?? null,
+    role: target.role.source,
+  });
 
   const response = await createMessage({
-    model: harnessSetting<string | undefined>("model.roles.compaction") ?? model,
+    model: target.model,
+    ...(target.profile ? { profile: target.profile } : {}),
     maxTokens: 8000,
     system: NO_TOOLS_PREAMBLE + BASE_COMPACT_PROMPT + extraInstruction,
     messages: [
@@ -244,7 +270,8 @@ async function summarizeMessages(messages: MessageParam[], focus?: string, model
         "compaction_input",
       ),
     ],
-    trace: { purpose: "compaction" },
+    ...(options.signal ? { signal: options.signal } : {}),
+    trace: { purpose: "compaction", role: target.role },
   });
 
   const text = response.content
@@ -320,18 +347,37 @@ export async function compactMessages(
     };
   }
 
+  return fullCompaction(microCompacted, focus, options, {
+    budget,
+    compactedToolIds: microcompactResult.compactedToolIds,
+    originalMessageCount: messages.length,
+    didMicroCompact: microChanged,
+  });
+}
+
+/**
+ * Replace the conversation by a summary and the recent messages. Every full
+ * compaction goes through here, whatever started it: automatic compaction,
+ * `/compact`, and compaction after a prompt-too-long error. The runtime's
+ * strategy makes the summary when it has one; the built-in summary request
+ * otherwise. Either way the result is the summary message, the boundary
+ * marker, and the messages kept after it.
+ */
+async function fullCompaction(
+  microCompacted: MessageParam[],
+  focus: string | undefined,
+  options: CompactionCheckOptions,
+  context: {
+    budget: ReturnType<typeof buildTokenBudgetSnapshot>;
+    compactedToolIds: string[];
+    originalMessageCount: number;
+    didMicroCompact: boolean;
+  },
+): Promise<CompactionResult> {
   // Carry loaded-tool state across the boundary before the history is
   // replaced by the summary.
   const discoveredTools = [...extractDiscoveredToolNames(microCompacted)].sort();
-
-  const summary = await summarizeMessages(microCompacted, focus, options.model);
-  const desiredTailCount = keepRecentMessages();
-  const tailStart =
-    microCompacted.length <= desiredTailCount
-      ? microCompacted.length // short conversation: summary covers everything, no tail
-      : findPreservedTailStart(microCompacted, desiredTailCount);
-  const tail = microCompacted.slice(tailStart);
-  const compacted: MessageParam[] = [
+  const assemble = (summary: string, tail: MessageParam[]): MessageParam[] => [
     markMessageSource(
       {
         role: "user",
@@ -343,17 +389,55 @@ export async function compactMessages(
       compactType: focus ? "manual" : "auto",
       reason: focus,
       originalMessageCount: microCompacted.length,
-      compactedToolIds: microcompactResult.compactedToolIds,
+      compactedToolIds: context.compactedToolIds,
       ...(discoveredTools.length > 0 ? { discoveredTools } : {}),
     }),
     ...tail,
   ];
 
+  const strategy = activeCompactionStrategy();
+  if (strategy) {
+    // Nothing to summarize: the strategy is not called.
+    if (microCompacted.length === 0) return { messages: microCompacted, didCompact: false, didMicroCompact: false };
+    const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
+    const outcome = await runCompactionStrategy(strategy, {
+      messages: microCompacted,
+      trigger: options.trigger ?? (focus ? "manual" : "auto"),
+      ...(focus !== undefined ? { instructions: focus } : {}),
+      budget: {
+        tokens: context.budget.estimatedConversationTokens,
+        systemPromptTokens,
+        maxTokens: context.budget.autoCompactThreshold,
+        contextWindow: context.budget.contextWindow,
+        keepRecentMessages: keepRecentMessages(),
+      },
+      ...(options.signal ? { signal: options.signal } : {}),
+      cwd: options.cwd ?? process.cwd(),
+      assemble: (output) => assemble(output.summary, output.messages),
+    });
+    return {
+      messages: outcome.compacted,
+      summary: outcome.output.summary,
+      didCompact: true,
+      didMicroCompact: context.didMicroCompact,
+      strategy: outcome.report,
+    };
+  }
+
+  const summary = await summarizeMessages(microCompacted, focus, options);
+  const desiredTailCount = keepRecentMessages();
+  const tailStart =
+    microCompacted.length <= desiredTailCount
+      ? microCompacted.length // short conversation: summary covers everything, no tail
+      : findPreservedTailStart(microCompacted, desiredTailCount);
+  const tail = microCompacted.slice(tailStart);
+  const compacted = assemble(summary, tail);
+
   debugLog("compact", "full_compact_applied", {
     focus: focus ?? null,
     tailStart,
     preservedTailCount: tail.length,
-    originalMessageCount: messages.length,
+    originalMessageCount: context.originalMessageCount,
     compactedMessageCount: compacted.length,
   });
 
@@ -361,6 +445,6 @@ export async function compactMessages(
     messages: compacted,
     summary,
     didCompact: true,
-    didMicroCompact: microChanged,
+    didMicroCompact: context.didMicroCompact,
   };
 }

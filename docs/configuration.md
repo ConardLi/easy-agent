@@ -47,6 +47,11 @@ Project and local settings that can execute code, redirect providers, or widen r
 - `background`: asynchronous sub-agents and teammates without an explicit or agent-defined model.
 - `think`: main-agent requests using extended thinking.
 - `longContext`: main-agent requests whose current message history exceeds 80% of the fallback model's context window; takes precedence over `think`.
+- `classifier`: the Auto Mode classifier. `EASY_AGENT_AUTO_MODE_MODEL` sets it too, above project and local settings.
+- `compaction`: the summary request of automatic compaction, `/compact`, and the summary after a prompt-too-long error.
+- `webFetch`: WebFetch's pass that applies the prompt to the fetched page.
+
+Without `classifier`, `compaction`, or `webFetch`, that request uses the session's model (the main model when the session has none), as before. A role that names a profile that does not exist or does not load fails before anything is sent, with the setting and where it was set, for example `modelRoles.webFetch (user settings): profile "reader" does not exist`: the classifier then asks for confirmation, WebFetch returns the error to the model, and compaction leaves the conversation unchanged. These requests follow the turn's interrupt. Each one's request record has `role`: the role and where its model came from (`harness:<Agent>`, `user:modelRoles.webFetch`, `environment:EASY_AGENT_AUTO_MODE_MODEL`, or `session`/`main` without a role), next to `model` and `parentRequestId`.
 
 Values are saved profile IDs. Per-call and custom-agent profile selections remain authoritative; missing explicit profiles are errors.
 
@@ -238,6 +243,7 @@ An Agent is a Harness spec: the model, tools, prompt, context sources, compactio
 - `compaction.microcompact` (default `true`) clears old tool results of Read, Grep, Glob, Bash, Edit, and Write, and old images, before each turn once the conversation has 10 messages. With `false` the conversation keeps them until it is summarized.
 - `compaction.keepRecentMessages` (default 8) is how many recent messages compaction keeps as they are: clearing leaves their tool results, and a summary keeps them verbatim after it (more when a kept tool result needs its call).
 - `compaction.contextWindow` sets the window size, as `EASY_AGENT_MAX_CONTEXT_TOKENS` does; the variable wins over the spec.
+- An SDK runtime can replace the summary request with its own strategy (`createAgentRuntime({ compaction })`, see [Custom compaction](./sdk.md#custom-compaction)). The settings above still decide whether and when it runs. The strategy is code of the SDK caller and runs in that process, not a setting: no settings file, Agent spec, or environment variable selects one.
 - The settings apply from the next turn after an edit.
 
 ### Feature switches

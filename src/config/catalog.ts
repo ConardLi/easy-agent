@@ -102,7 +102,7 @@ export const SETTING_CATALOG: Record<string, SettingCatalogEntry> = {
     category: "agent",
     security: false,
     scope: "trusted",
-    summary: "Models for the background, think, and longContext roles.",
+    summary: "Models for the background, think, longContext, compaction, webFetch, and classifier roles.",
   },
   toolSearch: {
     category: "agent",

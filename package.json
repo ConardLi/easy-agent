@@ -58,6 +58,8 @@
     "test:sdk": "node --import tsx src/scripts/test-sdk-session.ts",
     "test:sdk-tools": "node --import tsx src/scripts/test-sdk-tools.ts",
     "test:sdk-prompt-sections": "node --import tsx src/scripts/test-sdk-prompt-sections.ts",
+    "test:model-roles": "node --import tsx src/scripts/test-model-roles.ts",
+    "test:compaction-strategy": "node --import tsx src/scripts/test-compaction-strategy.ts",
     "test:runtime-registries": "node --import tsx src/scripts/test-runtime-registries.ts",
     "test:rpc": "node --import tsx src/scripts/test-rpc.ts",
     "test:acp": "node --import tsx src/scripts/test-acp.ts",

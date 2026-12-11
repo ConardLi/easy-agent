@@ -1,6 +1,6 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { createMessage } from "../services/api/streaming.js";
-import { harnessSetting } from "../harness/active.js";
+import { resolveSideRequestModel } from "../services/api/roleModel.js";
 import { ConfigurationError } from "../config/values.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
@@ -39,20 +39,31 @@ function truncate(text: string): string {
  * returning the truncated raw content if the model call fails — WebFetch still
  * yields useful content rather than erroring out.
  */
-async function applyPromptToContent(prompt: string, content: string, model: string | undefined): Promise<string> {
+async function applyPromptToContent(
+  prompt: string,
+  content: string,
+  model: string | undefined,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   const truncated = truncate(content);
   const userPrompt =
     `Here is the content of a web page (converted to markdown):\n\n` +
     `<web_page_content>\n${truncated}\n</web_page_content>\n\n` +
     `Based on the web page content above, respond to this request:\n${prompt}`;
 
+  // The Agent's webFetch role, else the session's model. A role that names no
+  // usable profile fails the call with the setting to fix.
+  const target = await resolveSideRequestModel("webFetch", model, cwd);
   try {
     const response = await createMessage({
-      model: harnessSetting<string | undefined>("model.roles.webFetch") ?? model,
+      model: target.model,
+      ...(target.profile ? { profile: target.profile } : {}),
       maxTokens: EXTRACT_MAX_TOKENS,
       messages: [markMessageSource({ role: "user", content: userPrompt }, "web_page")],
       querySource: "background",
-      trace: { purpose: "webFetch" },
+      ...(signal ? { signal } : {}),
+      trace: { purpose: "webFetch", role: target.role },
     });
     const text = response.content
       .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
@@ -62,6 +73,8 @@ async function applyPromptToContent(prompt: string, content: string, model: stri
     if (text) return text;
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
+    // An interrupted turn stops here; the raw page is not handed on.
+    if (signal?.aborted) throw error;
     debugLog("webFetch", "secondary-model-failed", {
       message: error instanceof Error ? error.message : String(error),
     });
@@ -135,7 +148,13 @@ export const webFetchTool: Tool = {
     if (isPreapproved && page.contentType.includes("markdown") && page.content.length < MAX_MARKDOWN_LENGTH) {
       result = page.content;
     } else {
-      result = await applyPromptToContent(input.prompt, page.content, context.defaultModel);
+      result = await applyPromptToContent(
+        input.prompt,
+        page.content,
+        context.defaultModel,
+        context.cwd,
+        context.abortSignal,
+      );
     }
 
     const header = `Fetched ${input.url} (${page.status} ${page.statusText}, ${page.bytes} bytes${

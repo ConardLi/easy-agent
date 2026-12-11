@@ -57,6 +57,16 @@ export {
   type PromptSectionDefinition,
   type PromptText,
 } from "./definePrompt.js";
+export {
+  defineCompactionStrategy,
+  type CompactionBudget,
+  type CompactionContext,
+  type CompactionReport,
+  type CompactionResultInput,
+  type CompactionStrategyDefinition,
+  type CompactionTrigger,
+  type DefinedCompactionStrategy,
+} from "./defineCompactionStrategy.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

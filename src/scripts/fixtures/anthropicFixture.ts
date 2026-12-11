@@ -34,7 +34,7 @@ export type ScriptStep = (
   /** Reject the request with this HTTP status and an `invalid_request_error` carrying `message`. */
   | { kind: "error"; status: number; message: string }
 ) & {
-  /** Hold the reply this long after the response starts, to leave room for a cancel. */
+  /** Hold the reply this long (after the stream starts, or before a single reply), to leave room for a cancel. */
   delayMs?: number;
   /** Report this many of the input tokens as cache reads and writes. */
   cache?: { read?: number; write?: number };
@@ -305,8 +305,13 @@ export function createAnthropicFixture(): AnthropicFixture {
         return;
       }
       if (body.stream !== true) {
-        response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify(messageFor(step, requests.length, inputUsage(step, body))));
+        const reply = JSON.stringify(messageFor(step, requests.length, inputUsage(step, body)));
+        const send = () => {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.end(reply);
+        };
+        if (step.delayMs) setTimeout(send, step.delayMs).unref();
+        else send();
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream" });

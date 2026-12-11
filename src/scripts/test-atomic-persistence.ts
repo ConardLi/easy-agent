@@ -7,8 +7,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import {
   atomicWriteFile,
   atomicWriteFileFromHandle,
+  atomicWriteFileSync,
   ConcurrentFileModificationError,
   PersistentDataError,
+  renameReplacing,
+  renameReplacingSync,
 } from "../utils/atomicFile.js";
 
 const scriptPath = fileURLToPath(import.meta.url);
@@ -311,6 +314,60 @@ async function main(): Promise<void> {
       (error: unknown) => error instanceof ConcurrentFileModificationError,
     );
     assert.equal(await fs.readFile(editPath, "utf8"), "external change\n");
+
+    // Replacing a file on Windows fails for a moment while another handle has
+    // the target open; the rename is retried for those errors only.
+    const failing = (codes: string[]) => {
+      const calls: string[] = [];
+      const next = () => {
+        const code = codes[calls.length];
+        calls.push(code ?? "ok");
+        if (code) throw Object.assign(new Error(`${code}: rename`), { code });
+      };
+      return { calls, rename: async () => next(), renameSync: () => next() };
+    };
+    const noDelay = [0, 0, 0];
+    for (const code of ["EPERM", "EBUSY", "EACCES"]) {
+      const busy = failing([code, code]);
+      await renameReplacing("a", "b", { platform: "win32", rename: busy.rename, delays: noDelay });
+      assert.deepEqual(busy.calls, [code, code, "ok"], `win32 retries ${code}`);
+      const busySync = failing([code]);
+      renameReplacingSync("a", "b", { platform: "win32", renameSync: busySync.renameSync, delays: noDelay });
+      assert.deepEqual(busySync.calls, [code, "ok"], `win32 retries ${code} synchronously`);
+    }
+    const posix = failing(["EPERM"]);
+    await assert.rejects(renameReplacing("a", "b", { platform: "linux", rename: posix.rename, delays: noDelay }), {
+      code: "EPERM",
+    });
+    assert.deepEqual(posix.calls, ["EPERM"], "other platforms do not retry");
+    const missing = failing(["ENOENT"]);
+    await assert.rejects(renameReplacing("a", "b", { platform: "win32", rename: missing.rename, delays: noDelay }), {
+      code: "ENOENT",
+    });
+    assert.deepEqual(missing.calls, ["ENOENT"], "other errors are not retried");
+    const stuck = failing(["EPERM", "EPERM", "EPERM", "EPERM"]);
+    await assert.rejects(renameReplacing("a", "b", { platform: "win32", rename: stuck.rename, delays: noDelay }), {
+      code: "EPERM",
+    });
+    assert.equal(stuck.calls.length, noDelay.length + 1, "a lasting failure is reported after the last retry");
+    const stuckSync = failing(["EBUSY", "EBUSY", "EBUSY", "EBUSY"]);
+    assert.throws(
+      () => renameReplacingSync("a", "b", { platform: "win32", renameSync: stuckSync.renameSync, delays: noDelay }),
+      { code: "EBUSY" },
+    );
+    assert.equal(stuckSync.calls.length, noDelay.length + 1);
+
+    // Many writers replacing the same file at once, as sessions sharing a
+    // project do with its pointer to the latest session: every write commits,
+    // the file holds one complete value, and no temporary file is left behind.
+    const raceDir = path.join(sandbox, "race");
+    const raceTarget = path.join(raceDir, "latest");
+    const values = Array.from({ length: 40 }, (_, index) => `session-${index}\n`);
+    await Promise.all(values.map((value) => atomicWriteFile(raceTarget, value)));
+    assert.ok(values.includes(await fs.readFile(raceTarget, "utf8")), "the file holds one complete value");
+    atomicWriteFileSync(raceTarget, "sync\n");
+    assert.equal(await fs.readFile(raceTarget, "utf8"), "sync\n");
+    assert.deepEqual(await fs.readdir(raceDir), ["latest"], "no temporary file is left behind");
 
     console.log("Atomic persistence checks passed.");
   } finally {

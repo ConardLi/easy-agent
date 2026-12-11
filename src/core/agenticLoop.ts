@@ -405,6 +405,7 @@ async function runOneToolBlock(
       sessionRules: options.sessionPermissionRules,
       messages: options.conversationMessages,
       model: options.model,
+      ...(context.abortSignal ? { signal: context.abortSignal } : {}),
     });
 
     // PreToolUse hook can override the rule-based decision via its
@@ -923,6 +924,9 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             compactMessages(state.messages, undefined, {
               systemPrompt: params.systemPrompt,
               model: params.model,
+              cwd: params.toolContext.cwd,
+              ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+              trigger: "reactive",
               force: true,
             }),
           );
@@ -939,6 +943,16 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
           }
         } catch {
           // Compaction itself failed — fall through and surface the original.
+        }
+        // Interrupted while summarizing: the turn ends as stopped, not as a model error.
+        if (params.abortSignal?.aborted) {
+          yield { type: "turn_complete", reason: "aborted", turnCount: nextTurnCount };
+          return {
+            state: { ...state, turnCount: nextTurnCount, aborted: true },
+            usage: totalUsage,
+            lastCallUsage,
+            reason: "aborted",
+          };
         }
       }
 

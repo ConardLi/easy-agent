@@ -7,6 +7,7 @@
  */
 
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import type { CompactionStrategyReport } from "../../context/compactionStrategy.js";
 import type { AgenticLoopEvent } from "../agenticLoop.js";
 import type { Usage } from "../../types/message.js";
 import type { TokenWarningResult } from "../../context/autoCompact.js";
@@ -180,7 +181,13 @@ export interface DiffViewData {
 export type QueryEngineEvent =
   | AgenticLoopEvent
   | { type: "messages_updated"; messages: MessageParam[] }
-  | { type: "compacted"; summary?: string; trigger: "auto" | "manual" | "micro" }
+  | {
+      type: "compacted";
+      summary?: string;
+      trigger: "auto" | "manual" | "micro";
+      /** Set when the runtime's compaction strategy made the summary. */
+      strategy?: CompactionStrategyReport;
+    }
   | { type: "usage_updated"; totalUsage: Usage; turnUsage: Usage; lastCallUsage: Usage }
   | { type: "token_warning"; warning: TokenWarningResult }
   | { type: "command_progress"; title: string; message: string; spinnerLabel: string }

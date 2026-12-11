@@ -200,6 +200,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     component: "model",
     summary: "Model for the Auto Mode classifier; unset uses the session's model.",
     merge: "replace",
+    settings: { key: "modelRoles.classifier", read: modelRole("classifier"), scope: "trusted" },
     env: envValue("EASY_AGENT_AUTO_MODE_MODEL", (value) => configString(value)),
     applied: true,
   },

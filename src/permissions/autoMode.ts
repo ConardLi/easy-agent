@@ -70,7 +70,15 @@ export async function resolveAutoClassifierDecision(context: PermissionContext):
     allowRules: [...safeAllow.session, ...safeAllow.settings],
     denyRules: [...sessionRules.deny, ...settings.deny],
     model: params.model,
+    cwd: params.cwd,
+    ...(params.signal ? { signal: params.signal } : {}),
   });
+
+  // The turn was interrupted while the classifier ran: refuse the call
+  // without asking, and do not count it as a classifier failure.
+  if (verdict.unavailable && params.signal?.aborted) {
+    return { behavior: "deny", reason: "the turn was interrupted before the classifier decided" };
+  }
 
   // Classifier unavailable (API/parse failure): never auto-allow on
   // uncertainty. Degrade to manual confirmation and feed the circuit breaker

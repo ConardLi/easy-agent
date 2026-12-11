@@ -32,7 +32,9 @@ export type AgentSdkErrorCode =
   /** A tool definition is invalid, or a tool given to the runtime has a name another tool already has. */
   | "tool"
   /** A prompt section or context source definition is invalid, or the runtime cannot place it. */
-  | "prompt";
+  | "prompt"
+  /** A compaction strategy definition is invalid, or the runtime was given a value that is not one. */
+  | "compaction";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;

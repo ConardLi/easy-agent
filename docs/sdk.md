@@ -63,6 +63,7 @@ const runtime = await createAgentRuntime({
   tools: [lookupTicket],     // experimental: tools from defineTool(); see Custom tools
   promptSections: [policy],  // experimental: see Prompt sections and context sources
   contextSources: [ticket],
+  compaction: recentPrompts, // experimental: a strategy from defineCompactionStrategy(); see Custom compaction
 });
 ```
 
@@ -301,6 +302,54 @@ Behavior:
 
 Trust boundary: the functions run in your Node process with your process's rights, before each request they apply to. Easy Agent limits what reaches the request, not what the function does.
 
+### Custom compaction
+
+Experimental. `defineCompactionStrategy()` from `eagent/sdk/experimental` describes how your code shortens a conversation, and `createAgentRuntime({ compaction })` makes every session of that runtime use it in place of the built-in summary request: automatic compaction at the threshold, `/compact`, and compaction after the model rejects a request as too long. A complete program is in [examples/custom-compaction.mjs](../examples/custom-compaction.mjs).
+
+```ts
+import { defineCompactionStrategy } from "eagent/sdk/experimental";
+
+const recentPrompts = defineCompactionStrategy({
+  id: "recent-prompts",
+  description: "Lists earlier prompts and keeps the last exchange.",
+  async compact({ messages, trigger, instructions, budget, signal, estimateTokens }) {
+    const start = lastPromptIndex(messages);
+    return {
+      summary: `Earlier prompts: ${listPrompts(messages.slice(0, start))}`,
+      messages: messages.slice(start),
+    };
+  },
+});
+```
+
+`defineCompactionStrategy` rejects an invalid definition with code `compaction` and lists every problem. An `id` starts with a letter and has at most 64 letters, digits, `_`, or `-`; `summary` names the built-in strategy and is reserved. The returned handle is read-only and does not carry the function. A value `defineCompactionStrategy()` did not return fails `createAgentRuntime` with code `compaction`. A runtime without `compaction` uses the built-in summary, and its requests are the same as before.
+
+`compact` receives a read-only context:
+
+| Field | Meaning |
+| --- | --- |
+| `messages` | The conversation, after old tool results were cleared. A copy: changing it does not change the session |
+| `trigger` | `auto` (the threshold before a turn), `manual` (`/compact`), or `reactive` (after a prompt-too-long error) |
+| `instructions` | The text after `/compact`, if any |
+| `budget` | `tokens` (estimate of the conversation with the system prompt), `systemPromptTokens`, `maxTokens` (the auto-compaction threshold the result must fit under), `contextWindow`, and `keepRecentMessages` |
+| `signal` | Aborted when the turn is interrupted or the runtime is disposed |
+| `cwd` | Workspace directory of the session |
+| `estimateTokens(messages)` | The estimate the budget uses |
+
+It returns `{ summary, messages, usage? }`. The session's conversation becomes a message holding `summary`, the compaction boundary marker, and then `messages`, as with the built-in summary. `usage` reports model tokens the strategy spent itself. Before the conversation changes, the result is checked:
+
+- `summary` is non-empty text, and the object has no other fields.
+- Each message has role `user` or `assistant` and non-empty content of plain data. Block types are text or ones the conversation already contains.
+- Each `tool_use` is in an assistant message with an id used once, and has its `tool_result` in the next message; each `tool_result` has its `tool_use` in the message before.
+- When the conversation ends with a user message (the pending prompt, for `reactive`), the result ends with that message unchanged.
+- The result, estimated with `estimateTokens` and with the system prompt, is at most `budget.maxTokens`.
+
+An invalid result, a thrown error, and a cancellation leave the conversation as it was, with an error that names the strategy, for example `Compaction strategy "recent-prompts" returned an invalid result: messages[0] has a tool_result for "toolu_1" without its tool_use in the message before. The conversation is unchanged.` `/compact` reports it as command output (`info` when cancelled). Before a turn, the turn fails with it before anything is sent, as it does when the built-in summary request fails. After a prompt-too-long error, the turn ends with the original error. An interrupt aborts `signal` and ends compaction at once, even when the strategy ignores the signal; what it returns afterwards is dropped.
+
+The Agent's `compaction` settings still apply: `compaction.auto: false` turns off automatic and reactive compaction (`/compact` still calls the strategy), `autoThreshold` and `contextWindow` set when it runs and the budget, and `microcompact` clears old tool results before the strategy sees them. An empty conversation is not compacted. The `compacted` event carries `strategy`: `{ id, trigger, tokensBefore, tokensAfter, durationMs, usage? }`; the debug log (`compact` category) records each run with its outcome.
+
+Trust boundary: the function runs in your Node process with your process's rights, like a defined tool. Requests it makes do not go through the session's model profiles, roles, or request records.
+
 ## Sessions
 
 ```ts
@@ -442,4 +491,4 @@ The SDK uses the same checks as the terminal:
 
 ## Errors
 
-Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.
+Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it), `compaction` (a compaction strategy definition is invalid, or `createAgentRuntime({ compaction })` was given a value `defineCompactionStrategy()` did not return). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.

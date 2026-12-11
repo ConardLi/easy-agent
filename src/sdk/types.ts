@@ -162,6 +162,15 @@ export interface AgentRuntimeOptions {
    * `promptSections`; each shows what its `load` returns under its title.
    */
   contextSources?: readonly DefinedContextSource[];
+  /**
+   * Experimental. A strategy from `defineCompactionStrategy()`
+   * (`eagent/sdk/experimental`) that makes this runtime's compaction
+   * summaries in place of the built-in one: automatic compaction, `/compact`,
+   * and compaction after a prompt-too-long error. `compaction.*` settings
+   * still decide when compaction runs. Creation fails with code `compaction`
+   * for a value `defineCompactionStrategy()` did not return.
+   */
+  compaction?: import("./defineCompactionStrategy.js").DefinedCompactionStrategy;
 }
 
 /**
@@ -901,7 +910,13 @@ export type SessionEventBody =
   | { type: "api_retry"; attempt: number; maxRetries: number; delayMs: number; message: string }
   | { type: "stream_restart"; reason: "max_tokens_escalation" | "reactive_compact" }
   | { type: "token_warning"; warning: TokenWarningResult }
-  | { type: "compacted"; trigger: "auto" | "manual" | "micro"; summary?: string }
+  | {
+      type: "compacted";
+      trigger: "auto" | "manual" | "micro";
+      summary?: string;
+      /** Experimental. Set when the runtime's compaction strategy made the summary. */
+      strategy?: import("./defineCompactionStrategy.js").CompactionReport;
+    }
   | { type: "error"; message: string }
   // Local commands
   | { type: "command_progress"; title: string; message: string; spinnerLabel: string }
