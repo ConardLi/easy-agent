@@ -12,6 +12,7 @@
  * style can leave out the coding instructions.
  */
 
+import { codeSections } from "../context/codeSections.js";
 import type { PromptSection, PromptSectionName } from "../context/systemPrompt.js";
 import { describeSource } from "./format.js";
 import type { ResolvedHarness } from "./resolve.js";
@@ -80,7 +81,7 @@ export function contextSourceOn(resolved: ResolvedHarness, source: ContextSource
 }
 
 /** Whether a built-in section keeps its built-in text: `prompt.sections` neither turns it off nor replaces it. */
-export function keepsBuiltInText(resolved: ResolvedHarness | undefined, section: PromptSectionName): boolean {
+export function keepsBuiltInText(resolved: ResolvedHarness | undefined, section: string): boolean {
   if (!resolved) return true;
   const setting = promptSectionSettings(resolved)[section];
   return setting !== false && !(typeof setting === "object" && setting.text !== undefined);
@@ -138,10 +139,15 @@ export function promptSectionReplacement(resolved: ResolvedHarness, name: string
   return `Text from ${sectionsSource(resolved)}${setting.file ? ` (${setting.file})` : ""}.`;
 }
 
-/** Sections the Agent adds, in the order its spec lists them. */
+/** Names of the sections and sources the SDK caller gave the runtime. */
+const codeSectionNames = (): Set<string> => new Set(codeSections().map((section) => section.name));
+
+/** Sections the Agent adds, in the order its spec lists them; replacing an SDK-defined section's text is not adding one. */
 export function addedPromptSections(resolved: ResolvedHarness): { name: string; text: string; file?: string }[] {
+  const code = codeSectionNames();
   return Object.entries(promptSectionSettings(resolved)).flatMap(([name, setting]) =>
     !DYNAMIC_SECTION_NAMES.has(name) &&
+    !code.has(name) &&
     !STATIC_SECTION_NAMES.includes(name) &&
     typeof setting === "object" &&
     setting.text !== undefined
@@ -171,7 +177,11 @@ export function arrangePromptSections(
     const section = sections.get(name);
     if (section) {
       if (setting === false) section.text = "";
-      else if (typeof setting === "object" && setting.text !== undefined) section.text = setting.text.trim();
+      else if (typeof setting === "object" && setting.text !== undefined) {
+        section.text = setting.text.trim();
+        // The Agent's text, not the SDK caller's.
+        delete section.component;
+      }
     } else if (typeof setting === "object" && setting.text !== undefined) {
       sections.set(name, { name, text: setting.text.trim() });
       order.push(name);
@@ -206,7 +216,8 @@ export function arrangePromptSections(
 export function promptSectionProblems(resolved: ResolvedHarness): string[] {
   const settings = promptSectionSettings(resolved);
   const added = new Set(addedPromptSections(resolved).map((section) => section.name));
-  const known = (name: string) => DYNAMIC_SECTION_NAMES.has(name) || added.has(name);
+  const code = codeSectionNames();
+  const known = (name: string) => DYNAMIC_SECTION_NAMES.has(name) || added.has(name) || code.has(name);
   const problems: string[] = [];
   for (const [name, setting] of Object.entries(settings)) {
     if (STATIC_SECTION_NAMES.includes(name)) {

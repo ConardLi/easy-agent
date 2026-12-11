@@ -157,6 +157,8 @@ export class QueryEngine {
   private submitting = false;
   /** An interrupt arrived before the running submission could be aborted. */
   private interruptRequested = false;
+  /** Aborted by an interrupt while the submission prepares (the SDK caller's prompt sections see it). */
+  private preparing: AbortController | null = null;
   private usageAnchorIndex: number = -1;
   private lastCallUsage: Usage = { input_tokens: 0, output_tokens: 0 };
   private modeChangeCallback?: (mode: PermissionMode, previousMode: PermissionMode) => void;
@@ -194,7 +196,10 @@ export class QueryEngine {
     this.sessionPermissionRules = options.sessionPermissionRules ?? { allow: [], deny: [] };
     this.onPermissionRequest = options.onPermissionRequest;
     this.defaultMaxTurns = options.defaultMaxTurns;
-    this.promptContext = createSessionPromptContext({ cwd: options.toolContext.cwd });
+    this.promptContext = createSessionPromptContext({
+      cwd: options.toolContext.cwd,
+      sessionId: () => this.toolContext.sessionId ?? null,
+    });
   }
 
   getPermissionMode(): PermissionMode {
@@ -323,6 +328,7 @@ export class QueryEngine {
     }
     if (this.submitting || options.pending) {
       this.interruptRequested = true;
+      this.preparing?.abort();
       return true;
     }
     return false;
@@ -348,11 +354,14 @@ export class QueryEngine {
     input: string,
   ): AsyncGenerator<QueryEngineEvent, { handled: boolean; reason?: LoopTerminationReason }> {
     this.submitting = true;
+    this.preparing = new AbortController();
+    if (this.interruptRequested) this.preparing.abort();
     try {
       return yield* this.runSubmission(input);
     } finally {
       this.submitting = false;
       this.interruptRequested = false;
+      this.preparing = null;
     }
   }
 
@@ -670,7 +679,10 @@ export class QueryEngine {
       }
     }
 
-    let turnContext = await this.promptContext.prepareTurn({ userQuery: promptToSubmit });
+    let turnContext = await this.promptContext.prepareTurn({
+      userQuery: promptToSubmit,
+      ...(this.preparing ? { signal: this.preparing.signal } : {}),
+    });
     const previewSystemPrompt = renderSystemPrompt(turnContext.systemParts);
     let compactedThisTurn = false;
 
@@ -726,7 +738,10 @@ export class QueryEngine {
     // current state instead of patching an outdated snapshot.
     if (compactedThisTurn) {
       this.promptContext.reset();
-      turnContext = await this.promptContext.prepareTurn({ userQuery: promptToSubmit });
+      turnContext = await this.promptContext.prepareTurn({
+        userQuery: promptToSubmit,
+        ...(this.preparing ? { signal: this.preparing.signal } : {}),
+      });
     }
 
     // Inject plan mode attachments as user messages (before user input)

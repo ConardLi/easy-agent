@@ -28,6 +28,7 @@ import { loadFeatureSettings } from "../../config/features.js";
 import { formatAgentMdSection, listAgentMdFiles } from "../../context/agentMd.js";
 import { readMemoryEntrypoint } from "../../context/memory/memdir.js";
 import { renderSystemPrompt, type PromptSection, type PromptSectionName } from "../../context/systemPrompt.js";
+import { codeSection } from "../../context/codeSections.js";
 import { getActivePlugins } from "../../plugins/runtime.js";
 import { resolveProfileConfiguration, getProfileBaseURL } from "../../services/api/providers/profile.js";
 import { getMcpRegistry, hasPendingMcpServers } from "../../services/mcp/registry.js";
@@ -84,7 +85,8 @@ export type ContextPart = "system" | "tools" | "messages" | "request";
 
 export interface ContextComponent {
   /**
-   * Component id: `prompt_section:environment`, `rule:<path>`, `rule:memory`,
+   * Component id: `prompt_section:environment`, `context_source:<name>` (a
+   * source the SDK caller defined), `rule:<path>`, `rule:memory`,
    * `skill:<source>:<name>`, `agent:<source>:<name>`, `tool:<name>`,
    * `message:<source>`, `prompt:marker`; `request:envelope` (model,
    * parameters, field names) and `request:framing` (the JSON around the system
@@ -214,6 +216,21 @@ const SECTION_LABELS: Record<PromptSectionName, string> = {
 
 const sourceLabel = (source: string): string => (source === "built-in" ? "built-in" : source);
 
+/**
+ * The item of a dynamic section: built-in sections by their label, sections
+ * and sources the SDK caller defined by their title with source `sdk`, and a
+ * section the Agent adds by its name.
+ */
+function sectionItem(name: string, component?: string): Omit<ContextItem, "tokens"> {
+  const builtIn = SECTION_LABELS[name as PromptSectionName];
+  if (builtIn) return { id: name, label: builtIn };
+  const code = codeSection(name);
+  if (code && (component === undefined || component === `${code.kind}:${code.name}`)) {
+    return { id: name, label: code.title, source: "sdk" };
+  }
+  return { id: name, label: name };
+}
+
 /** Split a listing section into its framing text and its `- name…` lines. */
 function listingLines(text: string): { framing: number; lines: string[] } {
   const lines = text.split("\n");
@@ -290,9 +307,7 @@ function promptPieces(
     }
     const weight =
       section.name === "memory" ? Math.max(0, section.text.length - memoryEntryLength) : section.text.length;
-    // A section the Agent adds is labelled by its name.
-    const label = SECTION_LABELS[section.name as PromptSectionName] ?? section.name;
-    pieces.push({ category: "system", item: { id: section.name, label }, weight });
+    pieces.push({ category: "system", item: sectionItem(section.name, section.component), weight });
   }
   return pieces;
 }
@@ -440,11 +455,14 @@ function systemPlacer(pluginNames: Map<string, string>): (component: string) => 
       if (source === "plugin" && agent?.pluginId) return plugin(agent.pluginId);
       return { category: "system", item: { id: "agents", label: SECTION_LABELS.agents } };
     }
+    if (component.startsWith("context_source:")) {
+      const name = component.slice("context_source:".length);
+      return { category: "system", item: sectionItem(name, component) };
+    }
     if (component.startsWith("prompt_section:")) {
       const name = component.slice("prompt_section:".length);
       if (name !== "identity" && name !== "instructions") {
-        // A section the Agent adds is labelled by its name.
-        return { category: "system", item: { id: name, label: SECTION_LABELS[name as PromptSectionName] ?? name } };
+        return { category: "system", item: sectionItem(name, component) };
       }
     }
     return { category: "system", item: { id: "instructions", label: "Instructions", source: "built-in" } };

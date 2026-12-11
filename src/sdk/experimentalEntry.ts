@@ -9,6 +9,8 @@
 import { __experimental } from "./sdkEntry.js";
 
 export const {
+  defineContextSource,
+  definePromptSection,
   defineTool,
   deleteHarness,
   exportHarness,

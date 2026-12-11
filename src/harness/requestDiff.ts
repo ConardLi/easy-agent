@@ -76,7 +76,14 @@ const KIND_ORDER: readonly RequestComponentKind[] = ["prompt_section", "context_
 export function componentKind(id: string): RequestComponentKind {
   if (id.startsWith("tool:")) return "tool";
   if (id.startsWith("message:")) return "message";
-  if (id.startsWith("rule:") || id.startsWith("skill:") || id.startsWith("agent:")) return "context_source";
+  if (
+    id.startsWith("rule:") ||
+    id.startsWith("skill:") ||
+    id.startsWith("agent:") ||
+    id.startsWith("context_source:")
+  ) {
+    return "context_source";
+  }
   return "prompt_section";
 }
 

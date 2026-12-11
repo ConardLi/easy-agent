@@ -32,6 +32,8 @@ import { CONTEXT_UPDATE_MARKER } from "../constants/systemPromptMarkers.js";
 import type { ResolvedHarness } from "../harness/resolve.js";
 import { shouldIgnoreMemory } from "./memory/memdir.js";
 import { describeSystemPrompt } from "../trace/requestTrace.js";
+import { keepsBuiltInText } from "../harness/prompt.js";
+import { codeSection, codeSections, evaluateCodeSections } from "./codeSections.js";
 import {
   assembleSystemPrompt,
   buildStaticSystemParts,
@@ -60,8 +62,9 @@ const SECTION_TITLES: Record<PromptSectionName, string> = {
   team: "Agent team",
 };
 
-/** A section the Agent adds is titled by its name. */
-const sectionTitle = (name: string): string => SECTION_TITLES[name as PromptSectionName] ?? name;
+/** A section the SDK caller defines has its own title; one the Agent adds is titled by its name. */
+const sectionTitle = (name: string): string =>
+  SECTION_TITLES[name as PromptSectionName] ?? codeSection(name)?.title ?? name;
 
 export interface PreparedTurnContext {
   /** System prompt parts for this turn's requests. */
@@ -72,10 +75,14 @@ export interface PreparedTurnContext {
 
 export interface SessionPromptContext {
   /** Advance to a new user turn: returns the system prompt and any context update. */
-  prepareTurn(options?: { userQuery?: string }): Promise<PreparedTurnContext>;
+  prepareTurn(options?: { userQuery?: string; signal?: AbortSignal }): Promise<PreparedTurnContext>;
   /** The system prompt the next request would use, without advancing tracked state. */
   peekSystemParts(): Promise<string[]>;
-  /** The same prompt with the dynamic sections it was assembled from. */
+  /**
+   * The same prompt with the dynamic sections it was assembled from. Never
+   * evaluates sections the SDK caller defined: before the first turn they
+   * are empty here.
+   */
   peek(): Promise<{ systemParts: string[]; sections: PromptSection[] }>;
   /** Drop the snapshot so the next turn builds a fresh system prompt. */
   reset(): void;
@@ -92,12 +99,16 @@ interface Snapshot {
   seen: Map<string, string>;
   /** Last date the model was told about. */
   seenDate: string;
+  /** Text of the SDK caller's sections as last evaluated. */
+  codeTexts: Map<string, string>;
 }
 
 export interface SessionPromptContextOptions {
   cwd: string;
   additionalInstructions?: string;
   now?: () => Date;
+  /** The session the prompt is for, as the SDK caller's sections see it. */
+  sessionId?: () => string | null;
 }
 
 /** Only composition settings invalidate the prefix; ordinary file edits still use tail updates. */
@@ -117,18 +128,34 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
   const collect = (
     environment: RuntimeEnvironmentContext,
     harness: ResolvedHarness | undefined,
+    codeTexts: ReadonlyMap<string, string>,
   ): Promise<PromptSection[]> =>
     collectDynamicSections({
       cwd: options.cwd,
       environment,
       additionalInstructions: options.additionalInstructions,
       harness,
+      codeTexts,
     });
 
-  async function build(harness: ResolvedHarness | undefined): Promise<Snapshot> {
+  /**
+   * Evaluate the SDK caller's sections: all of them for a new prompt, the
+   * per-turn ones otherwise. A section the Agent turns off or replaces is not
+   * evaluated. `cancelled` when the turn was interrupted meanwhile.
+   */
+  const evaluate = (harness: ResolvedHarness | undefined, which: "all" | "turn", signal?: AbortSignal) =>
+    evaluateCodeSections({
+      cwd: options.cwd,
+      sessionId: options.sessionId?.() ?? null,
+      which,
+      ...(signal ? { signal } : {}),
+      skip: (name) => !keepsBuiltInText(harness, name),
+    });
+
+  async function build(harness: ResolvedHarness | undefined, codeTexts = new Map<string, string>()): Promise<Snapshot> {
     const environment = await getRuntimeEnvironmentContext(options.cwd, now());
     const staticParts = buildStaticSystemParts(harness);
-    const sections = await collect(environment, harness);
+    const sections = await collect(environment, harness, codeTexts);
     const systemParts = assembleSystemPrompt(staticParts, sections);
     return {
       composition: compositionOf(harness),
@@ -138,6 +165,7 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
       sections,
       seen: new Map(sections.map((section) => [section.name, section.text])),
       seenDate: environment.date,
+      codeTexts,
     };
   }
 
@@ -147,6 +175,12 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
   }
 
   async function peek(): Promise<{ systemParts: string[]; sections: PromptSection[] }> {
+    if (!snapshot && codeSections().length > 0) {
+      // A preview without the SDK caller's sections: showing it must not run
+      // them, and the first turn must still build its prompt with them.
+      const preview = await build(await promptHarnessFor(options.cwd));
+      return { systemParts: preview.systemParts, sections: preview.sections };
+    }
     snapshot ??= await build(await promptHarnessFor(options.cwd));
     return { systemParts: snapshot.systemParts, sections: snapshot.sections };
   }
@@ -165,10 +199,13 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
         snapshot.composition !== compositionOf(harness) ||
         !sameParts(snapshot.staticParts, buildStaticSystemParts(harness))
       ) {
-        snapshot = await build(harness);
-        describe(snapshot);
+        const code = await evaluate(harness, "all", turn.signal);
+        const built = await build(harness, code.texts);
+        describe(built);
+        // An interrupted turn sends nothing; the next one builds the prompt again.
+        snapshot = code.cancelled ? null : built;
         return {
-          systemParts: snapshot.systemParts,
+          systemParts: built.systemParts,
           update: formatUpdate(ignoreMemoryNote ? [["Memory", ignoreMemoryNote]] : []),
         };
       }
@@ -179,7 +216,10 @@ export function createSessionPromptContext(options: SessionPromptContextOptions)
         entries.push(["Date", `Today's date is now ${today}.`]);
         snapshot.seenDate = today;
       }
-      const current = await collect(snapshot.environment, harness);
+      const code = await evaluate(harness, "turn", turn.signal);
+      // An interrupted evaluation keeps what the model last saw.
+      if (!code.cancelled) for (const [name, text] of code.texts) snapshot.codeTexts.set(name, text);
+      const current = await collect(snapshot.environment, harness, snapshot.codeTexts);
       const currentNames = new Set(current.map((section) => section.name));
       // A section the Agent no longer adds is reported as removed.
       const gone = [...snapshot.seen.keys()]

@@ -50,6 +50,7 @@ import type { Task } from "../types/task.js";
 import type { TodoItem } from "../types/todo.js";
 import type { EffortLevel, ThinkingConfig } from "../utils/thinking.js";
 import type { DefinedTool } from "./defineTool.js";
+import type { DefinedContextSource, DefinedPromptSection } from "./definePrompt.js";
 
 export type {
   BashProgress,
@@ -148,6 +149,19 @@ export interface AgentRuntimeOptions {
    * fails with code `tool` when a name is already taken; no tool is replaced.
    */
   tools?: readonly DefinedTool[];
+  /**
+   * Experimental. Prompt sections from `definePromptSection()`
+   * (`eagent/sdk/experimental`) that this runtime's sessions put in the
+   * dynamic block of their system prompt. The Agent's `prompt.sections`
+   * turns them off, replaces their text, or moves them by name. Creation
+   * fails with code `prompt` when a name is taken or `after` names no section.
+   */
+  promptSections?: readonly DefinedPromptSection[];
+  /**
+   * Experimental. Context sources from `defineContextSource()`, placed like
+   * `promptSections`; each shows what its `load` returns under its title.
+   */
+  contextSources?: readonly DefinedContextSource[];
 }
 
 /**
@@ -285,7 +299,10 @@ export interface RuntimeCapabilities {
 
 // ─── Runtime inventory ────────────────────────────────────────────────────
 
-/** Where an item is configured: built in, a settings layer, a plugin, or the SDK caller (`createAgentRuntime({ tools })`). */
+/**
+ * Where an item is configured: built in, a settings layer, a plugin, or the
+ * SDK caller (`createAgentRuntime({ tools, promptSections, contextSources })`).
+ */
 export type InventorySource = "built-in" | SettingSource | "plugin" | "sdk";
 
 /** A token count; `estimated` when it comes from character counts rather than the provider. */
@@ -463,14 +480,23 @@ export interface PromptSectionInventoryItem extends InventoryItemBase {
   text?: string;
   /** The Agent setting that turns it off or replaces it. */
   specKey?: string;
+  /** For a section the SDK caller defined: evaluated once per session prompt, or every turn. */
+  evaluation?: "session" | "turn";
+  /** For a section the SDK caller defined: the characters its text may hold. */
+  maxChars?: number;
 }
 
 /** Where dynamic context comes from: AGENT.md files, memory, the environment, git status, the skill and sub-agent listings. */
 export interface ContextSourceInventoryItem extends InventoryItemBase {
   kind: "context_source";
   description: string;
-  /** The Agent setting that turns it off, such as `context.gitStatus`. */
+  /** The Agent setting that turns it off, such as `context.gitStatus`; `prompt.sections` for one the SDK caller defined. */
   specKey: string;
+  /** For a source the SDK caller defined: where the Agent's text replaces it, the section it follows, when it is evaluated, and its size limit. */
+  replacedBy?: string;
+  after?: string;
+  evaluation?: "session" | "turn";
+  maxChars?: number;
 }
 
 /** Everything the workspace runtime has loaded, with sources and state. */

@@ -25,6 +25,7 @@ import { formatTeamSystemReminder } from "../agents/teamPromptInjection.js";
 import { getAllAgents } from "../agents/registry.js";
 import { getActiveOutputStyleConfig } from "../styles/registry.js";
 import { harnessFor } from "../harness/active.js";
+import { codeSectionSettings, codeSections, evaluateCodeSections, withCodeSections } from "./codeSections.js";
 import {
   arrangePromptSections,
   type ContextSourceName,
@@ -80,6 +81,8 @@ export type PromptSectionName =
 export interface PromptSection {
   name: string;
   text: string;
+  /** Component id of a section an SDK caller defined; `prompt_section:<name>` otherwise. */
+  component?: string;
 }
 
 export interface CollectDynamicSectionsOptions {
@@ -93,6 +96,12 @@ export interface CollectDynamicSectionsOptions {
    * when the key is absent. Undefined keeps the built-in sections as they are.
    */
   harness?: ResolvedHarness | undefined;
+  /**
+   * Text of the sections and sources the SDK caller defined, by name, as last
+   * evaluated (see codeSections.ts). A defined section without an entry is
+   * empty. Without code sections in the runtime this changes nothing.
+   */
+  codeTexts?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -277,12 +286,22 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions): Prom
     getRuntimeEnvironmentContext(options.cwd),
     promptHarnessFor(options.cwd),
   ]);
+  const code =
+    codeSections().length > 0
+      ? await evaluateCodeSections({
+          cwd: options.cwd,
+          sessionId: null,
+          which: "all",
+          skip: (name) => !keepsBuiltInText(harness, name),
+        })
+      : undefined;
   const sections = await collectDynamicSections({
     cwd: options.cwd,
     environment,
     additionalInstructions: options.additionalInstructions,
     ignoreMemory,
     harness,
+    ...(code ? { codeTexts: code.texts } : {}),
   });
   return assembleSystemPrompt(buildStaticSystemParts(harness), sections);
 }
@@ -393,7 +412,15 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
     { name: "agents", text: withParts(agentsParts) },
     { name: "team", text: teamReminder },
   ];
-  return harness ? arrangePromptSections(builtIn, promptSectionSettings(harness)) : builtIn;
+  if (codeSections().length === 0) {
+    return harness ? arrangePromptSections(builtIn, promptSectionSettings(harness)) : builtIn;
+  }
+  // Sections an SDK caller defined follow the section their `after` names; the
+  // Agent's prompt.sections applies to them as to the built-in ones.
+  return arrangePromptSections(
+    withCodeSections(builtIn, options.codeTexts ?? new Map()),
+    codeSectionSettings(harness ? promptSectionSettings(harness) : {}),
+  );
 }
 
 // ─── Section parts ──────────────────────────────────────────────────────
@@ -421,7 +448,7 @@ function partsOfSection(section: PromptSection): readonly PromptPart[] {
   const parts = sectionParts.get(section.text);
   return parts && joinParts(parts) === section.text
     ? parts
-    : [{ component: `prompt_section:${section.name}`, text: section.text }];
+    : [{ component: section.component ?? `prompt_section:${section.name}`, text: section.text }];
 }
 
 export function renderSystemPrompt(parts: string[]): string {
