@@ -301,6 +301,17 @@ test("reasoning auto stays auto, supported off disables reasoning, unsupported o
   });
 });
 
+test("MiniMax-M3.1-Flash preserves explicit max effort in chat requests", () => {
+  withHarness(resolveHarnessFromInputs({ workspaceTrusted: false, layers: [], env: {} }), () => {
+    const profile = { id: "local", protocol: "openai-chat" as const, model: "MiniMax-M3.1-Flash", apiKey: "test" };
+    const params = { messages: [], effortLevel: "max" as const };
+    assert.equal(prepareRequest(profile, params).body.reasoning_effort, "max");
+    assert.equal(prepareRequest(profile, { messages: [] }).body.reasoning_effort, undefined);
+    const custom = { ...profile, model: "custom", capabilities: { reasoning: true, effort: true } };
+    assert.equal(prepareRequest(custom, params).body.reasoning_effort, "xhigh");
+  });
+});
+
 test("historical session raw models require an explicit saved profile selection", async () =>
   fixture(async (root, cwd) => {
     await write(path.join(root, ".easy-agent", "settings.json"), {

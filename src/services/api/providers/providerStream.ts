@@ -28,6 +28,7 @@ import {
 } from "llm-bridge";
 import { APIError } from "@anthropic-ai/sdk";
 
+import { supportsLiteralMaxEffort } from "../../../config/modelMetadata.js";
 import { DEFAULT_MAX_TOKENS } from "../client.js";
 import type { StreamRequestParams, StreamResult } from "../streaming.js";
 import { toolChoiceName, type RequestTrace } from "../../../trace/requestTrace.js";
@@ -70,14 +71,9 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, "");
 }
 
-/**
- * Map an app effort level to the OpenAI `reasoning_effort` value.
- * App levels are low|medium|high|max; OpenAI accepts
- * minimal|low|medium|high|xhigh, so `max` maps to `xhigh`.
- * Source: doc/CURL_EXAMPLES.md §1–§2.
- */
-function toOpenAIReasoningEffort(level: EffortLevel): string {
-  return level === "max" ? "xhigh" : level;
+function toOpenAIReasoningEffort(level: EffortLevel, profile: ModelProfile): string {
+  if (level === "max" && !supportsLiteralMaxEffort(profile.model, profile.protocol)) return "xhigh";
+  return level;
 }
 
 /**
@@ -220,7 +216,11 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
   // `reasoning_effort` string; the Responses API takes a nested `reasoning.effort`.
   // Source: doc/CURL_EXAMPLES.md §1–§2.
   const reasoningEffort =
-    reasoning.off === "none" ? "none" : reasoning.effort ? toOpenAIReasoningEffort(reasoning.effort) : undefined;
+    reasoning.off === "none"
+      ? "none"
+      : reasoning.effort
+        ? toOpenAIReasoningEffort(reasoning.effort, profile)
+        : undefined;
   if (profile.protocol === "openai-responses") {
     // Rebuild `input[]` from the universal IR so multi-turn tool calls keep
     // their function_call / function_call_output pairing (llm-bridge drops it).
