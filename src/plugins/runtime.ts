@@ -40,6 +40,7 @@ import { readInstalledPlugins } from "./state.js";
 import { getEnabledPluginState } from "./enable.js";
 import { loadPlugin } from "./loader.js";
 import { applyPluginMcpDiff } from "./mcpApply.js";
+import { prepareExtensions } from "./extensions.js";
 import { mcpServerOffByAgent } from "../services/mcp/bootstrap.js";
 import type { LoadedPlugin } from "./loadedTypes.js";
 import type { PluginError } from "./schemas.js";
@@ -133,6 +134,7 @@ async function discoverPlugins(
 ): Promise<{
   plugins: LoadedPlugin[];
   trustedById: Map<string, boolean>;
+  workspaceTrusted: boolean;
   errors: PluginError[];
   enabledCount: number;
   disabledCount: number;
@@ -220,6 +222,7 @@ async function discoverPlugins(
   return {
     plugins: [...pluginsByName.values()],
     trustedById,
+    workspaceTrusted: trusted,
     errors,
     enabledCount: [...enabled].filter((id) => installed[id] !== undefined).length,
     disabledCount: installedIds.filter((id) => !enabled.has(id)).length,
@@ -282,6 +285,7 @@ async function performRefresh(cwd: string, opts: RefreshOptions): Promise<{ comp
   const {
     plugins,
     trustedById,
+    workspaceTrusted,
     errors: discoveryErrors,
     enabledCount,
     disabledCount,
@@ -298,6 +302,13 @@ async function performRefresh(cwd: string, opts: RefreshOptions): Promise<{ comp
     loadAllOutputStyles(cwd),
   ]);
   if (runtimeScopeClosed()) throw new Error("The runtime is closed.");
+  // Code components of plugin extensions, loaded but not installed yet.
+  const extensions = await prepareExtensions(plugins, (id) => trustedById.get(id) === true, workspaceTrusted);
+  if (runtimeScopeClosed()) {
+    await extensions.discard();
+    throw new Error("The runtime is closed.");
+  }
+  nextErrors.push(...extensions.errors);
   const owner = state();
 
   // ── Merge plugin components on top (namespaced → no real collisions) ──
@@ -331,6 +342,7 @@ async function performRefresh(cwd: string, opts: RefreshOptions): Promise<{ comp
   setAgents(nextAgents);
   setUserCommands(nextCommands);
   setCustomOutputStyles(nextStyles);
+  extensions.commit();
   if (ensureActiveOutputStyleAvailable()) {
     nextErrors.push({
       pluginId: "runtime",

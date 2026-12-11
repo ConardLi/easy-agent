@@ -8,7 +8,7 @@
  */
 
 import type Anthropic from "@anthropic-ai/sdk";
-import { pluginMcpOffByAgent } from "../harness/resources.js";
+import { pluginMcpOffByAgent, pluginOffByAgent } from "../harness/resources.js";
 import type { Tool } from "./Tool.js";
 import { toolToApiParam } from "./Tool.js";
 import { hasValidToolInputSchema } from "./inputValidation.js";
@@ -84,7 +84,14 @@ const BUILTIN_TOOLS: Tool[] = [
 ];
 const VALID_BUILTIN_TOOLS = BUILTIN_TOOLS.filter(hasValidToolInputSchema);
 
-const toolState = defineRuntimeState("tools", () => ({ mcpTools: [] as Tool[], sdkTools: [] as Tool[] }));
+const toolState = defineRuntimeState("tools", () => ({
+  mcpTools: [] as Tool[],
+  sdkTools: [] as Tool[],
+  /** Tools from plugin extensions, replaced as a whole when plugins reload. */
+  pluginTools: [] as Tool[],
+  /** Plugin id of each plugin tool, by tool name. */
+  pluginToolOwners: new Map<string, string>(),
+}));
 
 /** MCP tool names start with this; no other tool may. */
 export const MCP_TOOL_PREFIX = "mcp__";
@@ -98,19 +105,59 @@ export const MCP_TOOL_PREFIX = "mcp__";
 export function registerSdkTools(tools: readonly Tool[]): void {
   const state = toolState();
   if (state.sdkTools.length > 0) throw new Error("SDK tools are already registered for this runtime.");
+  const problem = toolNameProblems(tools, [])[0];
+  if (problem) throw new Error(problem);
+  state.sdkTools = [...tools];
+}
+
+/**
+ * Problems with adding `tools` next to the built-in tools and `existing`: a
+ * name reserved for MCP tools, a name another tool has (in any letter case),
+ * or an invalid input schema. Empty when they can be added.
+ */
+export function toolNameProblems(tools: readonly Tool[], existing: readonly Tool[]): string[] {
   const taken = new Map(BUILTIN_TOOLS.map((tool) => [tool.name.toLowerCase(), `the built-in tool "${tool.name}"`]));
+  for (const tool of existing) taken.set(tool.name.toLowerCase(), `another registered tool named "${tool.name}"`);
+  const problems: string[] = [];
   for (const tool of tools) {
     if (tool.name.startsWith(MCP_TOOL_PREFIX)) {
-      throw new Error(
+      problems.push(
         `Tool name "${tool.name}" is reserved: names starting with "${MCP_TOOL_PREFIX}" belong to MCP tools.`,
       );
+      continue;
     }
     const owner = taken.get(tool.name.toLowerCase());
-    if (owner) throw new Error(`Tool name "${tool.name}" conflicts with ${owner}.`);
-    if (!hasValidToolInputSchema(tool)) throw new Error(`Tool "${tool.name}" has an invalid input schema.`);
+    if (owner) {
+      problems.push(`Tool name "${tool.name}" conflicts with ${owner}.`);
+      continue;
+    }
+    if (!hasValidToolInputSchema(tool)) {
+      problems.push(`Tool "${tool.name}" has an invalid input schema.`);
+      continue;
+    }
     taken.set(tool.name.toLowerCase(), `another registered tool named "${tool.name}"`);
   }
-  state.sdkTools = [...tools];
+  return problems;
+}
+
+/** The SDK-defined tools of this runtime. */
+export function sdkTools(): readonly Tool[] {
+  return toolState().sdkTools;
+}
+
+/**
+ * Replace the tools plugin extensions provide; `owners` maps each name to its
+ * plugin id. The caller checks the names with `toolNameProblems` first.
+ */
+export function setPluginTools(tools: readonly Tool[], owners: ReadonlyMap<string, string>): void {
+  const state = toolState();
+  state.pluginTools = [...tools];
+  state.pluginToolOwners = new Map(owners);
+}
+
+/** The plugin whose extensions provide the tool with this name, if one does. */
+export function pluginToolOwner(name: string): string | undefined {
+  return toolState().pluginToolOwners.get(name);
 }
 
 /** Whether an SDK caller defined the tool with this name in this runtime. */
@@ -124,8 +171,8 @@ export function isSdkTool(name: string): boolean {
  */
 export function registerMcpTools(tools: Tool[]): void {
   const state = toolState();
-  // A server cannot take the name of a tool the SDK caller defined.
-  const sdkNames = new Set(state.sdkTools.map((tool) => tool.name.toLowerCase()));
+  // A server cannot take the name of a tool the SDK caller or a plugin extension defined.
+  const sdkNames = new Set([...state.sdkTools, ...state.pluginTools].map((tool) => tool.name.toLowerCase()));
   state.mcpTools = tools.filter((tool) => hasValidToolInputSchema(tool) && !sdkNames.has(tool.name.toLowerCase()));
 }
 
@@ -138,7 +185,10 @@ export function clearMcpTools(): void {
 export function getAllTools(): Tool[] {
   const harness = activeHarness();
   const kept = getRegisteredTools().filter(
-    (tool) => tool.isEnabled() && !selectionOffReason(harness, "tools", tool.name),
+    (tool) =>
+      tool.isEnabled() &&
+      !selectionOffReason(harness, "tools", tool.name) &&
+      !pluginOffByAgent(pluginToolOwner(tool.name), harness),
   );
   if (!harnessOverridden() && !harness.values["plugins.include"]?.value && !harness.values["plugins.exclude"]?.value)
     return kept;
@@ -155,10 +205,10 @@ export function getAllTools(): Tool[] {
   return leftOut.size > 0 ? kept.filter((tool) => !leftOut.has(tool.name)) : kept;
 }
 
-/** Built-in, SDK-defined, and MCP tools, including the ones `isEnabled()` or the Agent currently turns off. */
+/** Built-in, SDK-defined, plugin-extension, and MCP tools, including the ones `isEnabled()` or the Agent currently turns off. */
 export function getRegisteredTools(): Tool[] {
   const state = toolState();
-  return [...VALID_BUILTIN_TOOLS, ...state.sdkTools, ...state.mcpTools];
+  return [...VALID_BUILTIN_TOOLS, ...state.sdkTools, ...state.pluginTools, ...state.mcpTools];
 }
 
 /** A registered tool the active Agent keeps. */
@@ -173,6 +223,7 @@ export function toolOffByAgent(name: string): string | undefined {
   const server = getMcpRegistry().find((entry) => entry.tools.some((tool) => tool.name === name));
   return (
     (server ? pluginMcpOffByAgent(server.connection.name) : undefined) ??
+    pluginOffByAgent(pluginToolOwner(name)) ??
     selectionOffReason(activeHarness(), "tools", name)
   );
 }

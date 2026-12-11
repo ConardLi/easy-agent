@@ -172,6 +172,8 @@ const inventoryItem = <K extends string>(kind: K, fields: z.ZodRawShape = {}) =>
       source: InventorySourceSchema,
       pluginId: z.string().optional(),
       path: z.string().optional(),
+      hash: z.string().optional(),
+      harness: z.string().optional(),
       enabled: z.boolean(),
       reason: z.string().optional(),
       ...fields,
@@ -275,6 +277,15 @@ const RuntimeInventorySchema = z
         marketplace: z.string(),
         version: z.string(),
         executablesTrusted: z.boolean(),
+        extensions: z
+          .object({
+            entry: z.string(),
+            hash: z.string(),
+            loaded: z.boolean(),
+            reason: z.string().optional(),
+            components: z.array(z.string()),
+          })
+          .optional(),
         errors: z.array(z.string()),
       }),
     ),
@@ -340,6 +351,34 @@ const RuntimeInventorySchema = z
         }),
       }),
     ),
+    /** Experimental: components given as code by the SDK caller or a plugin's extension entry. */
+    codeComponents: z
+      .array(
+        z
+          .object({
+            kind: z.enum([
+              "tool",
+              "prompt_section",
+              "context_source",
+              "compaction_strategy",
+              "permission_step",
+              "hook",
+            ]),
+            id: z.string(),
+            name: z.string(),
+            source: z.enum(["sdk", "plugin"]),
+            pluginId: z.string().optional(),
+            path: z.string().optional(),
+            hash: z.string().optional(),
+            harness: z.string().optional(),
+            enabled: z.boolean(),
+            reason: z.string().optional(),
+            description: z.string(),
+            event: z.string().optional(),
+          })
+          .loose(),
+      )
+      .optional(),
   })
   .loose();
 

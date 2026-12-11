@@ -138,3 +138,28 @@ export function registerDefinedHooks(hooks: readonly DefinedHook[], logger: Runt
   });
   installLifecycleHooks(runtimeHooks, { warn: (message) => logger.warn(message) });
 }
+
+/** @internal The id and event of a hook handle, or undefined for a value `defineHook()` did not return. */
+export function definedHookOf(handle: unknown): { id: string; event: LifecycleEventName } | undefined {
+  const definition = handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedHook) : undefined;
+  return definition ? { id: definition.id, event: definition.event } : undefined;
+}
+
+/**
+ * @internal The runtime hook of a handle under another id (a plugin's hooks
+ * are namespaced); its signal also fires with `signal`.
+ */
+export function buildDefinedHook(
+  handle: unknown,
+  options: { id: string; signal: AbortSignal },
+): RuntimeLifecycleHook | undefined {
+  const definition = handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedHook) : undefined;
+  if (!definition) return undefined;
+  return Object.freeze({
+    id: options.id,
+    event: definition.event,
+    timeoutMs: definition.timeoutMs,
+    run: (event: LifecycleEventBase, signal: AbortSignal) =>
+      definition.run(event, Object.freeze({ signal: AbortSignal.any([signal, options.signal]) })),
+  });
+}

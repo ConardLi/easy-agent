@@ -447,6 +447,73 @@ How hooks run:
 
 `defineHook` rejects an invalid definition with code `hook` and lists every problem; `createAgentRuntime` rejects with the same code a value `defineHook()` did not return and two hooks with one id. Hooks see the full requests and tool inputs of the runtime's sessions, which may hold secrets the model was given; treat what they receive accordingly.
 
+### Agents defined in code
+
+Experimental. `defineHarness()` from `eagent/sdk/experimental` puts an Agent's settings and its code components into one handle, and `createAgentRuntime({ harness })` takes it in place of `{ name }` or `{ spec }`. A complete program is in [examples/define-harness.mjs](../examples/define-harness.mjs).
+
+```ts
+import { createAgentRuntime } from "eagent/sdk";
+import { defineHarness } from "eagent/sdk/experimental";
+
+const reviewer = defineHarness({
+  name: "reviewer",
+  extends: "default",
+  spec: { tools: { exclude: ["WebFetch", "WebSearch"] } },
+  modelRoles: { compaction: "small" },
+  tools: [countLines],
+  promptSections: [reviewStyle],
+  permissionSteps: [noPush],
+  hooks: [decisions],
+});
+const strict = defineHarness({ name: "strict", extends: reviewer, spec: { permissions: { deny: ["Bash"] } } });
+
+const runtime = await createAgentRuntime({ cwd, harness: strict });
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Letters, digits, `.`, `_`, `-`; at most 64 characters. Labels the definition in the inventory and errors; it is not an Agent in `harnesses` |
+| `description` | Optional |
+| `extends` | The Agent this one builds on: a name (`default` or one in `harnesses`), or another definition. Default `default` (or `spec.extends`; set one of the two) |
+| `spec` | Agent settings, as in a spec (see [Agent specs](./configuration.md#agent-specs-harnesses)) |
+| `modelRoles` | Models for side requests by role; the same as `spec.model.roles`, so set a role in one of the two |
+| `tools`, `promptSections`, `contextSources`, `compaction`, `permissionSteps`, `hooks` | Handles from `defineTool()`, `definePromptSection()`, `defineContextSource()`, `defineCompactionStrategy()`, `definePermissionStep()`, `defineHook()` |
+
+What it does:
+
+- **Settings resolve like a spec.** The settings of a definition, and of every definition it extends, resolve over its base Agent exactly like `{ spec }` with that `extends`: project, local, environment, flag, and policy layers still apply over them, and `getHarness()` reports them with `source: "harness"`. A definition that sets no settings runs its base Agent by name. When the base Agent's `tools.include` lists the tools it keeps, the definition's own tools are added to that list, so inheriting from a narrow Agent does not hide them.
+- **Components install like the runtime options.** A definition's components are registered as if given in `tools`, `promptSections`, and the other options, with the same checks and errors. A child's component replaces the parent's of the same name or id; its compaction strategy replaces the parent's. Options given next to `harness` add to the definition's components and must not collide with them; a compaction strategy in both rejects with `harness`.
+- **One validated, frozen handle.** `defineHarness` rejects an invalid definition with code `harness` and lists every problem: unknown fields, invalid spec values, a component that a define function did not return, two of the same name. The handle and its `spec` are frozen; inheritance is already applied, so `extends` is the base Agent's name and the lists hold the inherited components.
+- **Where components come from.** `getInventory()` lists every component given as code in `codeComponents`: `id` (`tool:<name>`, `prompt_section:<name>`, `context_source:<name>`, `compaction_strategy:<id>`, `permission_step:<id>`, `lifecycle_hook:<id>`), `kind`, `name`, `source` (`sdk` or `plugin`), `harness` (the definition that contributed it), and for plugin components `pluginId`, `path`, and `hash`. `eagent harness show`, `/harness`, and `runtime/inventory` over RPC show the same.
+
+### Plugin code components
+
+Experimental. A plugin may give code components through an `extensions` entry in `.easy-agent-plugin/plugin.json`: `"extensions": "extensions.mjs"`, or `{ "entry": "extensions.mjs", "requires": ["other-plugin"] }`. The entry is an ES module (`.mjs` or `.js`) inside the plugin directory; its default export is a function that receives the define functions and returns the components. A complete plugin is in [examples/plugin-extensions](../examples/plugin-extensions/).
+
+```js
+export default function (api) {
+  return {
+    tools: [api.defineTool({ name: "CountWords", /* … */ })],
+    hooks: [api.defineHook({ id: "decisions", event: "permission.decided", run: (event) => { /* … */ } })],
+    dispose() { /* release what the function opened */ },
+  };
+}
+```
+
+`api` holds `plugin` (`id`, `name`, `root`, `dataDir`), `signal`, and `defineTool`, `definePromptSection`, `defineContextSource`, `defineCompactionStrategy`, `definePermissionStep`, `defineHook`. The result may hold `tools`, `promptSections`, `contextSources`, `compaction`, `permissionSteps`, `hooks`, and `dispose`; any other key fails the plugin. The entry needs no import from Easy Agent.
+
+- **Names.** Components are named under their plugin: `<plugin>:<id>`, except tools, whose names model APIs restrict: `<plugin>__<name>`. `after` and a permission step's position may name the plugin's own components without the prefix; another plugin's component is named in full, and that plugin must be in `requires`.
+- **Order.** The SDK caller's components come first, then plugins: installed plugins by id, then `--plugin-dir` plugins, each after the plugins it requires. A missing or disabled requirement, or a cycle, fails the plugin. At most one plugin gives a compaction strategy, and the SDK caller's strategy takes precedence over it.
+- **All or nothing.** A plugin's components register together. An entry that fails to import or throws (10 seconds at most), an invalid result, a name another component already has, or a failed requirement registers none of them and shows as a plugin error (`listPlugins().errors`, `/plugin`); the other plugins load as before.
+- **Reload and disposal.** Each refresh (`reload()`, `/reload`, enabling or disabling a plugin) replaces every plugin component in one step. A plugin whose entry file, hash, and requirements are unchanged keeps its components; otherwise its `signal` aborts, `dispose` runs (5 seconds at most), and the new version loads. Disposing the runtime unloads every plugin. A changed file is imported anew, so no closure of the old version stays registered.
+- **Trust.** Plugin code runs in the Easy Agent process with its privileges, so it loads only when the workspace is trusted, the plugin is trusted where it is enabled (as for its hooks and MCP servers), and the runtime's Agent keeps the plugin (`plugins` lists). Installing a plugin with an entry asks for the same confirmation as one with hooks or servers. Project settings cannot name code: only SDK callers, user settings, and trusted plugins give code components.
+
+What code components cannot change, from the SDK or a plugin:
+
+- **Permissions and the sandbox.** Every tool call, an added tool's included, goes through the permission steps, deny rules, and the sandbox. A permission step's allow cannot pass a deny rule, Plan Mode, an untrusted workspace, or a sandbox bypass (see [Custom permission steps](#custom-permission-steps)). A component that throws or times out denies or is skipped; it never widens what is allowed.
+- **Sub-agents.** A sub-agent keeps only the tools its definition lists, plugin tools included, and runs under the parent's permission steps.
+- **The process.** Components are functions in the caller's process, not isolated code: they can do whatever Node allows. Give a runtime only code you would run yourself.
+
 ## Sessions
 
 ```ts

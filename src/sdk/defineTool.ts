@@ -345,8 +345,12 @@ function resultOf(name: string, returned: unknown): ToolResult {
 }
 
 /** The runtime's tool for a definition. The caller's function sees only copies and the public context. */
-function runtimeTool(definition: Definition, logger: RuntimeLogger, runtimeSignal: AbortSignal): Tool {
-  const { name } = definition;
+function runtimeTool(
+  definition: Definition,
+  logger: RuntimeLogger,
+  runtimeSignal: AbortSignal,
+  name: string = definition.name,
+): Tool {
   const toolLogger = Object.freeze({
     warn: (message: string) => logger.warn(`[${name}] ${String(message)}`),
     error: (message: string) => logger.error(`[${name}] ${String(message)}`),
@@ -428,4 +432,22 @@ export function registerDefinedTools(tools: readonly DefinedTool[], logger: Runt
   } catch (error) {
     throw new AgentSdkError("tool", (error as Error).message, { cause: error });
   }
+}
+
+/** @internal The name of a tool handle, or undefined for a value `defineTool()` did not return. */
+export function definedToolName(handle: unknown): string | undefined {
+  return handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedTool)?.name : undefined;
+}
+
+/**
+ * @internal The runtime tool of a handle under `name` (a plugin's tools are
+ * namespaced), cancelled by `signal`. Undefined for a value `defineTool()`
+ * did not return.
+ */
+export function buildDefinedTool(
+  handle: unknown,
+  options: { name: string; logger: RuntimeLogger; signal: AbortSignal },
+): Tool | undefined {
+  const definition = handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedTool) : undefined;
+  return definition ? runtimeTool(definition, options.logger, options.signal, options.name) : undefined;
 }

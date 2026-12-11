@@ -1,0 +1,6 @@
+{
+  "name": "word-tools",
+  "version": "1.0.0",
+  "description": "Counts words in workspace files and logs each permission decision.",
+  "extensions": "extensions.mjs"
+}

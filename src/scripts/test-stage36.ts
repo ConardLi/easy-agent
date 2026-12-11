@@ -754,6 +754,33 @@ try {
       hookApi.stderr || hookApi.stdout,
     );
 
+    const harnessApi = run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
+          "const { defineHarness, definePromptSection } = await import('eagent/sdk/experimental');",
+          "const base = defineHarness({ name: 'base', spec: { tools: { exclude: ['WebSearch'] } }, promptSections: [definePromptSection({ name: 'style', text: 'Be brief.' })] });",
+          "const child = defineHarness({ name: 'child', extends: base, description: 'Child.' });",
+          "let invalid = false; try { defineHarness({ name: 'x', spec: { nope: 1 } }); } catch (error) { invalid = isAgentSdkError(error, 'harness'); }",
+          "const runtime = await createAgentRuntime({ cwd: process.cwd(), services: false, harness: child });",
+          "const inventory = await runtime.getInventory();",
+          "const section = inventory.codeComponents.find((item) => item.id === 'prompt_section:style');",
+          "const resolved = await runtime.getHarness();",
+          "await runtime.dispose();",
+          "console.log(Object.isFrozen(child), invalid, child.extends, section?.source, section?.harness, resolved.values['tools.exclude']?.source);",
+        ].join(" "),
+      ],
+      { cwd: sdkProject, env: isolatedCliEnv(path.join(tempRoot, "sdk-home")) },
+    );
+    assert(
+      harnessApi.status === 0 && harnessApi.stdout.trim() === "true true default sdk base harness",
+      "installed eagent/sdk/experimental defines harnesses with inheritance and the runtime reports their components",
+      harnessApi.stderr || harnessApi.stdout,
+    );
+
     await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
@@ -907,10 +934,45 @@ try {
       ].join("\n"),
     );
     await fs.writeFile(
+      path.join(sdkProject, "harness.ts"),
+      [
+        'import type { AgentRuntimeOptions, CodeComponentInventoryItem, RuntimeInventory } from "eagent/sdk";',
+        "import {",
+        "  type DefinedHarness,",
+        "  defineHarness,",
+        "  type HarnessDefinitionInput,",
+        "  type HarnessModelRoles,",
+        "  type PluginExtensionApi,",
+        "  type PluginExtensionComponents,",
+        '} from "eagent/sdk/experimental";',
+        'const roles: HarnessModelRoles = { compaction: "small" };',
+        'const input: HarnessDefinitionInput = { name: "reviewer", spec: { tools: { exclude: ["WebSearch"] } }, modelRoles: roles };',
+        "const reviewer: DefinedHarness = defineHarness(input);",
+        'const child = defineHarness({ name: "child", extends: reviewer });',
+        'const options: AgentRuntimeOptions = { cwd: "/", harness: child };',
+        'const byName: AgentRuntimeOptions = { cwd: "/", harness: { name: "default" } };',
+        "const base: string = child.extends;",
+        "// @ts-expect-error the handle is read-only",
+        'reviewer.name = "other";',
+        "// @ts-expect-error extends is an Agent name or a definition",
+        'defineHarness({ name: "x", extends: 1 });',
+        "function provenance(inventory: RuntimeInventory): string[] {",
+        '  return inventory.codeComponents.map((item: CodeComponentInventoryItem) => `${item.id} ${item.source} ${item.pluginId ?? item.harness ?? ""} ${item.hash ?? ""}`);',
+        "}",
+        "function extension(api: PluginExtensionApi): PluginExtensionComponents {",
+        "  const signal: AbortSignal = api.signal;",
+        '  const tool = api.defineTool({ name: "Ping", description: "Ping.", inputSchema: { type: "object" }, capabilities: {}, readOnly: true, call: () => String(signal.aborted) });',
+        "  return { tools: [tool], dispose: () => undefined };",
+        "}",
+        "void [options, byName, base, provenance, extension];",
+        "",
+      ].join("\n"),
+    );
+    await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
         ...JSON.parse(await fs.readFile(path.join(sdkProject, "tsconfig.json"), "utf8")),
-        files: ["consumer.ts", "compaction.ts"],
+        files: ["consumer.ts", "compaction.ts", "harness.ts"],
       }),
     );
     const typecheck = run(process.execPath, [
@@ -920,7 +982,7 @@ try {
     ]);
     assert(
       typecheck.status === 0,
-      "installed declarations type tool, compaction strategy, permission step, and hook definitions, their contexts, and the runtime options",
+      "installed declarations type tool, compaction strategy, permission step, hook, and harness definitions, plugin extensions, their contexts, and the runtime options",
       typecheck.stdout || typecheck.stderr,
     );
 
@@ -1057,6 +1119,89 @@ try {
           /\[hook\] session \S+ ended/.test(hookExample.stderr),
         "examples/lifecycle-hook.mjs runs against the installed package and its hooks see the requests, the decision, and the end",
         `${hookExample.stderr}${hookExample.stdout}`.slice(-2_000),
+      );
+
+      const harnessSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "define-harness.mjs"), "utf8");
+      const harnessSpecifiers = [...harnessSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
+      assert(
+        harnessSpecifiers.length > 0 &&
+          harnessSpecifiers.every(
+            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
+          ),
+        "examples/define-harness.mjs imports only the package's public entries and Node built-ins",
+        harnessSpecifiers.join(", "),
+      );
+      await fs.writeFile(path.join(sdkProject, "define-harness.mjs"), harnessSource);
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "CountLines", input: { path: "README.md" } },
+        { kind: "text", text: "README.md has 3 lines." },
+      ]);
+      const harnessExample = await runAsync(
+        process.execPath,
+        [path.join(sdkProject, "define-harness.mjs"), "Count the lines."],
+        { cwd: exampleProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const harnessTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? []).map(
+        (tool) => tool.name,
+      );
+      assert(
+        harnessExample.status === 0 &&
+          harnessExample.stdout.includes("README.md has 3 lines.") &&
+          harnessExample.stderr.includes("[component] tool:CountLines from sdk reviewer") &&
+          harnessExample.stderr.includes("[component] permission_step:no-push from sdk reviewer") &&
+          harnessExample.stderr.includes("[decision] CountLines: allow") &&
+          harnessExample.stderr.includes("[CountLines] README.md: 3 lines") &&
+          harnessTools.includes("CountLines") &&
+          !harnessTools.includes("WebSearch") &&
+          JSON.stringify(modelFixture.requests[0]?.body.system).includes("Report findings as a short list."),
+        "examples/define-harness.mjs runs against the installed package with its settings and components",
+        `${harnessExample.stderr}${harnessExample.stdout}`.slice(-2_000),
+      );
+
+      // The plugin example: copy it, load it with the installed SDK, and call its tool.
+      const pluginExample = path.join(tempRoot, "word-tools");
+      await fs.cp(path.join(PROJECT_ROOT, "examples", "plugin-extensions"), pluginExample, { recursive: true });
+      const pluginEntry = await fs.readFile(path.join(pluginExample, "extensions.mjs"), "utf8");
+      assert(
+        [...pluginEntry.matchAll(/from\s+"([^"]+)"/g)].every((match) => match[1]!.startsWith("node:")),
+        "examples/plugin-extensions imports nothing but Node built-ins",
+      );
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "word-tools__CountWords", input: { path: "README.md" } },
+        { kind: "text", text: "README.md has 5 words." },
+      ]);
+      const pluginRun = await runAsync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          [
+            "const { createAgentRuntime } = await import('eagent/sdk');",
+            `const runtime = await createAgentRuntime({ cwd: ${JSON.stringify(exampleProject)}, trust: 'session', pluginDirs: [${JSON.stringify(pluginExample)}] });`,
+            "const inventory = await runtime.getInventory();",
+            "for (const item of inventory.codeComponents) console.error('[component]', item.id, item.pluginId, item.hash);",
+            "const session = await runtime.createSession({ persist: false });",
+            "session.subscribe((event) => { if (event.type === 'tool_completed') console.error('[tool]', event.result.content); });",
+            "const result = await session.send('Count the words.');",
+            "await session.close();",
+            "await runtime.dispose();",
+            "console.log(result.reason);",
+          ].join(" "),
+        ],
+        { cwd: sdkProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      assert(
+        pluginRun.status === 0 &&
+          pluginRun.stdout.trim() === "completed" &&
+          /\[component\] tool:word-tools__CountWords word-tools@dev [0-9a-f]{16}/.test(pluginRun.stderr) &&
+          pluginRun.stderr.includes("[component] prompt_section:word-tools:word_counts") &&
+          pluginRun.stderr.includes("[component] lifecycle_hook:word-tools:decisions") &&
+          pluginRun.stderr.includes("[word-tools] word-tools__CountWords: allow") &&
+          pluginRun.stderr.includes("[tool] README.md: 5 words"),
+        "examples/plugin-extensions loads in the installed package and the model calls its tool",
+        `${pluginRun.stderr}${pluginRun.stdout}`.slice(-2_000),
       );
     } finally {
       await modelFixture.close();

@@ -61,6 +61,8 @@ import { drainLifecycleEvents } from "../hooks/lifecycle.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
+import { directComponents, expandDefinedHarness, isDefinedHarness } from "./defineHarness.js";
+import { recordSdkComponents } from "../harness/provenance.js";
 import { AgentSdkError } from "./errors.js";
 import { approveMcpServer, reconnectMcpServer, reloadExtensions } from "./extensions.js";
 import { buildRuntimeInventory } from "./inventory.js";
@@ -716,16 +718,26 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
   return runInRuntimeScope(scope, async () => {
     let runtime: AgentRuntime | undefined;
     try {
+      // A definition from defineHarness() stands for an Agent target and components.
+      let effective = options;
+      const provenance = directComponents(options);
+      if (isDefinedHarness(options.harness)) {
+        const expanded = await expandDefinedHarness(options.harness, options);
+        effective = expanded.options;
+        provenance.unshift(...expanded.provenance);
+      }
       // Before the workspace loads: a bad tool list fails creation without side
       // effects, and the Agent's tool selection is checked against these names too.
-      if (options.tools !== undefined) registerDefinedTools(options.tools, options.logger ?? consoleLogger);
-      registerDefinedPromptSections(options.promptSections, options.contextSources, options.logger ?? consoleLogger);
-      if (options.compaction !== undefined) registerCompactionStrategy(options.compaction);
-      if (options.permissionSteps !== undefined) registerDefinedPermissionSteps(options.permissionSteps);
-      if (options.hooks !== undefined) registerDefinedHooks(options.hooks, options.logger ?? consoleLogger);
-      const report = await loadWorkspace(options);
-      await activateWorkspace(options);
-      runtime = new AgentRuntime(options, report);
+      const logger = effective.logger ?? consoleLogger;
+      if (effective.tools !== undefined) registerDefinedTools(effective.tools, logger);
+      registerDefinedPromptSections(effective.promptSections, effective.contextSources, logger);
+      if (effective.compaction !== undefined) registerCompactionStrategy(effective.compaction);
+      if (effective.permissionSteps !== undefined) registerDefinedPermissionSteps(effective.permissionSteps);
+      if (effective.hooks !== undefined) registerDefinedHooks(effective.hooks, logger);
+      recordSdkComponents(provenance);
+      const report = await loadWorkspace(effective);
+      await activateWorkspace(effective);
+      runtime = new AgentRuntime(effective, report);
       activeRuntime = runtime;
       setDefaultRuntimeScope(scope);
       if (options.services !== false) await runtime.startServices(options.services ?? {});

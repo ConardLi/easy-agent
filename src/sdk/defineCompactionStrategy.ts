@@ -153,9 +153,9 @@ export function defineCompactionStrategy(definition: CompactionStrategyDefinitio
 }
 
 /** The runtime's strategy for a definition. The caller's function sees only copies and the public context. */
-function runtimeStrategy(definition: Definition): CompactionStrategy {
+function runtimeStrategy(definition: Definition, id: string = definition.id): CompactionStrategy {
   return {
-    id: definition.id,
+    id,
     run(input: CompactionStrategyInput): Promise<unknown> {
       const context: CompactionContext = Object.freeze({
         messages: input.messages,
@@ -185,4 +185,18 @@ export function registerCompactionStrategy(handle: DefinedCompactionStrategy): v
     );
   }
   installCompactionStrategy(runtimeStrategy(definition));
+}
+
+/** @internal The id of a strategy handle, or undefined for a value `defineCompactionStrategy()` did not return. */
+export function definedCompactionStrategyId(handle: unknown): string | undefined {
+  return handle !== null && typeof handle === "object"
+    ? definitions.get(handle as DefinedCompactionStrategy)?.id
+    : undefined;
+}
+
+/** @internal The runtime strategy of a handle under another id (a plugin's strategy is namespaced). */
+export function buildDefinedCompactionStrategy(handle: unknown, id: string): CompactionStrategy | undefined {
+  const definition =
+    handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedCompactionStrategy) : undefined;
+  return definition ? runtimeStrategy(definition, id) : undefined;
 }

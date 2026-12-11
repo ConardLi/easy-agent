@@ -18,6 +18,7 @@
  */
 
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { pluginOffByAgent } from "../harness/resources.js";
 import { defineRuntimeState, currentRuntimeScope } from "../state/runtimeScope.js";
 import { defineSessionState } from "../state/sessionScope.js";
 import { renderingRequests } from "../trace/requestRender.js";
@@ -163,6 +164,8 @@ interface HookLogger {
 
 interface HookState {
   hooks: RuntimeLifecycleHook[];
+  /** Hooks from plugin extensions, replaced as a whole when plugins reload. */
+  pluginHooks: (RuntimeLifecycleHook & { pluginId: string })[];
   logger: HookLogger | null;
   signal: AbortSignal | null;
   /** The delivery chain of each session (key `""` for events outside a session). */
@@ -171,7 +174,7 @@ interface HookState {
 
 const state = defineRuntimeState<HookState>(
   "lifecycleHooks",
-  () => ({ hooks: [], logger: null, signal: null, queues: new Map() }),
+  () => ({ hooks: [], pluginHooks: [], logger: null, signal: null, queues: new Map() }),
   // Disposal waits for the events emitted before it; each hook is bounded by its timeout.
   async (value) => {
     while (value.queues.size > 0) await Promise.allSettled([...value.queues.values()]);
@@ -192,6 +195,33 @@ export function installLifecycleHooks(hooks: readonly RuntimeLifecycleHook[], lo
   current.signal = currentRuntimeScope().signal;
 }
 
+/** Replace the hooks of plugin extensions; they run after the SDK caller's hooks. */
+export function setPluginLifecycleHooks(
+  hooks: readonly (RuntimeLifecycleHook & { pluginId: string })[],
+  logger: HookLogger,
+): void {
+  const current = state();
+  current.pluginHooks = [...hooks];
+  current.logger ??= logger;
+  current.signal ??= currentRuntimeScope().signal;
+}
+
+/** The hooks the SDK caller installed. */
+export function sdkLifecycleHooks(): readonly RuntimeLifecycleHook[] {
+  return state().hooks;
+}
+
+/** The hooks of plugin extensions, whether or not the active Agent keeps their plugin. */
+export function pluginLifecycleHooks(): readonly (RuntimeLifecycleHook & { pluginId: string })[] {
+  return state().pluginHooks;
+}
+
+/** The SDK caller's hooks, then those of plugin extensions the active Agent keeps. */
+function runtimeHooks(current: HookState): readonly RuntimeLifecycleHook[] {
+  if (current.pluginHooks.length === 0) return current.hooks;
+  return [...current.hooks, ...current.pluginHooks.filter((hook) => !pluginOffByAgent(hook.pluginId))];
+}
+
 /** Bind the active session scope's events to a session. */
 export function bindLifecycleSession(sessionId: () => string): void {
   sessionBinding().sessionId = sessionId;
@@ -199,7 +229,7 @@ export function bindLifecycleSession(sessionId: () => string): void {
 
 /** Whether a hook listens for `event` in the runtime in scope (and requests are not being rendered). */
 export function hasLifecycleHooks(event: LifecycleEventName): boolean {
-  return state().hooks.some((hook) => hook.event === event) && !renderingRequests();
+  return runtimeHooks(state()).some((hook) => hook.event === event) && !renderingRequests();
 }
 
 function deepFreeze<T>(value: T): T {
@@ -257,7 +287,7 @@ export function emitLifecycleEvent<E extends LifecycleEventName>(
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function deliver(current: HookState, payload: LifecycleEventBase): Promise<void> {
-  for (const hook of current.hooks) {
+  for (const hook of runtimeHooks(current)) {
     if (hook.event !== payload.event) continue;
     const timeout = new AbortController();
     const signal = current.signal ? AbortSignal.any([timeout.signal, current.signal]) : timeout.signal;

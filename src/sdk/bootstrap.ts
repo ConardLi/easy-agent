@@ -49,7 +49,8 @@ import { logWarn } from "../utils/log.js";
 import { hardenPrivateDataStorage } from "../utils/privateData.js";
 import { readTrustedStringArraySetting } from "../utils/settings.js";
 import { AgentSdkError } from "./errors.js";
-import type { AgentRuntimeOptions, RuntimeLogger } from "./types.js";
+import { isDefinedHarness } from "./defineHarness.js";
+import type { AgentRuntimeOptions, HarnessTarget, RuntimeLogger } from "./types.js";
 import { withRuntimeScope } from "../state/runtimeScope.js";
 import { ConfigurationError } from "../config/values.js";
 
@@ -101,7 +102,10 @@ async function sessionHarnessOf(
 export const loadWorkspace = withRuntimeScope(async (options: AgentRuntimeOptions): Promise<WorkspaceReport> => {
   const { cwd } = options;
   const logger = options.logger ?? consoleLogger;
-  const target = options.harness ?? {};
+  if (isDefinedHarness(options.harness)) {
+    throw new AgentSdkError("invalid_argument", "Pass a defineHarness() definition to createAgentRuntime().");
+  }
+  const target: HarnessTarget = options.harness ?? {};
   if ([target.name, target.spec, target.session].filter((value) => value !== undefined).length > 1) {
     throw new AgentSdkError("invalid_argument", "Select an Agent by name, by spec, or by session; only one.");
   }

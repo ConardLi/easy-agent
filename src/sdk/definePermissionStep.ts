@@ -252,12 +252,16 @@ function callOf(context: PermissionContext): PermissionStepCall {
   });
 }
 
-function runtimeStep(definition: Definition): CustomPermissionStep {
+function runtimeStep(
+  definition: Definition,
+  placed: { id: string; position: PermissionStepPosition; pluginId?: string } = definition,
+): CustomPermissionStep {
   return Object.freeze({
-    id: definition.id,
+    id: placed.id,
     description: definition.description,
-    position: definition.position,
+    position: placed.position,
     timeoutMs: definition.timeoutMs,
+    ...(placed.pluginId ? { pluginId: placed.pluginId } : {}),
     async decide(context: PermissionContext, signal: AbortSignal): Promise<unknown> {
       const call = callOf(context);
       const publicContext: PermissionStepContext = Object.freeze({
@@ -300,3 +304,27 @@ export function registerDefinedPermissionSteps(steps: readonly DefinedPermission
 }
 
 export type { PermissionBehavior, PermissionMode };
+
+/** @internal The id and position of a step handle, or undefined for a value `definePermissionStep()` did not return. */
+export function definedPermissionStepOf(handle: unknown): { id: string; position: PermissionStepPosition } | undefined {
+  const definition =
+    handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedPermissionStep) : undefined;
+  return definition ? { id: definition.id, position: definition.position } : undefined;
+}
+
+/** @internal The runtime step of a handle under another id and position (a plugin's steps are namespaced). */
+export function buildDefinedPermissionStep(
+  handle: unknown,
+  placed: { id: string; position: PermissionStepPosition; pluginId?: string },
+): CustomPermissionStep | undefined {
+  const definition =
+    handle !== null && typeof handle === "object" ? definitions.get(handle as DefinedPermissionStep) : undefined;
+  return definition
+    ? runtimeStep(definition, { ...placed, position: Object.freeze({ ...placed.position }) })
+    : undefined;
+}
+
+/** @internal Problems with a list of custom steps placed among the built-in steps. */
+export function permissionStepListProblems(steps: readonly CustomPermissionStep[]): string[] {
+  return permissionStepProblems(steps, builtInPermissionSteps());
+}

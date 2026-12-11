@@ -12,6 +12,7 @@
  * section's budget is cut to it.
  */
 
+import { pluginOffByAgent } from "../harness/resources.js";
 import { currentRuntimeScope, defineRuntimeState } from "../state/runtimeScope.js";
 import { renderingRequests } from "../trace/requestRender.js";
 import type { PromptSectionSetting } from "../harness/prompt.js";
@@ -54,6 +55,8 @@ export interface CodeSection {
   produce?: (context: CodeSectionContext) => unknown;
   /** Reports a failed or cut evaluation. */
   warn(message: string): void;
+  /** The plugin whose extensions provide the section; absent for one the SDK caller defined. */
+  pluginId?: string;
 }
 
 /** The first line of the text of a context source: its title. The content follows. */
@@ -62,19 +65,47 @@ export const contextSourceHeading = (title: string): string => `${title}:\n`;
 /** Appended to text cut to its budget; part of the budget. */
 export const CUT_NOTICE = "\n[cut to this section's size limit]";
 
-const state = defineRuntimeState("codeSections", () => ({ sections: [] as readonly CodeSection[] }));
+const state = defineRuntimeState("codeSections", () => ({
+  sections: [] as readonly CodeSection[],
+  /** Sections from plugin extensions, replaced as a whole when plugins reload. */
+  pluginSections: [] as readonly CodeSection[],
+}));
 
 /** The component id a request record gives the section's text. */
 export const codeSectionComponent = (section: Pick<CodeSection, "kind" | "name">): string =>
   `${section.kind}:${section.name}`;
 
-/** The sections registered with this runtime, in registration order. */
+/**
+ * The sections registered with this runtime, in registration order: the SDK
+ * caller's, then those of plugin extensions the active Agent keeps.
+ */
 export function codeSections(): readonly CodeSection[] {
-  return state().sections;
+  const current = state();
+  if (current.pluginSections.length === 0) return current.sections;
+  return [...current.sections, ...current.pluginSections.filter((section) => !pluginOffByAgent(section.pluginId))];
 }
 
 export function codeSection(name: string): CodeSection | undefined {
-  return state().sections.find((section) => section.name === name);
+  return codeSections().find((section) => section.name === name);
+}
+
+/** The sections the SDK caller registered with this runtime. */
+export function sdkCodeSections(): readonly CodeSection[] {
+  return state().sections;
+}
+
+/**
+ * Replace the sections of plugin extensions. The caller checks the combined
+ * list with `codeSectionProblems` first.
+ */
+export function setPluginCodeSections(sections: readonly CodeSection[]): void {
+  state().pluginSections = Object.freeze([...sections]);
+}
+
+export interface CodeSectionAnchors {
+  reserved: readonly string[];
+  builtIn: readonly string[];
+  top: string;
 }
 
 /**
@@ -83,12 +114,20 @@ export function codeSection(name: string): CodeSection | undefined {
  * when `after` names nothing it may follow, or when `after` forms a cycle;
  * nothing is registered then.
  */
-export function registerCodeSections(
-  sections: readonly CodeSection[],
-  anchors: { reserved: readonly string[]; builtIn: readonly string[]; top: string },
-): void {
+export function registerCodeSections(sections: readonly CodeSection[], anchors: CodeSectionAnchors): void {
   const current = state();
   if (current.sections.length > 0) throw new Error("Prompt sections are already registered for this runtime.");
+  const problems = codeSectionProblems(sections, anchors);
+  if (problems.length > 0) throw new Error(`${problems.join("; ")}.`);
+  current.sections = Object.freeze([...sections]);
+}
+
+/**
+ * Problems with a list of code sections: a reserved name (any letter case),
+ * a name taken twice, an `after` that names nothing it may follow, and an
+ * `after` cycle. Empty when the list can be registered.
+ */
+export function codeSectionProblems(sections: readonly CodeSection[], anchors: CodeSectionAnchors): string[] {
   const problems: string[] = [];
   const reserved = new Set(anchors.reserved.map((name) => name.toLowerCase()));
   const seen = new Map<string, string>();
@@ -124,8 +163,7 @@ export function registerCodeSections(
     reported.add(key);
     problems.push(`after forms a cycle: ${[...path, section.name].join(" → ")}`);
   }
-  if (problems.length > 0) throw new Error(`${problems.join("; ")}.`);
-  current.sections = Object.freeze([...sections]);
+  return problems;
 }
 
 export const describeCodeSection = (section: Pick<CodeSection, "kind" | "name">): string =>

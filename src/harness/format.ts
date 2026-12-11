@@ -111,19 +111,23 @@ export function formatHarness(
     for (const kind of ["tool", "prompt_section", "context_source"] as const) {
       const ofKind = components.filter((item) => item.kind === kind);
       const off = ofKind.filter((item) => !item.enabled);
-      const enabledIds = (source: "sdk" | "other") =>
+      const group = (item: BuiltInComponent) =>
+        item.source === "sdk" || item.source === "plugin" ? item.source : "other";
+      const enabledIds = (source: "sdk" | "plugin" | "other") =>
         ofKind
-          .filter((item) => item.enabled && (item.source === "sdk") === (source === "sdk"))
+          .filter((item) => item.enabled && group(item) === source)
           .map((item) => item.id)
           .join(", ");
       lines.push(`  ${kind.padEnd(16)} ${enabledIds("other")}`);
-      // Tools the SDK caller defined are not built in; they get their own line.
-      if (ofKind.some((item) => item.enabled && item.source === "sdk")) {
-        lines.push(`  ${"".padEnd(16)} sdk: ${enabledIds("sdk")}`);
+      // Components the SDK caller or a plugin extension defined are not built in; they get their own lines.
+      for (const source of ["sdk", "plugin"] as const) {
+        if (ofKind.some((item) => item.enabled && item.source === source)) {
+          lines.push(`  ${"".padEnd(16)} ${source}: ${enabledIds(source)}`);
+        }
       }
       if (off.length)
         lines.push(
-          `  ${"".padEnd(16)} off: ${off.map((item) => `${item.id} (${item.source === "sdk" ? "sdk; " : ""}${item.reason})`).join(", ")}`,
+          `  ${"".padEnd(16)} off: ${off.map((item) => `${item.id} (${group(item) === "other" ? "" : `${item.source}; `}${item.reason})`).join(", ")}`,
         );
       const replaced = ofKind.filter((item) => item.enabled && item.replacedBy);
       if (replaced.length)
@@ -137,12 +141,26 @@ export function formatHarness(
       const ordered = steps
         .filter((item) => item.order?.[mode] !== undefined)
         .sort((a, b) => a.order![mode]! - b.order![mode]!)
-        .map((item) => (item.source === "sdk" ? `${item.name} (sdk)` : item.name));
+        .map((item) =>
+          item.source === "sdk" || item.source === "plugin" ? `${item.name} (${item.source})` : item.name,
+        );
       lines.push(`  ${mode.padEnd(16)} ${ordered.join(", ")}`);
     }
     const replaced = steps.filter((item) => !item.enabled);
     if (replaced.length)
       lines.push(`  ${"".padEnd(16)} replaced: ${replaced.map((item) => `${item.name} (${item.reason})`).join(", ")}`);
+  }
+  const code = components.filter((item) => item.source === "sdk" || item.source === "plugin");
+  if (code.length > 0) {
+    lines.push("", "Code components (where each comes from)");
+    for (const item of code) {
+      const origin =
+        item.source === "plugin"
+          ? `plugin ${item.pluginId ?? "?"}${item.path ? `, ${item.path}` : ""}${item.hash ? `, sha256 ${item.hash}` : ""}`
+          : `sdk${item.harness ? `, defineHarness "${item.harness}"` : ""}`;
+      const state = item.enabled ? "" : `  [off: ${item.reason}]`;
+      lines.push(`  ${item.id.padEnd(34)} ${origin}${item.event ? `, on ${item.event}` : ""}${state}`);
+    }
   }
   if (leftOut.length > 0) {
     lines.push("", "Left out");

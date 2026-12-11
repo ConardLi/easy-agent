@@ -82,6 +82,22 @@ export const PluginManifestSchema = z.looseObject({
   mcpServers: RelInsidePathList.optional(),
 
   lspServers: z.union([RelInsidePathList, LspServersSchema]).optional(),
+
+  /**
+   * An ESM module inside the plugin whose default export registers code
+   * components (tools, prompt sections, context sources, a compaction
+   * strategy, permission steps, lifecycle hooks). `requires` names plugins
+   * whose extensions load first; their components can be referenced.
+   */
+  extensions: z
+    .union([
+      RelInsidePath,
+      z.strictObject({
+        entry: RelInsidePath,
+        requires: z.array(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/)).optional(),
+      }),
+    ])
+    .optional(),
 });
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
@@ -256,7 +272,17 @@ export interface ExtensionSource {
 export interface PluginError {
   pluginId: string;
   /** Where the failure happened (validation / component kind / io). */
-  scope: "manifest" | "path" | "skills" | "agents" | "commands" | "outputStyles" | "hooks" | "mcp" | "io";
+  scope:
+    | "manifest"
+    | "path"
+    | "skills"
+    | "agents"
+    | "commands"
+    | "outputStyles"
+    | "hooks"
+    | "mcp"
+    | "io"
+    | "extensions";
   message: string;
 }
 

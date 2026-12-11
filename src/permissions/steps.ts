@@ -201,7 +201,9 @@ const BUILT_IN_DESCRIPTIONS: Record<StepName, string> = {
 /** A permission step as the inventory and `/harness` list it. */
 export interface PermissionStepListing {
   name: PermissionStepId;
-  source: "built-in" | "sdk";
+  source: "built-in" | "sdk" | "plugin";
+  /** For a step from a plugin extension: the plugin. */
+  pluginId?: string;
   description: string;
   /** For a built-in step: a custom step may take its place. */
   replaceable: boolean;
@@ -240,7 +242,8 @@ export function listPermissionSteps(): PermissionStepListing[] {
       const step = entry.kind === "custom" ? entry.step : entry.replacedBy!;
       const custom = items.get(step.id) ?? {
         name: step.id,
-        source: "sdk" as const,
+        source: step.pluginId ? ("plugin" as const) : ("sdk" as const),
+        ...(step.pluginId ? { pluginId: step.pluginId } : {}),
         description: step.description,
         replaceable: false,
         position: { ...step.position },
