@@ -20,6 +20,8 @@
 
 import { z } from "zod";
 import { SESSION_EVENT_TYPES } from "../sdk/types.js";
+import { DECISION_KINDS } from "../trace/decisionTypes.js";
+import { REQUEST_PURPOSES, TRACE_ENTRY_KINDS } from "../trace/traceView.js";
 import { ModelProtocolSchema, AuthenticationSchema, ProtocolOptionsSchema } from "../config/modelSchema.js";
 
 export const RPC_PROTOCOL_VERSION = 1;
@@ -463,6 +465,146 @@ const SessionContextSchema = z
   })
   .loose();
 
+// Request and decision records (experimental).
+
+const RequestPurposeSchema = z.enum(REQUEST_PURPOSES);
+const DecisionKindSchema = z.enum(DECISION_KINDS);
+const TraceEntryKindSchema = z.enum(TRACE_ENTRY_KINDS);
+const TraceAgentSchema = z.object({ id: z.string(), type: z.string() }).loose();
+const TraceSizeSchema = z
+  .object({ bytes: z.number().int().nonnegative(), tokens: z.number().int().nonnegative(), hash: z.string() })
+  .loose();
+
+const TraceRequestSummarySchema = z
+  .object({
+    requestId: z.string(),
+    purpose: RequestPurposeSchema,
+    parentRequestId: z.string().optional(),
+    sessionId: z.string().optional(),
+    turnId: z.string().optional(),
+    agent: TraceAgentSchema.optional(),
+    startedAt: z.string(),
+    protocol: z.string(),
+    model: z.object({ requested: z.string().optional(), sent: z.string() }).loose(),
+    params: z.record(z.string(), z.unknown()),
+    system: TraceSizeSchema,
+    tools: TraceSizeSchema.extend({ count: z.number().int().nonnegative() }),
+    messages: TraceSizeSchema.extend({
+      count: z.number().int().nonnegative(),
+      bySource: z.record(z.string(), z.unknown()),
+    }),
+    result: z.record(z.string(), z.unknown()).optional(),
+    tokenCount: z.record(z.string(), z.unknown()).optional(),
+  })
+  .loose();
+
+const DecisionRecordSchema = z
+  .object({
+    decisionId: z.string(),
+    kind: DecisionKindSchema,
+    source: z.string(),
+    time: z.string(),
+    sessionId: z.string().optional(),
+    parentRequestId: z.string().optional(),
+    turnId: z.string().optional(),
+    agent: TraceAgentSchema.optional(),
+    toolUseId: z.string().optional(),
+    requestId: z.string().optional(),
+    outcome: z.string(),
+    reason: z.string().optional(),
+    error: z.string().optional(),
+    durationMs: z.number().optional(),
+    input: z.object({ bytes: z.number().int(), hash: z.string(), keys: z.array(z.string()).optional() }).optional(),
+    detail: z.record(z.string(), z.unknown()),
+  })
+  .loose();
+
+const TraceEntrySchema = z.union([
+  z
+    .object({
+      kind: z.literal("request"),
+      cursor: z.string(),
+      request: TraceRequestSummarySchema,
+      contentStatus: z.enum(["none", "skipped", "recorded", "incomplete", "omitted"]),
+      redaction: z
+        .object({
+          redactions: z.number().int().nonnegative(),
+          omitted: z.number().int().nonnegative(),
+          truncated: z.number().int().nonnegative(),
+        })
+        .optional(),
+      content: z
+        .object({
+          body: z.record(z.string(), z.unknown()).nullable(),
+          bodyHash: z.string(),
+          endpoint: z.string().optional(),
+          headers: z.record(z.string(), z.string()).optional(),
+          output: z.array(z.unknown()).nullable().optional(),
+          events: z.array(z.unknown()).nullable().optional(),
+          eventsTruncated: z.boolean().optional(),
+        })
+        .loose()
+        .optional(),
+    })
+    .loose(),
+  z.object({ kind: z.literal("decision"), cursor: z.string(), decision: DecisionRecordSchema }).loose(),
+  z
+    .object({
+      kind: z.literal("token_count"),
+      cursor: z.string(),
+      requestId: z.string(),
+      tokenCount: z.object({ status: z.enum(["counted", "unsupported", "failed"]) }).loose(),
+    })
+    .loose(),
+]);
+
+const TracePageSchema = z
+  .object({
+    sessionId: z.string(),
+    source: z.enum(["file", "memory"]),
+    entries: z.array(TraceEntrySchema),
+    cursor: z.string(),
+    hasMore: z.boolean(),
+    level: z.enum(["off", "summary", "full"]).optional(),
+    missing: z.boolean().optional(),
+    skippedLines: z.number().int().nonnegative(),
+    incompleteTail: z.boolean(),
+    dropped: z.number().int().nonnegative(),
+    writeErrors: z
+      .object({
+        dropped: z.number().int().nonnegative(),
+        failedWrites: z.number().int().nonnegative(),
+        lastError: z.string().optional(),
+      })
+      .optional(),
+    missed: z.number().int().nonnegative().optional(),
+  })
+  .loose();
+
+/** `session/traceEvent` params: a request going out, a request finished, or a decision. */
+export const TraceEventSchema = z.union([
+  z
+    .object({
+      type: z.literal("request_started"),
+      sessionId: z.string(),
+      request: z
+        .object({
+          requestId: z.string(),
+          purpose: RequestPurposeSchema,
+          parentRequestId: z.string().optional(),
+          turnId: z.string().optional(),
+          agent: TraceAgentSchema.optional(),
+          protocol: z.string(),
+          model: z.string(),
+          startedAt: z.string(),
+        })
+        .loose(),
+    })
+    .loose(),
+  z.object({ type: z.literal("request_completed"), sessionId: z.string(), request: TraceRequestSummarySchema }).loose(),
+  z.object({ type: z.literal("decision"), sessionId: z.string(), decision: DecisionRecordSchema }).loose(),
+]);
+
 const RewindScopeSchema = z.enum(["files", "conversation", "both"]);
 
 const SessionCheckpointSchema = z
@@ -629,6 +771,8 @@ export const MethodParams = {
         "name, spec, and session are exclusive",
       )
       .optional(),
+    /** Experimental. Send `session/traceEvent` notifications for the requests and decisions of the sessions this connection opens. */
+    traceEvents: z.boolean().optional(),
   }),
   "runtime/capabilities": z.object({}),
   /** Experimental `harness`: list the components as that Agent (a name or a spec) would have them. */
@@ -753,6 +897,28 @@ export const MethodParams = {
   "session/setEffort": z.object({ sessionId: SessionId, effort: z.enum(["low", "medium", "high", "max"]).nullable() }),
   "session/stopBackgroundAgent": z.object({ sessionId: SessionId, agentId: z.string().min(1) }),
   "session/context": z.object({ sessionId: SessionId }),
+  /**
+   * Experimental. A page of a session's request and decision records: a session open in this
+   * runtime, or a saved session of the workspace. Pass the page's `cursor` to read on.
+   */
+  "session/trace": z.object({
+    sessionId: SessionId,
+    cursor: z.string().optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+    maxBytes: z
+      .number()
+      .int()
+      .min(1024)
+      .max(8 * 1024 * 1024)
+      .optional(),
+    kinds: z.array(TraceEntryKindSchema).optional(),
+    decisionKinds: z.array(DecisionKindSchema).optional(),
+    purposes: z.array(RequestPurposeSchema).optional(),
+    requestId: z.string().min(1).optional(),
+    turnId: z.string().min(1).optional(),
+    agentId: z.string().min(1).optional(),
+    content: z.boolean().optional(),
+  }),
   "session/checkpoints": z.object({ sessionId: SessionId }),
   /**
    * Restores to just before the prompt of checkpoint `toMessage`. Without
@@ -974,6 +1140,7 @@ export const MethodResults = {
   "session/setEffort": z.object({}),
   "session/stopBackgroundAgent": z.object({ stopped: z.boolean() }),
   "session/context": SessionContextSchema,
+  "session/trace": TracePageSchema,
   "session/checkpoints": z.object({ checkpoints: z.array(SessionCheckpointSchema) }),
   "session/rewind": z.object({
     scope: RewindScopeSchema,
@@ -1004,6 +1171,8 @@ export const SessionEventSchema = z
 export const NotificationParams = {
   "session/event": SessionEventSchema,
   "runtime/log": z.object({ level: z.enum(["warn", "error"]), message: z.string() }),
+  /** Experimental; sent only to a client that passed `traceEvents: true` to `initialize`. */
+  "session/traceEvent": TraceEventSchema,
 } as const;
 
 export const ErrorObjectSchema = z.object({
@@ -1046,6 +1215,11 @@ export const ServerMessageSchema = z.union([
     params: NotificationParams["session/event"],
   }),
   z.object({ jsonrpc: z.literal("2.0"), method: z.literal("runtime/log"), params: NotificationParams["runtime/log"] }),
+  z.object({
+    jsonrpc: z.literal("2.0"),
+    method: z.literal("session/traceEvent"),
+    params: NotificationParams["session/traceEvent"],
+  }),
 ]);
 
 /** The published JSON Schema document (docs/rpc-protocol.schema.json). */

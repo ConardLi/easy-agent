@@ -13,7 +13,8 @@
  *   recorded with their purpose and parent request; retries are counted.
  * - The file sits next to the transcript with private permissions; `off`, a
  *   session without a transcript, and `cleanupPeriodDays: 0` write none
- *   while the latest record stays in memory; retention and session deletion
+ *   while the latest record stays in memory; `full` adds content lines (see
+ *   test-trace-full.ts); retention and session deletion
  *   remove it; session listing ignores it.
  * - A translated protocol (OpenAI Chat) records the bytes actually sent.
  * - Messages restored from a transcript get the same source as when marked.
@@ -476,16 +477,19 @@ try {
     });
   });
 
-  await check("trace.level full warns and records at summary level", async () => {
+  await check("trace.level full resolves without a warning and adds content to the summary record", async () => {
     await setUserSettings({ harnesses: { full: { trace: { level: "full" } } } });
     await withRuntime("full", async (runtime) => {
       const harness = await runtime.getHarness();
-      assert.ok(harness.issues.some((issue) => issue.path === "trace.level" && issue.level === "warning"));
+      assert.ok(!harness.issues.some((issue) => issue.path === "trace.level"));
       const session = await runtime.createSession();
       fixture.script([{ kind: "text", text: "Full." }]);
       await session.send("Hello");
       await session.close();
-      assert.equal(requestsOf(await readTrace(session.id)).length, 1);
+      const lines = await readTrace(session.id);
+      const [record] = requestsOf(lines);
+      assert.ok(record?.content, "the record names its content");
+      assert.ok(lines.some((line) => line.type === "content"));
     });
     await setUserSettings({});
   });

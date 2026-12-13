@@ -10,6 +10,10 @@
  *    the request and is reported separately.
  * 2. Size of the record file against the transcript for a session of 30
  *    turns run through the SDK and the fixture model; the budget is 2×.
+ * 3. The cost of `trace.level: full`, reported without a budget: the time a
+ *    request spends building its content when it finishes (the largest
+ *    request of part 1, measured cold), and the file size of the same
+ *    30-turn session.
  *
  * Run: node --import tsx src/scripts/perf-request-trace.ts
  */
@@ -44,6 +48,7 @@ const { flushRequestTraces } = await import("../trace/traceStore.js");
 const { createSessionScope, runInSessionScope } = await import("../state/sessionScope.js");
 const { createSessionId, getSessionPaths, getTracePath } = await import("../session/storage.js");
 const { createAgentRuntime } = await import("../sdk/index.js");
+const { buildRequestContent } = await import("../trace/content.js");
 
 const percentile = (values: number[], p: number) => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -85,6 +90,7 @@ try {
   let coldMs = 0;
   let messageCount = 0;
   let requestBytes = 0;
+  let largestHistory: MessageParam[] = [];
   await runInSessionScope(scope, async () => {
     configureRequestTrace({ cwd, sessionId: () => sessionId, persist: true, turnId: () => "turn" });
     const history: MessageParam[] = [{ role: "user", content: filler(400, 3) }];
@@ -126,6 +132,7 @@ try {
       timings.push(measure([...history.slice(0, -1), { ...last }]));
     }
     messageCount = history.length;
+    largestHistory = history;
     requestBytes = Buffer.byteLength(JSON.stringify(history));
     // A resumed session: the same conversation as new objects, measured for the first time.
     coldMs = measure(JSON.parse(JSON.stringify(history)) as MessageParam[]);
@@ -146,38 +153,73 @@ try {
 
   // ─── 2. File size against the transcript ─────────────────────────────
   await writeFile(path.join(cwd, "module.ts"), `${filler(2400, 9)}\n`);
-  const runtime = await createAgentRuntime({
-    cwd,
-    trust: "session",
-    services: false,
-    logger: { warn() {}, error() {} },
-  });
-  let id = "";
-  try {
-    const session = await runtime.createSession({ permissionMode: "auto" });
-    id = session.id;
-    for (let turn = 0; turn < 30; turn++) {
-      fixture.script([
-        { kind: "tool", name: "Read", input: { file_path: path.join(cwd, "module.ts") } },
-        { kind: "text", text: `Turn ${turn}: ${filler(300, turn)}` },
-      ]);
-      await session.send(`Question ${turn}: ${filler(160, turn)}`);
+  const session30 = async (level?: "full") => {
+    const runtime = await createAgentRuntime({
+      cwd,
+      trust: "session",
+      services: false,
+      logger: { warn() {}, error() {} },
+      ...(level ? { harness: { spec: { trace: { level } } } } : {}),
+    });
+    let id = "";
+    try {
+      const session = await runtime.createSession({ permissionMode: "auto" });
+      id = session.id;
+      for (let turn = 0; turn < 30; turn++) {
+        fixture.script([
+          { kind: "tool", name: "Read", input: { file_path: path.join(cwd, "module.ts") } },
+          { kind: "text", text: `Turn ${turn}: ${filler(300, turn)}` },
+        ]);
+        await session.send(`Question ${turn}: ${filler(160, turn)}`);
+      }
+      await session.close();
+    } finally {
+      await runtime.dispose();
     }
-    await session.close();
-  } finally {
-    await runtime.dispose();
-  }
-  await flushRequestTraces();
-  const transcriptBytes = (await stat((await getSessionPaths(cwd, id)).transcriptPath)).size;
-  const traceFile = await getTracePath(cwd, id);
-  const traceBytes = (await stat(traceFile)).size;
-  const requests = (await readFile(traceFile, "utf8")).split("\n").filter((line) => line.includes('"type":"request"'));
-  const ratio = traceBytes / transcriptBytes;
+    await flushRequestTraces();
+    const transcriptBytes = (await stat((await getSessionPaths(cwd, id)).transcriptPath)).size;
+    const traceFile = await getTracePath(cwd, id);
+    const traceBytes = (await stat(traceFile)).size;
+    const requests = (await readFile(traceFile, "utf8"))
+      .split("\n")
+      .filter((line) => line.includes('"type":"request"'));
+    return { transcriptBytes, traceBytes, requests: requests.length, ratio: traceBytes / transcriptBytes };
+  };
+  const summary = await session30();
   console.log(
-    `  30 turns, ${requests.length} requests: transcript ${(transcriptBytes / 1024).toFixed(1)} KB, records ${(traceBytes / 1024).toFixed(1)} KB (${ratio.toFixed(2)}×)`,
+    `  30 turns, ${summary.requests} requests: transcript ${(summary.transcriptBytes / 1024).toFixed(1)} KB, records ${(summary.traceBytes / 1024).toFixed(1)} KB (${summary.ratio.toFixed(2)}×)`,
   );
-  assert.ok(ratio <= SIZE_RATIO, `records are ${ratio.toFixed(2)}× the transcript`);
+  assert.ok(summary.ratio <= SIZE_RATIO, `records are ${summary.ratio.toFixed(2)}× the transcript`);
   console.log(`  ✓ the record file stays within ${SIZE_RATIO}× the transcript`);
+
+  // ─── 3. The cost of full (reported, no budget) ──────────────────────
+  const largest = {
+    model: FIXTURE_MODEL,
+    max_tokens: 32000,
+    system: [{ type: "text", text: systemText, cache_control: { type: "ephemeral" } }],
+    tools,
+    messages: JSON.parse(JSON.stringify(largestHistory)) as MessageParam[],
+  };
+  const build = () => {
+    const started = performance.now();
+    const built = buildRequestContent({
+      body: largest,
+      output: [{ type: "text", text: "ok" }],
+      redact: { secrets: [] },
+    });
+    return { ms: performance.now() - started, values: built.blobs.length };
+  };
+  const cold = build();
+  // The next request repeats the same message objects and adds two.
+  largest.messages = [...largest.messages, { role: "assistant", content: "next" }, { role: "user", content: "again" }];
+  const warm = build();
+  console.log(
+    `  full: building the content of a ${messageCount}-message request after it finished: ${fmt(cold.ms)} cold (${cold.values} values), ${fmt(warm.ms)} for the next request`,
+  );
+  const full = await session30("full");
+  console.log(
+    `  full: 30 turns, ${full.requests} requests: transcript ${(full.transcriptBytes / 1024).toFixed(1)} KB, records ${(full.traceBytes / 1024).toFixed(1)} KB (${full.ratio.toFixed(2)}×)`,
+  );
   console.log("\nRequest record performance: 2 passed, 0 failed.");
 } finally {
   await fixture.close();

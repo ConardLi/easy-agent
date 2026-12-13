@@ -29,6 +29,7 @@ import type {
   Usage,
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
+import type { RequestTrace } from "../../../trace/requestTrace.js";
 import { applyCachedPromptTokens, normalizeStopReason } from "./translateShared.js";
 
 type OpenAIResponsesNativeEvent =
@@ -210,6 +211,7 @@ async function* parseOpenAIResponsesNative(
  */
 export async function* assembleOpenAIResponses(
   body: ReadableStream<Uint8Array>,
+  trace?: Pick<RequestTrace, "streamEvent">,
 ): AsyncGenerator<StreamEvent, StreamResult> {
   const contentBlocks: ContentBlock[] = [];
   const toolInputJsonById = new Map<string, string>();
@@ -231,6 +233,7 @@ export async function* assembleOpenAIResponses(
 
   for await (const event of parseOpenAIResponsesNative(body)) {
     writeStreamDebug("provider_event", event);
+    trace?.streamEvent(event);
     switch (event.type) {
       case "message_start": {
         messageId = event.id;

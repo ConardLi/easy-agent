@@ -38,7 +38,11 @@ export type AgentSdkErrorCode =
   /** A permission step definition is invalid, or the runtime's permission steps conflict. */
   | "permission_step"
   /** A hook definition is invalid, or two hooks given to the runtime share an id. */
-  | "hook";
+  | "hook"
+  /** The call was cancelled through its `signal`. */
+  | "aborted"
+  /** A session's record file cannot be read as that session's: unreadable, not a regular file, or another session's. */
+  | "trace";
 
 export class AgentSdkError extends Error {
   readonly code: AgentSdkErrorCode;

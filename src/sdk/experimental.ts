@@ -99,6 +99,30 @@ export {
   type HarnessModelRoles,
 } from "./defineHarness.js";
 export type { PluginExtensionApi, PluginExtensionComponents } from "../plugins/extensions.js";
+export type {
+  RequestStartedInfo,
+  TraceContentStatus,
+  TraceEntry,
+  TraceEntryKind,
+  TraceEvent,
+  TraceEventBody,
+  TracePage,
+  TraceQuery,
+  TraceRedaction,
+  TraceRequestContent,
+  TraceRequestSummary,
+} from "../trace/traceView.js";
+export type {
+  CompactionDecisionDetail,
+  DecisionKind,
+  DecisionRecord,
+  HookDecisionDetail,
+  InputSummary,
+  ModelRouteDecisionDetail,
+  PermissionDecisionDetail,
+  SkillDecisionDetail,
+  ToolSearchDecisionDetail,
+} from "../trace/decisionTypes.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

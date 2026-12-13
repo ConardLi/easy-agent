@@ -12,6 +12,11 @@
  *
  * Keep this file dependency-free and side-effect-safe: logging must
  * never throw or affect the stream itself.
+ *
+ * Deprecated: an Agent with `trace.level: full` records the body sent, the
+ * output, and the raw stream events of every request in the session's
+ * record file, redacted and linked to the session. The variable still works
+ * and warns once per process.
  */
 
 import { chmodSync, existsSync, renameSync, statSync, unlinkSync } from "node:fs";
@@ -20,11 +25,13 @@ import { appendPrivateFileSync, ensurePrivateDirectorySync, PRIVATE_FILE_MODE } 
 import { getEasyAgentHome, getStreamDebugLogPath } from "./paths.js";
 import { configurationEnvironment } from "../config/environment.js";
 import { configBoolean } from "../config/values.js";
+import { logWarn } from "./log.js";
 
 const MAX_LOG_BYTES = 10 * 1024 * 1024;
 const RETAINED_LOGS = 3;
 
 let cachedLogPath: string | null = null;
+let warned = false;
 
 function resolveLogPath(): string {
   if (cachedLogPath) return cachedLogPath;
@@ -74,6 +81,12 @@ export function rotateStreamDebugLog(
  */
 export function writeStreamDebug(kind: string, payload: unknown): void {
   if (!isStreamDebugEnabled()) return;
+  if (!warned) {
+    warned = true;
+    logWarn(
+      "EASY_AGENT_DEBUG_STREAM is deprecated: set trace.level to full in the Agent to record request bodies, output, and stream events in the session's trace file.",
+    );
+  }
   try {
     const safePayload = redactSettingValue("", payload);
     const line = JSON.stringify({ ts: new Date().toISOString(), kind, payload: safePayload }) + "\n";

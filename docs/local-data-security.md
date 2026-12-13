@@ -24,9 +24,13 @@ File-history backup files keep the source file's mode because `/rewind` uses tha
 
 Files explicitly created by the user, including `/export` output and project `AGENT.md`, keep the permissions selected by the operating system and repository. Easy Agent does not silently make shared project files private.
 
+## Request records
+
+Request and decision records (`<session-id>.trace.ndjson`, see [Request records](./configuration.md#request-records)) sit next to the transcript with mode `0600`, follow `cleanupPeriodDays`, and are deleted with their session. At the default `summary` level they hold sizes, hashes, and component ids, never conversation text. At `full` they also hold the request bodies, model output, and stream events, with credentials, sensitive fields, known secret formats, and images redacted before writing; free text can still contain secrets redaction does not recognize, so a `full` file should be handled like the transcript.
+
 ## Stream debug logs
 
-Stream logging is disabled unless `EASY_AGENT_DEBUG_STREAM=1` is set. When enabled, Easy Agent:
+`EASY_AGENT_DEBUG_STREAM` is deprecated in favor of `trace.level: full`, which records the same events per request and session, redacted. The variable still works and warns once per process. Stream logging is disabled unless `EASY_AGENT_DEBUG_STREAM=1` is set. When enabled, Easy Agent:
 
 - writes `~/.easy-agent/stream-debug.log` with mode `0600`;
 - redacts recognized credential fields and URL credentials, queries and fragments;

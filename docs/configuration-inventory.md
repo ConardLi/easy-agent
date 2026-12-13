@@ -62,7 +62,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `EASY_AGENT_AUTO_MODE_MODEL` | agent |  | runtime | main profile |  | Profile ID for the Auto Mode classifier. | `src/harness/keys.ts` |
 | `EASY_AGENT_BASE_URL` | environment | yes | runtime | official URL of the selected protocol |  | Service URL for the temporary connection. | `src/services/api/providers/profile.ts` |
 | `EASY_AGENT_DEBUG` | environment |  | runtime | false |  | Enable debug logs with credential redaction. | `src/utils/log.ts` |
-| `EASY_AGENT_DEBUG_STREAM` | environment |  | runtime | false |  | Write model stream diagnostics to a private log. | `src/utils/streamDebug.ts` |
+| `EASY_AGENT_DEBUG_STREAM` | environment |  | runtime | false |  | Deprecated: write model stream diagnostics to a private log; use trace.level full instead. | `src/utils/streamDebug.ts` |
 | `EASY_AGENT_DISABLE_CHECKPOINTING` | agent |  | runtime | false |  | Disable file checkpoints. | `src/harness/keys.ts` |
 | `EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS` | agent |  | runtime | false |  | Disable protocol experimental fields. | `src/harness/keys.ts` |
 | `EASY_AGENT_DISABLE_HOOKS` | resource | yes | runtime | false |  | Disable hooks; false cannot undo another disabling source. | `src/hooks/settings.ts` |

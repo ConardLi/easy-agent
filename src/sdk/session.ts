@@ -11,7 +11,9 @@ import type { PermissionsViewData, PluginMutation, PluginViewData } from "../cor
 import type { SettingSource } from "../config/sources.js";
 import type { PluginInstallPreview } from "../plugins/install.js";
 import { runInSessionScope } from "../state/sessionScope.js";
+import type { TraceEvent, TracePage, TraceQuery } from "../trace/traceView.js";
 import { AgentSdkError } from "./errors.js";
+import { readingTrace, traceQueryOf } from "./trace.js";
 import type { SessionController } from "./session/controller.js";
 import type {
   EffortLevel,
@@ -198,6 +200,30 @@ export class AgentSession {
 
   async refreshPluginView(): Promise<PluginViewData> {
     return this.#active().engineCall((engine) => engine.refreshPluginView());
+  }
+
+  /**
+   * Experimental. A page of the session's request and decision records,
+   * oldest first: from its record file, or, when it keeps none, from the
+   * latest records in memory. Pass the page's `cursor` to read on. Fails with
+   * `invalid_argument` for a malformed query, `aborted` when `signal` aborts,
+   * and `trace` when the record file cannot be read as this session's.
+   */
+  async getTrace(query?: TraceQuery): Promise<TracePage> {
+    const controller = this.#active();
+    const normalized = traceQueryOf(query);
+    return readingTrace(() => controller.readTrace(normalized));
+  }
+
+  /**
+   * Experimental. Listen to the session's records as they are made: a
+   * request going out, a request finished, a decision. Events are copies;
+   * the listener runs while the session works, so keep it quick. Separate
+   * from `subscribe()`: these events have no `seq`. Returns an unsubscribe
+   * function; listening ends when the session closes.
+   */
+  subscribeTrace(listener: (event: TraceEvent) => void): () => void {
+    return this.#active().subscribeTrace(listener);
   }
 
   /** Receive every event, starting with a `state_snapshot`. Returns an unsubscribe function. */

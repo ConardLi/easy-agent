@@ -63,7 +63,7 @@ async function applyPromptToContent(
       messages: [markMessageSource({ role: "user", content: userPrompt }, "web_page")],
       querySource: "background",
       ...(signal ? { signal } : {}),
-      trace: { purpose: "webFetch", role: target.role },
+      trace: { purpose: "webFetch", role: target.role, requestId: target.requestId },
     });
     const text = response.content
       .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")

@@ -7,7 +7,9 @@ import {
 } from "./settings.js";
 import { executeHookCommand, newHookCorrelationId } from "./executor.js";
 import { getActivePluginHooks } from "../plugins/runtime.js";
+import { createHash } from "node:crypto";
 import { renderingRequests } from "../trace/requestRender.js";
+import { recordDecision } from "../trace/decisions.js";
 import { HOOK_EVENTS } from "./types.js";
 import type { AggregatedHookOutcome, HookEvent, HookInput, HookResult, HooksSettings } from "./types.js";
 
@@ -123,7 +125,42 @@ async function runHooksForEvent(params: {
     ),
   );
 
+  for (const result of settled) recordHookRun(params.event, params.matchField, params.hookInput, result);
   return aggregate(settled);
+}
+
+/** The program a hook command runs, for a record that must not hold its arguments. */
+function programOf(command: string): string {
+  const first = command.trim().split(/\s+/)[0] ?? "";
+  return (first.split(/[\\/]/).pop() ?? first).slice(0, 64);
+}
+
+function recordHookRun(event: HookEvent, matcher: string | undefined, input: HookInput, result: HookResult): void {
+  recordDecision("hook", () => {
+    const toolUseId = (input as { tool_use_id?: unknown }).tool_use_id;
+    const effects = {
+      ...(result.permissionBehavior ? { permission: result.permissionBehavior } : {}),
+      ...(result.blockingError ? { blocked: true } : {}),
+      ...(result.additionalContext ? { contextBytes: Buffer.byteLength(result.additionalContext) } : {}),
+      ...(result.preventContinuation ? { stop: true } : {}),
+    };
+    return {
+      source: "hooks",
+      outcome: result.outcome,
+      durationMs: result.durationMs,
+      ...(typeof toolUseId === "string" ? { toolUseId } : {}),
+      ...(result.permissionDecisionReason ? { reason: result.permissionDecisionReason.slice(0, 500) } : {}),
+      detail: {
+        hookType: "shell" as const,
+        event,
+        ...(matcher ? { matcher } : {}),
+        hook: programOf(result.command),
+        commandHash: createHash("sha256").update(result.command).digest("hex").slice(0, 16),
+        ...(result.exitCode !== undefined ? { exitCode: result.exitCode } : {}),
+        ...(Object.keys(effects).length > 0 ? { effects } : {}),
+      },
+    };
+  });
 }
 
 // ─── Per-event entry points ───────────────────────────────────────────

@@ -37,6 +37,8 @@ import { calculateTokenWarningState, isAutoCompactEnabled, type TokenWarningResu
 import type { ContentBlock, TextBlock, ToolUseBlock, Usage } from "../types/message.js";
 import { runPreToolUseHooks, runPostToolUseHooks, runStopHooks, runSubagentStopHooks } from "../hooks/index.js";
 import { runInRequestFrame } from "../trace/requestTrace.js";
+import { recordDecision, summarizeInput } from "../trace/decisions.js";
+import type { PermissionDecisionDetail } from "../trace/decisionTypes.js";
 import { markMessageSource } from "./messageSources.js";
 
 /** Default tool-turn limit for one request; Headless runs keep this value. */
@@ -412,6 +414,7 @@ async function runOneToolBlock(
       ...(context.sessionId ? { sessionId: context.sessionId } : {}),
       toolUseId: block.id,
     });
+    const checkedBehavior = permission.behavior;
 
     // PreToolUse hook can override the rule-based decision via its
     // `permissionBehavior` output. `deny` we
@@ -432,7 +435,36 @@ async function runOneToolBlock(
     }
 
     emitPermissionDecided(block, toolInput, permission, options.agent);
+    const decided = permission;
+    const recordPermission = (outcome: "allow" | "deny", answer?: PermissionDecisionDetail["answer"]) =>
+      recordDecision("permission", () => ({
+        source: "permissions",
+        toolUseId: block.id,
+        outcome,
+        reason: decided.reason,
+        input: summarizeInput(toolInput),
+        ...(options.agent ? { agent: options.agent } : {}),
+        detail: {
+          tool: block.name,
+          mode: effectiveMode ?? "default",
+          checked: checkedBehavior,
+          ...(decided.resolution
+            ? {
+                step: decided.resolution.step,
+                path: [...decided.resolution.path],
+                ...(decided.resolution.rule ? { rule: { ...decided.resolution.rule } } : {}),
+                ...(decided.resolution.source ? { stepSource: decided.resolution.source } : {}),
+                ...(decided.resolution.boundary ? { boundary: { ...decided.resolution.boundary } } : {}),
+              }
+            : {}),
+          ...(preOutcome.permissionBehavior === "allow" || preOutcome.permissionBehavior === "ask"
+            ? { hook: preOutcome.permissionBehavior }
+            : {}),
+          ...(answer ? { answer } : {}),
+        },
+      }));
     if (permission.behavior === "deny") {
+      recordPermission("deny");
       const result: ToolResult = {
         content: `Permission denied for ${block.name}: ${permission.reason}`,
         isError: true,
@@ -464,10 +496,19 @@ async function runOneToolBlock(
         // Mark this specific card as blocked on the user's approval so the
         // UI can show "Waiting for permission…" on it (not just the prompt).
         setToolStatus(block.id, "waiting-permission");
-        decision = options.onPermissionRequest
-          ? await options.onPermissionRequest({ ...permission.request, toolUseId: block.id })
-          : "deny";
+        try {
+          decision = options.onPermissionRequest
+            ? await options.onPermissionRequest({ ...permission.request, toolUseId: block.id })
+            : "deny";
+        } catch (error) {
+          recordPermission("deny", "deny");
+          throw error;
+        }
       }
+      recordPermission(
+        decision === "deny" ? "deny" : "allow",
+        options.shouldAvoidPermissionPrompts === true || !options.onPermissionRequest ? "auto_deny" : decision,
+      );
 
       if (decision === "deny") {
         const denialMessage =
@@ -491,6 +532,8 @@ async function runOneToolBlock(
         }
       }
     }
+
+    if (permission.behavior === "allow") recordPermission("allow");
 
     // Stamp the tool_use id onto the per-call context so tools that
     // need to publish out-of-band updates (currently just AgentTool's
@@ -575,7 +618,7 @@ async function runOneToolBlock(
     if (!result.isError) {
       const filePaths = extractToolFilePaths(block.name, toolInput);
       if (filePaths.length > 0) {
-        activateConditionalSkillsForPaths(filePaths, context.cwd);
+        activateConditionalSkillsForPaths(filePaths, context.cwd, { toolUseId: block.id });
       }
     }
 
@@ -723,6 +766,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   // The request whose output the loop is acting on; requests the loop's tools
   // and compaction make name it as their parent.
   let lastRequestId: string | undefined;
+  // Decisions made while a sub-agent works name it.
+  const frameAgent = params.subagentInfo
+    ? { agent: { id: params.subagentInfo.agentId, type: params.subagentInfo.agentType } }
+    : {};
   const turnId = params.toolContext.messageId;
 
   while (state.turnCount < maxTurns) {
@@ -926,7 +973,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       ) {
         hasAttemptedReactiveCompact = true;
         try {
-          const compactResult = await runInRequestFrame({ requestId: lastRequestId, turnId }, () =>
+          const compactResult = await runInRequestFrame({ requestId: lastRequestId, turnId, ...frameAgent }, () =>
             compactMessages(state.messages, undefined, {
               systemPrompt: params.systemPrompt,
               model: params.model,
@@ -1103,7 +1150,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     }
 
     const { toolResultsMessage, executions, permissionRequests } = await runInRequestFrame(
-      { requestId: lastRequestId, turnId },
+      { requestId: lastRequestId, turnId, ...frameAgent },
       () =>
         runTools(
           assistantContent,

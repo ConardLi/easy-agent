@@ -21,6 +21,7 @@ import type {
   Usage,
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
+import type { RequestTrace } from "../../../trace/requestTrace.js";
 import { applyCachedPromptTokens, resultToString, normalizeStopReason } from "./translateShared.js";
 
 interface GeminiFunctionCall {
@@ -252,7 +253,10 @@ async function* parseGeminiNative(stream: ReadableStream<Uint8Array>): AsyncGene
  * Assemble a Gemini native stream into our StreamEvent sequence + StreamResult,
  * capturing each functionCall's thoughtSignature onto the tool_use block.
  */
-export async function* assembleGemini(body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent, StreamResult> {
+export async function* assembleGemini(
+  body: ReadableStream<Uint8Array>,
+  trace?: Pick<RequestTrace, "streamEvent">,
+): AsyncGenerator<StreamEvent, StreamResult> {
   const contentBlocks: ContentBlock[] = [];
   let currentText: TextBlock | null = null;
   let currentThinking: ThinkingBlock | null = null;
@@ -262,6 +266,7 @@ export async function* assembleGemini(body: ReadableStream<Uint8Array>): AsyncGe
 
   for await (const event of parseGeminiNative(body)) {
     writeStreamDebug("provider_event", event);
+    trace?.streamEvent(event);
     switch (event.type) {
       case "message_start": {
         messageId = event.id;

@@ -22,6 +22,7 @@ import { pluginOffByAgent } from "../harness/resources.js";
 import { defineRuntimeState, currentRuntimeScope } from "../state/runtimeScope.js";
 import { defineSessionState } from "../state/sessionScope.js";
 import { renderingRequests } from "../trace/requestRender.js";
+import { recordDecision } from "../trace/decisions.js";
 import type { PermissionResolution } from "../permissions/types.js";
 import type { CompactionTrigger } from "../context/compactionStrategy.js";
 
@@ -298,19 +299,47 @@ async function deliver(current: HookState, payload: LifecycleEventBase): Promise
         resolve("timeout");
       }, hook.timeoutMs);
     });
+    const started = performance.now();
+    let outcome: "success" | "timeout" | "failed" = "success";
+    let failure: string | undefined;
     try {
       const running = Promise.resolve().then(() => hook.run(payload, signal));
       running.catch(() => {});
       const settled = await Promise.race([running.then(() => "done" as const), timedOut]);
       if (settled === "timeout") {
+        outcome = "timeout";
         current.logger?.warn(`[hooks] hook "${hook.id}" (${payload.event}) timed out after ${hook.timeoutMs} ms.`);
       }
     } catch (error) {
-      current.logger?.warn(`[hooks] hook "${hook.id}" (${payload.event}) failed: ${message(error)}`);
+      outcome = "failed";
+      failure = message(error);
+      current.logger?.warn(`[hooks] hook "${hook.id}" (${payload.event}) failed: ${failure}`);
     } finally {
       clearTimeout(timer);
     }
+    recordSdkHookRun(hook, payload, outcome, failure, Math.round(performance.now() - started));
   }
+}
+
+/** A run of an SDK hook as a decision record: the hook, its event, and how it ended. */
+function recordSdkHookRun(
+  hook: RuntimeLifecycleHook,
+  payload: LifecycleEventBase,
+  outcome: "success" | "timeout" | "failed",
+  failure: string | undefined,
+  durationMs: number,
+): void {
+  const fields = payload as LifecycleEventBase & { requestId?: string; toolUseId?: string };
+  recordDecision("hook", () => ({
+    source: "hooks",
+    outcome,
+    durationMs,
+    ...(failure ? { error: failure.slice(0, 500) } : {}),
+    ...(fields.toolUseId ? { toolUseId: fields.toolUseId } : {}),
+    ...(fields.requestId ? { parentRequestId: fields.requestId } : {}),
+    ...(payload.agent ? { agent: payload.agent } : {}),
+    detail: { hookType: "sdk" as const, event: payload.event, hook: hook.id },
+  }));
 }
 
 /**

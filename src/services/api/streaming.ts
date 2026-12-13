@@ -34,6 +34,7 @@ import { classifyAPIError, getUserFacingErrorMessage, redactConnectionMessage, t
 import { callWithRetry, decideRetry, getMaxRetries, sleep, type QuerySource } from "./withRetry.js";
 import { applyAnthropicPromptCache, isPromptCachingDisabled } from "./promptCache.js";
 import { countRequestTokens, shouldCountTokens } from "./tokenCount.js";
+import { profileSecrets } from "../../trace/redact.js";
 import {
   startRequestTrace,
   toolChoiceName,
@@ -239,6 +240,9 @@ async function* streamOnce(
     messages: baseParams.messages,
     sourceMessages: params.messages,
     body: requestParams,
+    headers: requestHeaders,
+    ...(profile.headers ? { profileHeaders: profile.headers } : {}),
+    secrets: () => profileSecrets(profile),
     params: {
       maxTokens,
       ...(thinkingParam ? { thinking: thinkingParam } : {}),
@@ -304,6 +308,7 @@ async function* streamOnce(
 
   for await (const event of stream) {
     writeStreamDebug("event", event);
+    trace?.streamEvent(event);
     switch (event.type) {
       // ── Message lifecycle ──────────────────────────────
       case "message_start": {
@@ -701,6 +706,9 @@ async function createMessageTraced(
         messages: prompt.messages,
         sourceMessages: params.messages,
         body,
+        ...(params.betaHeaders?.length ? { headers: { "anthropic-beta": params.betaHeaders.join(",") } } : {}),
+        ...(profile.headers ? { profileHeaders: profile.headers } : {}),
+        secrets: () => profileSecrets(profile),
         params: {
           maxTokens,
           betas: params.betaHeaders ?? [],

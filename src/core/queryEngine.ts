@@ -130,6 +130,7 @@ import {
 } from "./queryEngine/commands/plugin.js";
 import type { PluginInstallPreview } from "../plugins/install.js";
 import { buildPluginView } from "./queryEngine/commands/pluginView.js";
+import { recordDecision, summarizeInput } from "../trace/decisions.js";
 
 export class QueryEngine {
   private messages: MessageParam[];
@@ -446,6 +447,19 @@ export class QueryEngine {
       // ConversationView.
       const skillExpansion = this.tryExpandSkillCommand(trimmed);
       if (skillExpansion) {
+        const { skill, bodyText } = skillExpansion;
+        recordDecision("skill", () => ({
+          source: "skills",
+          outcome: "loaded",
+          detail: {
+            skill: skill.name,
+            action: "invoked",
+            via: "command",
+            mode: skill.frontmatter.hasForkContext ? "fork" : "inline",
+            source: skill.source,
+            body: summarizeInput(bodyText),
+          },
+        }));
         if (skillExpansion.skill.frontmatter.hasForkContext) {
           const { executeForkSkill } = await import("../services/skills/fork.js");
           const forkAbort = this.beginAbortable();

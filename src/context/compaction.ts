@@ -1,6 +1,8 @@
 import { createMessage } from "../services/api/streaming.js";
 import { resolveSideRequestModel } from "../services/api/roleModel.js";
+import { randomUUID } from "node:crypto";
 import { beginCompaction } from "../hooks/lifecycle.js";
+import { recordDecision } from "../trace/decisions.js";
 import { harnessSetting } from "../harness/active.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
@@ -250,9 +252,10 @@ async function summarizeMessages(
   messages: MessageParam[],
   focus: string | undefined,
   options: Pick<CompactionCheckOptions, "model" | "cwd" | "signal">,
+  requestId?: string,
 ): Promise<string> {
   const extraInstruction = focus ? `\n\n## Compact Instructions\n${focus}` : "";
-  const target = await resolveSideRequestModel("compaction", options.model, options.cwd);
+  const target = await resolveSideRequestModel("compaction", options.model, options.cwd, requestId);
   debugLog("compact", "summary_request", {
     messageCount: messages.length,
     focus: focus ?? null,
@@ -272,7 +275,7 @@ async function summarizeMessages(
       ),
     ],
     ...(options.signal ? { signal: options.signal } : {}),
-    trace: { purpose: "compaction", role: target.role },
+    trace: { purpose: "compaction", role: target.role, requestId: target.requestId },
   });
 
   const text = response.content
@@ -402,7 +405,37 @@ async function fullCompaction(
   if (strategy && microCompacted.length === 0) {
     return { messages: microCompacted, didCompact: false, didMicroCompact: false };
   }
-  const compaction = beginCompaction(trigger, microCompacted);
+  const lifecycle = beginCompaction(trigger, microCompacted);
+  const started = performance.now();
+  // The summary request's id, so the decision names it.
+  const summaryRequestId = strategy ? undefined : randomUUID();
+  const record = (outcome: "compacted" | "failed", messagesAfter?: number, error?: unknown) =>
+    recordDecision("compaction", () => ({
+      source: "compaction",
+      outcome,
+      durationMs: Math.round(performance.now() - started),
+      ...(summaryRequestId ? { requestId: summaryRequestId } : {}),
+      ...(focus ? { reason: "instructions given" } : {}),
+      ...(error !== undefined ? { error: (error instanceof Error ? error.message : String(error)).slice(0, 500) } : {}),
+      detail: {
+        trigger,
+        strategy: strategy ? strategy.id : "built-in",
+        messagesBefore: microCompacted.length,
+        ...(messagesAfter !== undefined ? { messagesAfter } : {}),
+        tokensBefore: context.budget.estimatedConversationTokens,
+        threshold: context.budget.autoCompactThreshold,
+      },
+    }));
+  const compaction = {
+    done(compacted: readonly MessageParam[], summary?: string) {
+      record("compacted", compacted.length);
+      lifecycle.done(compacted, summary);
+    },
+    failed(error: unknown): never {
+      record("failed", undefined, error);
+      return lifecycle.failed(error);
+    },
+  };
   if (strategy) {
     const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
     const outcome = await runCompactionStrategy(strategy, {
@@ -430,7 +463,7 @@ async function fullCompaction(
     };
   }
 
-  const summary = await summarizeMessages(microCompacted, focus, options).catch(compaction.failed);
+  const summary = await summarizeMessages(microCompacted, focus, options, summaryRequestId).catch(compaction.failed);
   const desiredTailCount = keepRecentMessages();
   const tailStart =
     microCompacted.length <= desiredTailCount

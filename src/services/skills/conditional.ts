@@ -16,6 +16,7 @@
 import * as path from "node:path";
 import ignore from "ignore";
 import { activateConditional, listConditionalSkills } from "./registry.js";
+import { recordDecision } from "../../trace/decisions.js";
 
 /**
  * Try to activate every still-conditional skill against the given file
@@ -25,7 +26,11 @@ import { activateConditional, listConditionalSkills } from "./registry.js";
  * `cwd` is required so we can convert absolute paths into the
  * repo-relative form that gitignore patterns are written against.
  */
-export function activateConditionalSkillsForPaths(filePaths: string[], cwd: string): string[] {
+export function activateConditionalSkillsForPaths(
+  filePaths: string[],
+  cwd: string,
+  options: { toolUseId?: string } = {},
+): string[] {
   if (filePaths.length === 0) return [];
   const candidates = listConditionalSkills();
   if (candidates.length === 0) return [];
@@ -48,9 +53,22 @@ export function activateConditionalSkillsForPaths(filePaths: string[], cwd: stri
     const patterns = skill.frontmatter.paths;
     if (!patterns || patterns.length === 0) continue;
     const matcher = ignore().add(patterns);
-    if (relativePaths.some((p) => matcher.ignores(p))) {
+    const matched = relativePaths.filter((p) => matcher.ignores(p));
+    if (matched.length > 0) {
       if (activateConditional(skill.name)) {
         activated.push(skill.name);
+        recordDecision("skill", () => ({
+          source: "skills",
+          outcome: "activated",
+          ...(options.toolUseId ? { toolUseId: options.toolUseId } : {}),
+          detail: {
+            skill: skill.name,
+            action: "activated",
+            via: "path",
+            paths: matched.slice(0, 20),
+            source: skill.source,
+          },
+        }));
       }
     }
   }
