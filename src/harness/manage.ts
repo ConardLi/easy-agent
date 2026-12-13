@@ -38,6 +38,7 @@ import {
   resolveHarnessFromInputs,
 } from "./resolve.js";
 import { selectionOffReason } from "./selection.js";
+import { presetSpec } from "./presets.js";
 import { BUILT_IN_HARNESSES, HARNESS_NAME, type HarnessSpec, HarnessSpecSchema } from "./spec.js";
 
 export type HarnessManagementErrorCode = "not_found" | "invalid_argument" | "harness" | "untrusted";
@@ -201,9 +202,10 @@ function errorsOf(resolved: ResolvedHarness): string[] {
     });
 }
 
-/** The name an Agent extends, or undefined for `default` and for a spec that is not an object. */
+/** The name an Agent extends: undefined for `default`, and `default` for another preset and a spec that is not an object. */
 function parentOf(definitions: Definitions, name: string): string | undefined {
   if (name === "default") return undefined;
+  if (presetSpec(name)) return "default";
   const spec = definitions[name];
   const parent = isObject(spec) && typeof spec.extends === "string" ? spec.extends.trim() : undefined;
   return parent || "default";
@@ -233,7 +235,8 @@ function summaryOf(
   name: string,
 ): Omit<HarnessSummary, "projectDefault"> {
   const spec = definitions[name];
-  const description = isObject(spec) && typeof spec.description === "string" ? spec.description : undefined;
+  const description =
+    isObject(spec) && typeof spec.description === "string" ? spec.description : presetSpec(name)?.description;
   const parent = parentOf(definitions, name);
   return {
     name,
@@ -383,17 +386,23 @@ function deleteAt(spec: Record<string, unknown>, keyPath: string): void {
 }
 
 /**
- * `harnesses.default` keeps only what differs from the built-in default and
- * the top-level user settings: a value equal to what the Agent would get
- * without it is dropped, as is `extends: "default"`.
+ * The entry of a built-in Agent (`harnesses.default`, `harnesses.minimal`)
+ * keeps only what differs from that Agent as it ships, with the top-level
+ * user settings: a value equal to what the Agent would get without the
+ * entry is dropped, as is `extends` naming the Agent itself.
  */
-function changesToDefault(spec: HarnessSpec, settings: SettingsObject): Record<string, unknown> {
-  const base = resolveFromUser(settings, {}, "default");
+function changesToBuiltIn(name: string, spec: HarnessSpec, settings: SettingsObject): Record<string, unknown> {
+  const base = resolveFromUser(settings, {}, name);
   const stored = structuredClone(spec) as Record<string, unknown>;
   delete stored.extends;
+  if (stored.description !== undefined && stored.description === presetSpec(name)?.description) {
+    delete stored.description;
+  }
   for (const key of HARNESS_KEYS) {
-    const value = valueAt(stored, key.path);
+    let value = valueAt(stored, key.path);
     if (value === undefined) continue;
+    // The resolved identity is `{ text }` (with `file` when read from one).
+    if (key.path === "prompt.identity" && typeof value === "string") value = { text: value };
     const inherited = base.values[key.path]?.value;
     const same =
       key.merge === "union"
@@ -405,8 +414,8 @@ function changesToDefault(spec: HarnessSpec, settings: SettingsObject): Record<s
 }
 
 /**
- * Create or replace an Agent. For `default`, only the changes to the
- * built-in default are stored, and a spec without any removes the entry.
+ * Create or replace an Agent. For a built-in Agent, only the changes to it
+ * are stored, and a spec without any removes the entry.
  */
 export function writeHarness(name: string, spec: unknown): Promise<HarnessWriteResult> {
   return putHarness(name, spec, false);
@@ -415,10 +424,10 @@ export function writeHarness(name: string, spec: unknown): Promise<HarnessWriteR
 async function putHarness(name: string, spec: unknown, createOnly: boolean): Promise<HarnessWriteResult> {
   assertName(name);
   const parsed = parseSpec(name, spec);
-  if (name === "default" && parsed.extends !== undefined && parsed.extends !== "default") {
+  if (isBuiltIn(name) && parsed.extends !== undefined && parsed.extends !== name) {
     throw new HarnessManagementError(
       "harness",
-      'harnesses.default extends only the built-in default; remove "extends".',
+      `harnesses.${name} extends only the built-in ${name}; remove "extends".`,
     );
   }
   return changeDefinitions((definitions, settings) => {
@@ -429,8 +438,8 @@ async function putHarness(name: string, spec: unknown, createOnly: boolean): Pro
         `An Agent named "${name}" already exists; import under another name or replace it.`,
       );
     }
-    const stored = name === "default" ? changesToDefault(parsed, settings) : (parsed as Record<string, unknown>);
-    const keep = name !== "default" || Object.keys(stored).length > 0;
+    const stored = isBuiltIn(name) ? changesToBuiltIn(name, parsed, settings) : (parsed as Record<string, unknown>);
+    const keep = !isBuiltIn(name) || Object.keys(stored).length > 0;
     if (keep) definitions[name] = stored;
     else delete definitions[name];
     return {
@@ -478,8 +487,9 @@ export async function writeHarnessPrompt(name: string, text: string): Promise<Ha
 }
 
 /**
- * Delete an Agent. Deleting `default` restores the built-in default. An
- * Agent that others extend is refused; change their `extends` first.
+ * Delete an Agent. Deleting a built-in Agent's entry restores the Agent as
+ * it ships. An Agent that others extend is refused; change their `extends`
+ * first.
  */
 export async function deleteHarness(name: string): Promise<HarnessChange & { deleted: boolean }> {
   assertName(name);
@@ -489,7 +499,7 @@ export async function deleteHarness(name: string): Promise<HarnessChange & { del
       throw new HarnessManagementError("not_found", `No Agent named "${name}".`);
     }
     const affected = [name, ...dependentsOf(definitions, name)];
-    if (name !== "default") {
+    if (!isBuiltIn(name)) {
       const children = Object.keys(definitions).filter(
         (other) => other !== name && parentOf(definitions, other) === name,
       );
@@ -636,8 +646,11 @@ export async function exportHarness(name: string): Promise<HarnessExport> {
     chainName = parentOf(definitions, chainName)
   ) {
     const entry = definitions[chainName];
-    if (isObject(entry) && typeof entry.description === "string") {
-      spec.description = entry.description;
+    const description =
+      (isObject(entry) && typeof entry.description === "string" ? entry.description : undefined) ??
+      presetSpec(chainName)?.description;
+    if (typeof description === "string") {
+      spec.description = description;
       break;
     }
   }

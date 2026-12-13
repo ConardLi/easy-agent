@@ -474,7 +474,7 @@ const runtime = await createAgentRuntime({ cwd, harness: strict });
 | --- | --- |
 | `name` | Letters, digits, `.`, `_`, `-`; at most 64 characters. Labels the definition in the inventory and errors; it is not an Agent in `harnesses` |
 | `description` | Optional |
-| `extends` | The Agent this one builds on: a name (`default` or one in `harnesses`), or another definition. Default `default` (or `spec.extends`; set one of the two) |
+| `extends` | The Agent this one builds on: a name (`default`, `minimal`, or one in `harnesses`), or another definition. Default `default` (or `spec.extends`; set one of the two) |
 | `spec` | Agent settings, as in a spec (see [Agent specs](./configuration.md#agent-specs-harnesses)) |
 | `modelRoles` | Models for side requests by role; the same as `spec.model.roles`, so set a role in one of the two |
 | `tools`, `promptSections`, `contextSources`, `compaction`, `permissionSteps`, `hooks` | Handles from `defineTool()`, `definePromptSection()`, `defineContextSource()`, `defineCompactionStrategy()`, `definePermissionStep()`, `defineHook()` |

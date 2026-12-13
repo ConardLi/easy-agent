@@ -85,8 +85,19 @@ export const CONTEXT_LABEL: Record<string, { label: string; hint: string }> = {
   agents: { label: "子 Agent 清单", hint: "把子 Agent 列表写进系统提示词" },
 };
 
+/** How the built-in Agents describe themselves in the Agent list and header. */
+export const BUILT_IN_DESCRIPTION: Readonly<Record<string, string>> = {
+  default: "内置 Agent：Easy Agent 现在的全部行为",
+  minimal: "内置 Agent：只带 Read、Write、Edit、Bash 和一段简短的身份提示词，适合作为定制的起点",
+};
+
+/** A built-in preset's own values come from `"<name> (built-in)"`; the name, or undefined for any other detail. */
+export const presetOf = (detail: string | undefined) => detail?.match(/^(.+) \(built-in\)$/)?.[1];
+
 /** Where a value comes from, for the source tag: built in, this Agent, an Agent it extends, or a layer above. */
 export function sourceText(v: Pick<ResolvedHarnessValue, "source" | "detail">, agent: string): string {
+  const preset = v.source === "harness" ? presetOf(v.detail) : undefined;
+  if (preset) return preset === agent ? "内置预设" : `继承自内置 ${preset}`;
   if (v.source === "harness") return v.detail === agent ? "这个 Agent" : `继承自 ${v.detail}`;
   return LAYER_LABEL[v.source];
 }
@@ -101,6 +112,7 @@ export function lockedBy(v: Pick<ResolvedHarnessValue, "source" | "detail"> | un
 
 /** The tooltip of a source tag: the key it is stored under, or the file or variable that set it. */
 export function sourceTitle(v: Pick<ResolvedHarnessValue, "source" | "detail">, path: string): string {
+  if (v.source === "harness" && presetOf(v.detail)) return "内置预设的值";
   if (v.source === "harness") return `harnesses.${v.detail}.${path}`;
   if (v.source === "built-in") return "内置预设的值";
   return lockedBy(v) ?? `${LAYER_FILE[v.source] ?? LAYER_LABEL[v.source]}${v.detail ? ` 的 ${v.detail}` : ""}`;
@@ -124,7 +136,11 @@ const listAt = (resolved: ResolvedHarness, path: string) => {
 };
 
 /** "这个 Agent 的" or "从 reviewer 继承的", before a key name. */
-const whose = (v: ResolvedHarnessValue, agent: string) => (v.detail === agent ? "这个 Agent 的" : `从 ${v.detail} 继承的`);
+const whose = (v: ResolvedHarnessValue, agent: string) => {
+  const preset = presetOf(v.detail);
+  if (preset) return preset === agent ? "内置预设的" : `从内置 ${preset} 继承的`;
+  return v.detail === agent ? "这个 Agent 的" : `从 ${v.detail} 继承的`;
+};
 
 /** Whether the Agent keeps an item by its include and exclude lists, and why not. */
 export function selectionState(

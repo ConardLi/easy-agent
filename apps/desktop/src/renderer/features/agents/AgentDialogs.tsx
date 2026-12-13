@@ -12,7 +12,7 @@ export type AgentDialog =
   | { kind: "copy"; from: string }
   | { kind: "rename"; name: string }
   | { kind: "delete"; name: string }
-  | { kind: "reset" }
+  | { kind: "reset"; name: string }
   /** `section`: `identity`, a section name, or null to add one. */
   | { kind: "prompt"; agent: string; section: string | null };
 
@@ -225,18 +225,18 @@ export function AgentDialogs({ dialog, onClose }: { dialog: AgentDialog | null; 
   }
 
   if (dialog.kind === "delete" || dialog.kind === "reset") {
-    const target = dialog.kind === "delete" ? dialog.name : "default";
+    const target = dialog.name;
     const agent = agents.find((a) => a.name === target);
     const blocked = dialog.kind === "delete" && (agent?.dependents.length ?? 0) > 0;
     return (
       <Modal
         open
         onOpenChange={open}
-        title={dialog.kind === "delete" ? `删除 ${target}？` : "把 default 恢复成内置预设？"}
+        title={dialog.kind === "delete" ? `删除 ${target}？` : `把 ${target} 恢复成内置预设？`}
         description={
           dialog.kind === "delete"
             ? "用它的会话以后恢复时改用 default 继续。提示词文件留在 prompts/ 里。"
-            : "harnesses.default 里的改动会删掉，继承 default 的 Agent 也跟着变。"
+            : `harnesses.${target} 里的改动会删掉，继承 ${target} 的 Agent 也跟着变。`
         }
         width={460}
         footer={
@@ -244,7 +244,12 @@ export function AgentDialogs({ dialog, onClose }: { dialog: AgentDialog | null; 
             <Button variant="ghost" onClick={onClose}>
               取消
             </Button>
-            <Button variant="primary" className="!bg-danger" disabled={busy || blocked} onClick={() => void run(() => deleteAgent(target))}>
+            <Button
+              variant="primary"
+              className="!bg-danger"
+              disabled={busy || blocked}
+              onClick={() => void run(() => deleteAgent(target, { builtIn: agent?.builtIn ?? dialog.kind === "reset" }))}
+            >
               {dialog.kind === "delete" ? "删除" : "恢复默认"}
             </Button>
           </>

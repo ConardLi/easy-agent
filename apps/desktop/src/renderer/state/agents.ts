@@ -232,23 +232,23 @@ export async function renameAgent(from: string, to: string): Promise<boolean> {
   }
 }
 
-/** Delete an Agent, or for `default` drop the changes to the built-in one. */
-export async function deleteAgent(name: string): Promise<boolean> {
+/** Delete an Agent, or for a built-in one (`default`, `minimal`) drop the changes to it. */
+export async function deleteAgent(name: string, { builtIn = name === "default" }: { builtIn?: boolean } = {}): Promise<boolean> {
   const workspaceId = activeId();
   if (!workspaceId) return false;
   try {
     const result = await agent.call(workspaceId, "harness/delete", { name });
-    toast(name === "default" ? "default 已恢复成内置预设" : `已删除 ${name}`);
-    if (name !== "default")
+    toast(builtIn ? `${name} 已恢复成内置预设` : `已删除 ${name}`);
+    if (!builtIn)
       useAgents.setState((s) => {
         const { [keyOf(workspaceId, name)]: _, ...data } = s.data;
         return { data };
       });
     await refresh(
       workspaceId,
-      result.affected.filter((agentName) => agentName !== name || name === "default"),
+      result.affected.filter((agentName) => agentName !== name || builtIn),
     );
-    if (name !== "default") useAgents.getState().openAgents("default");
+    if (!builtIn) useAgents.getState().openAgents("default");
     return true;
   } catch (error) {
     fail(error);

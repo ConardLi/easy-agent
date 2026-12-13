@@ -41,7 +41,7 @@ export interface HarnessDefinitionInput {
   name: string;
   description?: string;
   /**
-   * The Agent this one builds on: a name (`default`, or one in
+   * The Agent this one builds on: a name (`default`, `minimal`, or one in
    * `harnesses`), or another definition, whose settings and components it
    * inherits. Default `default`, or `spec.extends`.
    */

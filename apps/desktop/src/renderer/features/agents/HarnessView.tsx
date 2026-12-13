@@ -37,6 +37,8 @@ import {
   SECTION_LABEL,
   type SelectionKind,
   selectionState,
+  BUILT_IN_DESCRIPTION,
+  presetOf,
   SETTINGS_FILE,
   setKey,
   sourceText,
@@ -49,15 +51,17 @@ import {
 /** Where a value comes from: built in, this Agent, an Agent it extends, or a layer above it. */
 function SourceTag({ v, agent, path }: { v: Pick<ResolvedHarnessValue, "source" | "detail">; agent: string; path: string }) {
   const locked = lockedBy(v);
+  // A built-in preset's own values look like the built-in defaults.
+  const preset = v.source === "harness" && presetOf(v.detail) !== undefined;
   return (
     <Tooltip content={sourceTitle(v, path)}>
       <span
         data-source={v.source}
         className={cn(
           "inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] px-1.5 text-[10.5px] font-medium",
-          v.source === "built-in" && "text-fg-4",
-          v.source === "harness" && v.detail === agent && "bg-accent-soft text-accent",
-          v.source === "harness" && v.detail !== agent && "bg-info/10 text-info",
+          (v.source === "built-in" || preset) && "text-fg-4",
+          v.source === "harness" && !preset && v.detail === agent && "bg-accent-soft text-accent",
+          v.source === "harness" && !preset && v.detail !== agent && "bg-info/10 text-info",
           v.source === "user" && "bg-info/10 text-info",
           locked && v.source === "policy" && "bg-danger/10 text-danger",
           locked && v.source !== "policy" && "bg-warning/12 text-warning",
@@ -297,9 +301,7 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 </span>
               )}
             </h2>
-            <p className="mt-1 max-w-[620px] text-[13px] leading-[1.6] text-fg-2">
-              {summary.builtIn ? "内置 Agent：Easy Agent 现在的全部行为" : (summary.description ?? "没有描述")}
-            </p>
+            <p className="mt-1 max-w-[620px] text-[13px] leading-[1.6] text-fg-2">{BUILT_IN_DESCRIPTION[name] ?? summary.description ?? "没有描述"}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11.5px] text-fg-3">
               <span>继承链</span>
               {[...chain, "内置预设"].map((n, i) => (
@@ -357,7 +359,7 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 </MenuItem>
                 <MenuSeparator />
                 {summary.builtIn ? (
-                  <MenuItem icon={<RotateCcw />} danger onSelect={() => onDialog({ kind: "reset" })}>
+                  <MenuItem icon={<RotateCcw />} danger onSelect={() => onDialog({ kind: "reset", name })}>
                     恢复默认
                   </MenuItem>
                 ) : (
@@ -384,7 +386,9 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
         {summary.builtIn && (
           <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-line bg-surface/60 px-3.5 py-3 text-[12.5px] leading-[1.6] text-fg-2">
             <Info className="mt-0.5 size-4 shrink-0 text-fg-3" />
-            <div>改 default 只记下和内置预设不一样的地方，存在 harnesses.default 里。内置预设升级后，没改过的项会自动跟着变；「恢复默认」会删掉这些改动。</div>
+            <div>
+              改 {name} 只记下和内置预设不一样的地方，存在 harnesses.{name} 里。内置预设升级后，没改过的项会自动跟着变；「恢复默认」会删掉这些改动。
+            </div>
           </div>
         )}
 
@@ -420,7 +424,7 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                   {identityValue.source === "harness" && identityValue.detail === name && (
                     <Button size="sm" variant="ghost" onClick={() => write("prompt.identity", undefined)}>
                       <RotateCcw />
-                      {name === "default" ? "用内置的" : "用继承的"}
+                      {summary.builtIn ? "用内置的" : "用继承的"}
                     </Button>
                   )}
                   <Button size="sm" variant="outline" onClick={() => onDialog({ kind: "prompt", agent: name, section: "identity" })}>

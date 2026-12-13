@@ -26,6 +26,7 @@ import { isProjectTrusted } from "../config/globalState.js";
 import { loadSettingSources, type LoadedSource, type SettingSource } from "../config/sources.js";
 import { getUserSettingsPath } from "../utils/paths.js";
 import { HARNESS_KEYS, type HarnessKey, type HarnessLayerSource, type HarnessSettingsInput } from "./keys.js";
+import { presetLabel, presetSpec } from "./presets.js";
 import { BUILT_IN_HARNESSES, HARNESS_NAME, HarnessSpecSchema, type HarnessSpec, type TextSource } from "./spec.js";
 import { configurationEnvironment } from "../config/environment.js";
 import { ConfigurationError } from "../config/values.js";
@@ -117,6 +118,8 @@ const SETTINGS_REASON = {
 interface ChainEntry {
   name: string;
   spec: HarnessSpec;
+  /** How its values are labeled when that differs from `name`: an official preset's own spec. */
+  label?: string;
 }
 
 function readHarnessDefinitions(inputs: HarnessInputs, issues: HarnessIssue[]): Record<string, unknown> {
@@ -205,9 +208,19 @@ function buildChain(
       return [];
     }
     const raw = definitions[name];
+    const preset = presetSpec(name);
+    // An official preset is its spec over `default` (with the user's changes to it), and the user's entry
+    // of the preset's name over that.
+    const official = (): ChainEntry[] =>
+      preset
+        ? [
+            ...resolveName("default", [...visiting, name]),
+            { name, spec: preset as HarnessSpec, label: presetLabel(name) },
+          ]
+        : [];
     if (raw === undefined) {
       if (!builtIn.has(name)) issues.push({ level: "error", harness: name, message: `no Agent named "${name}"` });
-      return [];
+      return official();
     }
     if (!HARNESS_NAME.test(name)) {
       issues.push({ level: "error", harness: name, message: "names use letters, digits, ., _, and - (up to 64)" });
@@ -224,6 +237,16 @@ function buildChain(
       });
       return [];
     }
+    if (preset && spec.extends !== undefined && spec.extends !== name) {
+      issues.push({
+        level: "error",
+        harness: name,
+        path: "extends",
+        message: `harnesses.${name} extends only the built-in ${name}`,
+      });
+      return [];
+    }
+    if (preset) return [...official(), { name, spec }];
     // The user's `default` overrides the built-in one; it has nothing else to extend.
     const parent = name === "default" ? undefined : (spec.extends ?? "default");
     return [...(parent ? resolveName(parent, [...visiting, name]) : []), { name, spec }];
@@ -263,7 +286,7 @@ function valueAt(spec: unknown, dotted: string): unknown {
 function specValue(chain: readonly ChainEntry[], keyPath: string): { harness: string; value: unknown } | undefined {
   for (let i = chain.length - 1; i >= 0; i--) {
     const value = valueAt(chain[i]!.spec, keyPath);
-    if (value !== undefined) return { harness: chain[i]!.name, value };
+    if (value !== undefined) return { harness: chain[i]!.label ?? chain[i]!.name, value };
   }
   return undefined;
 }
@@ -474,7 +497,8 @@ export function resolveHarnessFromInputs(inputs: HarnessInputs): ResolvedHarness
   return deepFreeze({
     name,
     ...(selectedBy ? { selectedBy } : {}),
-    chain: chain.map((entry) => entry.name),
+    // A preset and the user's entry over it are one Agent in the chain.
+    chain: chain.map((entry) => entry.name).filter((entry, index, names) => names[index - 1] !== entry),
     values,
     issues,
     hash,
