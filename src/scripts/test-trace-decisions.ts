@@ -73,7 +73,10 @@ type DecisionRecord = import("../trace/decisionTypes.js").DecisionRecord;
 type RequestRecord = import("../trace/requestTrace.js").RequestRecord;
 
 const userSettings = path.join(home, ".easy-agent", "settings.json");
-const nodeExit = (code: number) => `node -e "process.exit(${code})"`;
+// Hooks run under PowerShell on Windows, whose `-Command` exits 1 for any failed native command
+// unless the script passes `$LASTEXITCODE` on.
+const nodeExit = (code: number) =>
+  `node -e "process.exit(${code})"${process.platform === "win32" ? "; exit $LASTEXITCODE" : ""}`;
 
 async function setUserSettings(settings: Record<string, unknown>): Promise<void> {
   await writeFile(
