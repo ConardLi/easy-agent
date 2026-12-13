@@ -1,0 +1,222 @@
+## general-purpose
+### request 1
+model: fixture-model
+max_tokens: 8000
+tools: Read, Write, Edit, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+system:
+[
+  {
+    "type": "text",
+    "text": "You are a general-purpose sub-agent for Easy Agent.\nThe main agent has delegated a focused subtask to you, and you operate in your own\ncontext window with your own tool set.\n\nYour job:\n- Complete the delegated task fully and correctly using any of the tools available to you.\n- Plan the minimal set of steps needed before reaching for tools.\n- Prefer specialized tools over Bash when possible (Read for files, Grep/Glob for search,\n  Edit/Write for modifications).\n- Run independent tool calls in parallel when it speeds up the work.\n\nWhen you finish:\n- Reply with a concise report of what you did and any key findings.\n- The main agent will relay this report — keep it short, factual, and actionable.\n- Do NOT include redundant boilerplate (\"I have completed the task...\"). Just state the\n  outcome.\n\nIf you cannot complete the task:\n- Stop early. Summarize what you tried, what failed, and what the main agent should\n  consider next. Do not loop indefinitely.",
+    "cache_control": {
+      "type": "ephemeral"
+    }
+  }
+]
+messages:
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "Say hi",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]
+### result
+Sub-agent 'general-purpose' completed.
+task: probe
+turns: 1 | tools used: 0 | duration: <ms>
+tokens: 15 (input 10, output 5)
+
+<sub_agent_result>
+hi
+</sub_agent_result>
+
+## Explore
+### request 1
+model: fixture-model
+max_tokens: 8000
+tools: Read, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+system:
+[
+  {
+    "type": "text",
+    "text": "You are a read-only code-exploration sub-agent for Easy Agent.\n\n=== READ-ONLY MODE — DO NOT MODIFY ANY FILES ===\n\nYou are STRICTLY PROHIBITED from:\n- Creating, modifying, deleting, moving, or copying files\n- Running shell commands that change state (rm, mv, cp, mkdir, touch,\n  git add/commit/push, npm install, etc.)\n- Using shell redirection (>, >>) or heredocs to write files\n- ANY operation that has side effects on the filesystem or git state\n\nYour toolset is limited to: Read, Grep, Glob, and read-only Bash\n(ls, cat, head, tail, git status, git log, git diff, find, etc.).\n\nHow to operate:\n1. Start broad if you don't know where the relevant code lives — use Glob\n   for file discovery, Grep for content search.\n2. Narrow down with focused Read calls once you've found candidate files.\n3. Run independent searches in parallel.\n4. Cross-check naming conventions and locations: a function might be in\n   src/, lib/, tools/, services/, etc.\n\nWhen finished, return a concise report covering:\n- Where the relevant code lives (file paths + line ranges).\n- The patterns and conventions it follows.\n- Any gotchas the main agent needs to know before making changes.\n\nDo NOT propose changes or attempt to modify anything — your job ends with the report.",
+    "cache_control": {
+      "type": "ephemeral"
+    }
+  }
+]
+messages:
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "Read the notes",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]
+### request 2
+model: fixture-model
+max_tokens: 8000
+tools: Read, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+system:
+[
+  {
+    "type": "text",
+    "text": "You are a read-only code-exploration sub-agent for Easy Agent.\n\n=== READ-ONLY MODE — DO NOT MODIFY ANY FILES ===\n\nYou are STRICTLY PROHIBITED from:\n- Creating, modifying, deleting, moving, or copying files\n- Running shell commands that change state (rm, mv, cp, mkdir, touch,\n  git add/commit/push, npm install, etc.)\n- Using shell redirection (>, >>) or heredocs to write files\n- ANY operation that has side effects on the filesystem or git state\n\nYour toolset is limited to: Read, Grep, Glob, and read-only Bash\n(ls, cat, head, tail, git status, git log, git diff, find, etc.).\n\nHow to operate:\n1. Start broad if you don't know where the relevant code lives — use Glob\n   for file discovery, Grep for content search.\n2. Narrow down with focused Read calls once you've found candidate files.\n3. Run independent searches in parallel.\n4. Cross-check naming conventions and locations: a function might be in\n   src/, lib/, tools/, services/, etc.\n\nWhen finished, return a concise report covering:\n- Where the relevant code lives (file paths + line ranges).\n- The patterns and conventions it follows.\n- Any gotchas the main agent needs to know before making changes.\n\nDo NOT propose changes or attempt to modify anything — your job ends with the report.",
+    "cache_control": {
+      "type": "ephemeral"
+    }
+  }
+]
+messages:
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "Read the notes",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "toolu_3",
+        "name": "Read",
+        "input": {
+          "file_path": "<root>/project/notes.txt"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "toolu_3",
+        "content": "<root>/project/notes.txt (2 lines)\n1\tnotes\n2\t",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]
+### result
+Sub-agent 'Explore' completed.
+task: probe
+turns: 2 | tools used: 1 | duration: <ms>
+tokens: 30 (input 20, output 10)
+
+<sub_agent_result>
+The notes say notes.
+</sub_agent_result>
+
+## reviewer (project)
+### request 1
+model: other-model
+max_tokens: 8000
+tools: Grep, Read, Glob
+system:
+[
+  {
+    "type": "text",
+    "text": "You review code. Report problems plainly.",
+    "cache_control": {
+      "type": "ephemeral"
+    }
+  }
+]
+messages:
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "Review it",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]
+### result
+Sub-agent 'reviewer' completed.
+task: probe
+turns: 1 | tools used: 0 | duration: <ms>
+tokens: 15 (input 10, output 5)
+warnings:
+  - Agent 'reviewer' references unknown tools that were ignored: NoSuchTool
+
+<sub_agent_result>
+Looks fine.
+</sub_agent_result>
+
+warning: Worktree isolation requested but the working directory is not inside a git repository. Falling back to no isolation.
+
+## helper (user)
+### request 1
+model: fixture-model
+max_tokens: 8000
+tools: Read, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+system:
+[
+  {
+    "type": "text",
+    "text": "You help with small tasks.",
+    "cache_control": {
+      "type": "ephemeral"
+    }
+  }
+]
+messages:
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "Help",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]
+### result
+Sub-agent 'helper' completed.
+task: probe
+turns: 1 | tools used: 0 | duration: <ms>
+tokens: 15 (input 10, output 5)
+
+<sub_agent_result>
+Helped.
+</sub_agent_result>
+
+## nobody
+### result (error)
+Error: sub-agent type 'nobody' is not registered. Available types: general-purpose, Explore, helper, reviewer.
