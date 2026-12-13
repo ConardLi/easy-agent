@@ -969,10 +969,57 @@ try {
       ].join("\n"),
     );
     await fs.writeFile(
+      path.join(sdkProject, "trace.ts"),
+      [
+        'import { type AgentRuntime, type AgentSession, isAgentSdkError } from "eagent/sdk";',
+        "import type {",
+        "  DecisionRecord,",
+        "  TraceEntry,",
+        "  TraceEvent,",
+        "  TracePage,",
+        "  TraceQuery,",
+        "  TraceRequestSummary,",
+        '} from "eagent/sdk/experimental";',
+        "async function read(session: AgentSession, runtime: AgentRuntime, signal: AbortSignal): Promise<string[]> {",
+        '  const query: TraceQuery = { kinds: ["request", "decision"], decisionKinds: ["permission"], limit: 50, content: true, signal };',
+        "  const page: TracePage = await session.getTrace(query);",
+        "  const saved: TracePage = await runtime.readTrace(session.id, { cursor: page.cursor });",
+        '  const source: "file" | "memory" = saved.source;',
+        "  const lines = page.entries.map((entry: TraceEntry) => {",
+        '    if (entry.kind === "request") {',
+        "      const request: TraceRequestSummary = entry.request;",
+        "      const body: Record<string, unknown> | null | undefined = entry.content?.body;",
+        "      return `${request.purpose} ${entry.contentStatus} ${body === null}`;",
+        "    }",
+        '    if (entry.kind === "decision") {',
+        "      const decision: DecisionRecord = entry.decision;",
+        '      if (decision.kind === "permission") return `${decision.detail.tool} ${decision.outcome}`;',
+        "      return decision.kind;",
+        "    }",
+        "    return entry.requestId;",
+        "  });",
+        "  const stop: () => void = session.subscribeTrace((event: TraceEvent) => {",
+        '    if (event.type === "request_started") lines.push(event.request.model + event.sessionId);',
+        "  });",
+        "  stop();",
+        "  try {",
+        "    await session.getTrace({ cursor: page.cursor });",
+        "  } catch (error) {",
+        '    if (isAgentSdkError(error, "trace") || isAgentSdkError(error, "aborted")) lines.push(error.code);',
+        "  }",
+        "  // @ts-expect-error an unknown entry kind",
+        '  await session.getTrace({ kinds: ["prompt"] });',
+        "  return [...lines, source];",
+        "}",
+        "void read;",
+        "",
+      ].join("\n"),
+    );
+    await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
         ...JSON.parse(await fs.readFile(path.join(sdkProject, "tsconfig.json"), "utf8")),
-        files: ["consumer.ts", "compaction.ts", "harness.ts"],
+        files: ["consumer.ts", "compaction.ts", "harness.ts", "trace.ts"],
       }),
     );
     const typecheck = run(process.execPath, [
@@ -982,7 +1029,7 @@ try {
     ]);
     assert(
       typecheck.status === 0,
-      "installed declarations type tool, compaction strategy, permission step, hook, and harness definitions, plugin extensions, their contexts, and the runtime options",
+      "installed declarations type tool, compaction strategy, permission step, hook, and harness definitions, plugin extensions, their contexts, the runtime options, and trace reads and events",
       typecheck.stdout || typecheck.stderr,
     );
 

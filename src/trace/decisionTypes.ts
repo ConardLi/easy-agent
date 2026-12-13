@@ -11,14 +11,14 @@ import type { PermissionDecision, PermissionMatchedRule } from "../permissions/t
 
 export type DecisionKind = "permission" | "hook" | "compaction" | "model_route" | "tool_search" | "skill";
 
-export const DECISION_KINDS: readonly DecisionKind[] = [
+export const DECISION_KINDS = [
   "permission",
   "hook",
   "compaction",
   "model_route",
   "tool_search",
   "skill",
-];
+] as const satisfies readonly DecisionKind[];
 
 /** A value described without its text. */
 export interface InputSummary {

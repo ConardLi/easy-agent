@@ -28,6 +28,8 @@ import {
   appendTranscriptEntry,
   createSessionId,
   deleteSessionTranscript,
+  getSessionPaths,
+  getTracePath,
   initSessionStorage,
   isSessionPersistenceEnabled,
   isValidSessionId,
@@ -59,6 +61,9 @@ import { registerDefinedHooks } from "./defineHook.js";
 import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
 import { drainLifecycleEvents } from "../hooks/lifecycle.js";
 import { flushRequestTraces } from "../trace/traceStore.js";
+import { forgetTraceIndex, readTraceFile } from "../trace/traceReader.js";
+import type { TracePage, TraceQuery } from "../trace/traceView.js";
+import { readingTrace, traceQueryOf } from "./trace.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
@@ -159,6 +164,7 @@ export class AgentRuntime {
     this.previewPlugin = bindRuntimeScope(this.previewPlugin.bind(this));
     this.mutatePlugin = bindRuntimeScope(this.mutatePlugin.bind(this));
     this.getCapabilities = bindRuntimeScope(this.getCapabilities.bind(this));
+    this.readTrace = bindRuntimeScope(this.readTrace.bind(this));
     this.dispose = bindRuntimeScope(this.dispose.bind(this));
   }
 
@@ -310,6 +316,33 @@ export class AgentRuntime {
     return { summary: restored.summary, messages: restored.messages };
   }
 
+  /**
+   * Experimental. A page of a session's request and decision records: an
+   * open session's as `AgentSession.getTrace()` reads them, or a saved
+   * session's from its record file. Only sessions of this workspace are
+   * read. Fails with `not_found` when the workspace has no such session.
+   */
+  async readTrace(sessionId: string, query?: TraceQuery): Promise<TracePage> {
+    this.#assertActive();
+    this.#assertSessionId(sessionId);
+    const open = this.#sessions.get(sessionId);
+    if (open && !open.closed && open.replacedBy === null) return open.getTrace(query);
+    const normalized = traceQueryOf(query);
+    return readingTrace(async () => {
+      await flushRequestTraces();
+      const page = await readTraceFile(await getTracePath(this.cwd, sessionId), sessionId, normalized);
+      if (page.missing) {
+        const { transcriptPath } = await getSessionPaths(this.cwd, sessionId);
+        const saved = await fs.stat(transcriptPath).then(
+          () => true,
+          () => false,
+        );
+        if (!saved) throw new AgentSdkError("not_found", `No saved session ${sessionId} in this workspace.`);
+      }
+      return { sessionId, source: "file", ...page };
+    });
+  }
+
   /** Give a saved session a title; an empty title clears it. */
   async renameSession(sessionId: string, title: string): Promise<StoredSessionSummary> {
     this.#assertActive();
@@ -334,6 +367,7 @@ export class AgentRuntime {
     }
     try {
       await deleteSessionTranscript(this.cwd, sessionId);
+      forgetTraceIndex(await getTracePath(this.cwd, sessionId));
     } catch (error) {
       throw toStorageError(error, sessionId);
     }

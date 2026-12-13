@@ -48,7 +48,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `initialize` | `protocolVersion`, `clientInfo?`, `trust?`, `interactions?`, `services?`, `harness?` | `protocolVersion`, `sessionProtocolVersion`, `serverInfo`, `workspace`, `capabilities` |
+| `initialize` | `protocolVersion`, `clientInfo?`, `trust?`, `interactions?`, `services?`, `harness?`, `traceEvents?` | `protocolVersion`, `sessionProtocolVersion`, `serverInfo`, `workspace`, `capabilities` |
 | `runtime/capabilities` | | built-in commands, skills, user commands, sub-agent types, output style |
 | `runtime/inventory` | `harness?` (`name?` or `spec?`) | skills, commands, sub-agents, output styles, MCP servers, plugins, hooks, rule files, tools, prompt sections, and context sources, each with its source, path, whether it is in effect and why not, and token estimates; see the [SDK inventory](./sdk.md#inventory). With `harness` (experimental), as that Agent has them; data code `harness` when it does not resolve |
 | `runtime/harness` | `name?`, `spec?` | an Agent resolved like `getHarness()`: every setting with its value and source, ignored values and reasons, issues, and a hash; see the [SDK](./sdk.md#agents). Experimental |
@@ -98,6 +98,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/setEffort` | `sessionId`, `effort`: `low`, `medium`, `high`, `max`, or `null` for the model default | `{}`; emits `thinking_changed` |
 | `session/stopBackgroundAgent` | `sessionId`, `agentId` | `stopped`: false when the session did not start that agent |
 | `session/context` | `sessionId` | context window, `used`, `free`, and `categories` (system, tools, mcp, skills, plugins, rules, messages) with items; the totals match `/context`. After the first request it is read from the latest request (`basis: "request"`) and adds `components`, every part of the request body with its bytes, and `request` with the provider's usage, cache reads and writes, and the input tokens by part (counted by the provider when it can, `estimated: false`); before, an estimate (`basis: "estimate"`). See the [SDK context breakdown](./sdk.md#context-breakdown) |
+| `session/trace` | `sessionId`, `cursor?`, `limit?`, `maxBytes?`, `kinds?`, `decisionKinds?`, `purposes?`, `requestId?`, `turnId?`, `agentId?`, `content?` | Experimental. A page of the session's request and decision records, oldest first: `entries`, `cursor` to read on, `hasMore`, and what could not be read (`skippedLines`, `incompleteTail`, `dropped`, `writeErrors`, `missing`). Works for a session open in this process and for a saved session of the workspace. See [Records](#records) |
 | `session/checkpoints` | `sessionId` | `checkpoints`: the prompts the conversation can go back to, oldest first, each with `id`, `messageIndex` in `SessionState.messages`, `prompt`, and `files` (whether the files can be restored) |
 | `session/rewind` | `sessionId`, `toMessage?` (checkpoint id), `scope` (`files`, `conversation`, `both`), `dryRun?` | `scope`, `dryRun`, `checkpoint`, `messagesRemoved`, `files` (`paths`, `insertions`, `deletions`); restores to just before the checkpoint's prompt and emits `session_rewound`. Without `toMessage`, a `files` rewind undoes every edit the session tracked. Fails with data code `busy` while a turn runs, `not_found` for an unknown checkpoint or one without file checkpoints. See the [SDK rewind](./sdk.md#checkpoints-and-rewind) |
 | `session/close` | `sessionId` | `{}` |
@@ -110,6 +111,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 - `interactions`: the request kinds the client answers, from `permission`, `plan_approval`, `question`. Default: all three. Kinds left out get the safe default without being published: permission and plan approval are denied, questions are cancelled.
 - `services`: `"background"` (default) connects MCP servers and plugin services after answering, so a slow server does not delay startup; their tools appear once connected. `"wait"` connects them before answering.
 - `harness` (experimental): the Agent the sessions use, `{ name }` from `harnesses` in the user settings, `{ spec }` resolved over its `extends`, or `{ session }` (a session id, or `true` for the latest), the Agent that saved session last ran with (`default` when it was deleted, with a `runtime/log` warning); only one. A client that reopens a session starts a server this way, so the session continues with its Agent. Defaults to the `--harness` the server was started with, then the workspace's default Agent (`harness/setProjectDefault`), then `default`. An Agent that does not resolve fails `initialize` with `-32000` and data code `harness`; the client can call `initialize` again. See [Agent specs](./configuration.md#agent-specs-harnesses).
+- `traceEvents` (experimental): `true` sends `session/traceEvent` notifications for the sessions this connection opens (see [Records](#records)). Default: none are sent, so existing clients see no new messages.
 
 `session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, a send while the session is busy fails with error data code `busy`.
 
@@ -122,6 +124,12 @@ Sessions opened on a connection run in this process. Tool-turn budgets follow th
 The server sends `session/event` notifications; `params` is one session event exactly as the SDK produces it, with `type`, `sessionId`, and a per-session sequence number `seq`. Each session's events start with a `state_snapshot`, sent before the response that opened the session. The event types and their fields are listed in the [SDK documentation](./sdk.md#events).
 
 `runtime/log` notifications carry startup warnings and errors: `{ level: "warn" | "error", message }`. They are also written to stderr.
+
+### Records
+
+`session/trace` reads a session's [request and decision records](./configuration.md#request-records) the way [`AgentSession.getTrace()`](./sdk.md#request-and-decision-records) does, with the same params (without `signal`) and the same page. A session open in this process is read after its pending records are written; another `sessionId` is read from the workspace's saved record file, and fails with data code `not_found` when the workspace has no such session. Failures: `invalid_argument` (a malformed cursor or filter; schema violations are `-32602`), and `trace` (the record file cannot be read as that session's).
+
+With `traceEvents: true`, each session the connection opens also sends `session/traceEvent` notifications: `{ type: "request_started", sessionId, request }` when a model request goes out (its id, purpose, parent, turn, sub-agent, protocol, model), `{ type: "request_completed", sessionId, request }` with the request's summary when it finishes, and `{ type: "decision", sessionId, decision }`. They are separate from `session/event`, carry no `seq`, and are not replayed: read what came before with `session/trace`.
 
 ## Interaction requests
 
@@ -158,7 +166,7 @@ Deny rules, the sandbox, and the Auto Mode classifier decide before a request is
 | `-32601` | Unknown method | |
 | `-32602` | Invalid params, or a response that does not answer the request's kind | `issues` for schema failures |
 | `-32603` | Internal error | |
-| `-32000` | The session SDK rejected the call | `code`: `busy`, `closed`, `replaced`, `not_found`, `invalid_argument`, `already_open`, `session_restore`, `session_storage`, `permission_settings`, `provider`, `untrusted`, `plugin` |
+| `-32000` | The session SDK rejected the call | `code`: `busy`, `closed`, `replaced`, `not_found`, `invalid_argument`, `already_open`, `session_restore`, `session_storage`, `permission_settings`, `provider`, `untrusted`, `plugin`, `trace` |
 | `-32001` | Called before `initialize` | |
 | `-32002` | Unsupported protocol version | `supported` |
 | `-32003` | No open session with this id on this connection | `sessionId` |

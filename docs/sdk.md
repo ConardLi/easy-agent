@@ -595,6 +595,48 @@ A rewind emits `session_rewound` with the scope, the checkpoint id and `messageI
 
 A `files` rewind leaves the undone Write, Edit, and MultiEdit calls in the conversation. `SessionState.revertedToolUses` lists them, so a frontend that shows the session's changes can leave them out. The list is recorded in the transcript and survives resume and forks; calls that later leave the conversation drop out of it.
 
+### Request and decision records
+
+Experimental. A session's [request and decision records](./configuration.md#request-records) can be read and followed without parsing its record file. The types (`TraceQuery`, `TracePage`, `TraceEntry`, `TraceEvent`, `DecisionRecord`, ...) come from `eagent/sdk/experimental`.
+
+```ts
+let cursor: string | undefined;
+do {
+  const page = await session.getTrace({ cursor, kinds: ["request", "decision"], limit: 200 });
+  for (const entry of page.entries) {
+    if (entry.kind === "request") console.log(entry.request.purpose, entry.request.result?.usage);
+    if (entry.kind === "decision") console.log(entry.decision.kind, entry.decision.outcome);
+  }
+  cursor = page.cursor;
+  if (!page.hasMore) break;
+} while (true);
+
+const stop = session.subscribeTrace((event) => console.log(event.type));
+```
+
+`getTrace(query?)` returns a page of records, oldest first. A session that keeps a transcript is read from its record file, after the records it has already made are written (`source: "file"`); one that keeps none (`persist: false`, `cleanupPeriodDays: 0`) is read from its latest 1,000 records in memory (`source: "memory"`, with `missed` counting records dropped before they were read). `runtime.readTrace(sessionId, query?)` reads an open session the same way and a saved session of the workspace from its file; it fails with `not_found` when the workspace has no such session, and never reads another workspace's records.
+
+Each entry is a `request` (its summary: purpose, parent request, session, turn, sub-agent, model, parameters, the sizes and hashes of the system prompt, tools, and messages, messages by source, and the result; no segments), a `decision` (see [Decision records](./configuration.md#decision-records)), or a `token_count` (the provider's count of a request written before the count settled). Every entry has a `cursor`: pass the page's `cursor`, or an entry's, to read what follows. Cursors are opaque; a file cursor is a position in the file, which only grows, so a page read while records are added neither repeats nor skips one, and the last page's `cursor` picks up records added later. `hasMore` says more records were there when the page was read.
+
+| Query field | Effect |
+| --- | --- |
+| `cursor` | Start after this position; omit to start at the first record |
+| `limit` | Entries per page, 1 to 500 (default 100) |
+| `maxBytes` | Size of the page's entries as JSON, 1 KiB to 8 MiB (default 1 MiB); a page holds at least one entry |
+| `kinds` | `request`, `decision`, `token_count` |
+| `decisionKinds` | Only these decisions (`permission`, `hook`, `compaction`, `model_route`, `tool_search`, `skill`); requests are not affected |
+| `purposes` | Only requests of these purposes; decisions are not affected |
+| `requestId` | The request, the requests and decisions that name it as their parent (or, for a decision, the request it made), and its token count |
+| `turnId`, `agentId` | Requests and decisions of one turn, or of one sub-agent; token counts are left out |
+| `content` | Read back the content of `full` requests |
+| `signal` | Cancel the read; it fails with `aborted` |
+
+A request entry says what its record holds about the request's content in `contentStatus`: `none` (recorded at `summary`), `skipped` (the file's content budget was spent), `recorded`, `incomplete` (a content line is missing or was cut, so the body does not rebuild), or `omitted` (left out of this page because it does not fit in `maxBytes`; read it with a smaller page). `redaction` counts what was redacted, replaced, and cut before writing. With `content: true`, `content` holds the body as sent after redaction (`body`, null when it does not rebuild), `bodyHash`, `endpoint`, `headers`, the model's `output`, and the raw stream `events`.
+
+The page also says what could not be read: `skippedLines` (lines that are not valid records), `incompleteTail` (the file ends in a line still being written or cut short; it is read once complete), `dropped` (records the writer reported it could not write), `writeErrors` (for an open session: records not written since it opened, and the last error), and `missing` (no record file). `level` is the session's `trace.level`.
+
+`subscribeTrace(listener)` calls `listener` with `request_started` (a request goes out: its id, purpose, parent, turn, sub-agent, protocol, and model), `request_completed` (its summary, as `getTrace()` returns it), and `decision` events, each with `sessionId`. Events are copies, delivered while the session works, so keep the listener quick; they are separate from `subscribe()`, have no `seq`, and are not replayed. Nothing is recorded or sent while `trace.level` is `off`. It returns an unsubscribe function; listening ends when the session closes.
+
 ### Events
 
 Every event carries `sessionId` and `seq`, a per-session sequence number. A new subscriber first receives `state_snapshot` with the current state, so it never has to replay history.
@@ -655,4 +697,4 @@ The SDK uses the same checks as the terminal:
 
 ## Errors
 
-Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it), `compaction` (a compaction strategy definition is invalid, or `createAgentRuntime({ compaction })` was given a value `defineCompactionStrategy()` did not return), `permission_step` (a permission step definition is invalid, or the steps given to `createAgentRuntime({ permissionSteps })` conflict), `hook` (a hook definition is invalid, or two hooks given to `createAgentRuntime({ hooks })` share an id). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.
+Errors raised by the SDK are `AgentSdkError` with a stable `code`: `busy`, `closed`, `replaced`, `permission_settings`, `session_restore`, `session_storage`, `already_open`, `runtime_active`, `not_found` (no saved session, `.mcp.json` server, or MCP server with that name), `invalid_argument` (for example a session id that is not one), `provider` (a model provider request failed), `untrusted` (the call needs project configuration an untrusted workspace ignores), `plugin` (a plugin or marketplace operation failed: not found, invalid, changed since the preview), `harness` (the Agent selected with `createAgentRuntime({ harness })` does not resolve), `tool` (a tool definition is invalid, or a tool given to `createAgentRuntime({ tools })` has a name that is taken), `prompt` (a prompt section or context source definition is invalid, or `createAgentRuntime({ promptSections, contextSources })` cannot place it), `compaction` (a compaction strategy definition is invalid, or `createAgentRuntime({ compaction })` was given a value `defineCompactionStrategy()` did not return), `permission_step` (a permission step definition is invalid, or the steps given to `createAgentRuntime({ permissionSteps })` conflict), `hook` (a hook definition is invalid, or two hooks given to `createAgentRuntime({ hooks })` share an id), `aborted` (a call was cancelled through its `signal`), `trace` (a session's record file cannot be read as that session's: unreadable, not a regular file, a symbolic link, or another session's). Use `isAgentSdkError(error, code)` to check. A turn that fails for any other reason rejects `send()` with the original error and emits `turn_failed`.

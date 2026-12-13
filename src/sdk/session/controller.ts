@@ -34,7 +34,12 @@ import {
   getSnapshotById,
   restoreFileHistorySnapshots,
 } from "../../session/fileHistory.js";
-import { type FileHistorySnapshotRecord, toolUseIdsOf } from "../../session/storage.js";
+import {
+  type FileHistorySnapshotRecord,
+  getTracePath,
+  isSessionPersistenceEnabled,
+  toolUseIdsOf,
+} from "../../session/storage.js";
 import { getAsyncAgentsForScope, killAsyncAgent, subscribeAsyncAgents } from "../../state/asyncAgentStore.js";
 import { clearAllBashProgress, subscribeBashProgress } from "../../state/bashProgressStore.js";
 import { clearAllMcpProgress, subscribeMcpProgress } from "../../state/mcpProgressStore.js";
@@ -102,9 +107,12 @@ import { EventHub } from "./eventHub.js";
 import { InteractionBroker } from "./interactions.js";
 import { TranscriptRecorder } from "./transcriptRecorder.js";
 import { TurnIndex } from "./turnIndex.js";
-import { configureRequestTrace } from "../../trace/requestTrace.js";
+import { configureRequestTrace, traceLevel } from "../../trace/requestTrace.js";
+import { sessionJournal, subscribeToJournal } from "../../trace/journal.js";
+import { type NormalizedTraceQuery, readTraceFile, readTraceJournal } from "../../trace/traceReader.js";
+import type { TraceEvent, TracePage } from "../../trace/traceView.js";
 import { bindLifecycleSession, emitLifecycleEvent } from "../../hooks/lifecycle.js";
-import { flushRequestTraces } from "../../trace/traceStore.js";
+import { flushRequestTraces, traceWriteStats } from "../../trace/traceStore.js";
 
 /** Rules a plan approval with "accept edits" adds for the rest of the session. */
 export const PLAN_ACCEPT_EDITS_RULES = ["Write", "Edit", "Bash(npm *)", "Bash(npx *)"] as const;
@@ -546,6 +554,70 @@ export class SessionController {
   engineCall<T>(fn: (engine: QueryEngine) => Promise<T>): Promise<T> {
     this.#assertOpen();
     return this.#inScope(() => fn(this.#engine));
+  }
+
+  // ─── Records ────────────────────────────────────────────────────────────
+
+  /**
+   * A page of the session's records: its record file, after the records
+   * already made are written, or, for a session that keeps no file, the
+   * latest records in memory.
+   */
+  async readTrace(query: NormalizedTraceQuery): Promise<TracePage> {
+    this.#assertOpen();
+    const sessionId = this.#sessionId;
+    const level = this.#inScope(() => {
+      try {
+        return traceLevel();
+      } catch {
+        return undefined;
+      }
+    });
+    const common = { sessionId, ...(level ? { level } : {}) };
+    if (this.#persist && isSessionPersistenceEnabled()) {
+      await flushRequestTraces();
+      const page = await readTraceFile(await getTracePath(this.cwd, sessionId), sessionId, query);
+      const writeErrors = traceWriteStats({ cwd: this.cwd, sessionId });
+      return {
+        ...common,
+        source: "file",
+        ...page,
+        ...(writeErrors.dropped > 0 || writeErrors.failedWrites > 0 ? { writeErrors } : {}),
+      };
+    }
+    // After `/resume`, the journal also holds the records of the session before.
+    const journal = this.#inScope(() =>
+      sessionJournal().entries.filter((entry) => {
+        const owner = entry.value.kind === "token_count" ? undefined : entry.value.record.sessionId;
+        return owner === undefined || owner === sessionId;
+      }),
+    );
+    return {
+      ...common,
+      source: "memory",
+      ...readTraceJournal(journal, query),
+      skippedLines: 0,
+      incompleteTail: false,
+      dropped: 0,
+    };
+  }
+
+  /** Listen to the session's records as they are made, until the session closes. */
+  subscribeTrace(listener: (event: TraceEvent) => void): () => void {
+    this.#assertOpen();
+    let active = true;
+    const remove = this.#inScope(() =>
+      subscribeToJournal((event) => {
+        if (!active || this.#closed) return;
+        listener({ ...structuredClone(event), sessionId: this.#sessionId });
+      }),
+    );
+    const unsubscribe = () => {
+      active = false;
+      remove();
+    };
+    this.#unsubscribers.push(unsubscribe);
+    return unsubscribe;
   }
 
   async close(): Promise<void> {

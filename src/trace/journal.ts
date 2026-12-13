@@ -12,12 +12,16 @@
 import { defineSessionState } from "../state/sessionScope.js";
 import { debugLog } from "../utils/log.js";
 import type { DecisionRecord } from "./decisionTypes.js";
-import type { RequestRecord } from "./requestTrace.js";
+import type { RequestTokenCount } from "./requestTrace.js";
+import type { TraceEventBody, TraceRequestSummary } from "./traceView.js";
 
 /** Entries kept per session; older ones are dropped first. */
 export const JOURNAL_LIMIT = 1000;
 
-export type JournalRecord = { kind: "request"; record: RequestRecord } | { kind: "decision"; record: DecisionRecord };
+export type JournalRecord =
+  | { kind: "request"; record: TraceRequestSummary }
+  | { kind: "decision"; record: DecisionRecord }
+  | { kind: "token_count"; requestId: string; tokenCount: RequestTokenCount };
 
 export interface JournalEntry {
   /** Position in the session's journal, from 1. */
@@ -25,28 +29,9 @@ export interface JournalEntry {
   value: JournalRecord;
 }
 
-/** A request about to go out: its identity, not its content. */
-export interface RequestStartedInfo {
-  requestId: string;
-  purpose: RequestRecord["purpose"];
-  parentRequestId?: string;
-  sessionId?: string;
-  turnId?: string;
-  agent?: { id: string; type: string };
-  role?: RequestRecord["role"];
-  protocol: string;
-  model: string;
-  startedAt: string;
-}
-
-export type TraceEventBody =
-  | { type: "request_started"; request: RequestStartedInfo }
-  | { type: "request_completed"; record: RequestRecord }
-  | { type: "decision"; decision: DecisionRecord };
-
 export type TraceListener = (event: TraceEventBody) => void;
 
-interface JournalState {
+export interface JournalState {
   seq: number;
   entries: JournalEntry[];
   listeners: Set<TraceListener>;

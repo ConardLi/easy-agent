@@ -44,6 +44,8 @@ import { emitRequestAfter, emitRequestBefore } from "../hooks/lifecycle.js";
 import { appendRequestRecord, appendTokenCount } from "./traceStore.js";
 import { buildRequestContent, type ContentBlob, EventCapture, type RequestContent } from "./content.js";
 import { redactEndpoint, redactHeaders } from "./redact.js";
+import { addToJournal, type JournalState, publishTraceEvent, sessionJournal } from "./journal.js";
+import { summarizeRequest } from "./traceView.js";
 
 export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction";
 
@@ -595,6 +597,8 @@ export class RequestTrace {
   readonly #full: boolean;
   #sentRequest: SentRequest | null = null;
   #events: EventCapture | null = null;
+  /** The session's journal, while records are kept (`trace.level` is not `off`). */
+  readonly #journal: JournalState | null;
 
   constructor(context: RequestTraceContext | undefined, requestedModel: string | undefined) {
     this.#context = context ?? { purpose: "main" };
@@ -616,6 +620,13 @@ export class RequestTrace {
     this.#sink = file;
     // Content is kept only where it is written: in the session's record file.
     this.#full = level === "full" && file !== null;
+    let journal: JournalState | null = null;
+    try {
+      if (level !== "off") journal = sessionJournal();
+    } catch {
+      journal = null;
+    }
+    this.#journal = journal;
   }
 
   /**
@@ -640,12 +651,35 @@ export class RequestTrace {
       throw new RequestNotSent();
     }
     this.#measure(request);
+    if (this.#attempts === 1) this.#publishStarted();
     if (this.#full) {
       this.#sentRequest ??= request;
       // Each attempt streams anew; the record keeps the events of the last one.
       this.#events = new EventCapture();
     }
     emitRequestBefore(this.requestId, this.#attempts, this.#context, request);
+  }
+
+  #publishStarted(): void {
+    const record = this.#record;
+    if (!this.#journal || !record) return;
+    publishTraceEvent(
+      {
+        type: "request_started",
+        request: {
+          requestId: record.requestId,
+          purpose: record.purpose,
+          ...(record.parentRequestId ? { parentRequestId: record.parentRequestId } : {}),
+          ...(record.turnId ? { turnId: record.turnId } : {}),
+          ...(record.agent ? { agent: { id: record.agent.id, type: record.agent.type } } : {}),
+          ...(record.role ? { role: { ...record.role } } : {}),
+          protocol: record.protocol,
+          model: record.model.sent,
+          startedAt: record.startedAt,
+        },
+      },
+      this.#journal,
+    );
   }
 
   /** A raw event the provider streamed. Kept only at `trace.level: full`. */
@@ -714,6 +748,8 @@ export class RequestTrace {
       record.tokenCount = result;
       pendingCounts.delete(record);
       if (this.#sink) appendTokenCount(this.#sink, record.requestId, result);
+      if (this.#journal)
+        addToJournal({ kind: "token_count", requestId: record.requestId, tokenCount: result }, this.#journal);
     });
   }
 
@@ -820,6 +856,15 @@ export class RequestTrace {
     this.#state.latestByPurpose.set(record.purpose, record);
     if (this.#context.conversation) conversations.set(record, this.#context.conversation);
     if (this.#sink) appendRequestRecord(this.#sink, record, full?.blobs);
+    if (this.#journal) {
+      try {
+        const summary = summarizeRequest(record);
+        addToJournal({ kind: "request", record: summary }, this.#journal);
+        publishTraceEvent({ type: "request_completed", request: summary }, this.#journal);
+      } catch (error) {
+        debugLog("requestTrace", "journal_failed", { message: error instanceof Error ? error.message : String(error) });
+      }
+    }
   }
 }
 

@@ -62,6 +62,8 @@ export class RpcServer {
   /** Settles when a running `initialize` finishes; later requests wait for it. */
   #initializing: Promise<unknown> | null = null;
   #interactions: InteractionKind[] | undefined;
+  /** `initialize` asked for `session/traceEvent` notifications. */
+  #traceEvents = false;
   /** Sessions this connection opened, by id. A `/resume` switch adds the new id. */
   readonly #sessions = new Map<string, AgentSession>();
   readonly #peer: JsonRpcPeer;
@@ -200,6 +202,7 @@ export class RpcServer {
       stopped: this.#session(sessionId).stopBackgroundAgent(agentId),
     }),
     "session/context": async ({ sessionId }) => this.#session(sessionId).getContext(),
+    "session/trace": async ({ sessionId, ...query }) => this.#requireRuntime().readTrace(sessionId, query),
     "session/checkpoints": async ({ sessionId }) => ({ checkpoints: this.#session(sessionId).listCheckpoints() }),
     "session/rewind": async ({ sessionId, toMessage, scope, dryRun }) =>
       this.#session(sessionId).rewind({
@@ -298,6 +301,7 @@ export class RpcServer {
     });
     this.#runtime = runtime;
     this.#interactions = params.interactions;
+    this.#traceEvents = params.traceEvents === true;
     await runtime.startServices({ mcpServers: true, wait: params.services === "wait" });
     return {
       protocolVersion: RPC_PROTOCOL_VERSION,
@@ -328,6 +332,7 @@ export class RpcServer {
       }
       this.#notify("session/event", event);
     });
+    if (this.#traceEvents) session.subscribeTrace((event) => this.#notify("session/traceEvent", event));
     return { sessionId: session.id, state: session.getState() };
   }
 
