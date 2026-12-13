@@ -1086,7 +1086,7 @@ try {
       const listing = await first.call<{ harnesses: Json[]; projectDefault: Json | null }>("harness/list");
       assert.deepEqual(
         listing.harnesses.map((agent) => agent.name),
-        ["default", "agent-0", "agent-1", "agent-2", "agent-3", "reviewer"],
+        ["default", "minimal", "agent-0", "agent-1", "agent-2", "agent-3", "reviewer"],
       );
       assert.deepEqual(JSON.parse(await readFile(userSettings, "utf8")).deny, ["WebFetch"], "other keys stay");
 

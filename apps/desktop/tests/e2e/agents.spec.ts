@@ -58,11 +58,14 @@ test.afterEach(async () => {
   await world.fixture.close();
 });
 
-test("without other Agents there is no Agent picker and sessions show no Agent", async () => {
+test("with only the built-in Agents the picker offers default and minimal, and a default session shows no Agent", async () => {
   world.fixture.script([{ kind: "text", text: "只有默认 Agent。" }]);
   const { app, page } = await openProject(world);
   try {
-    await expect(page.getByRole("button", { name: /^Agent：/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Agent：default" }).click();
+    await expect(page.getByRole("menuitem", { name: /^default/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /^minimal/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     await send(page, "默认的会话");
     await expect(page.getByText("只有默认 Agent。")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/^default$/)).toHaveCount(0);

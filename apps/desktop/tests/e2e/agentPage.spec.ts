@@ -218,6 +218,44 @@ test("Agents are created, renamed, set as the workspace default, exported, impor
   }
 });
 
+test("minimal is built in: its values are labeled, a change to it is stored and restored, and a session with it sends four tools", async () => {
+  world.fixture.script([{ kind: "text", text: "minimal 的回答。" }]);
+  const { app, page } = await openProject(world);
+  try {
+    await openAgentPage(page, "minimal");
+    await expect(page.locator('[data-agent="minimal"]').getByText("内置", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-harness="minimal"]').getByText(/只带 Read、Write、Edit、Bash/)).toBeVisible();
+    await tab(page, "上下文");
+    await expect(rowSwitch(page, "context.gitStatus")).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
+    await expect(page.locator('[data-row="context.gitStatus"] [data-source="harness"]')).toHaveText("内置预设");
+
+    await rowSwitch(page, "context.gitStatus").click();
+    await expect(rowSwitch(page, "context.gitStatus")).toHaveAttribute("aria-checked", "true", { timeout: 20_000 });
+    expect(harnesses().minimal, "only the change to the preset is stored").toEqual({ context: { gitStatus: true } });
+    await expect(page.locator('[data-row="context.gitStatus"] [data-source="harness"]')).toHaveText("这个 Agent");
+    await expect(page.locator('[data-agent="minimal"]').getByText("改过")).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole("button", { name: "更多操作" }).click();
+    await page.getByRole("menuitem", { name: "恢复默认" }).click();
+    await expect(page.getByText("把 minimal 恢复成内置预设？")).toBeVisible();
+    await page.getByRole("button", { name: "恢复默认", exact: true }).click();
+    await expect(page.locator('[data-agent="minimal"]').getByText("改过")).toHaveCount(0, { timeout: 20_000 });
+    expect(harnesses().minimal).toBeUndefined();
+    await expect(rowSwitch(page, "context.gitStatus")).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
+
+    await page.getByRole("button", { name: "用它新建会话" }).click();
+    await expect(page.getByRole("button", { name: "Agent：minimal" })).toBeVisible();
+    await send(page, "用 minimal");
+    await expect(page.getByText("minimal 的回答。")).toBeVisible({ timeout: 30_000 });
+    const request = requestFor("用 minimal");
+    expect(toolNames(request)).toEqual(["Read", "Write", "Edit", "Bash"]);
+    expect(systemText(request)).toContain("You are Easy Agent, an AI agent working in the user's workspace");
+    expect(await openAgents(page)).toEqual(["minimal"]);
+  } finally {
+    await app.close();
+  }
+});
+
 test("settings a layer above the Agent decides are locked and name the file or variable", async () => {
   trustProject();
   writeAgents({ capped: { features: { maxTurns: 40 } } });

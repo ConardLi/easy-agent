@@ -14,7 +14,7 @@ import { z } from "zod";
 import { ReasoningSchema } from "../config/modelSchema.js";
 
 /** Built-in harnesses. Their values come from the defaults in `keys.ts`. */
-export const BUILT_IN_HARNESSES = ["default"] as const;
+export const BUILT_IN_HARNESSES = ["default", "minimal"] as const;
 export type BuiltInHarnessName = (typeof BUILT_IN_HARNESSES)[number];
 
 /** Letters, digits, `.`, `_`, and `-`, starting with a letter or digit. */

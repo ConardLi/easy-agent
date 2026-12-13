@@ -53,6 +53,13 @@ export interface LoadedPlugin {
   mcpServers: PluginMcpServer[];
   lspServers: import("../services/lsp/runtime.js").LspRegistration[];
 
+  /**
+   * The plugin's extension entry (`extensions` in plugin.json): an ESM module
+   * inside the plugin root, the SHA-256 of its content (first 16 hex digits),
+   * and the plugins whose extensions it requires.
+   */
+  extensions?: { entry: string; hash: string; requires: string[] };
+
   /** True when the plugin ships hooks, MCP, or LSP servers (needs trust to run). */
   hasExecutableComponents: boolean;
 

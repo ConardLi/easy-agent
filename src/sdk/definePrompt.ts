@@ -97,6 +97,8 @@ type Stored = Omit<CodeSection, "warn">;
 const definitions = new WeakMap<object, Stored>();
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+/** A section name, or `<plugin>:<name>` for a section of a plugin extension. */
+const AFTER = /^(?:[A-Za-z0-9][A-Za-z0-9_-]*:)?[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const DEFAULT_MAX_CHARS = 4_000;
 const MAX_MAX_CHARS = 200_000;
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -140,7 +142,7 @@ function validate(
   }
   if (raw.title !== undefined && !isText(raw.title)) problems.push("title must be text");
   if (raw.description !== undefined && !isText(raw.description)) problems.push("description must be text");
-  if (raw.after !== undefined && (typeof raw.after !== "string" || !NAME.test(raw.after))) {
+  if (raw.after !== undefined && (typeof raw.after !== "string" || !AFTER.test(raw.after))) {
     problems.push("after must name a section");
   } else if (raw.after === "identity") {
     problems.push('after cannot name "identity"; use "instructions" to come first in the dynamic block');
@@ -265,4 +267,38 @@ export function registerDefinedPromptSections(
   } catch (error) {
     throw new AgentSdkError("prompt", (error as Error).message, { cause: error });
   }
+}
+
+/** @internal Names a code section may not take, and the sections `after` may name. */
+export const CODE_SECTION_ANCHORS = Object.freeze({ reserved: RESERVED, builtIn: BUILT_IN_SECTIONS, top: TOP });
+
+/** @internal The kind and name of a prompt section or context source handle, or undefined for another value. */
+export function definedSectionOf(
+  handle: unknown,
+): { kind: CodeSection["kind"]; name: string; after?: string } | undefined {
+  const stored = handle !== null && typeof handle === "object" ? definitions.get(handle) : undefined;
+  return stored
+    ? { kind: stored.kind, name: stored.name, ...(stored.after !== undefined ? { after: stored.after } : {}) }
+    : undefined;
+}
+
+/**
+ * @internal The runtime section of a handle of `kind`, renamed and placed as
+ * given (a plugin's sections are namespaced). Undefined for another value.
+ */
+export function buildDefinedSection(
+  handle: unknown,
+  kind: CodeSection["kind"],
+  options: { name: string; after: string | undefined; warn: (message: string) => void; pluginId?: string },
+): CodeSection | undefined {
+  const stored = handle !== null && typeof handle === "object" ? definitions.get(handle) : undefined;
+  if (!stored || stored.kind !== kind) return undefined;
+  const { after: _after, ...rest } = stored;
+  return {
+    ...rest,
+    name: options.name,
+    ...(options.after !== undefined ? { after: options.after } : {}),
+    warn: options.warn,
+    ...(options.pluginId ? { pluginId: options.pluginId } : {}),
+  };
 }

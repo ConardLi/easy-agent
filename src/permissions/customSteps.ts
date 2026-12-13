@@ -12,6 +12,7 @@
  */
 
 import { isProjectTrusted } from "../config/globalState.js";
+import { pluginOffByAgent } from "../harness/resources.js";
 import { defineRuntimeState } from "../state/runtimeScope.js";
 import { loadSandboxSettings, splitCommand } from "../sandbox/index.js";
 import { findPermissionRule, type PermissionContext, type PermissionStepOutcome } from "./context.js";
@@ -43,6 +44,8 @@ export interface CustomPermissionStep {
   readonly timeoutMs: number;
   /** Runs the caller's function on a snapshot of the call; rejects on failure or an invalid result. */
   readonly decide: (context: PermissionContext, signal: AbortSignal) => Promise<unknown>;
+  /** The plugin whose extensions provide the step; absent for one the SDK caller defined. */
+  readonly pluginId?: string;
 }
 
 /** Built-in steps a custom step may take the place of: they only decide what is otherwise allowed or asked. */
@@ -73,7 +76,11 @@ export const ANCHOR_PERMISSION_STEPS: readonly PermissionStepName[] = [
   "default-ask",
 ];
 
-const state = defineRuntimeState("permissionSteps", () => ({ steps: [] as CustomPermissionStep[] }));
+const state = defineRuntimeState("permissionSteps", () => ({
+  steps: [] as CustomPermissionStep[],
+  /** Steps from plugin extensions, placed after the SDK caller's and replaced as a whole when plugins reload. */
+  pluginSteps: [] as CustomPermissionStep[],
+}));
 
 /** One entry of a composed step list: a built-in step, possibly replaced, or a custom step. */
 export type ComposedStep =
@@ -174,9 +181,24 @@ export function installPermissionSteps(steps: readonly CustomPermissionStep[]): 
   current.steps = [...steps];
 }
 
-/** The custom steps of the runtime in scope, in the order given. */
-export function customPermissionSteps(): readonly CustomPermissionStep[] {
+/** Replace the steps of plugin extensions; `permissionStepProblems` must report nothing for the combined list. */
+export function setPluginPermissionSteps(steps: readonly CustomPermissionStep[]): void {
+  state().pluginSteps = [...steps];
+}
+
+/** The steps the SDK caller installed. */
+export function sdkPermissionSteps(): readonly CustomPermissionStep[] {
   return state().steps;
+}
+
+/**
+ * The custom steps of the runtime in scope, in the order given: the SDK
+ * caller's, then those of plugin extensions the active Agent keeps.
+ */
+export function customPermissionSteps(): readonly CustomPermissionStep[] {
+  const current = state();
+  if (current.pluginSteps.length === 0) return current.steps;
+  return [...current.steps, ...current.pluginSteps.filter((step) => !pluginOffByAgent(step.pluginId))];
 }
 
 // ─── Running a custom step ──────────────────────────────────────────────────

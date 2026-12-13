@@ -162,10 +162,36 @@ An Agent is a Harness spec: the model, tools, prompt, context sources, compactio
 }
 ```
 
-- `extends` names a built-in Agent (`default`) or another one in `harnesses`; it defaults to `default`. Objects merge with their parent, and lists and plain values replace it. Cycles and unknown names are errors.
+- `extends` names a built-in Agent (`default` or `minimal`) or another one in `harnesses`; it defaults to `default`. Objects merge with their parent, and lists and plain values replace it. Cycles and unknown names are errors.
 - `harnesses.default` overrides the built-in default and extends nothing else, so it only records what you changed. Editing it through the SDK or RPC drops values the built-in default and the top-level user settings already give; deleting it restores the built-in default.
+- `harnesses.minimal` works the same way for the built-in `minimal` (see below): it extends nothing else, stores only what differs from `minimal` as it ships, and deleting it restores the shipped `minimal`.
 - Text fields accept a string, `{ "text": "…" }`, or `{ "file": "…" }`. Relative paths resolve against `~/.easy-agent/`, and `~/` against the home directory.
 - Unknown keys are errors, so a typo is reported instead of ignored.
+
+### The minimal Agent
+
+`minimal` is a built-in Agent for building your own: it keeps only Read, Write, Edit, and Bash, replaces the identity with two sentences, and sets every feature and context source explicitly, so a later release that changes a default does not change it. Run it with `eagent --harness minimal`, `-p --harness minimal`, `createAgentRuntime({ harness: { name: "minimal" } })`, RPC `initialize` with `harness: { name: "minimal" }`, or pick it in the desktop Agent list; `/harness use minimal` makes it the workspace's default Agent. `eagent harness show minimal` lists its values, each from `Agent "minimal (built-in)"`, and `eagent harness diff default minimal --prompt <text>` shows what the model stops receiving.
+
+| Setting | `minimal` |
+| --- | --- |
+| `tools.include` | `["Read", "Write", "Edit", "Bash"]` (on Windows, add `PowerShell` in an Agent that extends it) |
+| `prompt.identity` | A short identity; the coding instructions stay |
+| `prompt.sections` | `{ "memory": false }` |
+| `context` | `agentMd: true`, `memory: false`, `environment: true`, `gitStatus: false`, `skills: false`, `agents: false` |
+| `skills.include`, `agents.include`, `mcpServers.include` | `[]` |
+| `features` | `agentTeams: false`, `tasks: "todo"`, `autoModeClassifier: true`, `toolSearch: "off"`, `promptCaching: true`, `experimentalBetas: true` |
+| `compaction` | `auto: true`, `microcompact: true` |
+| `hooks.enabled`, `session.checkpoints` | `true` |
+
+It sets nothing about permissions, the sandbox, plugins, or the model: allow and deny rules, permission modes, workspace trust, the sandbox, and hooks work as with `default`. Leaving tools out never loosens a check.
+
+It extends `default`: a key it does not set comes from `default`, including your changes in `harnesses.default`. Its values sit at the Agent's layer, so the usual order decides what applies:
+
+- **Top-level user settings** (the global `~/.easy-agent/settings.json` keys such as `toolSearch`) sit below the Agent: for a key `minimal` sets, its value wins. A key it does not set (the model, permission rules, `env`) comes from the user settings as before. To change one of its values for yourself, edit `harnesses.minimal`.
+- **Project and local settings** of a trusted workspace, environment variables, and CLI flags sit above it and still apply, for example `toolSearch: "auto"` in `.easy-agent/settings.json`. An untrusted workspace's project settings are ignored. Lists the Agent selects (`tools`, `skills`, `agents`, `mcpServers`) come only from Agent specs, so no settings file adds a tool back.
+- **Managed policy** applies over everything.
+
+An Agent can start from it: `{ "extends": "minimal", "tools": { "exclude": ["Bash"] } }` in `harnesses`, or `defineHarness({ extends: "minimal", tools: [...] })` in the SDK, whose own tools are added to the kept list. Changes in `harnesses.minimal` reach every Agent that extends it.
 
 ### Tools and MCP servers
 

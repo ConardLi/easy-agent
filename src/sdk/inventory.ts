@@ -37,7 +37,9 @@ import {
   skillOffByAgent,
 } from "../services/skills/registry.js";
 import { getActiveOutputStyleName, getAllOutputStyles } from "../styles/registry.js";
-import { getRegisteredTools, getToolsForMode, isSdkTool } from "../tools/index.js";
+import { getRegisteredTools, getToolsForMode, isSdkTool, pluginToolOwner } from "../tools/index.js";
+import { pluginExtensionStatus } from "../plugins/extensions.js";
+import { codeComponentOf } from "../harness/provenance.js";
 import { type Tool, toolToApiParam } from "../tools/Tool.js";
 import type { ScopedMcpServerConfig } from "../types/mcp.js";
 import { activeHarness, harnessOverridden } from "../harness/active.js";
@@ -55,6 +57,7 @@ import { prepareToolSearchRequest } from "../utils/toolSearch.js";
 import type { WorkspaceReport } from "./bootstrap.js";
 import type {
   AgentInventoryItem,
+  CodeComponentInventoryItem,
   CommandInventoryItem,
   ContextSourceInventoryItem,
   HookInventoryItem,
@@ -117,7 +120,43 @@ export async function buildRuntimeInventory(
     tools: listTools(deferred),
     ...listPromptComponents(),
     permissionSteps: listPermissionStepItems(),
+    codeComponents: listCodeComponents(),
   };
+}
+
+/** Where a code component comes from: the plugin, its entry and hash, or the SDK definition. */
+function provenanceFields(
+  kind: Parameters<typeof codeComponentOf>[0],
+  name: string,
+): { pluginId?: string; path?: string; hash?: string; harness?: string } {
+  const found = codeComponentOf(kind, name);
+  if (!found) return {};
+  return {
+    ...(found.pluginId ? { pluginId: found.pluginId } : {}),
+    ...(found.path ? { path: found.path } : {}),
+    ...(found.hash ? { hash: found.hash } : {}),
+    ...(found.harness ? { harness: found.harness } : {}),
+  };
+}
+
+/** Every code component of the runtime with its provenance, on or off for the active Agent. */
+function listCodeComponents(): CodeComponentInventoryItem[] {
+  return listBuiltInComponents(activeHarness())
+    .filter((component) => component.source === "sdk" || component.source === "plugin")
+    .map((component) => ({
+      kind: component.kind,
+      id: component.id,
+      name: component.name,
+      source: component.source as "sdk" | "plugin",
+      ...(component.pluginId ? { pluginId: component.pluginId } : {}),
+      ...(component.path ? { path: component.path } : {}),
+      ...(component.hash ? { hash: component.hash } : {}),
+      ...(component.harness ? { harness: component.harness } : {}),
+      enabled: component.enabled,
+      ...(component.reason ? { reason: component.reason } : {}),
+      description: component.description,
+      ...(component.event ? { event: component.event } : {}),
+    }));
 }
 
 /** Tools ToolSearch defers for the runtime's model in the default mode. */
@@ -400,10 +439,25 @@ function listPlugins(view: PluginView): PluginInventoryItem[] {
       },
       hasExecutableComponents: row.hasExecutableComponents,
       executablesTrusted: row.executablesTrusted,
+      ...extensionsOf(row.pluginId),
       errors: view.errors.filter((error) => error.pluginId === row.pluginId).map((error) => error.message),
       warnings: [...row.warnings],
     };
   });
+}
+
+function extensionsOf(pluginId: string): Pick<PluginInventoryItem, "extensions"> {
+  const status = pluginExtensionStatus().get(pluginId);
+  if (!status) return {};
+  return {
+    extensions: {
+      entry: status.entry,
+      hash: status.hash,
+      loaded: status.loaded,
+      ...(status.reason ? { reason: status.reason } : {}),
+      components: [...status.components],
+    },
+  };
 }
 
 async function listHooks(
@@ -545,7 +599,7 @@ function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "cont
       description: component.description,
     };
     const code =
-      component.source === "sdk"
+      component.source === "sdk" || component.source === "plugin"
         ? {
             ...(component.replacedBy ? { replacedBy: component.replacedBy } : {}),
             ...(component.after ? { after: component.after } : {}),
@@ -557,7 +611,8 @@ function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "cont
       contextSources.push({
         kind: "context_source",
         ...base,
-        source: component.source === "sdk" ? "sdk" : "built-in",
+        source: code ? (component.source as "sdk" | "plugin") : "built-in",
+        ...(code ? provenanceFields("context_source", component.name) : {}),
         specKey: component.specKey!,
         ...code,
       });
@@ -571,7 +626,8 @@ function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "cont
       promptSections.push({
         kind: "prompt_section",
         ...base,
-        source: "sdk",
+        source: component.source as "sdk" | "plugin",
+        ...provenanceFields("prompt_section", component.name),
         block: "dynamic",
         ...code,
         ...(replaced?.text !== undefined ? { text: replaced.text } : {}),
@@ -618,13 +674,15 @@ function listTools(deferred: Set<string>): ToolInventoryItem[] {
   const harness = activeHarness();
   return getRegisteredTools().map((tool) => {
     const server = servers.get(tool.name);
-    const reason = pluginOffByAgent(server?.pluginId, harness) ?? toolOffReason(tool, harness);
+    const owner = pluginToolOwner(tool.name);
+    const reason = pluginOffByAgent(server?.pluginId ?? owner, harness) ?? toolOffReason(tool, harness);
     return {
       kind: "tool",
       id: componentId.tool(tool.name),
       name: tool.name,
-      source: server?.source ?? (isSdkTool(tool.name) ? "sdk" : "built-in"),
+      source: server?.source ?? (owner ? "plugin" : isSdkTool(tool.name) ? "sdk" : "built-in"),
       ...(server?.pluginId ? { pluginId: server.pluginId } : {}),
+      ...(server ? {} : provenanceFields("tool", tool.name)),
       enabled: !reason,
       ...(reason ? { reason } : {}),
       description: summary(tool.description),
@@ -643,6 +701,7 @@ function listPermissionStepItems(): PermissionStepInventoryItem[] {
     id: componentId.permissionStep(step.name),
     name: step.name,
     source: step.source,
+    ...(step.source === "built-in" ? {} : provenanceFields("permission_step", step.name)),
     enabled: !step.replacedBy,
     ...(step.replacedBy ? { reason: `Replaced by the permission step "${step.replacedBy}".` } : {}),
     description: step.description,

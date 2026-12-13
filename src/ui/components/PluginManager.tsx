@@ -181,7 +181,7 @@ export function PluginManager({ data, active, onMutate, onPreview, onClose }: Pl
           body:
             `Scope: ${scopeLabel(scope)} · ${previewSummary(preview)}. ` +
             (preview.hasExecutableComponents
-              ? "⚠ Hooks/MCP/LSP may execute local processes."
+              ? "⚠ Hooks, MCP/LSP servers, or extension code may execute local processes."
               : "No executable Hooks, MCP, or LSP servers detected."),
           danger: preview.hasExecutableComponents,
         });
@@ -215,7 +215,7 @@ export function PluginManager({ data, active, onMutate, onPreview, onClose }: Pl
           body:
             `Current: v${selectedInstalled.version} · Incoming: ${previewSummary(preview)}. ` +
             (preview.hasExecutableComponents
-              ? "⚠ Hooks/MCP may execute local processes."
+              ? "⚠ Hooks, MCP servers, or extension code may execute local processes."
               : "No executable Hooks or MCP servers detected.") +
             " The current version is restored if validation or activation fails.",
           danger: preview.hasExecutableComponents,

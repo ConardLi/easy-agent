@@ -17,6 +17,7 @@
  * starts here, at "one bad component doesn't break the plugin").
  */
 
+import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { LspServersSchema } from "../services/lsp/schema.js";
@@ -186,6 +187,7 @@ async function readManifest(opts: LoadPluginOptions): Promise<ManifestResult> {
     "hooks",
     "mcpServers",
     "lspServers",
+    "extensions",
   ]);
   for (const key of Object.keys(parsedJson as Record<string, unknown>)) {
     if (!known.has(key)) warnings.push(`unknown plugin.json field "${key}" (ignored)`);
@@ -362,6 +364,48 @@ function normalizeMcpServer(raw: unknown, vars: { root: string; data: string }):
     scope: "project",
     ...(env ? { env } : {}),
   } as ScopedMcpServerConfig;
+}
+
+// ─── extensions ──────────────────────────────────────────────────────
+
+const EXTENSION_FILE = /\.(mjs|js)$/;
+
+/**
+ * The plugin's extension entry: a `.mjs` or `.js` file that stays inside the
+ * plugin root after symbolic links are resolved, with the hash of its
+ * content. Nothing is imported here; the runtime does that when it loads the
+ * plugin's extensions.
+ */
+async function loadExtensionEntry(
+  root: string,
+  pluginId: string,
+  declared: PluginManifest["extensions"],
+  errors: PluginError[],
+): Promise<LoadedPlugin["extensions"]> {
+  if (declared === undefined) return undefined;
+  const { entry, requires = [] } = typeof declared === "string" ? { entry: declared } : declared;
+  const check = await resolveInsidePlugin(root, entry);
+  if (!check.ok) {
+    errors.push({ pluginId, scope: "extensions", message: `rejected extensions entry ${entry}: ${check.reason}` });
+    return undefined;
+  }
+  if (!EXTENSION_FILE.test(check.resolved)) {
+    errors.push({ pluginId, scope: "extensions", message: `extensions entry ${entry} must be a .mjs or .js file` });
+    return undefined;
+  }
+  let content: Buffer;
+  try {
+    content = await fs.readFile(check.resolved);
+  } catch (error) {
+    errors.push({
+      pluginId,
+      scope: "extensions",
+      message: `cannot read extensions entry ${entry}: ${(error as Error).message}`,
+    });
+    return undefined;
+  }
+  const hash = createHash("sha256").update(content).digest("hex").slice(0, 16);
+  return { entry: check.resolved, hash, requires: [...new Set(requires)] };
 }
 
 // ─── main entry ──────────────────────────────────────────────────────
@@ -576,8 +620,13 @@ export async function loadPlugin(opts: LoadPluginOptions): Promise<LoadedPlugin>
     }
   }
   emptyPlugin.lspServers = [...lspByName.values()];
+  const extensions = await loadExtensionEntry(opts.root, opts.pluginId, manifest.extensions, errors);
+  if (extensions) emptyPlugin.extensions = extensions;
   emptyPlugin.hasExecutableComponents =
-    emptyPlugin.hooks.length > 0 || emptyPlugin.mcpServers.length > 0 || emptyPlugin.lspServers.length > 0;
+    emptyPlugin.hooks.length > 0 ||
+    emptyPlugin.mcpServers.length > 0 ||
+    emptyPlugin.lspServers.length > 0 ||
+    emptyPlugin.extensions !== undefined;
 
   // ── Within-plugin public-name conflict: a skill and a command
   //    resolving to the same `/name` is ambiguous → validation error. ──

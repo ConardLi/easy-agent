@@ -13,6 +13,7 @@
  */
 
 import type { ContentBlockParam, MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { pluginOffByAgent } from "../harness/resources.js";
 import { currentRuntimeScope, defineRuntimeState } from "../state/runtimeScope.js";
 import { debugLog } from "../utils/log.js";
 import { roughTokenCountEstimationForMessages } from "../utils/tokens.js";
@@ -90,16 +91,40 @@ export class CompactionStrategyError extends Error {
   }
 }
 
-const state = defineRuntimeState("compactionStrategy", () => ({ strategy: null as CompactionStrategy | null }));
+const state = defineRuntimeState("compactionStrategy", () => ({
+  strategy: null as CompactionStrategy | null,
+  /** The strategy of a plugin extension; the SDK caller's strategy takes precedence over it. */
+  plugin: null as (CompactionStrategy & { pluginId: string }) | null,
+}));
 
 /** Install the runtime's strategy; null goes back to the built-in summary. */
 export function installCompactionStrategy(strategy: CompactionStrategy | null): void {
   state().strategy = strategy;
 }
 
-/** The runtime's strategy, or null for the built-in summary. */
-export function activeCompactionStrategy(): CompactionStrategy | null {
+/** Replace the strategy plugin extensions provide (at most one); null removes it. */
+export function setPluginCompactionStrategy(strategy: (CompactionStrategy & { pluginId: string }) | null): void {
+  state().plugin = strategy;
+}
+
+/** The strategy the SDK caller installed, if any. */
+export function sdkCompactionStrategy(): CompactionStrategy | null {
   return state().strategy;
+}
+
+/** The plugin extension's strategy, whether or not it is the active one. */
+export function pluginCompactionStrategy(): (CompactionStrategy & { pluginId: string }) | null {
+  return state().plugin;
+}
+
+/**
+ * The runtime's strategy, or null for the built-in summary: the SDK caller's,
+ * else a plugin extension's when the active Agent keeps that plugin.
+ */
+export function activeCompactionStrategy(): CompactionStrategy | null {
+  const current = state();
+  if (current.strategy) return current.strategy;
+  return current.plugin && !pluginOffByAgent(current.plugin.pluginId) ? current.plugin : null;
 }
 
 // ─── Output checks ─────────────────────────────────────────────────────

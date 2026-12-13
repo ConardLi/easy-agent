@@ -260,6 +260,7 @@ async function installPluginUnlocked(
         loaded.hooks.length > 0 ? `${loaded.hooks.length} hook group(s)` : "",
         loaded.mcpServers.length > 0 ? `${loaded.mcpServers.length} MCP server(s)` : "",
         (loaded.lspServers?.length ?? 0) > 0 ? `${loaded.lspServers!.length} LSP server(s)` : "",
+        loaded.extensions ? `extension code (${path.relative(loaded.root, loaded.extensions.entry)})` : "",
       ].filter(Boolean);
       throw new Error(
         `confirmation required: ${pluginId} includes ${kinds.join(" and ")} that may execute local processes. ` +

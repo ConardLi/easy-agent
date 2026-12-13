@@ -130,40 +130,49 @@ try {
     }
   });
 
-  await check("list shows default first, the defined Agents, their extends, dependents, and errors", async () => {
-    await reset({
-      reviewer: { description: "Reviews code", tools: { exclude: ["Write"] } },
-      strict: { extends: "reviewer", permissions: { deny: ["Bash"] } },
-      broken: { extends: "nowhere" },
-    });
-    const listing = await experimental.listHarnesses({ cwd });
-    assert.equal(listing.path, userSettings);
-    assert.deepEqual(
-      listing.harnesses.map((agent) => agent.name),
-      ["default", "broken", "reviewer", "strict"],
-    );
-    const [first, broken, reviewer, strict] = listing.harnesses;
-    assert.deepEqual(
-      {
-        builtIn: first!.builtIn,
-        defined: first!.defined,
-        extends: first!.extends,
-        projectDefault: first!.projectDefault,
-      },
-      { builtIn: true, defined: false, extends: undefined, projectDefault: true },
-    );
-    assert.deepEqual(first!.dependents, ["broken", "reviewer", "strict"]);
-    assert.match(broken!.errors.join(), /no Agent named "nowhere"/);
-    assert.equal(reviewer!.description, "Reviews code");
-    assert.deepEqual(reviewer!.dependents, ["strict"]);
-    assert.equal(strict!.extends, "reviewer");
-    assert.equal(listing.projectDefault, null);
+  await check(
+    "list shows the built-in Agents first, the defined Agents, their extends, dependents, and errors",
+    async () => {
+      await reset({
+        reviewer: { description: "Reviews code", tools: { exclude: ["Write"] } },
+        strict: { extends: "reviewer", permissions: { deny: ["Bash"] } },
+        broken: { extends: "nowhere" },
+      });
+      const listing = await experimental.listHarnesses({ cwd });
+      assert.equal(listing.path, userSettings);
+      assert.deepEqual(
+        listing.harnesses.map((agent) => agent.name),
+        ["default", "minimal", "broken", "reviewer", "strict"],
+      );
+      const [first, minimal, broken, reviewer, strict] = listing.harnesses;
+      assert.deepEqual(
+        { builtIn: minimal!.builtIn, defined: minimal!.defined, extends: minimal!.extends, errors: minimal!.errors },
+        { builtIn: true, defined: false, extends: "default", errors: [] },
+        "minimal is built in and extends default",
+      );
+      assert.match(minimal!.description ?? "", /^Read, Write, Edit, and Bash/);
+      assert.deepEqual(
+        {
+          builtIn: first!.builtIn,
+          defined: first!.defined,
+          extends: first!.extends,
+          projectDefault: first!.projectDefault,
+        },
+        { builtIn: true, defined: false, extends: undefined, projectDefault: true },
+      );
+      assert.deepEqual(first!.dependents, ["broken", "reviewer", "strict"]);
+      assert.match(broken!.errors.join(), /no Agent named "nowhere"/);
+      assert.equal(reviewer!.description, "Reviews code");
+      assert.deepEqual(reviewer!.dependents, ["strict"]);
+      assert.equal(strict!.extends, "reviewer");
+      assert.equal(listing.projectDefault, null);
 
-    const read = await experimental.readHarness("strict");
-    assert.deepEqual(read.spec, { extends: "reviewer", permissions: { deny: ["Bash"] } });
-    assert.deepEqual((await experimental.readHarness("default")).spec, {}, "an unchanged built-in reads as {}");
-    await rejectsWith(experimental.readHarness("ghost"), "not_found");
-  });
+      const read = await experimental.readHarness("strict");
+      assert.deepEqual(read.spec, { extends: "reviewer", permissions: { deny: ["Bash"] } });
+      assert.deepEqual((await experimental.readHarness("default")).spec, {}, "an unchanged built-in reads as {}");
+      await rejectsWith(experimental.readHarness("ghost"), "not_found");
+    },
+  );
 
   await check("write creates and replaces an Agent and keeps every other key of the file", async () => {
     await reset({ reviewer: { outputStyle: "Concise" } });
@@ -650,11 +659,12 @@ try {
       assert.equal(await runHarnessCommand(["list", "--json"], cwd), 0);
       process.stdout.write = write;
       assert.match(text, /default\s+built-in, this workspace's default/);
+      assert.match(text, /minimal\s+built-in\n\s+Read, Write, Edit, and Bash/);
       assert.match(text, /reviewer\s+extends default\n\s+Reviews code/);
       const json = JSON.parse(out) as { harnesses: { name: string }[] };
       assert.deepEqual(
         json.harnesses.map((agent) => agent.name),
-        ["default", "reviewer"],
+        ["default", "minimal", "reviewer"],
       );
     } finally {
       process.stdout.write = write;

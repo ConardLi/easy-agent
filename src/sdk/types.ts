@@ -139,11 +139,13 @@ export interface AgentRuntimeOptions {
   logger?: RuntimeLogger;
   /**
    * Experimental. The Agent this runtime's sessions use: a name from
-   * `harnesses` in the user settings, or a spec object resolved over its
-   * `extends`. Defaults to `default`. Creation fails with code `harness` when
-   * the Agent does not resolve.
+   * `harnesses` in the user settings, a spec object resolved over its
+   * `extends`, or a definition from `defineHarness()` (`eagent/sdk/experimental`),
+   * whose components are installed before those of the other options.
+   * Defaults to `default`. Creation fails with code `harness` when the Agent
+   * does not resolve.
    */
-  harness?: HarnessTarget;
+  harness?: HarnessTarget | import("./defineHarness.js").DefinedHarness;
   /**
    * Experimental. Tools from `defineTool()` (`eagent/sdk/experimental`) that
    * this runtime's sessions can call, next to the built-in ones. The Agent's
@@ -343,8 +345,12 @@ interface InventoryItemBase {
   source: InventorySource;
   /** Owning plugin, when `source` is `plugin`. */
   pluginId?: string;
-  /** File the item is defined in. */
+  /** File the item is defined in; for a component of a plugin extension, the extension entry. */
   path?: string;
+  /** Experimental. For a component of a plugin extension: SHA-256 (first 16 hex digits) of the entry file as loaded. */
+  hash?: string;
+  /** Experimental. For a component the SDK caller gave through `defineHarness()`: that definition's name. */
+  harness?: string;
   /** Takes part in sessions: listed to the model, connected, loaded, or run. */
   enabled: boolean;
   /** Why the item is off or limited, when that is not plain from the other fields. */
@@ -446,6 +452,11 @@ export interface PluginInventoryItem extends InventoryItemBase {
   hasExecutableComponents: boolean;
   /** False when enabled from a project or local file of an untrusted workspace: its executables do not run. */
   executablesTrusted: boolean;
+  /**
+   * Experimental. The plugin's extension entry (`extensions` in plugin.json),
+   * its hash, whether its code components are loaded, why not, and their ids.
+   */
+  extensions?: { entry: string; hash: string; loaded: boolean; reason?: string; components: string[] };
   errors: string[];
   warnings: string[];
 }
@@ -560,6 +571,21 @@ export interface RuntimeInventory {
   contextSources: ContextSourceInventoryItem[];
   /** Experimental. Built-in permission steps and the ones `createAgentRuntime({ permissionSteps })` added. */
   permissionSteps: PermissionStepInventoryItem[];
+  /**
+   * Experimental. Every code component: those the SDK caller gave (directly
+   * or through `defineHarness()`) and those of plugin extensions, with where
+   * each comes from. Tools, sections, and steps are also in their own lists.
+   */
+  codeComponents: CodeComponentInventoryItem[];
+}
+
+/** Experimental. A component given as code: by the SDK caller or a plugin's extension entry. */
+export interface CodeComponentInventoryItem extends InventoryItemBase {
+  kind: "tool" | "prompt_section" | "context_source" | "compaction_strategy" | "permission_step" | "hook";
+  source: "sdk" | "plugin";
+  description: string;
+  /** For a hook: the event it observes. */
+  event?: string;
 }
 
 export interface ReloadResult {

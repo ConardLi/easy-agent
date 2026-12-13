@@ -242,7 +242,8 @@ async function main(): Promise<void> {
   await sleep(80);
   check(
     "preflights update before confirmation",
-    captured.includes("Update demo@team to v2.0.0?") && captured.includes("Hooks/MCP may execute local processes"),
+    captured.includes("Update demo@team to v2.0.0?") &&
+      captured.includes("Hooks, MCP servers, or extension code may execute local processes"),
   );
 
   stdin.write("n");

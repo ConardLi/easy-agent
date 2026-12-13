@@ -92,6 +92,13 @@ export {
   type RequestBeforeEvent,
   type SessionEndEvent,
 } from "./defineHook.js";
+export {
+  defineHarness,
+  type DefinedHarness,
+  type HarnessDefinitionInput,
+  type HarnessModelRoles,
+} from "./defineHarness.js";
+export type { PluginExtensionApi, PluginExtensionComponents } from "../plugins/extensions.js";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";

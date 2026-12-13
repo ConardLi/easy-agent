@@ -3254,6 +3254,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3354,6 +3360,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3407,6 +3419,12 @@
                     "type": "string"
                   },
                   "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
                     "type": "string"
                   },
                   "enabled": {
@@ -3482,6 +3500,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3553,6 +3577,12 @@
                     "type": "string"
                   },
                   "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
                     "type": "string"
                   },
                   "enabled": {
@@ -3673,6 +3703,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3687,6 +3723,35 @@
                   },
                   "executablesTrusted": {
                     "type": "boolean"
+                  },
+                  "extensions": {
+                    "type": "object",
+                    "properties": {
+                      "entry": {
+                        "type": "string"
+                      },
+                      "hash": {
+                        "type": "string"
+                      },
+                      "loaded": {
+                        "type": "boolean"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "components": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "entry",
+                      "hash",
+                      "loaded",
+                      "components"
+                    ]
                   },
                   "errors": {
                     "type": "array",
@@ -3741,6 +3806,12 @@
                     "type": "string"
                   },
                   "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
                     "type": "string"
                   },
                   "enabled": {
@@ -3807,6 +3878,12 @@
                     "type": "string"
                   },
                   "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
                     "type": "string"
                   },
                   "enabled": {
@@ -3898,6 +3975,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -3976,6 +4059,12 @@
                     "type": "string"
                   },
                   "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
                     "type": "string"
                   },
                   "enabled": {
@@ -4068,6 +4157,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -4145,6 +4240,12 @@
                   "path": {
                     "type": "string"
                   },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
                   "enabled": {
                     "type": "boolean"
                   },
@@ -4204,6 +4305,71 @@
                   "description",
                   "replaceable",
                   "order"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "codeComponents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "tool",
+                      "prompt_section",
+                      "context_source",
+                      "compaction_strategy",
+                      "permission_step",
+                      "hook"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "sdk",
+                      "plugin"
+                    ]
+                  },
+                  "pluginId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "hash": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "event": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "name",
+                  "source",
+                  "enabled",
+                  "description"
                 ],
                 "additionalProperties": {}
               }
