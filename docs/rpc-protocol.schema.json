@@ -2532,7 +2532,8 @@
                       "compaction",
                       "model_route",
                       "tool_search",
-                      "skill"
+                      "skill",
+                      "subagent"
                     ]
                   }
                 },
@@ -3477,7 +3478,8 @@
                             "compaction",
                             "model_route",
                             "tool_search",
-                            "skill"
+                            "skill",
+                            "subagent"
                           ]
                         },
                         "source": {
@@ -11101,7 +11103,8 @@
                               "compaction",
                               "model_route",
                               "tool_search",
-                              "skill"
+                              "skill",
+                              "subagent"
                             ]
                           },
                           "source": {

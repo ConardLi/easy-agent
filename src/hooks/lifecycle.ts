@@ -23,6 +23,7 @@ import { defineRuntimeState, currentRuntimeScope } from "../state/runtimeScope.j
 import { defineSessionState } from "../state/sessionScope.js";
 import { renderingRequests } from "../trace/requestRender.js";
 import { recordDecision } from "../trace/decisions.js";
+import { currentRequestFrame } from "../trace/requestTrace.js";
 import type { PermissionResolution } from "../permissions/types.js";
 import type { CompactionTrigger } from "../context/compactionStrategy.js";
 
@@ -351,29 +352,40 @@ export function beginCompaction(
   trigger: CompactionTrigger,
   messages: readonly MessageParam[],
 ): { done(compacted: readonly MessageParam[], summary?: string): void; failed(error: unknown): never } {
-  emitLifecycleEvent("compaction.before", () => ({ trigger, messageCount: messages.length, messages }));
+  // A sub-agent's compaction runs in its request frame, which names the sub-agent.
+  const agent = currentRequestFrame()?.agent;
+  const source = agent ? { agent } : {};
+  emitLifecycleEvent("compaction.before", () => ({ trigger, messageCount: messages.length, messages }), source);
   const started = performance.now();
   const durationMs = () => Math.round(performance.now() - started);
   return {
     done(compacted, summary) {
-      emitLifecycleEvent("compaction.after", () => ({
-        trigger,
-        outcome: "compacted" as const,
-        messageCountBefore: messages.length,
-        messageCountAfter: compacted.length,
-        ...(summary !== undefined ? { summary } : {}),
-        durationMs: durationMs(),
-      }));
+      emitLifecycleEvent(
+        "compaction.after",
+        () => ({
+          trigger,
+          outcome: "compacted" as const,
+          messageCountBefore: messages.length,
+          messageCountAfter: compacted.length,
+          ...(summary !== undefined ? { summary } : {}),
+          durationMs: durationMs(),
+        }),
+        source,
+      );
     },
     failed(error) {
-      emitLifecycleEvent("compaction.after", () => ({
-        trigger,
-        outcome: "failed" as const,
-        messageCountBefore: messages.length,
-        messageCountAfter: messages.length,
-        error: message(error),
-        durationMs: durationMs(),
-      }));
+      emitLifecycleEvent(
+        "compaction.after",
+        () => ({
+          trigger,
+          outcome: "failed" as const,
+          messageCountBefore: messages.length,
+          messageCountAfter: messages.length,
+          error: message(error),
+          durationMs: durationMs(),
+        }),
+        source,
+      );
       throw error;
     },
   };

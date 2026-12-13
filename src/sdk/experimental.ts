@@ -121,6 +121,7 @@ export type {
   ModelRouteDecisionDetail,
   PermissionDecisionDetail,
   SkillDecisionDetail,
+  SubAgentDecisionDetail,
   ToolSearchDecisionDetail,
 } from "../trace/decisionTypes.js";
 import { PersistentDataError } from "../utils/atomicFile.js";

@@ -7,7 +7,6 @@ import type {
   PermissionRuleSet,
   PermissionSettings,
 } from "../../permissions/permissions.js";
-import { findAgent, loadedSubAgentOffByAgent } from "../../agents/registry.js";
 
 /** Execute a skill in a fresh agent context without widening the parent's tool pool or rules. */
 export async function executeForkSkill(skill: Skill, prompt: string, context: ToolContext): Promise<ToolResult> {
@@ -15,16 +14,19 @@ export async function executeForkSkill(skill: Skill, prompt: string, context: To
     return { content: "Nested fork skills are not allowed in this agent context.", isError: true };
   }
   const agentName = typeof skill.frontmatter.raw.agent === "string" ? skill.frontmatter.raw.agent : "general-purpose";
-  const definition = findAgent(agentName);
-  if (!definition) {
-    const offByAgent = loadedSubAgentOffByAgent(agentName);
+  const { findSubAgent } = await import("../../agents/overlay.js");
+  const found = await findSubAgent(agentName, context.cwd);
+  if ("error" in found) {
     return {
-      content: offByAgent
-        ? `Skill agent ${agentName} is turned off for this Agent. ${offByAgent}`
-        : `Unknown skill agent: ${agentName}`,
+      content: found.offByAgent
+        ? `Skill agent ${agentName} is turned off for this Agent. ${found.error}`
+        : found.error.startsWith("Agent ")
+          ? `Skill agent ${agentName} cannot run: ${found.error}`
+          : `Unknown skill agent: ${agentName}`,
       isError: true,
     };
   }
+  const overlay = found.overlay;
   const { runChildAgent } = await import("../../agents/runAgent.js");
   const { getAllTools } = await import("../../tools/index.js");
   const available = [...(context.availableTools ?? getAllTools())];
@@ -42,10 +44,10 @@ export async function executeForkSkill(skill: Skill, prompt: string, context: To
   const model =
     typeof skill.frontmatter.raw.model === "string"
       ? skill.frontmatter.raw.model
-      : (definition.model ?? context.defaultModel);
+      : (overlay.model ?? context.defaultModel);
   if (!model) return { content: "No model configured for fork skill.", isError: true };
   const result = await runChildAgent({
-    agentDefinition: definition,
+    overlay,
     prompt,
     availableTools: pool,
     model,

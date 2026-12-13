@@ -624,7 +624,7 @@ Each entry is a `request` (its summary: purpose, parent request, session, turn, 
 | `limit` | Entries per page, 1 to 500 (default 100) |
 | `maxBytes` | Size of the page's entries as JSON, 1 KiB to 8 MiB (default 1 MiB); a page holds at least one entry |
 | `kinds` | `request`, `decision`, `token_count` |
-| `decisionKinds` | Only these decisions (`permission`, `hook`, `compaction`, `model_route`, `tool_search`, `skill`); requests are not affected |
+| `decisionKinds` | Only these decisions (`permission`, `hook`, `compaction`, `model_route`, `tool_search`, `skill`, `subagent`); requests are not affected |
 | `purposes` | Only requests of these purposes; decisions are not affected |
 | `requestId` | The request, the requests and decisions that name it as their parent (or, for a decision, the request it made), and its token count |
 | `turnId`, `agentId` | Requests and decisions of one turn, or of one sub-agent; token counts are left out |

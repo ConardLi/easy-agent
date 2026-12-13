@@ -9,7 +9,7 @@
 
 import type { PermissionDecision, PermissionMatchedRule } from "../permissions/types.js";
 
-export type DecisionKind = "permission" | "hook" | "compaction" | "model_route" | "tool_search" | "skill";
+export type DecisionKind = "permission" | "hook" | "compaction" | "model_route" | "tool_search" | "skill" | "subagent";
 
 export const DECISION_KINDS = [
   "permission",
@@ -18,6 +18,7 @@ export const DECISION_KINDS = [
   "model_route",
   "tool_search",
   "skill",
+  "subagent",
 ] as const satisfies readonly DecisionKind[];
 
 /** A value described without its text. */
@@ -116,6 +117,28 @@ export interface SkillDecisionDetail {
   body?: InputSummary;
 }
 
+export interface SubAgentDecisionDetail {
+  /** The name it runs under. */
+  name: string;
+  /** Where its definition comes from: `built-in`, `user`, `project`, or `plugin` (Markdown), or `harness` (an Agent). */
+  source: string;
+  file?: string;
+  plugin?: string;
+  /** The Agent it runs with, after the parent's limits: its name and the hash of its values. */
+  harness: { name: string; hash: string };
+  /** The parent's Agent. */
+  parentHarness: { name: string; hash: string };
+  run: "foreground" | "background" | "teammate";
+  isolation: "none" | "worktree";
+  model: string;
+  permissionMode: string;
+  maxTurns: number;
+  /** The tools it gets, by name. */
+  tools: string[];
+  /** What it asked for beyond the parent's limits, and what it runs with instead. */
+  narrowed: Array<{ key: string; requested: unknown; applied: unknown; reason: string }>;
+}
+
 interface DecisionBase {
   decisionId: string;
   /** The component that decided, such as `permissions`, `hooks`, `compaction`, `model.roles`, `tool:ToolSearch`, `skills`. */
@@ -145,7 +168,8 @@ export type DecisionRecord =
   | (DecisionBase & { kind: "compaction"; detail: CompactionDecisionDetail })
   | (DecisionBase & { kind: "model_route"; detail: ModelRouteDecisionDetail })
   | (DecisionBase & { kind: "tool_search"; detail: ToolSearchDecisionDetail })
-  | (DecisionBase & { kind: "skill"; detail: SkillDecisionDetail });
+  | (DecisionBase & { kind: "skill"; detail: SkillDecisionDetail })
+  | (DecisionBase & { kind: "subagent"; detail: SubAgentDecisionDetail });
 
 /** What a recording site supplies; the envelope is filled in by `recordDecision`. */
 export type DecisionFields<K extends DecisionKind = DecisionKind> = Omit<

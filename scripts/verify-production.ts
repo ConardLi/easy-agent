@@ -43,6 +43,7 @@ const TESTS: TestDefinition[] = [
   { id: "trace-full", group: "core", file: "src/scripts/test-trace-full.ts" },
   { id: "trace-decisions", group: "core", file: "src/scripts/test-trace-decisions.ts" },
   { id: "trace-query", group: "core", file: "src/scripts/test-trace-query.ts" },
+  { id: "subagent-overlay", group: "core", file: "src/scripts/test-subagent-overlay.ts" },
   { id: "context-coverage", group: "core", file: "src/scripts/test-context-coverage.ts" },
   { id: "token-count", group: "core", file: "src/scripts/test-token-count.ts" },
   { id: "query-engine", group: "core", file: "src/scripts/test-queryengine-characterization.ts" },
