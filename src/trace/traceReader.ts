@@ -227,6 +227,9 @@ const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
  * with the comma that separates it.
  */
 const EMPTY_PAGE_BYTES = 1;
+
+const SYMLINK_REFUSED = "The record file is a symbolic link; it is not read.";
+
 /** What `content` adds to an entry besides its value: `,"content":`. */
 const CONTENT_KEY_BYTES = Buffer.byteLength(',"content":');
 
@@ -402,9 +405,15 @@ export async function readTraceFile(
   if (query.cursor && query.cursor.kind !== "f") invalid("This cursor belongs to a session without a record file.");
   checkAborted(query.signal);
   const from = query.cursor?.position ?? 0;
+  // Where `O_NOFOLLOW` is missing (Windows), the path is checked before opening, and the opened
+  // file is compared with it afterwards.
+  const noFollow = constants.O_NOFOLLOW;
+  if (noFollow === undefined && (await fs.lstat(filePath).catch(() => undefined))?.isSymbolicLink()) {
+    throw new TraceReadError("trace", SYMLINK_REFUSED);
+  }
   let handle: fs.FileHandle;
   try {
-    handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await fs.open(filePath, constants.O_RDONLY | (noFollow ?? 0));
   } catch (error) {
     const code = errorCode(error);
     if (code === "ENOENT") {
@@ -420,13 +429,19 @@ export async function readTraceFile(
       };
     }
     if (code === "ELOOP" || code === "EMLINK") {
-      throw new TraceReadError("trace", "The record file is a symbolic link; it is not read.");
+      throw new TraceReadError("trace", SYMLINK_REFUSED);
     }
     throw new TraceReadError("trace", `The record file cannot be read: ${(error as Error).message}`, { cause: error });
   }
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new TraceReadError("trace", "The record file is not a regular file.");
+    if (noFollow === undefined) {
+      const link = await fs.lstat(filePath).catch(() => undefined);
+      if (!link || link.isSymbolicLink() || link.dev !== stat.dev || link.ino !== stat.ino) {
+        throw new TraceReadError("trace", SYMLINK_REFUSED);
+      }
+    }
     const size = stat.size;
     if (from > size) {
       forgetTraceIndex(filePath);
