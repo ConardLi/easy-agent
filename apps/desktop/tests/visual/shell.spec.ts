@@ -10,7 +10,7 @@ import { prepareRequestView } from "./requestSteps";
 import { MASK_SELECTOR, SCENARIOS } from "./scenarios";
 
 /** Check the live layout; optionally capture evidence in the ignored test output directory. */
-async function checkLayout(page: Page, target: Locator, info: TestInfo) {
+async function checkLayout(page: Page, target: Locator, info: TestInfo, name = "ui.png") {
   await expect(target).toBeVisible();
   await expect
     .poll(
@@ -36,7 +36,7 @@ async function checkLayout(page: Page, target: Locator, info: TestInfo) {
     .toBe(true);
   if (process.env.CAPTURE_UI === "1") {
     await page.mouse.move(0, 0);
-    await target.screenshot({ path: info.outputPath("ui.png"), animations: "disabled", mask: [page.locator(MASK_SELECTOR)] });
+    await target.screenshot({ path: info.outputPath(name), animations: "disabled", mask: [page.locator(MASK_SELECTOR)] });
   }
 }
 
@@ -65,6 +65,46 @@ for (const scenario of SCENARIOS) {
         await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
         await checkLayout(page, dialog, info);
         expect(world.fixture.requests).toHaveLength(0);
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
+    if (scenario.timeline) {
+      const world = await createAgentWorld();
+      const file = join(world.home, ".easy-agent", "settings.json");
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), harnesses: { default: { trace: { level: "full" } } } }));
+      world.fixture.script([
+        { kind: "tool", name: "Read", input: { file_path: join(world.project, "README.md") } },
+        { kind: "text", text: "读完了。" },
+      ]);
+      const { app, page } = await openProject(world, scenario.prefs);
+      try {
+        await send(page, "读一下 README");
+        await expect(page.getByText("读完了。")).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole("button", { name: "中断" })).toHaveCount(0, { timeout: 20_000 });
+        await page.getByRole("button", { name: "详情面板", exact: true }).click();
+        await page.getByRole("tab", { name: "时间线", exact: true }).click();
+        const panel = page.getByRole("complementary", { name: "详情面板" });
+        const list = panel.getByRole("listbox", { name: "记录" });
+        await expect(list.locator('[data-entry^="request:"]')).toHaveCount(2, { timeout: 20_000 });
+        await expect(list.locator('[data-entry^="decision:"]').filter({ hasText: "Read" })).toHaveCount(1);
+        await expect(panel.getByText("trace.level: full")).toBeVisible();
+        await expect(panel.getByRole("button", { name: "全部", exact: true })).toHaveAttribute("aria-pressed", "true");
+        await expect(panel.getByRole("button", { name: "刷新记录" })).toBeEnabled();
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await page.mouse.move(0, 0);
+        await checkLayout(page, panel, info);
+        await list.locator('[data-entry^="request:"]').first().click();
+        const detail = panel.locator("[data-request-detail]");
+        await detail.getByRole("button", { name: "展开正文", exact: true }).click();
+        await expect(detail.locator('[data-body="请求正文"] pre')).toBeVisible({ timeout: 20_000 });
+        await expect(detail.locator('[data-fact="大小"] dd')).toHaveText(`${world.fixture.requests[0].bodyBytes.toLocaleString("en-US")} B`);
+        await expect(detail.locator('[data-linked^="decision:"]')).not.toHaveCount(0);
+        await page.mouse.move(0, 0);
+        await checkLayout(page, panel, info, "ui-detail.png");
+        expect(world.fixture.requests).toHaveLength(2);
       } finally {
         await app.close();
         await world.fixture.close();

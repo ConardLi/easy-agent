@@ -4,7 +4,18 @@
  * agree on them.
  */
 
-import type { AgentEventMessage, AgentLogMessage, AgentMethod, CallOutcome, HostStatus, OpenSessionInfo, ParamsOf, ResultOf, SessionState } from "./agent";
+import type {
+  AgentEventMessage,
+  AgentLogMessage,
+  AgentMethod,
+  AgentTraceMessage,
+  CallOutcome,
+  HostStatus,
+  OpenSessionInfo,
+  ParamsOf,
+  ResultOf,
+  SessionState,
+} from "./agent";
 
 export const THEMES = ["system", "dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -130,6 +141,7 @@ export const IPC = {
   agentPickImport: "agent:pick-import",
   agentStatus: "agent:status",
   agentEvent: "agent:event",
+  agentTraceEvent: "agent:trace-event",
   agentLog: "agent:log",
   customizeRead: "customize:read",
   customizeWrite: "customize:write",
@@ -213,6 +225,8 @@ export interface DesktopApi {
     /** `agent` is null for the default-Agent process, otherwise the Agent the process was started for. */
     onStatus(listener: (workspaceId: string, status: HostStatus, agent: string | null) => void): () => void;
     onEvent(listener: (message: AgentEventMessage) => void): () => void;
+    /** Requests and decisions as they are recorded, for the timeline; never part of the conversation. */
+    onTraceEvent(listener: (message: AgentTraceMessage) => void): () => void;
     onLog(listener: (message: AgentLogMessage) => void): () => void;
   };
   /**

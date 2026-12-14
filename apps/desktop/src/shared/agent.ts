@@ -44,6 +44,10 @@ import type {
   HarnessPromptFile,
   HarnessRenameResult,
   HarnessWriteResult,
+  TraceEvent,
+  TracePage,
+  TraceQuery,
+  TraceRequestSummary,
 } from "eagent/sdk/experimental";
 
 export type {
@@ -58,6 +62,17 @@ export type {
   HarnessRenameResult,
   HarnessSummary,
   HarnessWriteResult,
+  DecisionKind,
+  DecisionRecord,
+  RequestStartedInfo,
+  TraceContentStatus,
+  TraceEntry,
+  TraceEntryKind,
+  TraceEvent,
+  TracePage,
+  TraceQuery,
+  TraceRequestContent,
+  TraceRequestSummary,
 } from "eagent/sdk/experimental";
 
 export type {
@@ -181,6 +196,8 @@ export interface AgentMethods {
   "marketplace/update": { params: { name: string }; result: PluginViewData };
   "marketplace/remove": { params: { name: string }; result: PluginViewData };
   "session/context": { params: { sessionId: string }; result: SessionContext };
+  /** A page of the session's request and decision records (experimental). */
+  "session/trace": { params: { sessionId: string } & Omit<TraceQuery, "signal">; result: TracePage };
   "session/create": { params: OpenSession & { persist?: boolean }; result: { sessionId: string; state: SessionState } };
   "session/resume": {
     params: OpenSession & { sessionId?: string };
@@ -250,6 +267,7 @@ export const AGENT_METHODS = [
   "marketplace/update",
   "marketplace/remove",
   "session/context",
+  "session/trace",
   "session/create",
   "session/resume",
   "session/list",
@@ -309,6 +327,14 @@ export interface OpenSessionInfo {
 export interface AgentEventMessage {
   workspaceId: string;
   event: SessionEvent;
+}
+
+export type RequestPurpose = TraceRequestSummary["purpose"];
+
+/** A request going out, a request finished, or a decision, of a session the process has open. */
+export interface AgentTraceMessage {
+  workspaceId: string;
+  event: TraceEvent;
 }
 
 export interface AgentLogMessage {

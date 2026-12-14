@@ -66,6 +66,7 @@ async function notify(sessionId: string, kind: "turn_completed" | "request_opene
 
 export async function bootstrap(): Promise<void> {
   desktop.agent.onEvent(({ workspaceId, event }) => enqueue(workspaceId, event));
+  void import("./timeline").then((m) => m.followTrace());
   desktop.agent.onStatus((workspaceId, status, agentName) => {
     if (agentName !== null) {
       const { agentHosts = {} } = useWorkspaces.getState().runtime[workspaceId] ?? {};
