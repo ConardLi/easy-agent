@@ -124,9 +124,14 @@ export type {
   SubAgentDecisionDetail,
   ToolSearchDecisionDetail,
 } from "../trace/decisionTypes.js";
+import * as path from "node:path";
 import { PersistentDataError } from "../utils/atomicFile.js";
 import { AgentSdkError } from "./errors.js";
 import { reloadRuntimeUsing } from "./runtime.js";
+import { isValidSessionId, listProjectSessions } from "../session/storage.js";
+import type { TracePage, TraceQuery } from "../trace/traceView.js";
+import { readSavedTrace, traceQueryOf } from "./trace.js";
+import type { StoredSessionSummary } from "./types.js";
 
 export type {
   HarnessChange,
@@ -244,4 +249,41 @@ export function setProjectHarness(
   options: HarnessManagementOptions = {},
 ): Promise<{ name: string; path: string }> {
   return sdkCall(() => setProjectDefinition(cwdOf(options), name));
+}
+
+/** Reads the saved sessions of a workspace and their records, without a runtime. */
+export interface TraceReader {
+  /** The workspace whose sessions are read. */
+  readonly cwd: string;
+  /** Saved sessions of the workspace, most recent first. */
+  listSessions(limit?: number): Promise<StoredSessionSummary[]>;
+  /**
+   * A page of a saved session's request and decision records, as
+   * `runtime.readTrace()` reads a saved session. Fails with `not_found` when
+   * the workspace has no such session.
+   */
+  readTrace(sessionId: string, query?: TraceQuery): Promise<TracePage>;
+}
+
+/**
+ * Read a workspace's saved sessions and their records without starting a
+ * runtime: no settings are applied, no retention cleanup runs, and no
+ * command, hook, model, or tool is run. Records a session open in another
+ * process is still writing are read as far as they are written.
+ */
+export function createTraceReader(options: { cwd?: string } = {}): TraceReader {
+  const cwd = path.resolve(options.cwd ?? process.cwd());
+  const assertSessionId = (sessionId: string) => {
+    if (!isValidSessionId(sessionId)) {
+      throw new AgentSdkError("invalid_argument", `Not a session id: ${JSON.stringify(sessionId)}`);
+    }
+  };
+  return Object.freeze({
+    cwd,
+    listSessions: (limit?: number) => listProjectSessions(cwd, limit),
+    async readTrace(sessionId: string, query?: TraceQuery) {
+      assertSessionId(sessionId);
+      return readSavedTrace(cwd, sessionId, traceQueryOf(query));
+    },
+  });
 }

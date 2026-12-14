@@ -635,6 +635,16 @@ A request entry says what its record holds about the request's content in `conte
 
 The page also says what could not be read: `skippedLines` (lines that are not valid records), `incompleteTail` (the file ends in a line still being written or cut short; it is read once complete), `dropped` (records the writer reported it could not write), `writeErrors` (for an open session: records not written since it opened, and the last error), and `missing` (no record file). `level` is the session's `trace.level`.
 
+`createTraceReader({ cwd? })` reads a workspace's saved sessions and their records without a runtime: `listSessions(limit?)` returns the saved sessions, most recent first, and `readTrace(sessionId, query?)` reads a saved session as `runtime.readTrace()` does, with the same query, page, and error codes. It applies no settings, runs no retention cleanup or command, and writes nothing; a session another process is writing is read as far as its records are written. `eagent trace` is built on it (see [Reading records](./configuration.md#reading-records-eagent-trace)).
+
+```ts
+import { createTraceReader } from "eagent/sdk/experimental";
+
+const reader = createTraceReader({ cwd: "/path/to/project" });
+const [latest] = await reader.listSessions(1);
+if (latest) console.log((await reader.readTrace(latest.sessionId, { kinds: ["decision"] })).entries.length);
+```
+
 `subscribeTrace(listener)` calls `listener` with `request_started` (a request goes out: its id, purpose, parent, turn, sub-agent, protocol, and model), `request_completed` (its summary, as `getTrace()` returns it), and `decision` events, each with `sessionId`. Events are copies, delivered while the session works, so keep the listener quick; they are separate from `subscribe()`, have no `seq`, and are not replayed. Nothing is recorded or sent while `trace.level` is `off`. It returns an unsubscribe function; listening ends when the session closes.
 
 ### Events

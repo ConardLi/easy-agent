@@ -400,6 +400,31 @@ Besides requests, the record file holds the decisions the runtime made between t
 
 Every decision has an id, its kind, the component that decided (`source`), the time, the session and turn ids, the sub-agent it ran in (`agent`), the tool call it was about (`toolUseId`), and `parentRequestId`: the model request whose work led to it, such as the request that made the tool call, so it can be placed among the requests. A decision never holds the text of the conversation, of tool input, or of hook output; the input it was about is given as its size, hash, and field names (`input`). Recording a decision never changes it: the record is copied, and a failure to build or write it is dropped. A recorded decision costs a few microseconds.
 
+#### Reading records (`eagent trace`)
+
+`eagent trace` prints a saved session's requests and decisions, oldest first. It reads through the SDK's trace reader (see [Request and decision records](./sdk.md#request-and-decision-records)) and nothing else: it starts no runtime, applies no settings, runs no retention cleanup, and calls no model, tool, hook, or recorded command. It writes nothing.
+
+```sh
+eagent trace                                  # the latest session of this workspace
+eagent trace 3f2a1c9e --kind decision --decision permission,hook
+eagent trace 3f2a1c9e --agent general-purpose:1765432100000 --all
+eagent trace 3f2a1c9e --request 1b2c3d4e      # one request, and what it led to
+eagent trace 3f2a1c9e --request 1b2c3d4e --content --json
+eagent trace sessions                         # the saved sessions to choose from
+```
+
+A session or request can be given by the start of its id. Filters are those of the query: `--kind` (`request`, `decision`, `token_count`), `--decision` (decision kinds), `--purpose` (request purposes), `--turn`, and `--agent`; each list flag takes comma-separated values or repeats. `--limit` sets the records per page (default 50, at most 500); a page that has more ends with the `--cursor` to read on, and `--all` reads every page. `--json` prints the page as `runtime.readTrace()` returns it (with `--all`, the pages joined: entries in order, `skippedLines` and `dropped` added up, the last `cursor`), so a script gets the same fields as the SDK.
+
+The text timeline has one line per record: the time (UTC), the id's first eight characters, the kind, the sub-agent (`<type id>`), and what happened, with the component that decided in brackets. Records whose parent request is on the page are indented under it, so a sub-agent's requests and decisions sit under the request that started it; a record whose parent is on another page shows `↳ <parent>`. A second line holds notes on where each figure comes from and what is missing:
+
+- `prompt ~N tok (estimate)`: the runtime's estimate of the system prompt, tools, and messages. `in N / out N tok` is the usage the provider reported, and `(provider count)` a count from the token-counting endpoint.
+- The body: `no body (recorded at summary)`, `no body (content budget spent)`, `body incomplete` (a content line is missing or cut), `body left out of this page` (too large; `--request` reads it), or `body recorded`. `content N redacted, N left out, N cut before writing` says what redaction changed.
+- Under the timeline, what the page could not read: no record file (nothing was recorded at `off`, or the file was removed by `cleanupPeriodDays`), damaged lines that were skipped, records that could not be written, and a last line still being written.
+
+`--request` prints every field of the request (sizes by part, parameters, result, retries, the provider count) and each decision it led to in full. With `--content` it adds the body as recorded at `full`: after redaction, so it is what the record holds, not what was typed.
+
+Exit status 0 means the records were read, also when there are none; 1 means they cannot be read, and the error code is printed (`[easy-agent] trace: <message> (<code>)`, or `{ "error": { "code", "message" } }` with `--json`): `not_found` (no such session or request, or a workspace with no saved sessions), `invalid_argument` (an invalid filter or limit, or an id prefix that fits more than one), or `trace` (the record file cannot be read as the session's). 2 means the command line is not valid (`usage`).
+
 `--harness <name|file>` selects the Agent for one run: a name from `harnesses`, or a spec file (an argument with a path separator or a `.json` suffix) that is used for that run only and never written to the settings. It works for the terminal UI, Headless (`-p`), `--dump-system-prompt`, RPC (as the default for `initialize`), and ACP. The SDK takes `createAgentRuntime({ harness: { name } })` or `{ spec }`, and RPC `initialize` takes the same `harness` parameter. Headless `result` messages name the Agent a run used and the hash of its settings in `harness` (see [Headless output](./headless-output.md#result-message)).
 
 Without a selection the runtime uses the workspace's default Agent: `harness` in `.easy-agent/settings.local.json`, a name from `harnesses`. It is a personal choice, so it lives only in the local file, which is not committed; `/harness use <name>`, `setProjectHarness()`, and RPC `harness/setProjectDefault` write it, and `/harness use default` removes it. It applies only in a trusted workspace, and `harness` in the user, project, flag, or policy settings is ignored with a warning, so a repository cannot pick an Agent for you. A runtime binds the Agent when it starts, so a change applies to the next one. A name that no Agent has any more is reported and the runtime uses `default`; an Agent that does not resolve stops the startup as a selected one does. Without the key the runtime uses `default`, as before.

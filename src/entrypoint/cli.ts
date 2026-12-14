@@ -19,6 +19,12 @@ function parsePermissionMode(argv: string[]): PermissionMode | undefined {
 }
 
 async function main(): Promise<void> {
+  // `eagent trace` reads records only, so it runs before anything is loaded.
+  if (process.argv[2] === "trace") {
+    const { runTraceCommand } = await import("./traceCommand.js");
+    process.exit(await runTraceCommand(process.argv.slice(3)));
+  }
+
   if (process.argv.includes("--version") || process.argv.includes("-v")) {
     console.log(`eagent ${VERSION}`);
     process.exit(0);
@@ -82,6 +88,13 @@ Agents:
                               Compare the resolved settings of two Agents; with
                               --prompt, also the first request each renders for
                               the text (no model call, no tool runs)
+
+Records:
+  eagent trace [session] [--kind ...] [--decision ...] [--all] [--json]
+                              A saved session's requests and decisions, read
+                              only (eagent trace --help for every option)
+  eagent trace [session] --request <id> [--content] [--json]
+                              One request in detail and what it led to
 
 Commands (in REPL):
 ${formatBuiltinCommandHelpColumns()}

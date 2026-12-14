@@ -981,6 +981,16 @@ try {
         "  TraceQuery,",
         "  TraceRequestSummary,",
         '} from "eagent/sdk/experimental";',
+        'import { createTraceReader, type TraceReader } from "eagent/sdk/experimental";',
+        "async function readSaved(sessionId: string): Promise<number> {",
+        '  const reader: TraceReader = createTraceReader({ cwd: "/" });',
+        "  const latest = (await reader.listSessions(1))[0]?.sessionId ?? sessionId;",
+        '  const page: TracePage = await reader.readTrace(latest, { kinds: ["request"], limit: 10 });',
+        "  // @ts-expect-error the reader is read-only",
+        '  reader.cwd = "/tmp";',
+        "  return page.entries.length;",
+        "}",
+        "void readSaved;",
         "async function read(session: AgentSession, runtime: AgentRuntime, signal: AbortSignal): Promise<string[]> {",
         '  const query: TraceQuery = { kinds: ["request", "decision"], decisionKinds: ["permission", "subagent"], limit: 50, content: true, signal };',
         "  const page: TracePage = await session.getTrace(query);",
@@ -1476,6 +1486,131 @@ try {
       assert(
         provider.requests() === 2,
         "Headless runs reach only the configured provider endpoint",
+        `requests=${provider.requests()}`,
+      );
+
+      // `eagent trace` reads a saved session's records: text and JSON, read-only.
+      // Headless runs keep no transcript, so the installed SDK records one.
+      const recorded = await runAsync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          [
+            "const { createAgentRuntime } = await import('eagent/sdk');",
+            "const { realpath } = await import('node:fs/promises');",
+            "const cwd = await realpath(process.argv[1]);",
+            "const runtime = await createAgentRuntime({ cwd, trust: 'session', services: false, logger: { warn() {}, error() {} } });",
+            "const session = await runtime.createSession();",
+            "await session.send('Say hello.');",
+            "console.log(session.id);",
+            "await runtime.dispose();",
+          ].join(" "),
+          cliProject,
+        ],
+        { cwd: sdkProject, env: providerEnv },
+      );
+      const recordedId = recorded.stdout.trim();
+      assert(
+        recorded.status === 0 && /^[0-9a-f-]{36}$/.test(recordedId),
+        "the installed SDK saves a session with request records",
+        recorded.stderr || recorded.stdout,
+      );
+      const requestsBeforeTrace = provider.requests();
+      const fileState = async () =>
+        (
+          await Promise.all(
+            [...(await collectFiles(cliHome)), ...(await collectFiles(cliProject))].map(async (file) => {
+              const info = await fs.stat(file);
+              return `${file} ${info.size} ${info.mtimeMs}`;
+            }),
+          )
+        ).sort();
+      const filesBefore = await fileState();
+      const traceRun = (args: string[]) =>
+        runAsync(eagentBin, ["trace", ...args], { cwd: cliProject, env: providerEnv });
+      const sessionsRun = await traceRun(["sessions", "--json"]);
+      let sessions: Array<{ sessionId: string }> = [];
+      try {
+        sessions = JSON.parse(sessionsRun.stdout) as Array<{ sessionId: string }>;
+      } catch {
+        sessions = [];
+      }
+      assert(
+        sessionsRun.status === 0 && sessions.length === 1 && sessions[0]?.sessionId === recordedId,
+        "installed eagent trace sessions lists the saved sessions as JSON",
+        sessionsRun.stderr || sessionsRun.stdout,
+      );
+      const traceJsonRun = await traceRun(["--json", "--all"]);
+      let tracePage:
+        | {
+            sessionId?: string;
+            source?: string;
+            hasMore?: boolean;
+            skippedLines?: number;
+            entries?: Array<{
+              kind: string;
+              cursor?: string;
+              contentStatus?: string;
+              request?: {
+                purpose?: string;
+                estimated?: boolean;
+                model?: { sent?: string };
+                result?: { usage?: { input_tokens?: number } };
+              };
+            }>;
+          }
+        | undefined;
+      try {
+        tracePage = JSON.parse(traceJsonRun.stdout) as typeof tracePage;
+      } catch {
+        tracePage = undefined;
+      }
+      const traceRequest = tracePage?.entries?.find((entry) => entry.kind === "request");
+      assert(
+        traceJsonRun.status === 0 &&
+          tracePage?.sessionId === sessions[0]?.sessionId &&
+          tracePage?.source === "file" &&
+          tracePage.hasMore === false &&
+          tracePage.skippedLines === 0 &&
+          typeof traceRequest?.cursor === "string" &&
+          traceRequest.contentStatus === "none" &&
+          traceRequest.request?.purpose === "main" &&
+          traceRequest.request.estimated === true &&
+          traceRequest.request.model?.sent === FIXTURE_MODEL &&
+          typeof traceRequest.request.result?.usage?.input_tokens === "number",
+        "installed eagent trace --json returns the latest session's records as a TracePage",
+        traceJsonRun.stderr || traceJsonRun.stdout.slice(0, 2_000),
+      );
+      const traceTextRun = await traceRun([String(sessions[0]?.sessionId).slice(0, 8)]);
+      assert(
+        traceTextRun.status === 0 &&
+          traceTextRun.stdout.startsWith(`Session ${sessions[0]?.sessionId}\n`) &&
+          new RegExp(`request main {2}${FIXTURE_MODEL} {2}in \\d+ / out \\d+ tok`).test(traceTextRun.stdout) &&
+          /prompt ~[\d,]+ tok \(estimate\); no body \(recorded at summary\)/.test(traceTextRun.stdout),
+        "installed eagent trace prints the timeline with estimates, provider usage, and the missing body marked",
+        traceTextRun.stderr || traceTextRun.stdout,
+      );
+      const traceMissing = await traceRun(["00000000-0000-4000-8000-000000000000", "--json"]);
+      let traceError: { error?: { code?: string } } = {};
+      try {
+        traceError = JSON.parse(traceMissing.stdout) as typeof traceError;
+      } catch {
+        traceError = {};
+      }
+      const traceUsage = await traceRun(["--bogus"]);
+      assert(
+        traceMissing.status === 1 &&
+          traceError.error?.code === "not_found" &&
+          traceUsage.status === 2 &&
+          /\(usage\)/.test(traceUsage.stderr),
+        "installed eagent trace reports not_found and usage errors with their exit codes",
+        `${traceMissing.stdout}${traceUsage.stderr}`,
+      );
+      assert(
+        provider.requests() === requestsBeforeTrace &&
+          JSON.stringify(await fileState()) === JSON.stringify(filesBefore),
+        "installed eagent trace sends no request and changes no file",
         `requests=${provider.requests()}`,
       );
 
