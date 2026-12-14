@@ -1321,6 +1321,16 @@ export class QueryEngine {
         return yield* handlePermissionsCommand(this.commandContext(), args);
       case "memory":
         return yield* handleMemoryCommand(this.commandContext(), args);
+      case "trace":
+        // The terminal opens its record view before input reaches the session.
+        yield {
+          type: "command",
+          kind: "info",
+          message:
+            "/trace opens in the terminal. Elsewhere, read the records with `eagent trace`, " +
+            "AgentSession.getTrace(), or RPC session/trace.",
+        };
+        return { handled: true };
       case "think": {
         // /think on|off|<budget> — per-session extended-thinking override.
         // Three states:

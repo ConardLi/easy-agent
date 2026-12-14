@@ -189,21 +189,39 @@ export function traceRow(entry: TraceEntry): TraceRow {
 }
 
 /**
+ * How deep each row sits: a record whose parent request came earlier in the
+ * list goes one level under it; everything else starts at 0.
+ */
+export function traceRowDepths(rows: readonly TraceRow[]): number[] {
+  const depth = new Map<string, number>();
+  return rows.map((row) => {
+    const level = row.parentRequestId !== undefined ? (depth.get(row.parentRequestId) ?? -1) + 1 : 0;
+    if (row.kind === "request") depth.set(row.id, level);
+    return level;
+  });
+}
+
+/** The first line of a row at a depth: time, id, kind, sub-agent, and what happened. */
+export function traceRowLine(row: TraceRow, depth: number): string {
+  const indent = "  ".repeat(Math.min(depth, 6));
+  const agent = row.agent ? ` <${row.agent.type} ${shortId(row.agent.id)}>` : "";
+  const parent = row.parentRequestId && depth === 0 ? ` ↳ ${shortId(row.parentRequestId)}` : "";
+  return `${clockOf(row.time)}  ${indent}${shortId(row.id)}  ${row.label}${agent}${parent}  ${row.summary}`;
+}
+
+/**
  * The timeline: one line per record, records that belong to a request on
  * this page indented under it, and a second line of notes.
  */
 export function formatTraceRows(rows: readonly TraceRow[]): string[] {
-  const depth = new Map<string, number>();
+  const depths = traceRowDepths(rows);
   const lines: string[] = [];
-  for (const row of rows) {
-    const level = row.parentRequestId !== undefined ? (depth.get(row.parentRequestId) ?? -1) + 1 : 0;
-    if (row.kind === "request") depth.set(row.id, level);
-    const indent = "  ".repeat(Math.min(level, 6));
-    const agent = row.agent ? ` <${row.agent.type} ${shortId(row.agent.id)}>` : "";
-    const parent = row.parentRequestId && level === 0 ? ` ↳ ${shortId(row.parentRequestId)}` : "";
-    lines.push(`${clockOf(row.time)}  ${indent}${shortId(row.id)}  ${row.label}${agent}${parent}  ${row.summary}`);
+  rows.forEach((row, index) => {
+    const depth = depths[index]!;
+    lines.push(traceRowLine(row, depth));
+    const indent = "  ".repeat(Math.min(depth, 6));
     if (row.notes.length > 0) lines.push(`${" ".repeat(14)}${indent}          ${row.notes.join("; ")}`);
-  }
+  });
   return lines;
 }
 
@@ -211,8 +229,13 @@ export function formatTraceRows(rows: readonly TraceRow[]): string[] {
 export function tracePageNotes(page: TracePage): string[] {
   const notes: string[] = [];
   if (page.missing) {
+    // An open session knows its level; a saved one leaves both causes open.
     notes.push(
-      "No record file: nothing was recorded (trace.level off), or the file was removed by cleanup (cleanupPeriodDays).",
+      page.level === "off"
+        ? "Nothing is recorded: trace.level is off."
+        : page.level
+          ? "No record file yet: no request or decision has been recorded."
+          : "No record file: nothing was recorded (trace.level off), or the file was removed by cleanup (cleanupPeriodDays).",
     );
   }
   if (page.source === "memory") notes.push("Read from memory: this session keeps no record file.");
