@@ -383,10 +383,8 @@ try {
     const first = run.requests[0]!;
     assert.ok(systemText(first).includes(MINIMAL_IDENTITY), "the Agent's identity");
     assert.ok(!systemText(first).includes("Available sub-agents"), "a sub-agent lists no sub-agents");
-    assert.deepEqual(
-      toolNames(first).sort(),
-      ["Edit", "Read", "Write", ...(PLATFORM_TOOLS.length ? [] : ["Bash"])].sort(),
-    );
+    // minimal keeps Bash on every platform, Windows included.
+    assert.deepEqual(toolNames(first).sort(), ["Bash", "Edit", "Read", "Write"]);
     assert.deepEqual(
       toolResults(run.requests[1]!).map((result) => [result.name, result.isError]),
       [["Read", false]],
@@ -721,7 +719,7 @@ try {
 
   await check("interrupting the parent cancels a foreground sub-agent", async () => {
     let id = "";
-    const started = Date.now();
+    let turnMs = Number.POSITIVE_INFINITY;
     await withRuntime({}, async (runtime) => {
       const session = await runtime.createSession({ permissionMode: "auto" });
       id = session.id;
@@ -731,10 +729,13 @@ try {
         }
       });
       fixture.script([call({}), { kind: "text", text: "late", delayMs: 5_000 }, reply]);
+      // Only the turn is timed: starting and closing a runtime is slower on some platforms.
+      const sentAt = Date.now();
       await session.send("Delegate this");
+      turnMs = Date.now() - sentAt;
       await session.close();
     });
-    assert.ok(Date.now() - started < 4_000, "the turn ended without waiting for the sub-agent");
+    assert.ok(turnMs < 4_000, `the turn ended without waiting for the sub-agent (${turnMs} ms)`);
     fixture.script([]);
     const [subStarted] = ofKind(decisionsOf(await traceLines(id)), "subagent");
     assert.equal(subStarted?.detail.run, "foreground");
