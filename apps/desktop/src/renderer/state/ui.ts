@@ -26,7 +26,7 @@ export interface ResumeModelRequest {
   savedModel: string;
 }
 
-export type RightTab = "changes" | "tasks" | "context" | "agents";
+export type RightTab = "changes" | "tasks" | "context" | "timeline" | "agents";
 
 interface UiState {
   appInfo: AppInfo | null;

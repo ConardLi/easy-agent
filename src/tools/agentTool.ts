@@ -26,7 +26,7 @@
  * the user is iterating on a plan they haven't approved.
  */
 
-import { findAgent, getAllAgents, loadedSubAgentOffByAgent } from "../agents/registry.js";
+import { getAllAgents } from "../agents/registry.js";
 import { randomUUID } from "node:crypto";
 import type { AgentIsolation, AgentRunResult } from "../agents/types.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
@@ -226,20 +226,25 @@ export const agentTool: Tool = {
       };
     }
 
-    const agentType = subagent_type || "general-purpose";
-    const def = findAgent(agentType);
-    if (!def) {
+    const requestedType = subagent_type || "general-purpose";
+    // A Markdown definition by that name, else an Agent from `harnesses` (`harness:<name>` names the Agent).
+    const { findSubAgent } = await import("../agents/overlay.js");
+    const found = await findSubAgent(requestedType, context.cwd);
+    if ("error" in found) {
       const available = getAllAgents()
         .map((a) => a.agentType)
         .join(", ");
-      const offByAgent = loadedSubAgentOffByAgent(agentType);
       return {
-        content: offByAgent
-          ? `Error: sub-agent type '${agentType}' is turned off for this Agent. ${offByAgent} Available types: ${available || "(none)"}.`
-          : `Error: sub-agent type '${agentType}' is not registered. Available types: ${available || "(none)"}.`,
+        content: found.offByAgent
+          ? `Error: sub-agent type '${requestedType}' is turned off for this Agent. ${found.error} Available types: ${available || "(none)"}.`
+          : found.error.startsWith("Agent ")
+            ? `Error: sub-agent type '${requestedType}' cannot run: ${found.error}`
+            : `Error: sub-agent type '${requestedType}' is not registered. Available types: ${available || "(none)"}.`,
         isError: true,
       };
     }
+    const overlay = found.overlay;
+    const agentType = overlay.agentType;
 
     // ─── Validate team-mode invariants ──────────────────────────────
     //
@@ -341,7 +346,7 @@ export const agentTool: Tool = {
     const fallbackModel = context.defaultModel || getDefaultModel();
     const resolvedModel =
       model ||
-      def.model ||
+      overlay.model ||
       (run_in_background || teammateIdentity
         ? await resolveRoleModel(context.cwd, "background", fallbackModel)
         : fallbackModel);
@@ -366,7 +371,7 @@ export const agentTool: Tool = {
     //     visible signal that isolation was skipped).
     // A strict floor is deliberately not enforced: a definition's
     // isolation is a default the model may override per call.
-    const effectiveIsolation: AgentIsolation = isolation ?? def.isolation ?? "none";
+    const effectiveIsolation: AgentIsolation = isolation ?? overlay.isolation ?? "none";
 
     let worktreeInfo: WorktreeInfo | undefined;
     let isolationWarning: string | undefined;
@@ -486,7 +491,7 @@ export const agentTool: Tool = {
       // the lifecycle's own try/catch.
       void runAsyncLifecycle({
         entry,
-        agentDefinition: def,
+        overlay,
         prompt,
         ...(description ? { description } : {}),
         availableTools: allTools,
@@ -618,7 +623,7 @@ export const agentTool: Tool = {
     try {
       const runChildAgent = await loadRunChildAgent();
       const result = await runChildAgent({
-        agentDefinition: def,
+        overlay,
         prompt,
         availableTools: allTools,
         model: resolvedModel,

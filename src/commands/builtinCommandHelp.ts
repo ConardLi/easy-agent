@@ -55,6 +55,7 @@ export const BUILTIN_COMMAND_HELP: readonly BuiltinCommandHelp[] = [
     description: "Manage allow/deny rules by layer (alias: /allowed-tools)",
   },
   { usage: "/memory [edit <n>]", description: "List/edit AGENT.md + project memory files in $EDITOR" },
+  { usage: "/trace", description: "Browse this session's requests and decisions (never sent to the model)" },
   { usage: "/exit | /quit | /bye", description: "Exit session" },
 ];
 

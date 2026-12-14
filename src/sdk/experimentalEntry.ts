@@ -9,6 +9,7 @@
 import { __experimental } from "./sdkEntry.js";
 
 export const {
+  createTraceReader,
   defineCompactionStrategy,
   defineContextSource,
   defineHarness,

@@ -109,7 +109,7 @@ export function modeState(current: PermissionMode) {
 // ─── Commands ────────────────────────────────────────────────────────────
 
 /** Commands that open a terminal view, an editor, or the clipboard; an editor cannot show them. */
-const TERMINAL_ONLY_COMMANDS = new Set(["copy", "diff", "exit", "memory", "permissions", "plugin", "resume"]);
+const TERMINAL_ONLY_COMMANDS = new Set(["copy", "diff", "exit", "memory", "permissions", "plugin", "resume", "trace"]);
 
 export function availableCommands(capabilities: RuntimeCapabilities): AvailableCommand[] {
   const commands: AvailableCommand[] = [];

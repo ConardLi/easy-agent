@@ -21,6 +21,7 @@ import {
 import { formatSkillsSystemReminderParts } from "../services/skills/budget.js";
 import { getModelVisibleSkills } from "../services/skills/registry.js";
 import { formatAgentsSystemReminderParts } from "../agents/promptInjection.js";
+import { listedHarnessAgents } from "../agents/overlay.js";
 import { formatTeamSystemReminder } from "../agents/teamPromptInjection.js";
 import { getAllAgents } from "../agents/registry.js";
 import { getActiveOutputStyleConfig } from "../styles/registry.js";
@@ -281,6 +282,27 @@ export function systemPromptLayout(staticParts: readonly string[], sections: rea
  * fixed for the session and reports later changes separately.
  */
 export async function buildSystemPrompt(options: BuildSystemPromptOptions): Promise<string[]> {
+  const { staticParts, sections } = await collectSystemPrompt(options);
+  return assembleSystemPrompt(staticParts, sections);
+}
+
+/**
+ * `buildSystemPrompt` as one text, with its parts and their components (for
+ * `describeSystemPrompt`). Sub-agents that run as an Agent use it.
+ */
+export async function buildSystemPromptWithLayout(
+  options: BuildSystemPromptOptions,
+): Promise<{ text: string; layout: PromptPart[] }> {
+  const { staticParts, sections } = await collectSystemPrompt(options);
+  return {
+    text: renderSystemPrompt(assembleSystemPrompt(staticParts, sections)),
+    layout: systemPromptLayout(staticParts, sections),
+  };
+}
+
+async function collectSystemPrompt(
+  options: BuildSystemPromptOptions,
+): Promise<{ staticParts: string[]; sections: PromptSection[] }> {
   const ignoreMemory = options.userQuery ? shouldIgnoreMemory(options.userQuery) : false;
   const [environment, harness] = await Promise.all([
     getRuntimeEnvironmentContext(options.cwd),
@@ -303,7 +325,7 @@ export async function buildSystemPrompt(options: BuildSystemPromptOptions): Prom
     harness,
     ...(code ? { codeTexts: code.texts } : {}),
   });
-  return assembleSystemPrompt(buildStaticSystemParts(harness), sections);
+  return { staticParts: buildStaticSystemParts(harness), sections };
 }
 
 /**
@@ -374,7 +396,13 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
   // Agents discovery listing — same pattern as skills. Tells the model
   // which `subagent_type` values it can pass to the Agent tool. The
   // registry is populated at startup by bootstrapAgents() in cli.ts.
-  const agentsParts = loads("agents") ? formatAgentsSystemReminderParts(getAllAgents(harness)) : [];
+  // Agents from `harnesses` are listed only when the Agent's agents.include names them.
+  const agentsParts = loads("agents")
+    ? formatAgentsSystemReminderParts([
+        ...getAllAgents(harness),
+        ...(harness ? await listedHarnessAgents(options.cwd, harness) : []),
+      ])
+    : [];
 
   // Agent Teams reminder — appears only when the feature flag
   // is on AND a team is currently active. The model already sees the

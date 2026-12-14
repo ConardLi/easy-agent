@@ -1,5 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState } from "../../shared/agent";
+import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState, TraceEvent } from "../../shared/agent";
 import { RPC_PROTOCOL_VERSION } from "../../shared/agent";
 import { RpcClient, RpcError } from "./rpc";
 
@@ -19,6 +19,8 @@ export interface HostOptions {
   autoRestart(): boolean;
   onStatus(status: HostStatus): void;
   onEvent(event: SessionEvent): void;
+  /** Requests and decisions of the sessions the process has open. */
+  onTraceEvent(event: TraceEvent): void;
   onLog(level: "warn" | "error", message: string): void;
 }
 
@@ -167,6 +169,7 @@ export class AgentHost {
         trust,
         interactions: ["permission", "plan_approval", "question"],
         services: "background",
+        traceEvents: true,
         ...(this.#options.harness ? { harness: { name: this.#options.harness } } : {}),
       });
       const { name, hash } = await rpc.request<{ name: string; hash: string }>("runtime/harness", {}).catch((error: unknown) => {
@@ -203,6 +206,8 @@ export class AgentHost {
       // `/resume <id>` moves an open session to another id; events from then on carry the new one.
       if (event.type === "session_replaced") this.#open.add(event.sessionId);
       this.#options.onEvent(event);
+    } else if (method === "session/traceEvent") {
+      this.#options.onTraceEvent(params as TraceEvent);
     } else if (method === "runtime/log") {
       const { level, message } = params as { level: "warn" | "error"; message: string };
       this.#options.onLog(level, message);

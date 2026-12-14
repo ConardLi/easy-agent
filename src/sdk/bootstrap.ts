@@ -31,6 +31,7 @@ import {
   harnessEnvironment,
   type ResolvedHarness,
   resolveHarness,
+  definedHarnesses,
   resolveProjectHarness,
 } from "../harness/resolve.js";
 import { toolConfigProblems, unmatchedSelectionEntries } from "../harness/selection.js";
@@ -191,6 +192,7 @@ export const loadWorkspace = withRuntimeScope(async (options: AgentRuntimeOption
             : `The selected Agent does not resolve: ${problem}`,
       );
     },
+    resolveNamed: (dir: string, name: string) => resolveHarness({ cwd: dir, env, name }),
   };
   if (selected) {
     // Running another Agent than the one asked for would be wrong, so a
@@ -264,7 +266,15 @@ export const loadWorkspace = withRuntimeScope(async (options: AgentRuntimeOption
   });
   for (const [kind, label, names] of [
     ["skills", "skill", getRegisteredSkills().map((skill) => skill.name)],
-    ["agents", "sub-agent", getRegisteredAgents().map((agent) => agent.agentType)],
+    // Agents from `harnesses` can run as sub-agents too, by name or as `harness:<name>`.
+    [
+      "agents",
+      "sub-agent",
+      [
+        ...getRegisteredAgents().map((agent) => agent.agentType),
+        ...Object.keys(await definedHarnesses(cwd).catch(() => ({}))).flatMap((name) => [name, `harness:${name}`]),
+      ],
+    ],
   ] as const) {
     const unknown = unmatchedSelectionEntries(activeHarness(), kind, names);
     if (unknown.length > 0) {

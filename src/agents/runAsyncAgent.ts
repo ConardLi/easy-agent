@@ -22,7 +22,7 @@
  */
 
 import { runChildAgent } from "./runAgent.js";
-import type { AgentDefinition } from "./types.js";
+import type { SubAgentOverlay } from "./overlay.js";
 import {
   completeAsyncAgent,
   failAsyncAgent,
@@ -49,7 +49,7 @@ import { markTerminalControlMessagesAsRead, writeToMailbox } from "../utils/team
 export interface RunAsyncAgentLifecycleParams {
   /** The freshly-registered store entry — its abortController is used for the run. */
   entry: AsyncAgentEntry;
-  agentDefinition: AgentDefinition;
+  overlay: SubAgentOverlay;
   prompt: string;
   description?: string;
   availableTools: Tool[];
@@ -161,7 +161,7 @@ async function runAsyncAgentLifecycleInner(params: RunAsyncAgentLifecycleParams)
       prompt: params.prompt,
     });
     const result = await runChildAgent({
-      agentDefinition: params.agentDefinition,
+      overlay: params.overlay,
       prompt: params.prompt,
       availableTools: params.availableTools,
       model: params.model,

@@ -43,6 +43,7 @@ export const BUILTIN_COMMAND_NAMES = new Set<string>([
   "allowed-tools",
   "allowed_tools",
   "memory",
+  "trace",
   "think",
   "effort",
   "init",

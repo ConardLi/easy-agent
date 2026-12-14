@@ -624,7 +624,7 @@ Each entry is a `request` (its summary: purpose, parent request, session, turn, 
 | `limit` | Entries per page, 1 to 500 (default 100) |
 | `maxBytes` | Size of the page's entries as JSON, 1 KiB to 8 MiB (default 1 MiB); a page holds at least one entry |
 | `kinds` | `request`, `decision`, `token_count` |
-| `decisionKinds` | Only these decisions (`permission`, `hook`, `compaction`, `model_route`, `tool_search`, `skill`); requests are not affected |
+| `decisionKinds` | Only these decisions (`permission`, `hook`, `compaction`, `model_route`, `tool_search`, `skill`, `subagent`); requests are not affected |
 | `purposes` | Only requests of these purposes; decisions are not affected |
 | `requestId` | The request, the requests and decisions that name it as their parent (or, for a decision, the request it made), and its token count |
 | `turnId`, `agentId` | Requests and decisions of one turn, or of one sub-agent; token counts are left out |
@@ -634,6 +634,16 @@ Each entry is a `request` (its summary: purpose, parent request, session, turn, 
 A request entry says what its record holds about the request's content in `contentStatus`: `none` (recorded at `summary`), `skipped` (the file's content budget was spent), `recorded`, `incomplete` (a content line is missing or was cut, so the body does not rebuild), or `omitted` (left out of this page because it does not fit in `maxBytes`; read it with a smaller page). `redaction` counts what was redacted, replaced, and cut before writing. With `content: true`, `content` holds the body as sent after redaction (`body`, null when it does not rebuild), `bodyHash`, `endpoint`, `headers`, the model's `output`, and the raw stream `events`.
 
 The page also says what could not be read: `skippedLines` (lines that are not valid records), `incompleteTail` (the file ends in a line still being written or cut short; it is read once complete), `dropped` (records the writer reported it could not write), `writeErrors` (for an open session: records not written since it opened, and the last error), and `missing` (no record file). `level` is the session's `trace.level`.
+
+`createTraceReader({ cwd? })` reads a workspace's saved sessions and their records without a runtime: `listSessions(limit?)` returns the saved sessions, most recent first, and `readTrace(sessionId, query?)` reads a saved session as `runtime.readTrace()` does, with the same query, page, and error codes. It applies no settings, runs no retention cleanup or command, and writes nothing; a session another process is writing is read as far as its records are written. `eagent trace` is built on it (see [Reading records](./configuration.md#reading-records-eagent-trace)).
+
+```ts
+import { createTraceReader } from "eagent/sdk/experimental";
+
+const reader = createTraceReader({ cwd: "/path/to/project" });
+const [latest] = await reader.listSessions(1);
+if (latest) console.log((await reader.readTrace(latest.sessionId, { kinds: ["decision"] })).entries.length);
+```
 
 `subscribeTrace(listener)` calls `listener` with `request_started` (a request goes out: its id, purpose, parent, turn, sub-agent, protocol, and model), `request_completed` (its summary, as `getTrace()` returns it), and `decision` events, each with `sessionId`. Events are copies, delivered while the session works, so keep the listener quick; they are separate from `subscribe()`, have no `seq`, and are not replayed. Nothing is recorded or sent while `trace.level` is `off`. It returns an unsubscribe function; listening ends when the session closes.
 

@@ -601,11 +601,13 @@ export class RequestTrace {
   readonly #journal: JournalState | null;
 
   constructor(context: RequestTraceContext | undefined, requestedModel: string | undefined) {
-    this.#context = context ?? { purpose: "main" };
+    const frame = frames.getStore();
+    const base = context ?? { purpose: "main" };
+    // A request a sub-agent's work makes (compaction, the classifier, WebFetch) names that sub-agent too.
+    this.#context = !base.agent && frame?.agent ? { ...base, agent: { ...frame.agent } } : base;
     this.requestId = this.#context.requestId ?? randomUUID();
     this.#requestedModel = requestedModel;
     this.#state = traceState();
-    const frame = frames.getStore();
     const sink = this.#state.sink;
     this.#parentRequestId = frame?.requestId;
     this.#turnId = this.#context.turnId ?? frame?.turnId ?? sink?.turnId() ?? undefined;

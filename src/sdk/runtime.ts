@@ -28,7 +28,6 @@ import {
   appendTranscriptEntry,
   createSessionId,
   deleteSessionTranscript,
-  getSessionPaths,
   getTracePath,
   initSessionStorage,
   isSessionPersistenceEnabled,
@@ -61,9 +60,9 @@ import { registerDefinedHooks } from "./defineHook.js";
 import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
 import { drainLifecycleEvents } from "../hooks/lifecycle.js";
 import { flushRequestTraces } from "../trace/traceStore.js";
-import { forgetTraceIndex, readTraceFile } from "../trace/traceReader.js";
+import { forgetTraceIndex } from "../trace/traceReader.js";
 import type { TracePage, TraceQuery } from "../trace/traceView.js";
-import { readingTrace, traceQueryOf } from "./trace.js";
+import { readSavedTrace, traceQueryOf } from "./trace.js";
 import { registerDefinedTools } from "./defineTool.js";
 import { registerDefinedPromptSections } from "./definePrompt.js";
 import { registerCompactionStrategy } from "./defineCompactionStrategy.js";
@@ -327,20 +326,7 @@ export class AgentRuntime {
     this.#assertSessionId(sessionId);
     const open = this.#sessions.get(sessionId);
     if (open && !open.closed && open.replacedBy === null) return open.getTrace(query);
-    const normalized = traceQueryOf(query);
-    return readingTrace(async () => {
-      await flushRequestTraces();
-      const page = await readTraceFile(await getTracePath(this.cwd, sessionId), sessionId, normalized);
-      if (page.missing) {
-        const { transcriptPath } = await getSessionPaths(this.cwd, sessionId);
-        const saved = await fs.stat(transcriptPath).then(
-          () => true,
-          () => false,
-        );
-        if (!saved) throw new AgentSdkError("not_found", `No saved session ${sessionId} in this workspace.`);
-      }
-      return { sessionId, source: "file", ...page };
-    });
+    return readSavedTrace(this.cwd, sessionId, traceQueryOf(query));
   }
 
   /** Give a saved session a title; an empty title clears it. */

@@ -6,6 +6,8 @@ export interface Scenario {
   prefs: Partial<Prefs>;
   requestView?: "context" | "compare";
   resumeModel?: "available" | "empty";
+  /** The session's request and decision timeline, with a request opened. */
+  timeline?: boolean;
 }
 
 export const SCENARIOS: Scenario[] = [
@@ -18,6 +20,7 @@ export const SCENARIOS: Scenario[] = [
     { name: `request-comparison-${theme}`, prefs: { theme }, requestView: "compare" as const },
     { name: `resume-model-${theme}`, prefs: { theme }, resumeModel: "available" as const },
     { name: `resume-model-empty-${theme}`, prefs: { theme }, resumeModel: "empty" as const },
+    { name: `timeline-${theme}`, prefs: { theme }, timeline: true },
   ]),
 ];
 

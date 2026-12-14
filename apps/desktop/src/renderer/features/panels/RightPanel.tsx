@@ -12,11 +12,13 @@ import { useActiveView } from "../../state/sessions";
 import { type RightTab, useUi } from "../../state/ui";
 import { ContextTab } from "../requests/ContextTab";
 import { DiffStat, DiffView } from "../session/DiffView";
+import { TimelineTab } from "../timeline/TimelineTab";
 
 const TABS: { id: RightTab; label: string }[] = [
   { id: "changes", label: "改动" },
   { id: "tasks", label: "任务" },
   { id: "context", label: "上下文" },
+  { id: "timeline", label: "时间线" },
   { id: "agents", label: "后台" },
 ];
 
@@ -272,6 +274,7 @@ export function RightPanel() {
             {tab === "changes" && <ChangesTab changes={changes} sessionId={view.id} busy={view.busy} />}
             {tab === "tasks" && <TasksTab view={view} />}
             {tab === "context" && <ContextTab view={view} />}
+            {tab === "timeline" && <TimelineTab key={view.id} view={view} />}
             {tab === "agents" && <AgentsTab view={view} />}
           </motion.div>
         </AnimatePresence>

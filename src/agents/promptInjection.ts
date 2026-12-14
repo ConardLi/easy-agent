@@ -65,9 +65,21 @@ const CREATION_GUIDANCE = [
   "```",
 ].join("\n");
 
+/** What the listing shows of a sub-agent: a Markdown definition or an Agent from `harnesses`. */
+export type ListedSubAgent = Pick<AgentDefinition, "agentType" | "whenToUse"> & {
+  source: AgentDefinition["source"] | "harness";
+};
+
 /** One agent's line in the listing. */
-export function formatAgentListingLine(a: AgentDefinition): string {
-  const tag = a.source === "built-in" ? "built-in" : a.source === "project" ? "project" : "user";
+export function formatAgentListingLine(a: ListedSubAgent): string {
+  const tag =
+    a.source === "built-in"
+      ? "built-in"
+      : a.source === "project"
+        ? "project"
+        : a.source === "harness"
+          ? "agent"
+          : "user";
   return `- ${a.agentType} [${tag}]: ${truncate(a.whenToUse, MAX_DESC_CHARS)}`;
 }
 
@@ -78,12 +90,12 @@ export function formatAgentListingLine(a: AgentDefinition): string {
  * in practice this is dead code since the registry always ships the
  * two built-ins, but the contract is preserved for callers and tests.
  */
-export function formatAgentsSystemReminder(agents: AgentDefinition[]): string {
+export function formatAgentsSystemReminder(agents: ListedSubAgent[]): string {
   return joinParts(formatAgentsSystemReminderParts(agents));
 }
 
 /** The same block in parts: the framing and guidance, and one part per listed sub-agent. */
-export function formatAgentsSystemReminderParts(agents: AgentDefinition[]): PromptPart[] {
+export function formatAgentsSystemReminderParts(agents: ListedSubAgent[]): PromptPart[] {
   if (agents.length === 0) return [];
 
   // Sort built-ins to the top and otherwise alphabetically — gives the

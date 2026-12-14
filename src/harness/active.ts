@@ -34,6 +34,8 @@ export interface HarnessResolver {
   cwd: string;
   /** Resolve the runtime's Agent for `cwd` from current settings files and the runtime's environment snapshot. */
   resolve: (cwd: string) => Promise<ResolvedHarness>;
+  /** Resolve another Agent by name for `cwd` with the same environment snapshot (sub-agents that name an Agent). */
+  resolveNamed?: (cwd: string, name: string) => Promise<ResolvedHarness>;
 }
 
 const state = defineRuntimeState("harness", () => ({
@@ -51,7 +53,13 @@ const state = defineRuntimeState("harness", () => ({
  */
 export function installHarness(resolved: ResolvedHarness | null, how?: HarnessResolver): void {
   state().installed = resolved;
-  state().resolver = how ? { cwd: path.resolve(how.cwd), resolve: how.resolve } : null;
+  state().resolver = how
+    ? {
+        cwd: path.resolve(how.cwd),
+        resolve: how.resolve,
+        ...(how.resolveNamed ? { resolveNamed: how.resolveNamed } : {}),
+      }
+    : null;
   state().installation += 1;
 }
 
@@ -150,6 +158,19 @@ export const harnessFor = withRuntimeScope(
     }
   },
 );
+
+/**
+ * The Agent `name` (built in, or from `harnesses`) resolved for `cwd` from
+ * the settings files as they are now, with the runtime's environment
+ * snapshot; without a runtime, with the process environment. Used when a
+ * sub-agent call names an Agent. Never returns another Agent: the caller
+ * checks the result's issues.
+ */
+export const harnessNamed = withRuntimeScope(async (cwd: string, name: string): Promise<ResolvedHarness> => {
+  const how = state().resolver;
+  const dir = path.resolve(cwd);
+  return how?.resolveNamed ? how.resolveNamed(dir, name) : resolveHarness({ cwd: dir, name });
+});
 
 /** The value of one Harness key in `harnessFor(cwd, options)`. */
 export async function harnessSettingFor<T>(cwd: string, keyPath: string, options?: HarnessForOptions): Promise<T> {

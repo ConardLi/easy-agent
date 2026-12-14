@@ -25,12 +25,14 @@ import { TodoList } from "./components/TodoList.js";
 import { ToolCallList } from "./components/ToolCallList.js";
 import { StartupNotices } from "./components/StartupNotices.js";
 import { TranscriptOverlay } from "./components/TranscriptOverlay.js";
+import { TraceView } from "./components/TraceView.js";
 import { WelcomeBanner } from "./components/WelcomeBanner.js";
 import { theme, glyph } from "./theme.js";
 import { buildTranscriptLines } from "./utils/transcriptLines.js";
 import { usePromptInput } from "./hooks/usePromptInput.js";
 import { useQuestionPrompt } from "./hooks/useQuestionPrompt.js";
 import { useTranscript } from "./hooks/useTranscript.js";
+import { useTraceView } from "./hooks/useTraceView.js";
 import { useResizeRepaint } from "./hooks/useResizeRepaint.js";
 import { useAgentSession } from "./hooks/useAgentSession.js";
 import { useResumePicker } from "./hooks/useResumePicker.js";
@@ -39,6 +41,9 @@ import { useTeammateNavigation } from "./hooks/useTeammateNavigation.js";
 import { useTeammateView } from "./hooks/useTeammateViewState.js";
 import type { CommandSuggestion } from "./types.js";
 import { VERSION } from "../version.js";
+
+/** `/trace` opens at once, also while a turn runs. */
+const isTraceCommand = (text: string) => text === "/trace";
 
 interface AppProps {
   runtime: AgentRuntime;
@@ -95,6 +100,8 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     openEditor,
   });
   const isPlanExitActive = Boolean(state.permissionPrompt?.isPlanExit);
+  // A permission or question dialog the turn waits on shows over `/trace`.
+  const traceShown = state.traceOpen && !state.permissionPrompt && !state.questionPrompt;
 
   // Surface the current in-progress item's activeForm via the global
   // StatusBar spinner (`currentTodo?.activeForm ?? randomVerb`). This keeps
@@ -174,11 +181,12 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     permissionMode: state.permissionMode,
     taskMode: state.taskMode,
     extraCommands,
-    hasTranscript: state.transcriptOpen,
+    hasTranscript: state.transcriptOpen || traceShown,
     hasCommandPanel: commandPanelActive,
     onDismissCommandPanel: actions.dismissNotice,
     hasResumePicker: overlayActive,
     onSubmit: actions.submit,
+    isImmediate: isTraceCommand,
     onExit: exit,
     onInterrupt: actions.interrupt,
     onPermissionDecision: actions.resolvePermission,
@@ -217,6 +225,16 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     onClose: actions.closeTranscript,
   });
 
+  // `/trace` record view: header, status, and footer take three rows.
+  const traceViewport = Math.max(1, termRows - 3);
+  const traceView = useTraceView({
+    open: state.traceOpen,
+    active: traceShown,
+    session: state.session,
+    viewportHeight: traceViewport,
+    onClose: actions.closeTrace,
+  });
+
   // AskUserQuestion dialog keyboard state machine. Active only while a
   // question is pending; resolves the awaiting tool call with the selection.
   const questionView = useQuestionPrompt({
@@ -237,7 +255,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
   const view = useTeammateView(state.asyncAgents);
   useTeammateNavigation({
     agents: state.asyncAgents,
-    disabled: Boolean(state.permissionPrompt) || overlayActive,
+    disabled: Boolean(state.permissionPrompt) || overlayActive || traceShown,
     onStopAgent: actions.stopBackgroundAgent,
   });
 
@@ -349,6 +367,8 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
           rows={termRows}
           search={transcriptSearch}
         />
+      ) : traceShown ? (
+        <TraceView state={traceView} viewportHeight={traceViewport} rows={termRows} columns={termCols} />
       ) : (
         <>
           {/*

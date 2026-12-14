@@ -156,6 +156,11 @@ export function useAgentSession({
   // transcript rebuilt from the message log — so any past tool call can be
   // expanded retroactively without repainting the <Static> scrollback.
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  // `/trace`: the session's request and decision records. Opened and read in
+  // the UI only, so nothing about it reaches the session or the model.
+  const [traceOpen, setTraceOpen] = useState(false);
+  // The session handle the UI talks to, as state, so views that read from it follow `/resume`.
+  const [activeSession, setActiveSession] = useState<AgentSession | null>(null);
   // `/resume` interactive picker + `/diff` colorized panel. Both are
   // live-frame overlays (not <Static>): the picker owns the keyboard while open,
   // the diff panel is dismissed with Esc like any command result.
@@ -472,6 +477,7 @@ export function useAgentSession({
           // `/resume <id>` moved the conversation to another session: use the
           // new handle from now on (this listener keeps receiving events).
           sessionRef.current = runtime.getSession(event.sessionId) ?? sessionRef.current;
+          setActiveSession(sessionRef.current);
           cancelPendingText();
           setStreamingText("");
           setToolCalls([]);
@@ -598,6 +604,7 @@ export function useAgentSession({
         }
         opened = session;
         sessionRef.current = session;
+        setActiveSession(session);
         unsubscribe = session.subscribe(handleEvent);
         if (shouldResume) {
           const state = session.getState();
@@ -759,6 +766,13 @@ export function useAgentSession({
         return { handled: true };
       }
 
+      // `/trace` opens the record view at once, also during a turn; it is
+      // never sent, so the conversation and the next request stay the same.
+      if (trimmed === "/trace") {
+        setTraceOpen(true);
+        return { handled: true };
+      }
+
       // Bash mode (`!cmd`): run a shell command directly, bypassing the LLM —
       // a quick local escape hatch that still honors the sandbox settings.
       if (trimmed.startsWith("!")) {
@@ -811,6 +825,8 @@ export function useAgentSession({
       currentModel,
       asyncAgents,
       transcriptOpen,
+      traceOpen,
+      session: activeSession,
       resumePicker,
       resumePickerIndex,
       diffView,
@@ -826,6 +842,7 @@ export function useAgentSession({
       resolveQuestion,
       toggleTranscript,
       closeTranscript,
+      closeTrace: () => setTraceOpen(false),
       // A command result panel and the /diff panel share one dismiss path.
       dismissNotice: () => {
         setSystemNotice(null);

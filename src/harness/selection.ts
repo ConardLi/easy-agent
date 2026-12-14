@@ -7,6 +7,9 @@
  * run of characters (`mcp__github__*`, `Task*`). Without `include` everything
  * is kept; with it, only matching names. `exclude` is applied after
  * `include` and wins over it. An empty `include` keeps nothing.
+ *
+ * A sub-agent's harness is tied to its parent's with `limitTo()`: it keeps
+ * nothing its parent leaves out, whatever its own lists say.
  */
 
 import { describeSource } from "./format.js";
@@ -36,12 +39,33 @@ function listOf(entry: ResolvedHarnessValue | undefined): readonly string[] | un
   return Array.isArray(entry?.value) ? (entry.value as string[]) : undefined;
 }
 
+/** The harness each sub-agent harness runs under. */
+const ceilings = new WeakMap<ResolvedHarness, ResolvedHarness>();
+
+/** Make `parent` the upper limit of `child`: every selection check of `child` also asks `parent`. */
+export function limitTo(child: ResolvedHarness, parent: ResolvedHarness): void {
+  if (child !== parent) ceilings.set(child, parent);
+}
+
+/** The harness `resolved` is limited to, when it is a sub-agent's. */
+export function ceilingOf(resolved: ResolvedHarness): ResolvedHarness | undefined {
+  return ceilings.get(resolved);
+}
+
 /** Why the Agent leaves `name` out, or undefined when it keeps it. */
 export function selectionOffReason(
   resolved: ResolvedHarness,
   kind: HarnessSelection,
   name: string,
 ): string | undefined {
+  const own = ownSelectionOffReason(resolved, kind, name);
+  if (own) return own;
+  const parent = ceilings.get(resolved);
+  const inherited = parent ? selectionOffReason(parent, kind, name) : undefined;
+  return inherited ? `Left out by the parent Agent "${parent!.name}": ${inherited}` : undefined;
+}
+
+function ownSelectionOffReason(resolved: ResolvedHarness, kind: HarnessSelection, name: string): string | undefined {
   const exclude = resolved.values[`${kind}.exclude`];
   if (listOf(exclude)?.some((entry) => selectionMatches(entry, name))) {
     return `Left out by ${kind}.exclude (${describeSource(exclude!.source, exclude!.detail)}).`;

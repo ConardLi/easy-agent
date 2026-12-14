@@ -476,17 +476,22 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
+/** Hash of every resolved value of a harness. */
+export function harnessHash(values: Readonly<Record<string, ResolvedHarnessValue>>): string {
+  const effective = Object.fromEntries(Object.entries(values).map(([keyPath, entry]) => [keyPath, entry.value]));
+  return createHash("sha256")
+    .update(JSON.stringify(sortKeys(effective)))
+    .digest("hex")
+    .slice(0, 16);
+}
+
 /** Resolve a harness from already-loaded inputs. Pure apart from reading referenced text files. */
 export function resolveHarnessFromInputs(inputs: HarnessInputs): ResolvedHarness {
   const issues: HarnessIssue[] = [];
   const { name, chain, selectedBy } = buildChain(inputs, issues);
   const values: Record<string, ResolvedHarnessValue> = {};
   for (const key of HARNESS_KEYS) values[key.path] = resolveKey(key, chain, inputs, issues);
-  const effective = Object.fromEntries(Object.entries(values).map(([keyPath, entry]) => [keyPath, entry.value]));
-  const hash = createHash("sha256")
-    .update(JSON.stringify(sortKeys(effective)))
-    .digest("hex")
-    .slice(0, 16);
+  const hash = harnessHash(values);
   return deepFreeze({
     name,
     ...(selectedBy ? { selectedBy } : {}),
@@ -548,6 +553,31 @@ export async function harnessDefined(cwd: string, name: string): Promise<boolean
   const sources = await loadSettingSources(cwd);
   const layers = sources.map(({ source, path: file, raw }: LoadedSource) => ({ source, path: file, raw }));
   return Object.hasOwn(readHarnessDefinitions({ layers, workspaceTrusted: false, env: {} }, []), name);
+}
+
+/**
+ * Every Agent that exists for `cwd` with its description: the built-in ones
+ * and the ones in `harnesses` of the user settings file. A user entry's
+ * description wins over its preset's.
+ */
+export async function definedHarnesses(cwd: string): Promise<Record<string, { description?: string }>> {
+  const sources = await loadSettingSources(cwd);
+  const layers = sources.map(({ source, path: file, raw }: LoadedSource) => ({ source, path: file, raw }));
+  const definitions = readHarnessDefinitions({ layers, workspaceTrusted: false, env: {} }, []);
+  const agents: Record<string, { description?: string }> = {};
+  for (const name of BUILT_IN_HARNESSES) {
+    const description = presetSpec(name)?.description;
+    agents[name] = description ? { description } : {};
+  }
+  for (const [name, raw] of Object.entries(definitions)) {
+    if (!HARNESS_NAME.test(name)) continue;
+    const description =
+      raw && typeof raw === "object" && typeof (raw as { description?: unknown }).description === "string"
+        ? (raw as { description: string }).description.trim()
+        : "";
+    agents[name] = description ? { description } : (agents[name] ?? {});
+  }
+  return agents;
 }
 
 const ENVIRONMENT_NAMES = [...new Set(HARNESS_KEYS.flatMap((key) => key.env?.names ?? []))];

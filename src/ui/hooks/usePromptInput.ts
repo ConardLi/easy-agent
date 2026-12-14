@@ -65,6 +65,8 @@ interface UsePromptInputOptions {
   /** Working directory used to resolve `@` file-reference typeahead. */
   cwd?: string;
   onSubmit: (text: string) => Promise<unknown> | unknown;
+  /** Input that runs at once instead of waiting for the running turn, such as `/trace`. */
+  isImmediate?: (text: string) => boolean;
   onExit: () => void;
   onInterrupt: () => boolean;
   onPermissionDecision: (decision: PermissionDecision) => boolean;
@@ -225,6 +227,7 @@ export function usePromptInput({
   extraCommands,
   cwd,
   onSubmit,
+  isImmediate,
   onExit,
   onInterrupt,
   onPermissionDecision,
@@ -287,7 +290,7 @@ export function usePromptInput({
       historyPosRef.current = historyRef.current.length;
       draftRef.current = "";
       textInput.clear();
-      if (isLoadingRef.current) {
+      if (isLoadingRef.current && !isImmediate?.(trimmed)) {
         // A turn is in flight — park the message; the drain effect sends it.
         setQueued((q) => [...q, text]);
         return;
@@ -295,7 +298,7 @@ export function usePromptInput({
       void onSubmit(text);
     },
     // textInput defined just below; stable identity via useCallback there.
-    [onSubmit, expandPastes], // eslint-disable-line react-hooks/exhaustive-deps
+    [onSubmit, isImmediate, expandPastes], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // Drain the queue when the turn ends. Submitting one message starts a new

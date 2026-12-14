@@ -1,5 +1,5 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
-import type { AgentEventMessage, AgentLogMessage, HostStatus } from "../shared/agent";
+import type { AgentEventMessage, AgentLogMessage, AgentTraceMessage, HostStatus } from "../shared/agent";
 import { type DesktopApi, IPC, type MenuCommand, type Prefs, type WorkspacesState } from "../shared/contract";
 
 function subscribe<A extends unknown[]>(channel: string, listener: (...args: A) => void): () => void {
@@ -48,6 +48,7 @@ const api: DesktopApi = {
     pickImport: () => ipcRenderer.invoke(IPC.agentPickImport),
     onStatus: (listener) => subscribe<[string, HostStatus, string | null]>(IPC.agentStatus, listener),
     onEvent: (listener) => subscribe<[AgentEventMessage]>(IPC.agentEvent, listener),
+    onTraceEvent: (listener) => subscribe<[AgentTraceMessage]>(IPC.agentTraceEvent, listener),
     onLog: (listener) => subscribe<[AgentLogMessage]>(IPC.agentLog, listener),
   },
   customize: {
