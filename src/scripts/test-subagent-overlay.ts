@@ -118,9 +118,11 @@ async function withRuntime<T>(
 }
 
 function normalize(text: string): string {
+  // Paths under the root use `/` on every platform, also where JSON escaped Windows' `\`.
   return text
     .replaceAll(root, "<root>")
     .replaceAll(root.replaceAll("\\", "\\\\"), "<root>")
+    .replace(/<root>[^\s)"'`]*/g, (match) => match.replace(/\\\\/g, "/").replace(/\\/g, "/"))
     .replace(/duration: \d+ms/g, "duration: <ms>")
     .replace(/\r\n?/g, "\n");
 }
