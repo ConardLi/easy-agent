@@ -41,6 +41,7 @@ const countLines = defineTool({
   render: { kind: "read", summaryKey: "path" },
   readOnly: true,
   concurrencySafe: true,
+  /** @param {{ path: string }} input */
   async call(input, context) {
     const file = await context.services.resolveWorkspacePath(input.path);
     const text = await readFile(file, { encoding: "utf8", signal: context.signal });
