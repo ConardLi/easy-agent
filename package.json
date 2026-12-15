@@ -109,6 +109,7 @@
     "test:max-turns": "node --import tsx src/scripts/test-max-turns.ts",
     "test:path-boundary": "node --import tsx src/scripts/test-path-boundary.ts",
     "test:private-data": "node --import tsx src/scripts/test-private-data-permissions.ts",
+    "test:no-follow-open": "node --import tsx src/scripts/test-no-follow-open.ts",
     "test:persistence": "node --import tsx src/scripts/test-atomic-persistence.ts",
     "test:controlled-process": "node --import tsx src/scripts/test-controlled-process.ts",
     "test:bash-readonly": "node --import tsx src/scripts/test-bash-readonly.ts",

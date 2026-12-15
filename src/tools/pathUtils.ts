@@ -80,6 +80,8 @@ interface WorkspacePathLease {
   handle?: FileHandle;
 }
 
+// Without `O_NOFOLLOW` (Windows) the open may follow a link swapped in after resolution;
+// `verifyLease` then resolves the path again and compares it with the opened file.
 const NOFOLLOW_FLAG = constants.O_NOFOLLOW ?? 0;
 const DIRECTORY_FLAG = process.platform === "win32" ? 0 : (constants.O_DIRECTORY ?? 0);
 

@@ -84,6 +84,7 @@ const TESTS: TestDefinition[] = [
   { id: "max-turns", group: "core", file: "src/scripts/test-max-turns.ts" },
   { id: "path-boundary", group: "core", file: "src/scripts/test-path-boundary.ts" },
   { id: "private-data", group: "core", file: "src/scripts/test-private-data-permissions.ts" },
+  { id: "no-follow-open", group: "core", file: "src/scripts/test-no-follow-open.ts" },
   { id: "persistence", group: "core", file: "src/scripts/test-atomic-persistence.ts" },
   { id: "controlled-process", group: "core", file: "src/scripts/test-controlled-process.ts" },
   { id: "bash-readonly", group: "core", file: "src/scripts/test-bash-readonly.ts" },
