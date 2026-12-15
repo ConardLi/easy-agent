@@ -18,7 +18,11 @@
 import { createAgentRuntime } from "eagent/sdk";
 import { defineCompactionStrategy } from "eagent/sdk/experimental";
 
-/** A prompt the user typed, as opposed to a message that carries tool results. */
+/**
+ * A prompt the user typed, as opposed to a message that carries tool results.
+ * @param {{ role: string, content: string | ReadonlyArray<{ type: string, text?: string }> }} message
+ * @returns {string | null}
+ */
 function promptText(message) {
   if (message.role !== "user") return null;
   if (typeof message.content === "string") return message.content;

@@ -20,6 +20,7 @@
 
 import { readFile } from "node:fs/promises";
 
+/** @param {import("eagent/sdk/experimental").PluginExtensionApi} api Types only; nothing is imported at run time. */
 export default function wordTools(api) {
   const countWords = api.defineTool({
     name: "CountWords",
@@ -34,6 +35,7 @@ export default function wordTools(api) {
     render: { kind: "read", summaryKey: "path" },
     readOnly: true,
     concurrencySafe: true,
+    /** @param {{ path: string }} input */
     async call(input, context) {
       const file = await context.services.resolveWorkspacePath(input.path);
       const text = await readFile(file, { encoding: "utf8", signal: context.signal });

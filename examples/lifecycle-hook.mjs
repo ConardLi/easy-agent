@@ -18,6 +18,7 @@
 import { createAgentRuntime } from "eagent/sdk";
 import { defineHook } from "eagent/sdk/experimental";
 
+/** @param {string} line */
 const log = (line) => process.stderr.write(`[hook] ${line}\n`);
 
 const hooks = [

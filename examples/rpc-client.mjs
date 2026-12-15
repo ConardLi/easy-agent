@@ -25,7 +25,12 @@ const server = spawn(command, [...commandArgs, "--rpc"], { stdio: ["pipe", "pipe
 const pending = new Map();
 let nextId = 1;
 
-/** Send a request and resolve with its result; reject with its error. */
+/**
+ * Send a request and resolve with its result; reject with its error.
+ * @param {string} method
+ * @param {Record<string, unknown>} [params]
+ * @returns {Promise<any>}
+ */
 function call(method, params = {}) {
   const id = nextId++;
   server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
@@ -33,8 +38,13 @@ function call(method, params = {}) {
 }
 
 const terminal = readline.createInterface({ input: process.stdin, output: process.stderr });
+/** @type {(question: string) => Promise<string>} */
 const ask = (question) => new Promise((resolve) => terminal.question(question, resolve));
 
+/**
+ * @param {string} sessionId
+ * @param {{ id: string, kind: string, toolName?: string, summary?: string }} request
+ */
 async function answer(sessionId, request) {
   if (request.kind === "question") {
     // A fuller client would show the options; this one declines to answer.
@@ -73,7 +83,7 @@ try {
   process.stdout.write(`\n[stopped: ${result.reason ?? "local command"}]\n`);
   await call("shutdown");
 } catch (error) {
-  process.stderr.write(`\n${error.message}\n`);
+  process.stderr.write(`\n${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
   server.kill();
 } finally {

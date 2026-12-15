@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { MINIMAL_IDENTITY } from "../harness/presets.js";
 import { createAnthropicFixture } from "./fixtures/anthropicFixture.js";
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -1048,6 +1049,78 @@ try {
       typecheck.stdout || typecheck.stderr,
     );
 
+    // Every example, as the plain JavaScript it is, type-checks against the installed declarations.
+    const EXAMPLE_FILES = [
+      "custom-compaction.mjs",
+      "custom-tool.mjs",
+      "define-harness.mjs",
+      "lifecycle-hook.mjs",
+      "minimal-agent.mjs",
+      "permission-step.mjs",
+      "plugin-extensions/extensions.mjs",
+      "prompt-context.mjs",
+      "rpc-client.mjs",
+      "support-desk/agent.mjs",
+    ];
+    const examplesRoot = path.join(PROJECT_ROOT, "examples");
+    const exampleFiles = (await fs.readdir(examplesRoot, { recursive: true }))
+      .map((file) => file.split(path.sep).join("/"))
+      .filter((file) => file.endsWith(".mjs") && !file.includes("/tickets/"))
+      .sort();
+    assert(
+      JSON.stringify(exampleFiles) === JSON.stringify(EXAMPLE_FILES),
+      "every example program is one this check type-checks and runs below",
+      exampleFiles.join(", "),
+    );
+    const examplesCheck = path.join(sdkProject, "examples-check");
+    const outsideImports: string[] = [];
+    for (const file of exampleFiles) {
+      const source = await fs.readFile(path.join(examplesRoot, ...file.split("/")), "utf8");
+      // A plugin entry gets everything through its `api`; the others use the package's public entries.
+      const allowed = file.startsWith("plugin-extensions/")
+        ? (name: string) => name.startsWith("node:")
+        : (name: string) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental";
+      for (const match of source.matchAll(/from\s+"([^"]+)"/g)) {
+        if (!allowed(match[1]!)) outsideImports.push(`${file}: ${match[1]}`);
+      }
+      await fs.mkdir(path.dirname(path.join(examplesCheck, ...file.split("/"))), { recursive: true });
+      await fs.writeFile(path.join(examplesCheck, ...file.split("/")), source);
+    }
+    assert(
+      outsideImports.length === 0,
+      "examples import only the package's public entries and Node built-ins; the plugin entry only Node built-ins",
+      outsideImports.join(", "),
+    );
+    await fs.writeFile(
+      path.join(examplesCheck, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          module: "nodenext",
+          moduleResolution: "nodenext",
+          target: "es2022",
+          lib: ["es2022"],
+          typeRoots: [path.join(PROJECT_ROOT, "node_modules", "@types")],
+          types: ["node"],
+          allowJs: true,
+          checkJs: true,
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        include: ["**/*.mjs"],
+      }),
+    );
+    const examplesTypecheck = run(process.execPath, [
+      path.join(PROJECT_ROOT, "node_modules", "typescript", "bin", "tsc"),
+      "-p",
+      examplesCheck,
+    ]);
+    assert(
+      examplesTypecheck.status === 0,
+      "every example type-checks (checkJs, strict) against the installed declarations",
+      examplesTypecheck.stdout || examplesTypecheck.stderr,
+    );
+
     const exampleHome = path.join(tempRoot, "example-home");
     const exampleProject = path.join(tempRoot, "example-project");
     await fs.mkdir(exampleProject, { recursive: true });
@@ -1196,6 +1269,7 @@ try {
       await fs.writeFile(path.join(sdkProject, "define-harness.mjs"), harnessSource);
       modelFixture.requests.length = 0;
       modelFixture.script([
+        { kind: "tool", name: "Bash", input: { command: "git push origin main" } },
         { kind: "tool", name: "CountLines", input: { path: "README.md" } },
         { kind: "text", text: "README.md has 3 lines." },
       ]);
@@ -1219,6 +1293,12 @@ try {
           JSON.stringify(modelFixture.requests[0]?.body.system).includes("Report findings as a short list."),
         "examples/define-harness.mjs runs against the installed package with its settings and components",
         `${harnessExample.stderr}${harnessExample.stdout}`.slice(-2_000),
+      );
+      assert(
+        harnessExample.stderr.includes("[decision] Bash: deny") &&
+          harnessExample.stderr.includes("[Bash] Permission denied for Bash: this agent never pushes"),
+        "examples/define-harness.mjs: its no-push step denies a git push and its hook sees the denial",
+        harnessExample.stderr.slice(-2_000),
       );
 
       // The plugin example: copy it, load it with the installed SDK, and call its tool.
@@ -1264,6 +1344,169 @@ try {
           pluginRun.stderr.includes("[tool] README.md: 5 words"),
         "examples/plugin-extensions loads in the installed package and the model calls its tool",
         `${pluginRun.stderr}${pluginRun.stdout}`.slice(-2_000),
+      );
+
+      // The smallest Agent: minimal and one prompt section; confirmations approved only with --yes.
+      await fs.writeFile(
+        path.join(sdkProject, "minimal-agent.mjs"),
+        await fs.readFile(path.join(PROJECT_ROOT, "examples", "minimal-agent.mjs"), "utf8"),
+      );
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "Read", input: { file_path: "README.md" } },
+        { kind: "tool", name: "Write", input: { file_path: "notes.txt", content: "from the minimal agent\n" } },
+        { kind: "text", text: "Wrote notes.txt." },
+      ]);
+      const minimalRun = await runAsync(
+        process.execPath,
+        [path.join(sdkProject, "minimal-agent.mjs"), "--yes", "Write notes."],
+        { cwd: exampleProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const minimalTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [])
+        .map((tool) => tool.name)
+        .sort();
+      const minimalSystem = JSON.stringify(modelFixture.requests[0]?.system ?? "");
+      const minimalNotes = await fs.readFile(path.join(exampleProject, "notes.txt"), "utf8").catch(() => null);
+      assert(
+        minimalRun.status === 0 &&
+          minimalRun.stdout.includes("Wrote notes.txt.") &&
+          minimalRun.stdout.includes("[stopped: completed]") &&
+          minimalRun.stderr.includes("[Read] ") &&
+          !minimalRun.stderr.includes("[permission] Read") &&
+          /\[permission\] Write .*: approved/.test(minimalRun.stderr) &&
+          minimalRun.stderr.includes("[Write] Created file") &&
+          minimalNotes === "from the minimal agent\n" &&
+          modelFixture.requests.length === 3,
+        "examples/minimal-agent.mjs runs against the installed package: a read runs, a write asks and --yes approves it",
+        `${minimalRun.stderr}${minimalRun.stdout}`.slice(-2_000),
+      );
+      assert(
+        JSON.stringify(minimalTools) === JSON.stringify(["Bash", "Edit", "Read", "Write"]) &&
+          minimalSystem.includes(MINIMAL_IDENTITY) &&
+          minimalSystem.includes("Keep each change small."),
+        "examples/minimal-agent.mjs sends minimal's four tools, its identity, and the example's prompt section",
+        `${minimalTools.join(", ")} ${minimalSystem.slice(0, 1_000)}`,
+      );
+      modelFixture.script([
+        { kind: "tool", name: "Write", input: { file_path: "denied.txt", content: "x" } },
+        { kind: "text", text: "Could not write." },
+      ]);
+      const minimalDenied = await runAsync(process.execPath, [path.join(sdkProject, "minimal-agent.mjs"), "Write."], {
+        cwd: exampleProject,
+        env: isolatedCliEnv(exampleHome),
+        timeoutMs: 60_000,
+      });
+      assert(
+        minimalDenied.status === 0 &&
+          minimalDenied.stdout.includes("[stopped: completed]") &&
+          /\[permission\] Write .*: denied/.test(minimalDenied.stderr) &&
+          !(await fs
+            .access(path.join(exampleProject, "denied.txt"))
+            .then(() => true)
+            .catch(() => false)),
+        "examples/minimal-agent.mjs without --yes denies the confirmation and nothing is written",
+        `${minimalDenied.stderr}${minimalDenied.stdout}`.slice(-2_000),
+      );
+
+      // A non-coding Agent: three tools of its own, a policy step, a per-turn source, and two hooks.
+      const deskDir = path.join(sdkProject, "support-desk");
+      await fs.cp(path.join(PROJECT_ROOT, "examples", "support-desk"), deskDir, {
+        recursive: true,
+        filter: (source) => path.basename(source) !== "tickets",
+      });
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "SearchFaq", input: { query: "returns refund" } },
+        { kind: "tool", name: "LookupOrder", input: { order: "A-1002" } },
+        { kind: "tool", name: "OpenTicket", input: { order: "A-1002", priority: "high", summary: "Chair damaged" } },
+        { kind: "tool", name: "OpenTicket", input: { order: "A-1002", priority: "urgent", summary: "Upset" } },
+        { kind: "text", text: "I opened ticket A-1002-1 for you." },
+      ]);
+      const deskRun = await runAsync(process.execPath, [path.join(deskDir, "agent.mjs"), "My chair arrived damaged."], {
+        cwd: sdkProject,
+        env: isolatedCliEnv(exampleHome),
+        timeoutMs: 60_000,
+      });
+      const deskTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [])
+        .map((tool) => tool.name)
+        .sort();
+      const deskSystem = JSON.stringify(modelFixture.requests[0]?.system ?? "");
+      const deskMessages = JSON.stringify(modelFixture.requests.at(-1)?.messages ?? []);
+      const ticketsDir = path.join(deskDir, "data", "tickets");
+      const tickets = await fs.readdir(ticketsDir).catch(() => [] as string[]);
+      const ticket =
+        tickets.length === 1
+          ? (JSON.parse(await fs.readFile(path.join(ticketsDir, tickets[0]!), "utf8")) as Record<string, unknown>)
+          : null;
+      assert(
+        deskRun.status === 0 &&
+          deskRun.stdout.includes("I opened ticket A-1002-1 for you.") &&
+          deskRun.stdout.includes("[stopped: completed]") &&
+          deskRun.stderr.includes("[audit] SearchFaq: allow (read-only)") &&
+          deskRun.stderr.includes("[audit] LookupOrder: allow (read-only)") &&
+          deskRun.stderr.includes("[audit] OpenTicket: allow (ticket-policy)") &&
+          deskRun.stderr.includes("[audit] OpenTicket: deny (ticket-policy)") &&
+          deskRun.stderr.includes("[OpenTicket] Opened ticket A-1002-1 (high).") &&
+          deskRun.stderr.includes(
+            "[OpenTicket] Permission denied for OpenTicket: urgent cases go to a person by phone",
+          ) &&
+          !deskRun.stderr.includes("[permission]") &&
+          /\[usage\] 5 model request\(s\), \d+ in \/ \d+ out tokens/.test(deskRun.stderr) &&
+          modelFixture.requests.length === 5,
+        "examples/support-desk runs against the installed package: its tools are called, its step allows one ticket and denies the urgent one, its hooks see every decision and request",
+        `${deskRun.stderr}${deskRun.stdout}`.slice(-2_000),
+      );
+      assert(
+        JSON.stringify(tickets) === JSON.stringify(["A-1002-1.json"]) &&
+          ticket?.order === "A-1002" &&
+          ticket?.priority === "high" &&
+          deskMessages.includes("Unused items can be returned within 30 days") &&
+          deskMessages.includes('\\"item\\":\\"Office chair\\"'),
+        "examples/support-desk writes the allowed ticket only, and the FAQ and order results reach the model",
+        `${tickets.join(", ")} ${deskMessages.slice(-1_000)}`,
+      );
+      assert(
+        JSON.stringify(deskTools) === JSON.stringify(["LookupOrder", "OpenTicket", "SearchFaq"]) &&
+          deskSystem.includes("You are the support desk assistant of a small online shop.") &&
+          !deskSystem.includes(MINIMAL_IDENTITY) &&
+          deskSystem.includes("Answer from the FAQ and the order list only") &&
+          deskSystem.includes("Open tickets:\\nNone."),
+        "examples/support-desk offers only its own three tools (no file or shell tool), its identity, policy, and open tickets",
+        `${deskTools.join(", ")} ${deskSystem.slice(0, 1_000)}`,
+      );
+
+      // The RPC example drives the installed CLI over stdio and approves with --yes.
+      await fs.writeFile(
+        path.join(sdkProject, "rpc-client.mjs"),
+        await fs.readFile(path.join(PROJECT_ROOT, "examples", "rpc-client.mjs"), "utf8"),
+      );
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "Write", input: { file_path: "rpc-example.txt", content: "from the RPC example\n" } },
+        { kind: "text", text: "Example done." },
+      ]);
+      const rpcExample = await runAsync(
+        process.execPath,
+        [path.join(sdkProject, "rpc-client.mjs"), "--yes", "Write a file."],
+        {
+          cwd: exampleProject,
+          // `node` from the PATH isolatedCliEnv puts first; the example splits the command on spaces.
+          env: isolatedCliEnv(exampleHome, {
+            EAGENT_COMMAND: `node ${path.join(installedPackage, "dist", "eagent.js")}`,
+          }),
+          timeoutMs: 60_000,
+        },
+      );
+      const rpcWritten = await fs.readFile(path.join(exampleProject, "rpc-example.txt"), "utf8").catch(() => null);
+      assert(
+        rpcExample.status === 0 &&
+          rpcExample.stdout.includes("Example done.") &&
+          rpcExample.stdout.includes("[stopped: completed]") &&
+          rpcExample.stderr.includes("[tool] Write") &&
+          rpcWritten === "from the RPC example\n" &&
+          modelFixture.requests.length === 2,
+        "examples/rpc-client.mjs runs a turn through the installed eagent --rpc and approves the write with --yes",
+        `${rpcExample.stderr}${rpcExample.stdout}`.slice(-2_000),
       );
     } finally {
       await modelFixture.close();
