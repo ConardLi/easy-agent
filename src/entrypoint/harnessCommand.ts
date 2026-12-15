@@ -145,10 +145,11 @@ export async function runHarnessCommand(args: readonly string[], cwd = process.c
       const created = await initHarnessPackage(path.resolve(cwd, rest[0]!), parsed.name);
       if (json) process.stdout.write(`${JSON.stringify(created, null, 2)}\n`);
       else {
-        const shown = path.relative(cwd, created.dir) || ".";
+        const relative = path.relative(cwd, created.dir) || ".";
+        const shown = /\s/.test(relative) ? `"${relative}"` : relative;
         process.stdout.write(
           `Created the Harness package "${created.name}" in ${created.dir}:\n${created.files.map((file) => `  ${file}`).join("\n")}\n\n` +
-            `Next:\n  cd ${JSON.stringify(shown)}\n  npm install\n  npm test\n  eagent --harness .\n`,
+            `Next:\n  cd ${shown}\n  npm install\n  npm test\n  eagent --harness .\n`,
         );
       }
       return 0;

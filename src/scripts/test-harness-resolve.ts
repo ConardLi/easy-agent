@@ -1677,7 +1677,7 @@ await check(
         [["--harness", "ghost"], /no Agent named "ghost"/],
         [["--harness", "broken"], /no Agent named "nowhere"/],
         [["--harness", "missing.json"], /--harness: cannot read/],
-        [["--harness"], /--harness requires an Agent name or a spec file/],
+        [["--harness"], /--harness requires an Agent name, a spec file, or a Harness package/],
       ];
       for (const [args, message] of failures) {
         const failed = await run("-p", "hi", ...args);

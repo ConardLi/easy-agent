@@ -73,7 +73,7 @@ try {
     assert.equal(created.name, "word-counter");
     assert.deepEqual(
       [...created.files].sort(),
-      ["README.md", "agent.mjs", "package.json", path.join("test", "agent.test.mjs")].sort(),
+      ["README.md", "agent.mjs", "package.json", "test/agent.test.mjs"].sort(),
     );
     const manifest = JSON.parse(await readFile(path.join(pkg, "package.json"), "utf8"));
     assert.equal(manifest.name, "word-counter");

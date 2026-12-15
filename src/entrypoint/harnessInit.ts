@@ -18,6 +18,7 @@ const PACKAGE_AGENT_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export interface HarnessInitResult {
   dir: string;
   name: string;
+  /** Relative to `dir`, with `/` separators. */
   files: string[];
 }
 
@@ -186,18 +187,20 @@ export async function initHarnessPackage(dir: string, name?: string): Promise<Ha
   const files: Array<[string, string]> = [
     ["package.json", packageJson(agentName)],
     ["agent.mjs", agentModule(agentName)],
-    [path.join("test", "agent.test.mjs"), testModule(agentName)],
+    ["test/agent.test.mjs", testModule(agentName)],
     ["README.md", readme(agentName)],
   ];
   const existing: string[] = [];
   for (const [file] of files) {
-    if (await stat(path.join(target, file)).catch(() => undefined)) existing.push(file);
+    if (await stat(path.join(target, ...file.split("/"))).catch(() => undefined)) existing.push(file);
   }
   if (existing.length > 0) {
     throw new Error(`${target} already has ${existing.join(", ")}; nothing was written.`);
   }
   await mkdir(path.join(target, "test"), { recursive: true });
   // `wx`: a file created since the check above is not overwritten.
-  for (const [file, content] of files) await writeFile(path.join(target, file), content, { flag: "wx" });
+  for (const [file, content] of files) {
+    await writeFile(path.join(target, ...file.split("/")), content, { flag: "wx" });
+  }
   return { dir: target, name: agentName, files: files.map(([file]) => file) };
 }

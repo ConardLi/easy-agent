@@ -21,6 +21,7 @@ export const {
   exportHarness,
   importHarness,
   listHarnesses,
+  loadHarnessPackage,
   previewHarnessImport,
   readHarness,
   renameHarness,
