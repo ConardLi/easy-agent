@@ -273,10 +273,36 @@ export async function resolveProfile(handle: string, cwd: string = process.cwd()
   return profile;
 }
 
+/** The model a request rendered without any configured profile names; it is never sent. */
+export const UNCONFIGURED_RENDER_MODEL = "(no model profile)";
+
+/**
+ * Where nothing is configured, a request that is only rendered (not sent) still needs a protocol
+ * to take its shape from: it uses the Anthropic protocol, the model's conservative capabilities,
+ * and no authentication.
+ */
+function unconfiguredRenderProfile(): ModelProfile {
+  return {
+    id: UNCONFIGURED_RENDER_MODEL,
+    protocol: "anthropic",
+    model: UNCONFIGURED_RENDER_MODEL,
+    authentication: { type: "none" },
+  };
+}
+
 /** Display and context preview resolve identical targets without executing credentials helpers. */
 export async function resolveProfileConfiguration(handle: string, cwd = process.cwd()): Promise<ModelProfile> {
   const issues = (await harnessFor(cwd)).issues.filter((issue) => issue.level === "error");
   if (issues.length) throw new ConfigurationError("configuration", issues.map((issue) => issue.message).join(" "));
   const loaded = await loadProfiles(cwd);
+  if (
+    renderingRequests() &&
+    !configString(handle) &&
+    !loaded.defaultModel &&
+    !loaded.configurationErrors?.length &&
+    Object.keys(loaded.profiles).length === 0
+  ) {
+    return unconfiguredRenderProfile();
+  }
   return structuredClone(loaded.profiles[selectedProfileId(loaded, handle)]!);
 }

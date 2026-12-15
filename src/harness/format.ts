@@ -6,6 +6,7 @@ import { HARNESS_KEYS } from "./keys.js";
 import type { HarnessListing } from "./manage.js";
 import type { RequestComponentKind, RequestDiff } from "./requestDiff.js";
 import type { HarnessContribution, ResolvedHarness } from "./resolve.js";
+import { UNCONFIGURED_RENDER_MODEL } from "../services/api/providers/profile.js";
 
 const LAYER_LABEL: Record<HarnessContribution["source"], string> = {
   "built-in": "built-in",
@@ -230,7 +231,10 @@ const paramText = (value: unknown) => (value === undefined ? "unset" : JSON.stri
 export function formatRequestDiff(diff: RequestDiff): string {
   const { a, b } = diff;
   const lines = [`First request for ${JSON.stringify(diff.prompt)}: ${a.harness.name} → ${b.harness.name}`];
-  const model = (side: typeof a) => `${side.model} (${side.protocol})`;
+  const model = (side: typeof a) =>
+    side.model === UNCONFIGURED_RENDER_MODEL
+      ? `no model profile is configured; rendered with the ${side.protocol} protocol's request shape`
+      : `${side.model} (${side.protocol})`;
   lines.push(`  model: ${model(a) === model(b) ? model(a) : `${model(a)} → ${model(b)}`}`);
 
   const rows: Array<[string, number, number]> = [
