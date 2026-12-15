@@ -44,7 +44,9 @@ export function createMainWindow(): BrowserWindow {
     },
   });
 
-  win.once("ready-to-show", () => win.show());
+  // Test runs set this so their windows never take focus from the developer's.
+  const showInactive = process.env.EASY_AGENT_DESKTOP_SHOW_INACTIVE === "1";
+  win.once("ready-to-show", () => (showInactive ? win.showInactive() : win.show()));
 
   // The window only ever shows the bundled renderer; links open in the browser.
   win.webContents.setWindowOpenHandler(({ url }) => {
