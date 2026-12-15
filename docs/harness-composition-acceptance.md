@@ -112,6 +112,5 @@ These are planned for the next milestone and are not part of what is described a
 
 - Isolation of the process environment, API client caches, and global execution settings between runtimes.
 - Several runtimes at once in one process. `createAgentRuntime()` still fails with `runtime_active` while another runtime is active.
-- Agents as npm packages, the `eagent harness init` scaffold, and a packaging guide.
 - Moving the experimental APIs (`eagent/sdk/experimental`) into `eagent/sdk`.
 - Concept and reference pages for Agents on the documentation site, and a map from components to documents, examples, and articles in the learning path.

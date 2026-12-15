@@ -486,6 +486,8 @@ What it does:
 - **One validated, frozen handle.** `defineHarness` rejects an invalid definition with code `harness` and lists every problem: unknown fields, invalid spec values, a component that a define function did not return, two of the same name. The handle and its `spec` are frozen; inheritance is already applied, so `extends` is the base Agent's name and the lists hold the inherited components.
 - **Where components come from.** `getInventory()` lists every component given as code in `codeComponents`: `id` (`tool:<name>`, `prompt_section:<name>`, `context_source:<name>`, `compaction_strategy:<id>`, `permission_step:<id>`, `lifecycle_hook:<id>`), `kind`, `name`, `source` (`sdk` or `plugin`), `harness` (the definition that contributed it), and for plugin components `pluginId`, `path`, and `hash`. `eagent harness show`, `/harness`, and `runtime/inventory` over RPC show the same.
 
+To share an Agent defined in code as an npm package, and run it with `eagent --harness <package>`, see [Harness packages](./harness-packages.md); `loadHarnessPackage()` loads one for `createAgentRuntime({ harness })`.
+
 ### Plugin code components
 
 Experimental. A plugin may give code components through an `extensions` entry in `.easy-agent-plugin/plugin.json`: `"extensions": "extensions.mjs"`, or `{ "entry": "extensions.mjs", "requires": ["other-plugin"] }`. The entry is an ES module (`.mjs` or `.js`) inside the plugin directory; its default export is a function that receives the define functions and returns the components. A complete plugin is in [examples/plugin-extensions](../examples/plugin-extensions/).

@@ -1,6 +1,6 @@
 {
   "name": "eagent",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Open-source Agent Harness with CLI, SDK, RPC/ACP and desktop interfaces, configurable tools and context, permissions, OS sandboxing, MCP, and multiple model protocols",
   "type": "module",
   "bin": {
