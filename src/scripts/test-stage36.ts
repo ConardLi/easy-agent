@@ -1469,9 +1469,11 @@ try {
         JSON.stringify(deskTools) === JSON.stringify(["LookupOrder", "OpenTicket", "SearchFaq"]) &&
           deskSystem.includes("You are the support desk assistant of a small online shop.") &&
           !deskSystem.includes(MINIMAL_IDENTITY) &&
+          deskSystem.includes("say what you could not check instead of guessing") &&
+          !/coding tasks|editing code|Edit for precise changes/.test(deskSystem) &&
           deskSystem.includes("Answer from the FAQ and the order list only") &&
           deskSystem.includes("Open tickets:\\nNone."),
-        "examples/support-desk offers only its own three tools (no file or shell tool), its identity, policy, and open tickets",
+        "examples/support-desk offers only its own three tools (no file or shell tool), its identity and instructions (no coding instructions), policy, and open tickets",
         `${deskTools.join(", ")} ${deskSystem.slice(0, 1_000)}`,
       );
 

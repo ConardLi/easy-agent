@@ -13,7 +13,7 @@ export type AgentDialog =
   | { kind: "rename"; name: string }
   | { kind: "delete"; name: string }
   | { kind: "reset"; name: string }
-  /** `section`: `identity`, a section name, or null to add one. */
+  /** `section`: `identity`, `instructions`, a section name, or null to add one. */
   | { kind: "prompt"; agent: string; section: string | null };
 
 const PLACEMENTS = ["instructions", "output_style", "language", "environment", "agent_md", "memory", "session_instructions", "skills", "agents", "team"];
@@ -268,8 +268,10 @@ export function AgentDialogs({ dialog, onClose }: { dialog: AgentDialog | null; 
   }
 
   const identity = dialog.section === "identity";
+  // Identity and instructions are single texts (`prompt.identity`, `prompt.instructions`); empty leaves them out.
+  const staticSection = identity || dialog.section === "instructions";
   const adding = dialog.section === null;
-  const sectionName = identity ? "identity" : (dialog.section ?? name);
+  const sectionName = staticSection ? dialog.section! : (dialog.section ?? name);
   const file = promptFileName(dialog.agent, sectionName || "section");
   const builtIn = dialog.section ? promptData?.inventory?.promptSections.find((s) => s.name === dialog.section && s.source === "built-in") : undefined;
   const known = promptData?.inventory?.promptSections.map((s) => s.name) ?? [];
@@ -288,11 +290,11 @@ export function AgentDialogs({ dialog, onClose }: { dialog: AgentDialog | null; 
           </Button>
           <Button
             variant="primary"
-            disabled={busy || !promptData || (adding && (!name || !!addError)) || (!identity && !text.trim())}
+            disabled={busy || !promptData || (adding && (!name || !!addError)) || (!staticSection && !text.trim())}
             onClick={() =>
               void run(() =>
                 savePrompt(dialog.agent, file, text, (spec, current, ref) => {
-                  if (identity) return setKey(spec, "prompt.identity", { file: ref });
+                  if (staticSection) return setKey(spec, `prompt.${sectionName}`, { file: ref });
                   const sections = specSections(current.resolved);
                   const previous = sections[sectionName];
                   const placed = adding ? after : typeof previous === "object" ? previous.after : undefined;
@@ -322,7 +324,18 @@ export function AgentDialogs({ dialog, onClose }: { dialog: AgentDialog | null; 
           </Field>
         </div>
       )}
-      <Field label="内容" hint={identity ? "留空就不发送身份段。" : builtIn ? "保存后用这段文字代替内置的内容。" : undefined}>
+      <Field
+        label="内容"
+        hint={
+          identity
+            ? "留空就不发送身份段。"
+            : staticSection
+              ? "保存后用这段文字代替内置的编码指令；留空就不发送。"
+              : builtIn
+                ? "保存后用这段文字代替内置的内容。"
+                : undefined
+        }
+      >
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}

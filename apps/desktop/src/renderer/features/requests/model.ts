@@ -93,8 +93,7 @@ export function configureTarget(id: string, category?: string | null, item?: str
     if (name.startsWith("mcp__")) return { tab: "mcp", row: `mcpServers:${name.slice(5).split("__")[0]}` };
     return { tab: "tools", row: `tools:${name}` };
   }
-  if (kind === "prompt_section")
-    return name === "instructions" ? undefined : { tab: "prompt", row: name === "identity" ? "prompt.identity" : `prompt_section:${name}` };
+  if (kind === "prompt_section") return { tab: "prompt", row: name === "identity" || name === "instructions" ? `prompt.${name}` : `prompt_section:${name}` };
   if (kind === "prompt" && name === "marker") return { tab: "features", row: "features.promptCaching" };
   if (kind === "message") {
     if (name === "skill_body") return { tab: "skills" };

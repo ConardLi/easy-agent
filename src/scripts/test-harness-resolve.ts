@@ -260,8 +260,9 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "tools.exclude": undefined,
     "mcpServers.include": undefined,
     "mcpServers.exclude": undefined,
-    // Nor replaced the identity, changed a prompt section, or turned off a context source.
+    // Nor replaced the identity or the coding instructions, changed a prompt section, or turned off a context source.
     "prompt.identity": undefined,
+    "prompt.instructions": undefined,
     "prompt.sections": undefined,
     "context.agentMd": true,
     "context.memory": true,

@@ -105,7 +105,7 @@ export const PROMPT_SECTIONS: readonly { name: string; block: "static" | "dynami
   {
     name: "instructions",
     block: "static",
-    description: "Coding instructions; an output style can leave them out.",
+    description: "Coding instructions; the Agent can replace them, and an output style can leave them out.",
   },
   ...Object.entries(DYNAMIC_SECTIONS).map(([name, description]) => ({ name, block: "dynamic" as const, description })),
 ];
@@ -148,7 +148,7 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
       };
     });
   const sections = PROMPT_SECTIONS.map((section): BuiltInComponent => {
-    const reason = section.name === "instructions" ? undefined : promptSectionOffReason(resolved, section.name);
+    const reason = promptSectionOffReason(resolved, section.name);
     const replacedBy = reason ? undefined : promptSectionReplacement(resolved, section.name);
     return {
       id: componentId.promptSection(section.name),
@@ -159,9 +159,7 @@ export function listBuiltInComponents(resolved: ResolvedHarness = activeHarness(
       ...(reason ? { reason } : {}),
       description: section.description,
       ...(replacedBy ? { replacedBy } : {}),
-      ...(section.name === "instructions"
-        ? {}
-        : { specKey: section.name === "identity" ? "prompt.identity" : "prompt.sections" }),
+      specKey: section.block === "static" ? `prompt.${section.name}` : "prompt.sections",
     };
   });
   const added = addedPromptSections(resolved).map(

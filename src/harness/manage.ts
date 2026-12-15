@@ -41,6 +41,9 @@ import { selectionOffReason } from "./selection.js";
 import { presetSpec } from "./presets.js";
 import { BUILT_IN_HARNESSES, HARNESS_NAME, type HarnessSpec, HarnessSpecSchema } from "./spec.js";
 
+/** Keys whose value is one text: a string, `{ text }`, or `{ file }`. */
+const STATIC_TEXT_KEYS: ReadonlySet<string> = new Set(["prompt.identity", "prompt.instructions"]);
+
 export type HarnessManagementErrorCode = "not_found" | "invalid_argument" | "harness" | "untrusted";
 
 export class HarnessManagementError extends Error {
@@ -401,8 +404,8 @@ function changesToBuiltIn(name: string, spec: HarnessSpec, settings: SettingsObj
   for (const key of HARNESS_KEYS) {
     let value = valueAt(stored, key.path);
     if (value === undefined) continue;
-    // The resolved identity is `{ text }` (with `file` when read from one).
-    if (key.path === "prompt.identity" && typeof value === "string") value = { text: value };
+    // The resolved identity and instructions are `{ text }` (with `file` when read from one).
+    if (STATIC_TEXT_KEYS.has(key.path) && typeof value === "string") value = { text: value };
     const inherited = base.values[key.path]?.value;
     const same =
       key.merge === "union"
@@ -610,7 +613,7 @@ const HarnessExportSchema = z
 
 /** Inline text in the form the spec accepts. */
 function inlineText(keyPath: string, value: unknown): unknown {
-  if (keyPath === "prompt.identity" && isObject(value) && typeof value.text === "string") return { text: value.text };
+  if (STATIC_TEXT_KEYS.has(keyPath) && isObject(value) && typeof value.text === "string") return { text: value.text };
   if (keyPath === "prompt.sections" && isObject(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([section, entry]) => {
@@ -670,8 +673,10 @@ export async function exportHarness(name: string): Promise<HarnessExport> {
 
 function fileReferences(spec: HarnessSpec): string[] {
   const found: string[] = [];
-  const identity = spec.prompt?.identity;
-  if (isObject(identity) && "file" in identity) found.push("prompt.identity");
+  for (const key of ["identity", "instructions"] as const) {
+    const value = spec.prompt?.[key];
+    if (isObject(value) && "file" in value) found.push(`prompt.${key}`);
+  }
   for (const [section, entry] of Object.entries(spec.prompt?.sections ?? {})) {
     if (isObject(entry) && entry.file !== undefined) found.push(`prompt.sections.${section}`);
   }

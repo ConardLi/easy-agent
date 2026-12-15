@@ -91,6 +91,7 @@ export const HarnessSpecSchema = z.strictObject({
   prompt: z
     .strictObject({
       identity: TextSourceSchema.optional(),
+      instructions: TextSourceSchema.optional(),
       language: z.string().trim().min(1).optional(),
       sections: z.record(z.string().trim().min(1), PromptSectionSchema).optional(),
     })
