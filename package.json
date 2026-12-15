@@ -81,6 +81,7 @@
     "test:harness-manage": "node --import tsx src/scripts/test-harness-manage.ts",
     "test:harness-session": "node --import tsx src/scripts/test-harness-session.ts",
     "test:harness-request-diff": "node --import tsx src/scripts/test-harness-request-diff.ts",
+    "test:harness-package": "node --import tsx src/scripts/test-harness-package.ts",
     "test:harness-minimal": "node --import tsx src/scripts/test-harness-minimal.ts",
     "test:harness-composition": "node --import tsx src/scripts/test-harness-composition.ts",
     "test:request-trace": "node --import tsx src/scripts/test-request-trace.ts",

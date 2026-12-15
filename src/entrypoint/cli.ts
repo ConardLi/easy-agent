@@ -75,12 +75,16 @@ Options:
                               SendMessage tools). Equivalent
                               to setting EASY_AGENT_TEAMS=1.
   --dump-system-prompt        Print the assembled system prompt and exit
-  --harness <name|file>       Run this Agent: a name from "harnesses" in the user
-                              settings, or a spec file (path or .json) used for
-                              this run only. Default: the workspace's default
-                              Agent, then default
+  --harness <name|file|pkg>   Run this Agent: a name from "harnesses" in the user
+                              settings, a spec file (path or .json), or a
+                              Harness package (.mjs/.js module, package
+                              directory, or npm:<name>) used for this run only.
+                              Default: the workspace's default Agent, then default
 
 Agents:
+  eagent harness init <dir> [--name <name>]
+                              Create a Harness package to edit, test, and run
+                              with --harness <dir>
   eagent harness show [name|file] [--json]
                               Show every setting an Agent resolves to and where
                               each comes from
@@ -269,20 +273,25 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
   if (permissionMode) flagSettings.mode = permissionMode;
   setFlagSettings(flagSettings);
 
-  // `--harness <name|file>`: the Agent this run uses. A file is a spec for
-  // this run only; nothing is written to the settings.
-  let harness: { name: string } | { spec: unknown } | undefined;
+  // `--harness <name|file|package>`: the Agent this run uses. A spec file or
+  // a Harness package applies to this run only; nothing is written to the settings.
+  let harness: { name: string } | { spec: unknown } | import("../sdk/defineHarness.js").DefinedHarness | undefined;
   const harnessIndex = process.argv.indexOf("--harness");
   if (harnessIndex !== -1) {
     const value = process.argv[harnessIndex + 1];
     if (!value || value.startsWith("-")) {
-      console.error("[easy-agent] --harness requires an Agent name or a spec file.");
+      console.error("[easy-agent] --harness requires an Agent name, a spec file, or a Harness package.");
       process.exit(1);
     }
     const { harnessTarget } = await import("../harness/target.js");
+    const { isHarnessPackageReference, loadHarnessPackage } = await import("../sdk/harnessPackage.js");
     try {
-      const target = await harnessTarget(value, process.cwd());
-      harness = "spec" in target ? { spec: target.spec } : { name: target.name };
+      if (await isHarnessPackageReference(value, process.cwd())) {
+        harness = await loadHarnessPackage(value, { cwd: process.cwd() });
+      } else {
+        const target = await harnessTarget(value, process.cwd());
+        harness = "spec" in target ? { spec: target.spec } : { name: target.name };
+      }
     } catch (error) {
       console.error(`[easy-agent] --harness: ${error instanceof Error ? error.message : String(error)}`);
       process.exit(1);
@@ -354,6 +363,11 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
   if (dumpSystemPrompt) {
     // Only the prompt-facing bootstrap: nothing configured by the workspace runs.
     const { loadWorkspace } = await import("../sdk/bootstrap.js");
+    const { isDefinedHarness } = await import("../sdk/defineHarness.js");
+    if (isDefinedHarness(harness)) {
+      console.error("[easy-agent] --dump-system-prompt does not run Harness packages; use eagent harness show.");
+      process.exit(1);
+    }
     await loadWorkspace(workspaceOptions);
     const { buildSystemPrompt, renderSystemPrompt } = await import("../context/systemPrompt.js");
     const systemParts = await buildSystemPrompt({ cwd });

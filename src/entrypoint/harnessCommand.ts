@@ -1,12 +1,14 @@
 /**
- * `eagent harness list [--json]`, `eagent harness show [name|file] [--json]`,
- * and `eagent harness diff <a> <b> [--prompt <text>] [--json]`.
+ * `eagent harness list [--json]`, `eagent harness show [name|file|package] [--json]`,
+ * `eagent harness diff <a> <b> [--prompt <text>] [--json]`, and
+ * `eagent harness init <dir> [--name <name>]`.
  *
  * Read-only. The workspace environment is loaded the way a session loads it
  * (settings `env` and `.env` for a trusted workspace), so environment-backed
  * values match what a session would see. `diff --prompt` starts a runtime
  * with `<a>`'s Agent, as a session would (MCP servers included), and renders
- * the first request of each Agent without sending it.
+ * the first request of each Agent without sending it. `init` writes a new
+ * Harness package and nothing else.
  */
 
 import { trustProjectForSession } from "../config/globalState.js";
@@ -16,6 +18,9 @@ import { formatHarness, formatHarnessDiff, formatHarnessList, formatRequestDiff 
 import { listHarnesses } from "../harness/manage.js";
 import { type ResolvedHarness, resolveHarness } from "../harness/resolve.js";
 import { type HarnessTarget, harnessTarget } from "../harness/target.js";
+import { expandDefinedHarness } from "../sdk/defineHarness.js";
+import { isHarnessPackageReference, loadHarnessPackage } from "../sdk/harnessPackage.js";
+import { initHarnessPackage } from "./harnessInit.js";
 import { loadEnv } from "../utils/loadEnv.js";
 import { setFlagSettings } from "../config/sources.js";
 import { readJsonSettingsFile } from "../utils/settings.js";
@@ -28,13 +33,27 @@ const USAGE = `Usage:
   eagent harness diff <a> <b> --prompt <text> [--json]
                                              Also compare the first request each Agent renders for <text>;
                                              no model is called and no tool runs
-  An argument with a path separator or a .json suffix is read as a spec file.
+  eagent harness init <dir> [--name <name>]  Create a Harness package in <dir>; existing files are kept
+  An argument with a path separator or a .json suffix is read as a spec file; a .mjs or .js
+  module, a package directory, or npm:<name> is loaded as a Harness package (show and diff
+  compare its settings; diff --prompt takes Agent names and spec files only).
   --trust-project-config trusts project settings for this invocation.`;
+
+/** The target an argument names; a Harness package is loaded and expanded to the settings it runs with. */
+async function targetOf(argument: string, cwd: string): Promise<HarnessTarget & { package?: true }> {
+  if (!(await isHarnessPackageReference(argument, cwd))) return harnessTarget(argument, cwd);
+  const definition = await loadHarnessPackage(argument, { cwd });
+  const { options } = await expandDefinedHarness(definition, { cwd });
+  const target = options.harness as { name?: string; spec?: unknown };
+  return target.spec !== undefined
+    ? { spec: target.spec, file: argument, package: true }
+    : { name: target.name!, package: true };
+}
 
 async function resolveArgument(argument: string | undefined, cwd: string): Promise<ResolvedHarness> {
   if (argument === undefined) return resolveHarness({ cwd });
-  const target = await harnessTarget(argument, cwd);
-  return resolveHarness({ cwd, ...target });
+  const target = await targetOf(argument, cwd);
+  return resolveHarness({ cwd, ...("spec" in target ? { spec: target.spec } : { name: target.name }) });
 }
 
 const hasErrors = (...resolved: ResolvedHarness[]) =>
@@ -46,6 +65,7 @@ interface ParsedArgs {
   trust: boolean;
   prompt?: string;
   settings?: string;
+  name?: string;
 }
 
 /** Flags and positional arguments; `--prompt` takes the next argument (or `--prompt=<text>`). */
@@ -59,6 +79,10 @@ function parseArgs(args: readonly string[]): ParsedArgs | null {
       const value = args[++index];
       if (!value || value.startsWith("--")) return null;
       parsed.settings = value;
+    } else if (arg === "--name") {
+      const value = args[++index];
+      if (!value || value.startsWith("--")) return null;
+      parsed.name = value;
     } else if (arg === "--prompt") {
       const value = args[++index];
       if (value === undefined) return null;
@@ -105,7 +129,7 @@ export async function runHarnessCommand(args: readonly string[], cwd = process.c
   const { json, prompt } = parsed;
   const [subcommand, ...rest] = parsed.positional;
   if (parsed.trust) await trustProjectForSession(cwd);
-  if (prompt !== undefined && subcommand !== "diff") {
+  if ((prompt !== undefined && subcommand !== "diff") || (parsed.name !== undefined && subcommand !== "init")) {
     process.stderr.write(`${USAGE}\n`);
     return 1;
   }
@@ -116,6 +140,18 @@ export async function runHarnessCommand(args: readonly string[], cwd = process.c
       const { raw, parseError } = await readJsonSettingsFile<Record<string, unknown>>(file);
       if (!raw || parseError) throw new Error("--settings could not be read; check the file path and JSON syntax.");
       setFlagSettings(raw);
+    }
+    if (subcommand === "init" && rest.length === 1) {
+      const created = await initHarnessPackage(path.resolve(cwd, rest[0]!), parsed.name);
+      if (json) process.stdout.write(`${JSON.stringify(created, null, 2)}\n`);
+      else {
+        const shown = path.relative(cwd, created.dir) || ".";
+        process.stdout.write(
+          `Created the Harness package "${created.name}" in ${created.dir}:\n${created.files.map((file) => `  ${file}`).join("\n")}\n\n` +
+            `Next:\n  cd ${JSON.stringify(shown)}\n  npm install\n  npm test\n  eagent --harness .\n`,
+        );
+      }
+      return 0;
     }
     if (subcommand === "list" && rest.length === 0) {
       const listing = await listHarnesses(cwd);
@@ -135,8 +171,15 @@ export async function runHarnessCommand(args: readonly string[], cwd = process.c
     }
     if (subcommand === "diff" && rest.length === 2) {
       await loadEnv(cwd);
-      const targets = await Promise.all([harnessTarget(rest[0]!, cwd), harnessTarget(rest[1]!, cwd)]);
-      const [a, b] = await Promise.all(targets.map((target) => resolveHarness({ cwd, ...target })));
+      const targets = await Promise.all([targetOf(rest[0]!, cwd), targetOf(rest[1]!, cwd)]);
+      if (prompt !== undefined && targets.some((target) => target.package)) {
+        throw new Error("diff --prompt takes Agent names and spec files; it does not run Harness packages.");
+      }
+      const [a, b] = await Promise.all(
+        targets.map((target) =>
+          resolveHarness({ cwd, ...("spec" in target ? { spec: target.spec } : { name: target.name }) }),
+        ),
+      );
       for (const issue of [...a!.issues, ...b!.issues].filter((entry) => entry.level === "error")) {
         process.stderr.write(`[easy-agent] ${issue.harness ? `Agent "${issue.harness}": ` : ""}${issue.message}\n`);
       }
