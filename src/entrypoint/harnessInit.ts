@@ -129,9 +129,10 @@ test("the runtime offers the package's tool and prompt section", async () => {
   const runtime = await createAgentRuntime({ cwd: root, harness, services: false });
   try {
     const inventory = await runtime.getInventory();
-    assert.ok(inventory.tools.some((tool) => tool.name === "CountWords"));
-    assert.ok(!inventory.tools.some((tool) => tool.name === "Bash"));
-    assert.ok(inventory.promptSections.some((section) => section.name === "house_rules"));
+    // The inventory lists every tool; the ones the Agent leaves out are not enabled.
+    const offered = inventory.tools.filter((tool) => tool.enabled).map((tool) => tool.name);
+    assert.deepEqual(offered, ["CountWords"]);
+    assert.ok(inventory.promptSections.some((section) => section.name === "house_rules" && section.enabled));
   } finally {
     await runtime.dispose();
   }

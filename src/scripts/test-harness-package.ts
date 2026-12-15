@@ -101,6 +101,23 @@ try {
     assert.equal(named.name, "renamed");
   });
 
+  await check("the scaffold's own tests pass against this build", async () => {
+    // `eagent` resolves to this checkout, whose dist/ the build wrote.
+    await mkdir(path.join(pkg, "node_modules"), { recursive: true });
+    await symlink(path.join(import.meta.dirname, "..", ".."), path.join(pkg, "node_modules", "eagent"), "junction");
+    const result = await new Promise<{ code: number; output: string }>((resolve) => {
+      const child = execFile(
+        process.execPath,
+        ["--test"],
+        { cwd: pkg, env: childEnv, timeout: 120_000 },
+        (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, output: stdout + stderr }),
+      );
+      child.stdin?.end();
+    });
+    assert.equal(result.code, 0, result.output.slice(-2_000));
+    assert.match(result.output, /# pass 2/);
+  });
+
   await check("eagent harness init from the command line; a second run fails", async () => {
     const first = await cli(["harness", "init", "cli-agent"]);
     assert.equal(first.code, 0, first.stderr);
