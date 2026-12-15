@@ -108,7 +108,8 @@ try {
     const result = await new Promise<{ code: number; output: string }>((resolve) => {
       const child = execFile(
         process.execPath,
-        ["--test"],
+        // TAP on every Node version: Node 24 prints a different report by default.
+        ["--test", "--test-reporter=tap"],
         { cwd: pkg, env: childEnv, timeout: 120_000 },
         (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, output: stdout + stderr }),
       );
@@ -269,8 +270,11 @@ try {
           out.push(await reply);
         }
       } finally {
+        const exited = new Promise((resolve) => child.once("close", resolve));
         child.stdin.end();
         child.kill();
+        // Windows keeps the working directory busy until the child is gone.
+        await exited;
       }
       return out;
     };
@@ -304,7 +308,9 @@ try {
   });
 } finally {
   await fixture.close();
-  await rm(root, { recursive: true, force: true });
+  // Windows cannot remove the working directory of a live process.
+  process.chdir(os.tmpdir());
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 console.log(`\nharness-package: ${passed} checks passed`);
