@@ -6,6 +6,7 @@ import { resetSettingsCache } from "../config/sources.js";
 import { executeHookCommand } from "../hooks/executor.js";
 import { runUserPromptSubmitHooks, _resetHooksSettingsCache } from "../hooks/runHooks.js";
 import { getUserSettingsPath } from "../utils/paths.js";
+import { powerShellCommandScript } from "../utils/powerShellScript.js";
 
 const windows = process.platform === "win32";
 
@@ -90,6 +91,7 @@ async function main(): Promise<void> {
         if (process.argv[2] === 'input') process.stdout.write(input);
         if (process.argv[2] === 'large') process.stdout.write('x'.repeat(100000));
         if (process.argv[2] === 'exit') { process.stderr.write('failed'); process.exitCode = 3; }
+        if (process.argv[2] === 'block') { process.stderr.write('blocked by policy'); process.exitCode = 2; }
         if (process.argv[2] === 'sleep') setTimeout(() => {}, 10000);
       });
     `,
@@ -111,6 +113,12 @@ async function main(): Promise<void> {
     const nonzero = await execute("exit");
     assert.equal(nonzero.outcome, "non_blocking_error");
     assert.match(nonzero.stderr, /failed/);
+    assert.equal(nonzero.exitCode, 3, "a native program's exit code reaches the hook result");
+    // Exit code 2 from a program the hook runs blocks on every platform, PowerShell included.
+    const blocked = await execute("block");
+    assert.equal(blocked.outcome, "blocking");
+    assert.equal(blocked.exitCode, 2);
+    assert.match(blocked.blockingError ?? "", /blocked by policy/);
     const large = await execute("large");
     assert.equal(large.outcome, "non_blocking_error");
     assert.match(large.stderr, /truncated/);
@@ -122,6 +130,11 @@ async function main(): Promise<void> {
     setTimeout(() => controller.abort(), 100);
     assert.equal((await cancelledPromise).outcome, "cancelled");
 
+    // The wrapper keeps the script as written and adds the exit-code check on its own line.
+    const wrapped = powerShellCommandScript("node check.js # keep");
+    assert.ok(wrapped.startsWith("node check.js # keep\n"), "the hook script runs unchanged");
+    assert.match(wrapped, /\nif \(-not \$\?\) \{ .*exit \$LASTEXITCODE .*exit 1 \}$/);
+
     if (windows) {
       const explicitPowerShell = await executeHookCommand({
         hook: { type: "command", command: "Write-Output 'powershell-ready'", shell: "powershell" },
@@ -131,6 +144,28 @@ async function main(): Promise<void> {
         cwd,
       });
       assert.equal(explicitPowerShell.stdout.trim(), "powershell-ready");
+
+      const node = `& "${process.execPath}" -e`;
+      const exitCases: Array<[string, number]> = [
+        [`${node} "process.exit(2)"`, 2],
+        [`${node} "process.exit(3)"`, 3],
+        [`${node} "process.exit(0)"`, 0],
+        [`${node} "process.exit(2)" # trailing comment`, 2],
+        ["Write-Output 'ok'; exit 5", 5],
+        ["Get-Item -LiteralPath 'missing-file-for-hook-test'", 1],
+        ["Set-StrictMode -Version Latest; Write-Output 'strict'", 0],
+        [`${node} "process.exit(4)"; Write-Output 'after'`, 0],
+      ];
+      for (const [script, expected] of exitCases) {
+        const result = await executeHookCommand({
+          hook: { type: "command", command: script, shell: "powershell" },
+          hookEvent: "UserPromptSubmit",
+          hookName: "UserPromptSubmit",
+          hookInput,
+          cwd,
+        });
+        assert.equal(result.exitCode, expected, `PowerShell exit code for: ${script}`);
+      }
     }
     console.log("Hooks hardening tests passed");
   } finally {

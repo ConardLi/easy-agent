@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
+import { powerShellCommandScript } from "../utils/powerShellScript.js";
 import type { HookCommand, HookEvent, HookInput, HookJSONOutput, HookResult } from "./types.js";
 
 const DEFAULT_TIMEOUT_SEC = 60;
@@ -10,7 +11,7 @@ function resolveShell(hook: HookCommand): { executable: string; args: string[] }
   if (shell === "powershell" || shell === "pwsh") {
     return {
       executable: shell === "powershell" && process.platform === "win32" ? "powershell.exe" : shell,
-      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", hook.command],
+      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", powerShellCommandScript(hook.command)],
     };
   }
   return { executable: shell, args: ["-c", hook.command] };
