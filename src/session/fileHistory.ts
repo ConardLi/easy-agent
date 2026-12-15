@@ -25,7 +25,7 @@
 
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { copyFile, type FileHandle, link, open, readdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, type FileHandle, link, readdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { diffLines } from "diff";
 import { getEasyAgentHome } from "../utils/paths.js";
