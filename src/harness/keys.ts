@@ -234,6 +234,10 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
 
   { ...specOnly("prompt.identity", "prompt", "Identity section text; empty leaves it out."), applied: true },
   {
+    ...specOnly("prompt.instructions", "prompt", "Instructions that follow the identity; empty leaves them out."),
+    applied: true,
+  },
+  {
     path: "prompt.language",
     component: "prompt",
     summary: "Language the agent replies in.",

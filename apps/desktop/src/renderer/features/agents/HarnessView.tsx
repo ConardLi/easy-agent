@@ -276,6 +276,8 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
 
   const identity = inventory?.promptSections.find((s) => s.name === "identity");
   const identityValue = v("prompt.identity");
+  const instructions = inventory?.promptSections.find((s) => s.name === "instructions");
+  const instructionsValue = v("prompt.instructions");
   const sections = specSections(resolved);
   const dynamic = (inventory?.promptSections ?? []).filter((s) => s.block === "dynamic");
 
@@ -448,11 +450,37 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
               }
             >
               <Row
+                testId="prompt.instructions"
                 title="编码指令"
                 name="instructions"
-                hint={SECTION_HINT.instructions}
-                tag={<SourceTag v={{ source: "built-in" }} agent={name} path="instructions" />}
-              />
+                hint={
+                  instructionsValue.value === undefined ? (
+                    SECTION_HINT.instructions
+                  ) : instructions?.text ? (
+                    <span className="line-clamp-1">改成：{instructions.text}</span>
+                  ) : (
+                    "（空：不发送编码指令）"
+                  )
+                }
+                tag={<SourceTag v={instructionsValue} agent={name} path="prompt.instructions" />}
+                reason={instructions?.enabled === false && instructionsValue.value === undefined ? reasonText(instructions.reason) : undefined}
+                dimmed={instructions?.enabled === false}
+              >
+                <div className="flex items-center gap-1">
+                  {instructionsValue.source === "harness" && instructionsValue.detail === name && (
+                    <Tooltip content={summary.builtIn ? "用内置的编码指令" : "用继承的编码指令"}>
+                      <IconButton size="sm" onClick={() => write("prompt.instructions", undefined)} aria-label="恢复编码指令">
+                        <RotateCcw />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  <Tooltip content="改这一段的文字">
+                    <IconButton size="sm" onClick={() => onDialog({ kind: "prompt", agent: name, section: "instructions" })} aria-label="编辑 instructions">
+                      <PenLine />
+                    </IconButton>
+                  </Tooltip>
+                </div>
+              </Row>
               {dynamic.map((section) => {
                 const added = section.source !== "built-in";
                 const setting = sections[section.name];

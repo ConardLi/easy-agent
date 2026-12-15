@@ -7,7 +7,8 @@
  * the startup problems, and the component list with reasons.
  *
  * Prompt: the identity replaces the built-in text and an empty one leaves it
- * out; each context source turns off on its own, git without the rest of the
+ * out; the instructions replace the coding instructions the same way, and an
+ * output style that drops the coding instructions drops them too; each context source turns off on its own, git without the rest of the
  * environment; a turned-off or replaced section does not read its source;
  * without an Agent the prompt is the built-in one.
  *
@@ -54,8 +55,13 @@ const { resolveHarnessFromInputs } = await import("../harness/resolve.js");
 const { arrangePromptSections, promptSectionProblems, promptSectionOffReason } = await import("../harness/prompt.js");
 const { listBuiltInComponents } = await import("../harness/components.js");
 const { formatHarness } = await import("../harness/format.js");
-const { buildStaticSystemParts, collectDynamicSections, getRuntimeEnvironmentContext, renderSystemPrompt } =
-  await import("../context/systemPrompt.js");
+const {
+  buildStaticSystemParts,
+  collectDynamicSections,
+  getRuntimeEnvironmentContext,
+  renderSystemPrompt,
+  systemPromptLayout,
+} = await import("../context/systemPrompt.js");
 const { getProjectMemoryDir } = await import("../context/memory/memdir.js");
 const { resetSettingsCache } = await import("../config/sources.js");
 const { CONTEXT_UPDATE_MARKER } = await import("../constants/systemPromptMarkers.js");
@@ -164,7 +170,7 @@ await check("problems name static sections, unknown names and targets, and cycle
     },
   });
   assert.deepEqual(promptSectionProblems(resolved), [
-    "prompt.sections.identity: identity and instructions are static; set prompt.identity, or use an output style that leaves out the coding instructions",
+    "prompt.sections.identity: identity and instructions are static; set prompt.identity or prompt.instructions",
     "prompt.sections.ghost names no built-in section and has no text or file",
     "prompt.sections.rules.after names no section: nowhere",
     "prompt.sections.memory.after names the section itself",
@@ -207,6 +213,17 @@ await check("components report what is off, replaced, and added, with the reason
     promptSectionOffReason(resolveSpec({ prompt: { identity: "" } }), "identity"),
     "prompt.identity is empty.",
   );
+  assert.equal(byId.get("prompt_section:instructions")?.specKey, "prompt.instructions");
+  assert.equal(byId.get("prompt_section:instructions")?.replacedBy, undefined);
+  const ownInstructions = new Map(
+    listBuiltInComponents(resolveSpec({ prompt: { instructions: "Answer from the FAQ." } })).map((c) => [c.id, c]),
+  );
+  assert.equal(ownInstructions.get("prompt_section:instructions")?.replacedBy, 'Text from Agent "a".');
+  const noInstructions = new Map(
+    listBuiltInComponents(resolveSpec({ prompt: { instructions: "" } })).map((c) => [c.id, c]),
+  );
+  assert.equal(noInstructions.get("prompt_section:instructions")?.enabled, false);
+  assert.equal(noInstructions.get("prompt_section:instructions")?.reason, "prompt.instructions is empty.");
 
   const text = formatHarness(resolved, listBuiltInComponents(resolved));
   assert.match(text, /off: .*prompt_section:memory \(Turned off by prompt\.sections \(Agent "a"\)\.\)/);
@@ -263,6 +280,47 @@ await check("the identity replaces the built-in identity and an empty one leaves
   assert.doesNotMatch(replaced.static, /You are Easy Agent|file-tool boundary/);
   const empty = await promptOf({ prompt: { identity: "" } });
   assert.match(empty.static, /<SYSTEM_STATIC_CONTEXT>\n\nOperate directly/);
+});
+
+await check("the instructions replace the coding instructions and an empty one leaves them out", async () => {
+  const replaced = await promptOf({
+    prompt: { identity: "You are the help desk.", instructions: "  Answer from the FAQ only.\n" },
+  });
+  assert.match(
+    replaced.static,
+    /<SYSTEM_STATIC_CONTEXT>\n\nYou are the help desk\.\n\nAnswer from the FAQ only\.\n\n<\/SYSTEM_STATIC_CONTEXT>/,
+  );
+  assert.doesNotMatch(replaced.static, /Operate directly|coding tasks|Edit for precise changes|editing code/);
+  const empty = await promptOf({ prompt: { instructions: "" } });
+  assert.match(empty.static, /file-tool boundary[^\n]*\n\n<\/SYSTEM_STATIC_CONTEXT>/);
+  assert.doesNotMatch(empty.static, /Operate directly|coding tasks/);
+  const fromFile = path.join(home, ".easy-agent", "prompts", "desk.instructions.md");
+  await writeFile(fromFile, "Answer from the order list.\n");
+  const filed = resolveHarnessFromInputs({
+    layers: [
+      {
+        source: "user",
+        path: userSettings,
+        raw: { harnesses: { a: { prompt: { instructions: { file: "prompts/desk.instructions.md" } } } } },
+      },
+    ],
+    workspaceTrusted: true,
+    env: {},
+    name: "a",
+  });
+  assert.deepEqual(filed.values["prompt.instructions"]?.value, {
+    text: "Answer from the order list.\n",
+    file: fromFile,
+  });
+  assert.match(renderSystemPrompt(buildStaticSystemParts(filed)), /Answer from the order list\./);
+});
+
+await check("the request layout marks the Agent's instructions as the instructions section", async () => {
+  const harness = resolveSpec({ prompt: { identity: "Who.", instructions: "How." } });
+  const layout = systemPromptLayout(buildStaticSystemParts(harness), []);
+  const component = (text: string) => layout.find((part) => part.text.startsWith(text))?.component;
+  assert.equal(component("Who."), "prompt_section:identity");
+  assert.equal(component("How."), "prompt_section:instructions");
 });
 
 await check("each context source turns off on its own", async () => {

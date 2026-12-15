@@ -11,12 +11,12 @@ import {
   getUserSettingsPath,
 } from "./paths.js";
 import { atomicWriteFile, atomicWriteFileSync, syncDirectory } from "./atomicFile.js";
+import { openNoFollow, openNoFollowSync } from "./noFollowOpen.js";
 
 export const PRIVATE_DIRECTORY_MODE = 0o700;
 export const PRIVATE_FILE_MODE = 0o600;
 
 const MIGRATION_MARKER = ".permissions-v1";
-const NO_FOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 const POSIX_PERMISSIONS = process.platform !== "win32";
 
 export interface PrivateDataIssue {
@@ -102,9 +102,9 @@ export function writePrivateFileSync(filePath: string, data: string | Uint8Array
 
 export async function appendPrivateFile(filePath: string, data: string | Uint8Array): Promise<void> {
   await ensurePrivateDirectory(path.dirname(filePath));
-  const handle = await fsp.open(
+  const handle = await openNoFollow(
     filePath,
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | NO_FOLLOW,
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND,
     PRIVATE_FILE_MODE,
   );
   try {
@@ -118,9 +118,9 @@ export async function appendPrivateFile(filePath: string, data: string | Uint8Ar
 
 export function appendPrivateFileSync(filePath: string, data: string | Uint8Array): void {
   ensurePrivateDirectorySync(path.dirname(filePath));
-  const fd = fs.openSync(
+  const fd = openNoFollowSync(
     filePath,
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | NO_FOLLOW,
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND,
     PRIVATE_FILE_MODE,
   );
   try {
@@ -136,14 +136,14 @@ export async function createPrivateFileIfMissing(filePath: string, data = ""): P
   await ensurePrivateDirectory(path.dirname(filePath));
   let handle: fsp.FileHandle;
   try {
-    handle = await fsp.open(
+    handle = await openNoFollow(
       filePath,
-      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NO_FOLLOW,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
       PRIVATE_FILE_MODE,
     );
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    const existing = await fsp.open(filePath, fs.constants.O_WRONLY | NO_FOLLOW);
+    const existing = await openNoFollow(filePath, fs.constants.O_WRONLY);
     try {
       await secureOpenedFile(existing, filePath);
     } finally {

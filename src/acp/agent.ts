@@ -13,6 +13,7 @@
  * once no session of the current one is open.
  */
 
+import type { DefinedHarness } from "../sdk/defineHarness.js";
 import { realpath } from "node:fs/promises";
 import * as path from "node:path";
 import type { z } from "zod";
@@ -62,7 +63,7 @@ export interface AcpAgentOptions {
   /** `--trust-project-config`: trust whichever workspace the editor opens, for this process only. */
   trustWorkspace: boolean;
   /** `--harness`: the Agent the editor's sessions use. */
-  harness?: HarnessTarget;
+  harness?: HarnessTarget | DefinedHarness;
   send(line: string): void;
   logError(message: string): void;
   createRuntime(options: AgentRuntimeOptions): Promise<AgentRuntime>;

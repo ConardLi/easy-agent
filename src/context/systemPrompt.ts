@@ -33,6 +33,7 @@ import {
   contextSourceLoaded,
   contextSourceOn,
   identityText,
+  instructionsText,
   keepsBuiltInText,
   promptSectionSettings,
 } from "../harness/prompt.js";
@@ -121,9 +122,10 @@ const IDENTITY_SECTIONS = [
   "Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a plan file is required; memory, sessions, and other internal state are managed through dedicated runtime features.",
 ];
 
-// Coding instructions — dropped when an output style sets
-// keepCodingInstructions:false (the style then fully owns the agent's
-// behaviour). Built-in styles keep them; only opt-out custom styles strip.
+// Coding instructions — replaced by the Agent's `prompt.instructions`, and
+// dropped when an output style sets keepCodingInstructions:false (the style
+// then fully owns the agent's behaviour). Built-in styles keep them; only
+// opt-out custom styles strip.
 const CODING_INSTRUCTION_SECTIONS = [
   "Operate directly, be concise, and prefer taking concrete actions with tools when useful.",
   "When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.",
@@ -135,10 +137,30 @@ const CODING_INSTRUCTION_SECTIONS = [
 
 /** The built-in identity text, as one block; the prompt sends its paragraphs as separate parts. */
 export const BUILT_IN_IDENTITY_TEXT = IDENTITY_SECTIONS.join("\n\n");
+/** The built-in coding instructions, as one block; the prompt sends its paragraphs as separate parts. */
+export const BUILT_IN_INSTRUCTIONS_TEXT = CODING_INSTRUCTION_SECTIONS.join("\n\n");
 
-function getStaticPromptSections(keepCodingInstructions: boolean, identity: string | undefined): string[] {
+/** Instruction texts an Agent sent, so the prompt layout can tell them from identity text. */
+const MAX_AGENT_INSTRUCTIONS = 64;
+const agentInstructions = new Set<string>();
+
+function rememberInstructions(text: string): void {
+  agentInstructions.delete(text);
+  agentInstructions.add(text);
+  if (agentInstructions.size > MAX_AGENT_INSTRUCTIONS)
+    agentInstructions.delete(agentInstructions.values().next().value!);
+}
+
+function getStaticPromptSections(
+  keepCodingInstructions: boolean,
+  identity: string | undefined,
+  instructions: string | undefined,
+): string[] {
   const identitySections = identity === undefined ? IDENTITY_SECTIONS : identity ? [identity] : [];
-  return keepCodingInstructions ? [...identitySections, ...CODING_INSTRUCTION_SECTIONS] : [...identitySections];
+  if (!keepCodingInstructions) return [...identitySections];
+  if (instructions === undefined) return [...identitySections, ...CODING_INSTRUCTION_SECTIONS];
+  if (instructions) rememberInstructions(instructions);
+  return instructions ? [...identitySections, instructions] : [...identitySections];
 }
 
 async function getGitContext(
@@ -214,8 +236,8 @@ function formatEnvironmentContext(context: RuntimeEnvironmentContext, harness: R
 
 /**
  * Static block: identity plus coding instructions. Changes only when the
- * Agent's identity text changes or the active output style toggles
- * `keepCodingInstructions`.
+ * Agent's identity or instructions text changes or the active output style
+ * toggles `keepCodingInstructions`.
  */
 export function buildStaticSystemParts(harness?: ResolvedHarness): string[] {
   // Output style reshapes HOW the agent answers. A non-null
@@ -225,7 +247,11 @@ export function buildStaticSystemParts(harness?: ResolvedHarness): string[] {
   const keepCodingInstructions = !activeStyle || activeStyle.keepCodingInstructions !== false;
   return [
     SYSTEM_PROMPT_STATIC_START,
-    ...getStaticPromptSections(keepCodingInstructions, harness ? identityText(harness) : undefined),
+    ...getStaticPromptSections(
+      keepCodingInstructions,
+      harness ? identityText(harness) : undefined,
+      harness ? instructionsText(harness) : undefined,
+    ),
     SYSTEM_PROMPT_STATIC_END,
   ];
 }
@@ -259,7 +285,7 @@ export function systemPromptLayout(staticParts: readonly string[], sections: rea
   const staticComponent = (text: string) =>
     markers.has(text)
       ? "prompt:marker"
-      : instructions.has(text)
+      : instructions.has(text) || agentInstructions.has(text)
         ? "prompt_section:instructions"
         : "prompt_section:identity";
   const blocks: PromptPart[][] = [

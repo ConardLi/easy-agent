@@ -96,6 +96,117 @@ async function main(): Promise<void> {
     assert(!one.isError && (await fs.readFile(file, "utf-8")) === "ALPHA beta", "Edit unique match still works");
   });
 
+  console.log("\n[1b] Edit writes new_string literally ($ patterns, curly quotes)");
+  // `$'`, `$&`, `` $` ``, `$$` and `$1` are JavaScript replacement patterns; Edit must write them as typed.
+  const dollarCases = ["IFS=$'\\n'", "a$&b", "a$`b", "a$'b", "cost $$5", "group $1"];
+  for (const replacement of dollarCases) {
+    const original = "#!/bin/bash\nIFS=,\necho one\necho two\n";
+    await withTempFile(original, async (file, cwd) => {
+      const result = await fileEditTool.call(
+        { file_path: file, old_string: "IFS=,", new_string: replacement },
+        { cwd },
+      );
+      const after = await fs.readFile(file, "utf-8");
+      assert(
+        !result.isError && after === original.replace("IFS=,", () => replacement),
+        `Edit writes ${JSON.stringify(replacement)} literally`,
+      );
+      assert(
+        toolResultText(result.content).includes(`+ ${replacement}`),
+        `Edit preview shows ${JSON.stringify(replacement)}`,
+      );
+    });
+    await withTempFile("x=1 x=1\n", async (file, cwd) => {
+      const result = await fileEditTool.call(
+        { file_path: file, old_string: "x=1", new_string: replacement, replace_all: true },
+        { cwd },
+      );
+      const after = await fs.readFile(file, "utf-8");
+      assert(
+        !result.isError && after === `${replacement} ${replacement}\n`,
+        `Edit replace_all writes ${JSON.stringify(replacement)} literally`,
+      );
+    });
+  }
+  await withTempFile("one\nIFS=,\nthree\n", async (file, cwd) => {
+    const result = await multiEditTool.call(
+      {
+        file_path: file,
+        edits: [
+          { old_string: "IFS=,", new_string: "IFS=$'\\n'" },
+          { old_string: "three", new_string: "$&-$`-$'" },
+        ],
+      },
+      { cwd },
+    );
+    const after = await fs.readFile(file, "utf-8");
+    assert(!result.isError && after === "one\nIFS=$'\\n'\n$&-$`-$'\n", "MultiEdit writes $ patterns literally");
+  });
+
+  const curly = "Tagline: \u201cFast\u201d and \u2018simple\u2019";
+  await withTempFile("Tagline: Fast and simple\n", async (file, cwd) => {
+    const result = await fileEditTool.call(
+      { file_path: file, old_string: "Tagline: Fast and simple", new_string: curly },
+      { cwd },
+    );
+    const after = await fs.readFile(file, "utf-8");
+    assert(!result.isError && after === `${curly}\n`, "Edit keeps curly quotes requested in new_string");
+    assert(toolResultText(result.content).includes(`+ ${curly}`), "Edit preview shows the curly quotes it wrote");
+  });
+  await withTempFile("say \"hi\" and 'bye'\n", async (file, cwd) => {
+    // The model typed curly quotes but the file has straight ones; new_string keeps its curly quotes.
+    const result = await fileEditTool.call(
+      { file_path: file, old_string: "say \u201chi\u201d", new_string: "say \u201chello\u201d" },
+      { cwd },
+    );
+    const after = await fs.readFile(file, "utf-8");
+    assert(
+      !result.isError && after === "say \u201chello\u201d and 'bye'\n",
+      "Edit matches straight quotes from a curly old_string and writes new_string as given",
+    );
+    assert(toolResultText(result.content).includes('- say "hi"'), "Edit preview shows the text that was replaced");
+  });
+  await withTempFile("say \u201chi\u201d\n", async (file, cwd) => {
+    // The file has curly quotes and the model typed straight ones.
+    const result = await fileEditTool.call(
+      { file_path: file, old_string: 'say "hi"', new_string: 'say "yo"' },
+      { cwd },
+    );
+    const after = await fs.readFile(file, "utf-8");
+    assert(
+      !result.isError && after === 'say "yo"\n',
+      "Edit matches curly quotes in the file from a straight old_string",
+    );
+  });
+  await withTempFile('a \u201cq\u201d b "q" c\n', async (file, cwd) => {
+    // An exact match wins over a quote-normalized one, so the edit stays unambiguous.
+    const result = await fileEditTool.call({ file_path: file, old_string: '"q"', new_string: "Q" }, { cwd });
+    const after = await fs.readFile(file, "utf-8");
+    assert(
+      !result.isError && after === "a \u201cq\u201d b Q c\n",
+      "Edit prefers an exact match over a quote-normalized one",
+    );
+  });
+  await withTempFile("x \u201cy\u201d\n", async (file, cwd) => {
+    const result = await fileEditTool.call(
+      { file_path: file, old_string: 'x "y"', new_string: "x \u201cy\u201d" },
+      { cwd },
+    );
+    assert(result.isError === true, "Edit reports a no-op when new_string equals the matched text");
+    assert((await fs.readFile(file, "utf-8")) === "x \u201cy\u201d\n", "a no-op edit leaves the file untouched");
+  });
+  await withTempFile("p \u2018q\u2019\n", async (file, cwd) => {
+    const result = await multiEditTool.call(
+      { file_path: file, edits: [{ old_string: "p 'q'", new_string: "p \u201cQ\u201d" }] },
+      { cwd },
+    );
+    const after = await fs.readFile(file, "utf-8");
+    assert(
+      !result.isError && after === "p \u201cQ\u201d\n",
+      "MultiEdit matches across quote styles and keeps new_string",
+    );
+  });
+
   console.log("\n[2] MultiEdit atomicity / chaining / rollback");
   await withTempFile("let a = 1;\nlet b = 2;\n", async (file, cwd) => {
     const ok = await multiEditTool.call(

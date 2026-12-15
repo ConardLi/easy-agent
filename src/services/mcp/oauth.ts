@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { open } from "node:fs/promises";
 import { constants } from "node:fs";
 import type { AddressInfo } from "node:net";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
@@ -14,6 +13,7 @@ import type { McpOAuthConfig } from "../../types/mcp.js";
 import { getEasyAgentPath } from "../../utils/paths.js";
 import { writePrivateFile } from "../../utils/privateData.js";
 import { CLIENT_NAME } from "../../version.js";
+import { openNoFollow } from "../../utils/noFollowOpen.js";
 
 interface SavedAuth {
   client?: OAuthClientInformationMixed;
@@ -47,7 +47,7 @@ class AuthorizationCodeProvider implements OAuthClientProvider {
     const filePath = getEasyAgentPath("mcp", "oauth", `${key}.json`);
     let saved: SavedAuth = {};
     try {
-      const file = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      const file = await openNoFollow(filePath, constants.O_RDONLY);
       try {
         if (!(await file.stat()).isFile()) throw new Error("MCP OAuth credential path is not a regular file");
         saved = JSON.parse(await file.readFile("utf8")) as SavedAuth;

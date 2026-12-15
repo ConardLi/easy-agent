@@ -287,3 +287,6 @@ export function createTraceReader(options: { cwd?: string } = {}): TraceReader {
     },
   });
 }
+
+export { loadHarnessPackage } from "./harnessPackage.js";
+export type { HarnessPackageApi } from "./harnessPackage.js";

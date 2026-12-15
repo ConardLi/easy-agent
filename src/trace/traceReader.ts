@@ -14,7 +14,7 @@
  */
 
 import { constants } from "node:fs";
-import * as fs from "node:fs/promises";
+import type * as fs from "node:fs/promises";
 import { type ContentBlob, rebuildBody, type RequestContent } from "./content.js";
 import { DECISION_KINDS, type DecisionKind, type DecisionRecord } from "./decisionTypes.js";
 import type { JournalEntry } from "./journal.js";
@@ -32,6 +32,7 @@ import {
   type TraceRequestContent,
   type TraceRequestSummary,
 } from "./traceView.js";
+import { openNoFollow } from "../utils/noFollowOpen.js";
 
 export const DEFAULT_TRACE_LIMIT = 100;
 export const MAX_TRACE_LIMIT = 500;
@@ -405,15 +406,9 @@ export async function readTraceFile(
   if (query.cursor && query.cursor.kind !== "f") invalid("This cursor belongs to a session without a record file.");
   checkAborted(query.signal);
   const from = query.cursor?.position ?? 0;
-  // Where `O_NOFOLLOW` is missing (Windows), the path is checked before opening, and the opened
-  // file is compared with it afterwards.
-  const noFollow = constants.O_NOFOLLOW;
-  if (noFollow === undefined && (await fs.lstat(filePath).catch(() => undefined))?.isSymbolicLink()) {
-    throw new TraceReadError("trace", SYMLINK_REFUSED);
-  }
   let handle: fs.FileHandle;
   try {
-    handle = await fs.open(filePath, constants.O_RDONLY | (noFollow ?? 0));
+    handle = await openNoFollow(filePath, constants.O_RDONLY);
   } catch (error) {
     const code = errorCode(error);
     if (code === "ENOENT") {
@@ -436,12 +431,6 @@ export async function readTraceFile(
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new TraceReadError("trace", "The record file is not a regular file.");
-    if (noFollow === undefined) {
-      const link = await fs.lstat(filePath).catch(() => undefined);
-      if (!link || link.isSymbolicLink() || link.dev !== stat.dev || link.ino !== stat.ino) {
-        throw new TraceReadError("trace", SYMLINK_REFUSED);
-      }
-    }
     const size = stat.size;
     if (from > size) {
       forgetTraceIndex(filePath);

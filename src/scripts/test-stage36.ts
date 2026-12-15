@@ -1469,10 +1469,53 @@ try {
         JSON.stringify(deskTools) === JSON.stringify(["LookupOrder", "OpenTicket", "SearchFaq"]) &&
           deskSystem.includes("You are the support desk assistant of a small online shop.") &&
           !deskSystem.includes(MINIMAL_IDENTITY) &&
+          deskSystem.includes("say what you could not check instead of guessing") &&
+          !/coding tasks|editing code|Edit for precise changes/.test(deskSystem) &&
           deskSystem.includes("Answer from the FAQ and the order list only") &&
           deskSystem.includes("Open tickets:\\nNone."),
-        "examples/support-desk offers only its own three tools (no file or shell tool), its identity, policy, and open tickets",
+        "examples/support-desk offers only its own three tools (no file or shell tool), its identity and instructions (no coding instructions), policy, and open tickets",
         `${deskTools.join(", ")} ${deskSystem.slice(0, 1_000)}`,
+      );
+
+      // A Harness package from `eagent harness init`: its own tests pass against
+      // the installed package, and `--harness <dir>` runs it.
+      const scaffoldDir = path.join(sdkProject, "word-counter");
+      const scaffold = await runAsync(
+        process.execPath,
+        [path.join(installedPackage, "dist", "eagent.js"), "harness", "init", scaffoldDir],
+        { cwd: sdkProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      await fs.mkdir(path.join(scaffoldDir, "node_modules"), { recursive: true });
+      await fs.symlink(installedPackage, path.join(scaffoldDir, "node_modules", "eagent"), "junction");
+      const scaffoldTest = await runAsync(process.execPath, ["--test"], {
+        cwd: scaffoldDir,
+        env: isolatedCliEnv(path.join(tempRoot, "scaffold-home")),
+        timeoutMs: 120_000,
+      });
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        { kind: "tool", name: "CountWords", input: { text: "to be or not to be" } },
+        { kind: "text", text: "Six words." },
+      ]);
+      const scaffoldRun = await runAsync(
+        process.execPath,
+        [path.join(installedPackage, "dist", "eagent.js"), "--harness", scaffoldDir, "-p", "Count the words."],
+        { cwd: exampleProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const scaffoldTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? []).map(
+        (tool) => tool.name,
+      );
+      assert(
+        scaffold.status === 0 &&
+          scaffoldTest.status === 0 &&
+          scaffoldRun.status === 0 &&
+          scaffoldRun.stdout.includes("Six words.") &&
+          JSON.stringify(scaffoldTools) === JSON.stringify(["CountWords"]) &&
+          JSON.stringify(modelFixture.requests[1]?.messages).includes("6 words"),
+        "eagent harness init creates a package whose tests pass against the installed package and that --harness <dir> runs",
+        `${scaffold.stderr}${scaffoldTest.stdout}${scaffoldTest.stderr}${scaffoldRun.stderr}${scaffoldRun.stdout}`.slice(
+          -2_000,
+        ),
       );
 
       // The RPC example drives the installed CLI over stdio and approves with --yes.

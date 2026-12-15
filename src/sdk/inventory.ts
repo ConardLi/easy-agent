@@ -48,10 +48,11 @@ import {
   contextSourceLoaded,
   contextSourceOffReason,
   identityText,
+  instructionsText,
   promptSectionOffReason,
   promptSectionSettings,
 } from "../harness/prompt.js";
-import { BUILT_IN_IDENTITY_TEXT } from "../context/systemPrompt.js";
+import { BUILT_IN_IDENTITY_TEXT, BUILT_IN_INSTRUCTIONS_TEXT } from "../context/systemPrompt.js";
 import { estimateJsonTokens, estimateTextTokens } from "../utils/tokens.js";
 import { prepareToolSearchRequest } from "../utils/toolSearch.js";
 import type { WorkspaceReport } from "./bootstrap.js";
@@ -638,10 +639,17 @@ function listPromptComponents(): Pick<RuntimeInventory, "promptSections" | "cont
     }
     const setting = sections[component.name];
     const own = typeof setting === "object" ? setting : undefined;
-    const identity = harness.values["prompt.identity"]?.value as { file?: string } | undefined;
+    const staticKey = component.name === "identity" || component.name === "instructions" ? component.name : undefined;
+    const staticValue = staticKey
+      ? (harness.values[`prompt.${staticKey}`]?.value as { file?: string } | undefined)
+      : undefined;
     const text =
-      component.name === "identity" ? (identityText(harness) ?? BUILT_IN_IDENTITY_TEXT) : (own?.text ?? undefined);
-    const file = component.name === "identity" ? identity?.file : own?.file;
+      staticKey === "identity"
+        ? (identityText(harness) ?? BUILT_IN_IDENTITY_TEXT)
+        : staticKey === "instructions"
+          ? (instructionsText(harness) ?? BUILT_IN_INSTRUCTIONS_TEXT)
+          : (own?.text ?? undefined);
+    const file = staticKey ? staticValue?.file : own?.file;
     promptSections.push({
       kind: "prompt_section",
       ...base,

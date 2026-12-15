@@ -6,7 +6,8 @@
  *   node examples/support-desk/agent.mjs "My lamp from order A-1001 has not arrived."
  *
  * `defineHarness()` builds it on the built-in `minimal` and keeps only its own
- * three tools, so the model gets no file, shell, or web tool. It adds a prompt
+ * three tools, so the model gets no file, shell, or web tool. Its own identity
+ * and instructions replace the built-in coding ones. It adds a prompt
  * section with the desk's policy, a context source with the open tickets
  * (read again every turn), a permission step that decides which tickets may be
  * opened, and two hooks: an audit line per permission decision and a usage
@@ -130,6 +131,8 @@ const supportDesk = defineHarness({
     prompt: {
       identity:
         "You are the support desk assistant of a small online shop. Answer customers politely and briefly, with the tools you are given.",
+      instructions:
+        "Look up what the customer asks about before you answer. When a tool fails or finds nothing, say what you could not check instead of guessing.",
     },
     context: { agentMd: false, environment: false },
   },

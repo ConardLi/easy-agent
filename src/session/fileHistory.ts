@@ -25,7 +25,7 @@
 
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
-import { copyFile, type FileHandle, link, open, readdir, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, type FileHandle, link, readdir, readFile, rm, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { diffLines } from "diff";
 import { getEasyAgentHome } from "../utils/paths.js";
@@ -43,6 +43,7 @@ import {
 } from "../tools/pathUtils.js";
 import { DEFAULT_CLEANUP_PERIOD_DAYS, recordFileHistorySnapshot, type FileHistorySnapshotRecord } from "./storage.js";
 import { defineSessionState } from "../state/sessionScope.js";
+import { openNoFollow } from "../utils/noFollowOpen.js";
 
 /** null backupFileName means "the file did not exist in this version". */
 export type BackupFileName = string | null;
@@ -543,7 +544,7 @@ async function withBackupFile<T>(
   filePath: string,
   operation: (handle: FileHandle, stats: Stats) => Promise<T>,
 ): Promise<T> {
-  const handle = await open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const handle = await openNoFollow(filePath, constants.O_RDONLY);
   try {
     const stats = await handle.stat();
     if (!stats.isFile()) throw new Error(`Backup path is not a regular file: ${filePath}`);

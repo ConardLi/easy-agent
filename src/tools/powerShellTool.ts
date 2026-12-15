@@ -5,6 +5,7 @@ import { formatCapturedOutput, runControlledProcess } from "../utils/controlledP
 import { shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
 import { configurationEnvironment } from "../config/environment.js";
 import { configString } from "../config/values.js";
+import { powerShellCommandScript } from "../utils/powerShellScript.js";
 
 /**
  * PowerShell registers only on Windows. Windows process isolation is not yet
@@ -98,7 +99,7 @@ export const powerShellTool: Tool = {
     try {
       const run = await runControlledProcess({
         executable: exe,
-        args: ["-NoProfile", "-NonInteractive", "-Command", input.command],
+        args: ["-NoProfile", "-NonInteractive", "-Command", powerShellCommandScript(input.command)],
         cwd: context.cwd,
         env: { ...process.env, ...settingsEnv },
         signal: context.abortSignal,

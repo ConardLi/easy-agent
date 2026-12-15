@@ -332,7 +332,9 @@ function loadSpecText(
   issues: HarnessIssue[],
 ): unknown {
   const where = { harness: found.harness, path: keyPath };
-  if (keyPath === "prompt.identity") return loadText(found.value as TextSource, where, inputs, issues);
+  if (keyPath === "prompt.identity" || keyPath === "prompt.instructions") {
+    return loadText(found.value as TextSource, where, inputs, issues);
+  }
   if (keyPath === "prompt.sections") {
     const sections: Record<string, unknown> = {};
     for (const [name, section] of Object.entries(found.value as Record<string, unknown>)) {

@@ -7,9 +7,9 @@
  * object: `text` or `file` replaces a built-in section's text or makes a new
  * section, and `after` names the section it follows. `after: "instructions"`
  * puts it first in the dynamic block. A new section without `after` goes
- * last. The static block (identity and coding instructions) is not a
- * dynamic section: `prompt.identity` replaces the identity, and an output
- * style can leave out the coding instructions.
+ * last. The static block (identity and instructions) is not a dynamic
+ * section: `prompt.identity` replaces the identity, `prompt.instructions` the
+ * coding instructions, and an output style can leave the instructions out.
  */
 
 import { codeSections } from "../context/codeSections.js";
@@ -71,7 +71,16 @@ export function promptSectionSettings(resolved: ResolvedHarness): Readonly<Recor
 
 /** The Agent's identity text, or undefined to keep the built-in one. */
 export function identityText(resolved: ResolvedHarness): string | undefined {
-  const value = resolved.values["prompt.identity"]?.value as { text: string } | undefined;
+  return staticText(resolved, "prompt.identity");
+}
+
+/** The Agent's instructions text, or undefined to keep the built-in coding instructions. */
+export function instructionsText(resolved: ResolvedHarness): string | undefined {
+  return staticText(resolved, "prompt.instructions");
+}
+
+function staticText(resolved: ResolvedHarness, key: "prompt.identity" | "prompt.instructions"): string | undefined {
+  const value = resolved.values[key]?.value as { text: string } | undefined;
   return value === undefined ? undefined : value.text.trim();
 }
 
@@ -117,6 +126,7 @@ function sectionsSource(resolved: ResolvedHarness): string {
  */
 export function promptSectionOffReason(resolved: ResolvedHarness, name: string): string | undefined {
   if (name === "identity") return identityText(resolved) === "" ? "prompt.identity is empty." : undefined;
+  if (name === "instructions") return instructionsText(resolved) === "" ? "prompt.instructions is empty." : undefined;
   if (promptSectionSettings(resolved)[name] === false) {
     return `Turned off by prompt.sections (${sectionsSource(resolved)}).`;
   }
@@ -128,8 +138,8 @@ export function promptSectionOffReason(resolved: ResolvedHarness, name: string):
 
 /** What the Agent puts in place of a built-in section's text, or undefined when it keeps the built-in text. */
 export function promptSectionReplacement(resolved: ResolvedHarness, name: string): string | undefined {
-  if (name === "identity") {
-    const entry = resolved.values["prompt.identity"];
+  if (name === "identity" || name === "instructions") {
+    const entry = resolved.values[`prompt.${name}`];
     const value = entry?.value as { text: string; file?: string } | undefined;
     if (!value) return undefined;
     return `Text from ${describeSource(entry!.source, entry!.detail)}${value.file ? ` (${value.file})` : ""}.`;
@@ -222,7 +232,7 @@ export function promptSectionProblems(resolved: ResolvedHarness): string[] {
   for (const [name, setting] of Object.entries(settings)) {
     if (STATIC_SECTION_NAMES.includes(name)) {
       problems.push(
-        `prompt.sections.${name}: identity and instructions are static; set prompt.identity, or use an output style that leaves out the coding instructions`,
+        `prompt.sections.${name}: identity and instructions are static; set prompt.identity or prompt.instructions`,
       );
       continue;
     }

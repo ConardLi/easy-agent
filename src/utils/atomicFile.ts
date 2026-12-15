@@ -15,6 +15,8 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import lockfile from "proper-lockfile";
 
+// Temporary files are created with `O_EXCL`, which never opens an existing path or link, so the
+// missing `O_NOFOLLOW` on Windows leaves no gap; an existing link at the target is refused by `lstat`.
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 const DIRECTORY_FLAG = process.platform === "win32" ? 0 : (constants.O_DIRECTORY ?? 0);
 

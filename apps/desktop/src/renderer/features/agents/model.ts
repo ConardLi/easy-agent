@@ -64,7 +64,7 @@ export const SECTION_LABEL: Record<string, string> = {
 
 export const SECTION_HINT: Record<string, string> = {
   identity: "Agent 是谁，文件工具能碰哪些目录",
-  instructions: "怎么改代码、怎么验证。由输出风格决定是否保留",
+  instructions: "怎么改代码、怎么验证。可以换成自己的指令，留空就不发送",
   output_style: "当前输出风格的说明",
   language: "设置里的回复语言",
   environment: "工作目录、日期、系统和 git 快照",

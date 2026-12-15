@@ -104,7 +104,6 @@ These existing tests guard the same contracts as the composition test. All are i
 ## Known limits of the delivered items
 
 - **Shell hooks** have the same events as before (`PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `SessionStart`, `Stop`, `SubagentStop`). The request, permission-decision, and compaction events exist only for in-process hooks, and `examples/` has no shell hook program; [Hooks](./hooks.md) shows the settings.
-- **Coding guidance in the prompt.** `prompt.identity` replaces the identity paragraph only. The built-in coding guidance stays in the system prompt of every Agent, including `examples/support-desk/`, unless an output style with `keep-coding-instructions: false` is active; no Agent setting removes it.
 - **Desktop checks** compare behavior and layout; there are no pixel baselines. Cancelling a timeline read drops its result; the read itself is not aborted.
 
 ## Not delivered yet
@@ -113,6 +112,5 @@ These are planned for the next milestone and are not part of what is described a
 
 - Isolation of the process environment, API client caches, and global execution settings between runtimes.
 - Several runtimes at once in one process. `createAgentRuntime()` still fails with `runtime_active` while another runtime is active.
-- Agents as npm packages, the `eagent harness init` scaffold, and a packaging guide.
 - Moving the experimental APIs (`eagent/sdk/experimental`) into `eagent/sdk`.
 - Concept and reference pages for Agents on the documentation site, and a map from components to documents, examples, and articles in the learning path.

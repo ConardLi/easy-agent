@@ -260,8 +260,9 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "tools.exclude": undefined,
     "mcpServers.include": undefined,
     "mcpServers.exclude": undefined,
-    // Nor replaced the identity, changed a prompt section, or turned off a context source.
+    // Nor replaced the identity or the coding instructions, changed a prompt section, or turned off a context source.
     "prompt.identity": undefined,
+    "prompt.instructions": undefined,
     "prompt.sections": undefined,
     "context.agentMd": true,
     "context.memory": true,
@@ -1676,7 +1677,7 @@ await check(
         [["--harness", "ghost"], /no Agent named "ghost"/],
         [["--harness", "broken"], /no Agent named "nowhere"/],
         [["--harness", "missing.json"], /--harness: cannot read/],
-        [["--harness"], /--harness requires an Agent name or a spec file/],
+        [["--harness"], /--harness requires an Agent name, a spec file, or a Harness package/],
       ];
       for (const [args, message] of failures) {
         const failed = await run("-p", "hi", ...args);

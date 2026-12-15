@@ -4,7 +4,13 @@ All notable changes to Easy Agent are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
+
+- Harness packages (experimental): an npm package whose module's default export receives the define functions and returns a `defineHarness()` definition. `--harness` takes one — a `.mjs`/`.js` module, a package directory whose `package.json` names the module in `eagent.harness`, or `npm:<name>` from `node_modules` — for the terminal UI, Headless, RPC, and ACP; `eagent harness show` and `diff` compare its settings. `loadHarnessPackage()` in `eagent/sdk/experimental` loads one for `createAgentRuntime({ harness })`. `eagent harness init <dir>` creates one with a tool, a prompt section, an offline test, and a README, and never overwrites a file. See [docs/harness-packages.md](docs/harness-packages.md).
+- `prompt.instructions` in an Agent's spec replaces the built-in coding instructions that follow the identity, as text or a file; an empty value leaves them out. `examples/support-desk` uses it, so a non-coding Agent no longer receives coding guidance. The desktop Agent editor edits it in the Prompt tab.
+- `eagent harness diff <a> <b> --prompt <text>` renders the requests without a model profile when none is configured, with the Anthropic protocol's request shape; a session still needs one.
 
 - Examples for Agents built from code: `examples/minimal-agent.mjs` (the built-in `minimal` with one prompt section) and `examples/support-desk/` (a support desk Agent that writes no code: its own tools, policy, per-turn context, a permission step, and hooks), and `examples/README.md`, which lists every example with the APIs it uses and their stability, what it needs to be trusted, and how to run it. The release check type-checks every example against the installed declarations and runs each as a full session against a fake model, asserting that its tools, steps, and hooks were called.
 - `npm run test:harness-composition` (in `verify:production`): the official presets with every kind of code component from the SDK and from plugins, sampled pairwise from a fixed table, each combination loaded, called, reloaded, cancelled, and disposed, with provenance, decision records, trust and permission boundaries, and cleanup checked. [docs/harness-composition-acceptance.md](docs/harness-composition-acceptance.md) records how each item of this Harness milestone is covered, the sampled combinations, what is not covered, and what is not delivered yet.
@@ -91,6 +97,10 @@ All notable changes to Easy Agent are documented in this file.
 - Permission checks decide by what a tool declares instead of its name: coordination, Plan Mode policy, shell command parsing, and per-domain network rules follow the tool's capability declaration, in named steps with a fixed order per mode. Decisions for the built-in tools are unchanged. An MCP tool whose annotations say both read-only and destructive is no longer auto-approved as read-only; it asks (or goes to the Auto Mode classifier) like a writing tool. A check that fails denies the call with the failing step in the reason.
 
 ### Fixed
+
+- Edit and MultiEdit insert `new_string` literally: `$&`, `` $` ``, `$'`, `$$`, and `$1` were read as replacement patterns. Curly quotes in `new_string` are kept; `old_string` still matches a file whose quotes differ only in style, and an exact match is preferred. An edit that would change nothing is an error. ([#124](https://github.com/ConardLi/easy-agent/issues/124), [#125](https://github.com/ConardLi/easy-agent/issues/125))
+- On Windows, a hook or PowerShell command that ends with a native program now exits with that program's exit code; PowerShell reported 1 for any failure, so a hook exiting 2 did not block.
+- Opening private data, MCP OAuth files, checkpoint backups, and trace files refuses a symbolic link on platforms without `O_NOFOLLOW` (Windows): the file is checked before it is opened and compared with what was opened.
 
 - A sub-agent's `compaction.before` and `compaction.after` hook events, and the request records of the compaction, classifier, and WebFetch requests its work makes, now carry its `agent`, like its other requests and decisions.
 - On Windows, two sessions of one project that saved at the same moment could fail the turn with `EPERM` while replacing the project's pointer to its latest session. Atomic file writes now retry a rename that fails with `EPERM`, `EBUSY`, or `EACCES` on Windows a few times (about 0.3 s in total) before reporting the error; other platforms and other errors behave as before.

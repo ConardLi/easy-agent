@@ -1,6 +1,6 @@
 {
   "name": "eagent",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Open-source Agent Harness with CLI, SDK, RPC/ACP and desktop interfaces, configurable tools and context, permissions, OS sandboxing, MCP, and multiple model protocols",
   "type": "module",
   "bin": {
@@ -81,6 +81,7 @@
     "test:harness-manage": "node --import tsx src/scripts/test-harness-manage.ts",
     "test:harness-session": "node --import tsx src/scripts/test-harness-session.ts",
     "test:harness-request-diff": "node --import tsx src/scripts/test-harness-request-diff.ts",
+    "test:harness-package": "node --import tsx src/scripts/test-harness-package.ts",
     "test:harness-minimal": "node --import tsx src/scripts/test-harness-minimal.ts",
     "test:harness-composition": "node --import tsx src/scripts/test-harness-composition.ts",
     "test:request-trace": "node --import tsx src/scripts/test-request-trace.ts",
@@ -109,6 +110,7 @@
     "test:max-turns": "node --import tsx src/scripts/test-max-turns.ts",
     "test:path-boundary": "node --import tsx src/scripts/test-path-boundary.ts",
     "test:private-data": "node --import tsx src/scripts/test-private-data-permissions.ts",
+    "test:no-follow-open": "node --import tsx src/scripts/test-no-follow-open.ts",
     "test:persistence": "node --import tsx src/scripts/test-atomic-persistence.ts",
     "test:controlled-process": "node --import tsx src/scripts/test-controlled-process.ts",
     "test:bash-readonly": "node --import tsx src/scripts/test-bash-readonly.ts",

@@ -1,7 +1,7 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { resolveSafePath, updateWorkspaceTextFile, WorkspacePathError } from "./pathUtils.js";
 import { ConcurrentFileModificationError } from "../utils/atomicFile.js";
-import { applyEditToContent, buildEditPreview, EditError, normalizeQuotes } from "./editCore.js";
+import { applyEditToContent, buildEditPreview, EditError } from "./editCore.js";
 
 interface FileEditInput {
   file_path: string;
@@ -56,14 +56,15 @@ export const fileEditTool: Tool = {
           new_string: input.new_string,
           replace_all: input.replace_all === true,
         });
-        return { content: edit.content, value: edit.replacements };
+        return { content: edit.content, value: { replacements: edit.replacements, matched: edit.matched } };
       });
 
-      const countNote = result.value > 1 ? ` (${result.value} occurrences)` : "";
+      const countNote = result.value.replacements > 1 ? ` (${result.value.replacements} occurrences)` : "";
+      // The preview shows the text that was replaced and the text that was written.
       return {
         content: `Updated file: ${result.requestedPath}${countNote}\n${buildEditPreview(
-          normalizeQuotes(input.old_string),
-          normalizeQuotes(input.new_string),
+          result.value.matched,
+          input.new_string,
         )}`,
       };
     } catch (error: unknown) {

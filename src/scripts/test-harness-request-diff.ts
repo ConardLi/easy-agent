@@ -15,6 +15,8 @@
  * runtime's open session keeps its Agent and tools while another Agent is
  * rendered. Without a prompt the result is the settings comparison as
  * before. A local command and an Agent that does not resolve are refused.
+ * Without any model profile, the comparison still renders (with the
+ * Anthropic protocol's request shape) while a real request still fails.
  *
  * That a rendering matches what a real session sends is checked against
  * real providers by scripts/verify-harness-diff-live.ts.
@@ -290,6 +292,46 @@ await check("the CLI prints the settings and the request comparison and sends no
     normalizeText(cli.stdout),
     normalizeText(`${formatHarnessDiff(inline)}\n\n${formatRequestDiff(inline.request!)}\n`),
   );
+});
+
+await check("without any model profile, --prompt still renders and a real request still needs one", async () => {
+  const bareHome = path.join(root, "bare-home");
+  const bareProject = path.join(root, "bare-project");
+  await Promise.all([
+    mkdir(path.join(bareHome, ".easy-agent"), { recursive: true }),
+    mkdir(bareProject, { recursive: true }),
+  ]);
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, NO_COLOR: "1", HOME: bareHome, USERPROFILE: bareHome };
+  if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+  const run = (args: string[]) =>
+    new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      const child = execFile(
+        process.execPath,
+        ["--import", import.meta.resolve("tsx"), path.join(import.meta.dirname, "..", "entrypoint", "cli.ts"), ...args],
+        { cwd: bareProject, env, timeout: 60_000 },
+        (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, stdout, stderr }),
+      );
+      // Headless reads piped stdin before it starts; nothing is piped here.
+      child.stdin?.end();
+    });
+  const rendered = await run(["harness", "diff", "default", "minimal", "--prompt", PROMPT]);
+  assert.equal(rendered.code, 0, rendered.stderr);
+  assert.match(
+    rendered.stdout,
+    /model: no model profile is configured; rendered with the anthropic protocol's request shape/,
+  );
+  assert.match(rendered.stdout, /system prompt +[\d,]+ +[\d,]+ +-[\d,]+/);
+  assert.match(rendered.stdout, /Token figures are estimated from sizes; nothing was sent\./);
+  assert.match(rendered.stdout, /- tool:Grep/);
+  const json = await run(["harness", "diff", "default", "minimal", "--prompt", PROMPT, "--json"]);
+  assert.equal(json.code, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout) as { request: { a: { model: string; protocol: string } } };
+  assert.equal(parsed.request.a.model, "(no model profile)");
+  assert.equal(parsed.request.a.protocol, "anthropic");
+  const headless = await run(["-p", "hello"]);
+  assert.notEqual(headless.code, 0, "a real request without a profile still fails");
+  assert.match(headless.stderr, /no model profile is configured/);
+  assert.equal(tripped, 0);
 });
 
 await check("--prompt needs a value and belongs to diff", async () => {

@@ -17,7 +17,7 @@ test("context and message sources link only to settings that can control them", 
   expect(configureTarget("context_source:git_status")).toEqual({ tab: "context", row: "context.gitStatus" });
   expect(configureTarget("rule:memory")).toEqual({ tab: "context", row: "context.memory" });
   expect(configureTarget("prompt_section:identity")).toEqual({ tab: "prompt", row: "prompt.identity" });
-  expect(configureTarget("prompt_section:instructions")).toBeUndefined();
+  expect(configureTarget("prompt_section:instructions")).toEqual({ tab: "prompt", row: "prompt.instructions" });
   expect(configureTarget("message:deferred_tools")).toEqual({ tab: "features", row: "features.toolSearch" });
   expect(configureTarget("message:assistant")).toBeUndefined();
   expect(configureTarget("request:envelope")).toBeUndefined();

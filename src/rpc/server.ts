@@ -11,6 +11,7 @@
  * before anything from the workspace executes.
  */
 
+import { type DefinedHarness, isDefinedHarness } from "../sdk/defineHarness.js";
 import type { z } from "zod";
 import { ConfigurationError } from "../config/values.js";
 import { JsonRpcError as RpcError, JsonRpcPeer } from "../jsonrpc/peer.js";
@@ -49,7 +50,7 @@ export interface RpcServerOptions {
   /** Diagnostics that must not go to the protocol stream. */
   logError(message: string): void;
   /** `--harness`: the Agent used when `initialize` names none. */
-  harness?: HarnessTarget;
+  harness?: HarnessTarget | DefinedHarness;
 }
 
 export { RpcError };
@@ -388,7 +389,10 @@ function targetOf(target: { name?: string; spec?: Record<string, unknown> }): Ha
 }
 
 /** `{ harness }` for a target that names an Agent, carries a spec, or names a session. */
-function harnessOf(target: HarnessTarget | undefined): { harness: HarnessTarget } | undefined {
+function harnessOf(
+  target: HarnessTarget | DefinedHarness | undefined,
+): { harness: HarnessTarget | DefinedHarness } | undefined {
+  if (isDefinedHarness(target)) return { harness: target };
   if (target?.spec !== undefined) return { harness: { spec: target.spec } };
   if (target?.name !== undefined) return { harness: { name: target.name } };
   if (target?.session !== undefined) return { harness: { session: target.session } };
