@@ -12,6 +12,7 @@
 
 import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 
@@ -41,7 +42,7 @@ function run(args: string[], cwd?: string, timeout = DEFAULT_TIMEOUT_MS): Promis
         timeout,
         maxBuffer: 16 * 1024 * 1024,
         // Never prompt for credentials interactively — fail fast instead of hanging.
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo" },
+        env: { ...childProcessEnvironment(), GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo" },
       },
       (error, stdout, stderr) => {
         if (error) {

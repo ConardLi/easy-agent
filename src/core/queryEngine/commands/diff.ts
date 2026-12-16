@@ -19,6 +19,7 @@ import {
 } from "../../../session/fileHistory.js";
 import type { DiffFilePatch, DiffViewData, QueryEngineEvent } from "../types.js";
 import type { CommandContext } from "./context.js";
+import { childProcessEnvironment } from "../../../config/environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -27,6 +28,7 @@ async function runGit(ctx: CommandContext, args: string[]): Promise<{ ok: boolea
   try {
     const { stdout } = await execFileAsync("git", args, {
       cwd: ctx.cwd,
+      env: childProcessEnvironment(),
       maxBuffer: 8 * 1024 * 1024,
     });
     return { ok: true, stdout };

@@ -11,6 +11,7 @@ import {
 } from "../sandbox/index.js";
 import { appendBashProgress, completeBashProgress, startBashProgress } from "../state/bashProgressStore.js";
 import { readMergedEnv } from "../utils/settings.js";
+import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
 import { analyzeBashCommand } from "./bashReadOnlyAnalysis.js";
 import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
 import { shellToolLimits } from "./shellToolConfig.js";
@@ -124,10 +125,11 @@ export async function managedShellCall(
     settingsEnv = {};
   }
 
-  const shell = process.env.SHELL || "bash";
+  const shell = runtimeShell("bash");
+  const runtimeEnv = childProcessEnvironment();
   let executable = shell;
   let args = ["-lc", input.command];
-  let spawnEnv: NodeJS.ProcessEnv = { ...process.env, ...settingsEnv };
+  let spawnEnv: NodeJS.ProcessEnv = { ...runtimeEnv, ...settingsEnv };
   let sandboxCommand: SandboxedCommand | undefined;
   let sandboxLabel = "disabled";
 

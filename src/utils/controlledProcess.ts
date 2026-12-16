@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const DEFAULT_OUTPUT_LIMIT_BYTES = 64 * 1024;
 const DEFAULT_TERMINATION_GRACE_MS = 500;
@@ -175,7 +176,8 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
   return new Promise<ControlledProcessResult>((resolve) => {
     const spawnOptions: SpawnOptions = {
       cwd: options.cwd,
-      env: options.env,
+      // Without an explicit environment a child starts from its runtime's.
+      env: options.env ?? childProcessEnvironment(),
       stdio: ["pipe", "pipe", "pipe"],
       detached: process.platform !== "win32",
       windowsHide: true,

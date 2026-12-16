@@ -54,7 +54,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 
 ## Environment variables
 
-`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.
+`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` form the runtime's environment when the workspace starts (the process environment is not changed), so changing them takes a new runtime. Category `system` marks variables set by the operating system or the shell.
 
 | Variable | Category | Security | Read | Default | Settings or flag | Summary | Read in |
 |---|---|---|---|---|---|---|---|
@@ -81,18 +81,17 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `EASY_AGENT_WEB_SEARCH_BACKEND` | agent |  | runtime | selected connection capabilities |  | WebSearch backend: bing or api. | `src/harness/keys.ts` |
 | `HOME` | system |  | use | unset |  | User home directory. | `src/ui/components/MemoryPicker.tsx` |
 | `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Managed settings location on Windows. | `src/config/managedPath.ts` |
-| `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/sandbox/runtime.ts`, `src/services/api/apiKeyHelper.ts`, `src/tools/shellExecution.ts`, `src/ui/hooks/useStatusLine.ts` |
+| `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/services/api/apiKeyHelper.ts` |
 | `VISUAL`, `EDITOR` | system |  | use | unset |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |
 
 Variables named by configuration are read too:
 
 - `src/config/values.ts`: Strict `${VAR}` references and credential source validation against the runtime snapshot.
-- `src/config/environment.ts`: Runtime snapshot, credential protection and owned process environment restoration.
+- `src/config/environment.ts`: The runtime's environment, credential protection, and lookups by a name configuration gives (`headersEnv` and `clientSecretEnv` of MCP servers, `SHELL`).
 - `src/harness/keys.ts`: Strict parsers for canonical names declared in the Harness key table.
 - `src/services/api/providers/profile.ts`: Complete connection selection from the runtime environment snapshot.
-- `src/services/mcp/remoteHeaders.ts`: `headersEnv` of a remote MCP server names the variables to send as headers.
-- `src/services/mcp/oauth.ts`: `clientSecretEnv` of an MCP OAuth config names the variable holding the client secret.
-- `src/utils/loadEnv.ts`: Writes `env` settings and the workspace `.env` into the process environment.
+- `src/sandbox/runtime.ts`: Keeps the variables the sandbox library adds to the process environment for a command.
+- `src/utils/loadEnv.ts`: Builds the runtime's environment from `env` settings and the workspace `.env`; the process environment is not changed.
 - `src/harness/resolve.ts`: Notices a change in any variable a Harness key reads, all listed.
 
 ## `process.argv` checks outside the CLI parser

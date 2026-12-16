@@ -1,5 +1,6 @@
 /** MCP transport lifecycle and connection cache. */
 
+import { childProcessEnvironment } from "../../config/environment.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -216,7 +217,7 @@ function createStdioTransport(
     command: config.command,
     args: config.args ?? [],
     env: {
-      ...(process.env as Record<string, string>),
+      ...(childProcessEnvironment() as Record<string, string>),
       ...(config.env ?? {}),
     },
     stderr: "pipe",

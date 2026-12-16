@@ -31,6 +31,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -111,6 +112,7 @@ async function git(args: string[], cwd: string): Promise<ExecResult> {
   try {
     const { stdout, stderr } = await execFileAsync("git", args, {
       cwd,
+      env: childProcessEnvironment(),
       // Cap output so a runaway log can't OOM us.
       maxBuffer: 16 * 1024 * 1024,
     });

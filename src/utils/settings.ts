@@ -36,6 +36,7 @@ import { writePrivateFile } from "./privateData.js";
 import { atomicWriteFile, PersistentDataError, withFileLock } from "./atomicFile.js";
 import { validateSettings } from "../config/schema.js";
 import { ConfigurationError } from "../config/values.js";
+import { runtimeWorkspace } from "../state/workspace.js";
 
 export interface SettingsFileResult<T = unknown> {
   /** Parsed JSON object, or null if missing / unreadable / invalid. */
@@ -93,7 +94,7 @@ export async function readJsonSettingsFile<T = unknown>(filePath: string): Promi
  *     That's all the current callers need.
  *   - Creates `~/.easy-agent/` if it doesn't exist yet.
  */
-export async function updateUserSettings(patch: SettingsPatch, cwd = process.cwd()): Promise<void> {
+export async function updateUserSettings(patch: SettingsPatch, cwd = runtimeWorkspace()): Promise<void> {
   await writeSettingsPatch(getUserSettingsPath(), patch, "private-home", cwd);
 }
 

@@ -252,8 +252,8 @@ export class AcpAgent {
   }
 
   async #startRuntime(cwd: string): Promise<AgentRuntime> {
-    // Settings, `.env`, and tools resolve relative paths against the process directory.
-    if (process.cwd() !== cwd) process.chdir(cwd);
+    // The runtime resolves settings, `.env`, and tool paths against its own
+    // workspace, so the process directory stays where the editor started it.
     const runtime = await this.#options.createRuntime({
       cwd,
       pluginDirs: this.#options.pluginDirs,

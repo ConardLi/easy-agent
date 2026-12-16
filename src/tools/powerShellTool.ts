@@ -3,7 +3,7 @@ import { readMergedEnv } from "../utils/settings.js";
 import { decideSandboxExecution, loadSandboxSettings } from "../sandbox/index.js";
 import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
 import { shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
-import { configurationEnvironment } from "../config/environment.js";
+import { childProcessEnvironment, configurationEnvironment } from "../config/environment.js";
 import { configString } from "../config/values.js";
 import { powerShellCommandScript } from "../utils/powerShellScript.js";
 
@@ -101,7 +101,7 @@ export const powerShellTool: Tool = {
         executable: exe,
         args: ["-NoProfile", "-NonInteractive", "-Command", powerShellCommandScript(input.command)],
         cwd: context.cwd,
-        env: { ...process.env, ...settingsEnv },
+        env: { ...childProcessEnvironment(), ...settingsEnv },
         signal: context.abortSignal,
         timeoutMs,
         idleTimeoutMs,
