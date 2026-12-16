@@ -119,13 +119,16 @@ try {
 
   const untrustedReport = await loadEnv(project);
   assert.equal(untrustedReport.projectTrusted, false);
+  assert.equal(environment.configurationEnvironment().PATH, "parent-path");
+  assert.equal(environment.configurationEnvironment().ANTHROPIC_AUTH_TOKEN, "parent-token");
+  assert.equal(environment.configurationEnvironment().EASY_AGENT_BASE_URL, undefined);
+  assert.equal(environment.configurationEnvironment().PROJECT_SETTING, undefined);
+  assert.equal(environment.configurationEnvironment().DOTENV_ONLY, undefined);
+  assert.equal(environment.configurationEnvironment().USER_SETTING, "user");
+  assert.equal(environment.configurationEnvironment().SHARED_SETTING, "user");
+  // The runtime holds the environment; the process environment is not written.
+  assert.equal(process.env.USER_SETTING, undefined);
   assert.equal(process.env.PATH, "parent-path");
-  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, "parent-token");
-  assert.equal(process.env.EASY_AGENT_BASE_URL, undefined);
-  assert.equal(process.env.PROJECT_SETTING, undefined);
-  assert.equal(process.env.DOTENV_ONLY, undefined);
-  assert.equal(process.env.USER_SETTING, "user");
-  assert.equal(process.env.SHARED_SETTING, "user");
   assert.equal(untrustedReport.effectiveSources.USER_SETTING, "user");
   assert.ok((untrustedReport.ignoredBySource.project ?? 0) > 0);
   assert.ok((untrustedReport.ignoredBySource.dotenv ?? 0) > 0);
@@ -169,11 +172,18 @@ try {
 
   const trustedReport = await loadEnv(project);
   assert.equal(trustedReport.projectTrusted, true);
-  assert.equal(process.env.PATH, "project-path");
-  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, "parent-token");
-  assert.equal(process.env.EASY_AGENT_BASE_URL, undefined, "the parent connection wins as a whole");
-  assert.equal(process.env.PROJECT_SETTING, "project");
-  assert.equal(process.env.DOTENV_ONLY, "dotenv");
+  assert.equal(environment.configurationEnvironment().PATH, "project-path");
+  assert.equal(environment.configurationEnvironment().ANTHROPIC_AUTH_TOKEN, "parent-token");
+  assert.equal(
+    environment.configurationEnvironment().EASY_AGENT_BASE_URL,
+    undefined,
+    "the parent connection wins as a whole",
+  );
+  assert.equal(environment.configurationEnvironment().PROJECT_SETTING, "project");
+  assert.equal(environment.configurationEnvironment().DOTENV_ONLY, "dotenv");
+  assert.equal(process.env.PATH, "parent-path");
+  assert.equal(process.env.PROJECT_SETTING, undefined);
+  assert.equal(process.env.DOTENV_ONLY, undefined);
   assert.equal((await (await import("../config/features.js")).loadFeatureSettings(project)).toolSearch, "on");
   assert.ok((trustedReport.protectedCredentialOverrides.project ?? 0) > 0);
   assert.ok((trustedReport.protectedCredentialOverrides.dotenv ?? 0) > 0);

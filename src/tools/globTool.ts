@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { resolveSafePath, withValidatedWorkspacePath, WorkspacePathError } from "./pathUtils.js";
 import { harnessSettingFor } from "../harness/active.js";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,7 +21,7 @@ interface GlobInput {
  */
 async function hasCommand(command: string): Promise<boolean> {
   try {
-    await execFileAsync(command, ["--version"], { windowsHide: true });
+    await execFileAsync(command, ["--version"], { windowsHide: true, env: childProcessEnvironment() });
     return true;
   } catch {
     return false;
@@ -79,6 +80,7 @@ export const globTool: Tool = {
           if (!respectGitignore) rgArgs.push("--no-ignore");
           const { stdout } = await execFileAsync("rg", rgArgs, {
             cwd: basePath,
+            env: childProcessEnvironment(),
             maxBuffer: 1024 * 1024,
           });
           const output = stdout.trim();

@@ -34,6 +34,12 @@ import { getEasyAgentHome, getStatePath } from "../utils/paths.js";
 import { findGitRoot } from "../utils/worktree.js";
 import { ensurePrivateDirectory, writePrivateFile } from "../utils/privateData.js";
 import { parsePersistedJson, PersistentDataError, withFileLock } from "../utils/atomicFile.js";
+import {
+  currentRuntimeScope,
+  defineRuntimeState,
+  insideRuntimeScope,
+  processRuntimeScope,
+} from "../state/runtimeScope.js";
 
 interface ProjectState {
   trusted?: boolean;
@@ -61,14 +67,32 @@ let stateDiagnostic: string | null = null;
 
 // Home-directory trust is intentionally NOT persisted — running the agent in
 // $HOME is common and we don't want to permanently trust the entire home tree.
-// Instead we remember the acceptance for this process only.
-const sessionTrusted = new Set<string>();
+// Instead we remember the acceptance without saving it.
+//
+// Trust that is not saved belongs to a runtime. The command line grants it
+// before any runtime starts (the process scope); a runtime starts with a copy
+// of those grants, and what it grants itself (`trust: "session"`) stays with
+// it: another runtime, or the process scope, never sees it. Code outside any
+// runtime (the host program) grants for the process and for the runtime that
+// unscoped calls reach.
+const processSessionTrusted = new Set<string>();
+const sessionTrust = defineRuntimeState("sessionTrust", () => ({ keys: new Set(processSessionTrusted) }));
+
+function sessionTrusted(): Set<string> {
+  return currentRuntimeScope() === processRuntimeScope() ? processSessionTrusted : sessionTrust().keys;
+}
+
+/** The sets a grant or revocation changes. */
+function sessionTrustTargets(): Set<string>[] {
+  const own = sessionTrusted();
+  return insideRuntimeScope() || own === processSessionTrusted ? [own] : [own, processSessionTrusted];
+}
 
 /** Reset the in-memory cache. Test-only seam. */
 export function resetGlobalStateCache(): void {
   cache = null;
   stateDiagnostic = null;
-  sessionTrusted.clear();
+  sessionTrusted().clear();
 }
 
 function normalizeKey(p: string): string {
@@ -160,7 +184,7 @@ function isAncestorOrSelf(ancestor: string, key: string): boolean {
  */
 export async function isProjectTrusted(cwd: string): Promise<boolean> {
   const key = await getProjectKey(cwd);
-  if (sessionTrusted.has(key)) return true;
+  if (sessionTrusted().has(key)) return true;
   const state = await getGlobalState();
   for (const [storedKey, value] of Object.entries(state.projects)) {
     if (value.trusted && isAncestorOrSelf(storedKey, key)) return true;
@@ -176,7 +200,7 @@ export async function isProjectTrusted(cwd: string): Promise<boolean> {
 export async function trustProject(cwd: string): Promise<void> {
   const key = await getProjectKey(cwd);
   if (isHomeDir(key)) {
-    sessionTrusted.add(key);
+    for (const trusted of sessionTrustTargets()) trusted.add(key);
     return;
   }
   await saveGlobalState((draft) => {
@@ -190,14 +214,19 @@ export async function trustProject(cwd: string): Promise<void> {
  */
 export async function untrustProject(cwd: string): Promise<void> {
   const key = await getProjectKey(cwd);
-  sessionTrusted.delete(key);
+  for (const trusted of sessionTrustTargets()) trusted.delete(key);
   if (isHomeDir(key)) return;
   await saveGlobalState((draft) => {
     if (draft.projects[key]) draft.projects[key] = { ...draft.projects[key], trusted: false };
   });
 }
 
-/** Trust this working directory for the current process without persisting it. */
+/**
+ * Trust this working directory for the current runtime without persisting it
+ * (before any runtime starts: for the runtimes this process starts later).
+ */
 export async function trustProjectForSession(cwd: string): Promise<void> {
-  sessionTrusted.add(await getProjectKey(cwd));
+  const targets = sessionTrustTargets();
+  const key = await getProjectKey(cwd);
+  for (const trusted of targets) trusted.add(key);
 }

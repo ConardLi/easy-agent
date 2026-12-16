@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
 import { powerShellCommandScript } from "../utils/powerShellScript.js";
+import { childProcessEnvironment } from "../config/environment.js";
 import type { HookCommand, HookEvent, HookInput, HookJSONOutput, HookResult } from "./types.js";
 
 const DEFAULT_TIMEOUT_SEC = 60;
@@ -40,7 +41,7 @@ async function runShellCommand(
       args: shell.args,
       cwd,
       env: {
-        ...process.env,
+        ...childProcessEnvironment(),
         EASY_AGENT_PROJECT_DIR: cwd,
         ...(hook.env ?? {}),
       },

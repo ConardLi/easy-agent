@@ -574,7 +574,7 @@ export class SessionController {
       }
     });
     const common = { sessionId, ...(level ? { level } : {}) };
-    if (this.#persist && isSessionPersistenceEnabled()) {
+    if (this.#persist && this.#inScope(isSessionPersistenceEnabled)) {
       await flushRequestTraces();
       const page = await readTraceFile(await getTracePath(this.cwd, sessionId), sessionId, query);
       const writeErrors = traceWriteStats({ cwd: this.cwd, sessionId });

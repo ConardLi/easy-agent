@@ -22,7 +22,7 @@ Settings use the following order, from lowest to highest priority:
 4. command-line settings and `--settings`
 5. managed policy
 
-For process environment values, `<project>/.env` is applied after project and local settings and before command-line settings and managed policy. The parent process supplies the initial environment.
+For environment values, `<project>/.env` is applied after project and local settings and before command-line settings and managed policy. The parent process supplies the initial environment. The result belongs to the runtime: it is passed to model profiles and to the processes the runtime starts, and the process environment itself is not changed.
 
 Project, local, and `.env` sources cannot replace a credential-shaped environment variable that was already supplied by the parent process. This protection covers API keys, auth and access tokens, secrets, passwords, credentials, private keys, and client secrets. User settings, explicit command-line settings, and managed policy remain trusted sources and can override the inherited environment according to precedence.
 

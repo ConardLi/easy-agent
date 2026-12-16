@@ -12,6 +12,7 @@ import type {
 import type { McpOAuthConfig } from "../../types/mcp.js";
 import { getEasyAgentPath } from "../../utils/paths.js";
 import { writePrivateFile } from "../../utils/privateData.js";
+import { childProcessEnvironment, environmentValue } from "../../config/environment.js";
 import { CLIENT_NAME } from "../../version.js";
 import { openNoFollow } from "../../utils/noFollowOpen.js";
 
@@ -34,6 +35,8 @@ class AuthorizationCodeProvider implements OAuthClientProvider {
     private readonly saved: SavedAuth,
     private readonly listener: Server,
     readonly redirectUrl: string,
+    /** The client secret from the runtime's environment, read when the session starts. */
+    private readonly clientSecret: string | undefined,
   ) {}
 
   static async create(
@@ -90,7 +93,10 @@ class AuthorizationCodeProvider implements OAuthClientProvider {
       delete saved.client;
       delete saved.verifier;
     }
-    const provider = new AuthorizationCodeProvider(config, filePath, saved, listener, redirectUrl);
+    const secret = config.clientSecretEnv
+      ? environmentValue(childProcessEnvironment(), config.clientSecretEnv)
+      : undefined;
+    const provider = new AuthorizationCodeProvider(config, filePath, saved, listener, redirectUrl, secret);
     listener.on("request", (request, response) => {
       const url = new URL(request.url ?? "/", provider.redirectUrl);
       if (url.pathname !== "/callback") {
@@ -126,7 +132,7 @@ class AuthorizationCodeProvider implements OAuthClientProvider {
   }
   clientInformation(): OAuthClientInformationMixed | undefined {
     if (this.config.clientId) {
-      const secret = this.config.clientSecretEnv ? process.env[this.config.clientSecretEnv] : undefined;
+      const secret = this.config.clientSecretEnv ? this.clientSecret : undefined;
       if (this.config.clientSecretEnv && !secret)
         throw new Error(`MCP OAuth requires environment variable ${this.config.clientSecretEnv}`);
       return { client_id: this.config.clientId, ...(secret ? { client_secret: secret } : {}) };
@@ -183,7 +189,7 @@ export async function createMcpAuthSession(
 ): Promise<McpAuthSession | undefined> {
   if (!config) return undefined;
   if (config.type === "client_credentials") {
-    const secret = process.env[config.clientSecretEnv];
+    const secret = environmentValue(childProcessEnvironment(), config.clientSecretEnv);
     if (!secret) throw new Error(`MCP OAuth requires environment variable ${config.clientSecretEnv}`);
     return {
       provider: new ClientCredentialsProvider({

@@ -53,6 +53,7 @@ import { AgentSdkError } from "./errors.js";
 import { isDefinedHarness } from "./defineHarness.js";
 import type { AgentRuntimeOptions, HarnessTarget, RuntimeLogger } from "./types.js";
 import { withRuntimeScope } from "../state/runtimeScope.js";
+import { setRuntimeWorkspace } from "../state/workspace.js";
 import { ConfigurationError } from "../config/values.js";
 
 export interface WorkspaceReport {
@@ -102,6 +103,7 @@ async function sessionHarnessOf(
 
 export const loadWorkspace = withRuntimeScope(async (options: AgentRuntimeOptions): Promise<WorkspaceReport> => {
   const { cwd } = options;
+  setRuntimeWorkspace(cwd);
   const logger = options.logger ?? consoleLogger;
   if (isDefinedHarness(options.harness)) {
     throw new AgentSdkError("invalid_argument", "Pass a defineHarness() definition to createAgentRuntime().");

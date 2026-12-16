@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import type { LspServerConfig } from "./schema.js";
+import { childProcessEnvironment } from "../../config/environment.js";
 
 const MAX_FRAME = 8 * 1024 * 1024;
 type Pending = {
@@ -23,6 +24,9 @@ export class LspClient {
   private capabilities: Record<string, unknown> = {};
   status: "stopped" | "starting" | "ready" | "failed" = "stopped";
   error?: string;
+
+  /** The owning runtime's environment, taken when the client is created. */
+  private readonly env = childProcessEnvironment();
 
   constructor(
     readonly config: LspServerConfig,
@@ -48,7 +52,7 @@ export class LspClient {
     this.documents.clear();
     const child = spawn(this.config.command, this.config.args, {
       cwd: this.cwd,
-      env: { ...process.env, ...this.config.env },
+      env: { ...this.env, ...this.config.env },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       detached: process.platform !== "win32",

@@ -41,6 +41,7 @@ import { useTeammateNavigation } from "./hooks/useTeammateNavigation.js";
 import { useTeammateView } from "./hooks/useTeammateViewState.js";
 import type { CommandSuggestion } from "./types.js";
 import { VERSION } from "../version.js";
+import { childProcessEnvironment } from "../config/environment.js";
 
 /** `/trace` opens at once, also while a turn runs. */
 const isTraceCommand = (text: string) => text === "/trace";
@@ -66,7 +67,8 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
   // $VISUAL nor $EDITOR is set.
   const openEditor = React.useCallback(
     async (filePath: string): Promise<{ ok: boolean; error?: string }> => {
-      const editorCmd = process.env.VISUAL || process.env.EDITOR || (process.platform === "win32" ? "notepad" : "vi");
+      const env = childProcessEnvironment();
+      const editorCmd = env.VISUAL || env.EDITOR || (process.platform === "win32" ? "notepad" : "vi");
       const [cmd, ...preArgs] = editorCmd.split(/\s+/).filter(Boolean);
       if (!cmd) return { ok: false, error: "No editor configured ($EDITOR/$VISUAL)." };
 
@@ -74,7 +76,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
       try {
         if (isRawModeSupported) setRawMode(false);
         writeStdout(clear);
-        const res = spawnSync(cmd, [...preArgs, filePath], { stdio: "inherit" });
+        const res = spawnSync(cmd, [...preArgs, filePath], { stdio: "inherit", env });
         if (isRawModeSupported) setRawMode(true);
         writeStdout(clear);
         if (res.error) return { ok: false, error: res.error.message };

@@ -1,6 +1,7 @@
 /**
- * Applies settings-backed environment variables after workspace trust has
- * been resolved. User, explicit flag, and managed policy sources are always
+ * Builds the runtime's environment after workspace trust has been resolved:
+ * the parent process's environment with settings-backed variables applied.
+ * The process environment itself is never changed. User, explicit flag, and managed policy sources are always
  * eligible. Project settings, local settings, and `<cwd>/.env` are applied
  * only for a trusted workspace.
  */
@@ -17,6 +18,8 @@ import {
   installConfigurationEnvironment,
   registerCredentialReferences,
   writeRuntimeEnvironment,
+  startRuntimeEnvironment,
+  runtimeEnvironment,
   type EnvironmentConfigSource,
   type EnvironmentLoadReport,
   CONNECTION_ENVIRONMENT_NAMES,
@@ -65,6 +68,8 @@ export async function loadEnv(
   options: LoadEnvironmentOptions = {},
 ): Promise<EnvironmentLoadReport> {
   const inherited = captureInheritedEnvironment();
+  // Start from the parent environment; the layers below change only this runtime's copy.
+  startRuntimeEnvironment();
   const projectTrusted = options.allowProject === true || (await isProjectTrusted(cwd));
   const sources = await loadSettingSources(cwd);
   for (const source of sources) {
@@ -143,7 +148,7 @@ export async function loadEnv(
   }
 
   setEnvironmentLoadReport(report);
-  installConfigurationEnvironment(process.env);
+  installConfigurationEnvironment(runtimeEnvironment());
   resetSettingsCache();
   return report;
 }

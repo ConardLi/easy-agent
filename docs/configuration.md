@@ -7,7 +7,7 @@ Easy Agent resolves settings from these sources, from lowest to highest priority
 3. selected Harness
 4. trusted project: `<cwd>/.easy-agent/settings.json`
 5. trusted local: `<cwd>/.easy-agent/settings.local.json`
-6. process environment
+6. environment: the parent process's variables, with `env` settings and a trusted `<cwd>/.env` applied to the runtime's own copy
 7. explicit CLI / SDK / session overrides
 8. managed policy
 
@@ -446,7 +446,7 @@ A value resolves through these layers, lowest first: the built-in default, user 
 
 A runtime resolves its Agent (`default` unless one is selected) when it starts, after the workspace environment is loaded, and every Agent setting in the table above is read from the resolved Agent: models and model roles, ToolSearch, `respectGitignore`, `language`, `outputStyle`, `maxTurns`, checkpoints, permission rules and mode, thinking, effort, retries, prompt caching, experimental betas, the context window, the skill listing budget, the WebSearch backend, Agent Teams, the tools and MCP servers it keeps, its prompt sections and context sources, compaction, the task mode, the Auto Mode classifier switch, the skills and sub-agents it keeps, and its request record level. Environment variables and flags are taken when the runtime starts, so change them and restart; [configuration-inventory.md](./configuration-inventory.md) marks each environment variable read this way as `runtime`.
 
-Settings files can change while the runtime runs. Before a model request the runtime refreshes the Agent and resolves one complete connection and request snapshot. Supported hot updates apply to the next request; retries keep the current request's profile. A session reads `model`, `mode` and checkpoints when it opens, and a turn reads `maxTurns` and `language` when it starts. Environment and `.env` changes require a new runtime. Helpers refresh only their profile's credential. A sub-agent uses the snapshot it started with, in a worktree too (see [Sub-agents as overlays](#sub-agents-as-overlays)). `/harness` shows the active Agent; `/config list` shows each key's reload behavior. See [Model profiles](./model-profiles.md).
+Settings files can change while the runtime runs. Before a model request the runtime refreshes the Agent and resolves one complete connection and request snapshot. Supported hot updates apply to the next request; retries keep the current request's profile. A session reads `model`, `mode` and checkpoints when it opens, and a turn reads `maxTurns` and `language` when it starts. Environment and `.env` changes require a new runtime. The runtime keeps these values in its own environment and never writes them to the process environment: model profiles, shell commands, hooks, MCP and LSP servers, and plugin `git` calls read the runtime's copy, so two runtimes in one process can use different `.env` credentials (see [SDK process model](./sdk.md#process-model)). Helpers refresh only their profile's credential. A sub-agent uses the snapshot it started with, in a worktree too (see [Sub-agents as overlays](#sub-agents-as-overlays)). `/harness` shows the active Agent; `/config list` shows each key's reload behavior. See [Model profiles](./model-profiles.md).
 
 ## Reload behavior
 

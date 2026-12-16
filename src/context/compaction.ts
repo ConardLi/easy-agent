@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { beginCompaction } from "../hooks/lifecycle.js";
 import { recordDecision } from "../trace/decisions.js";
 import { harnessSetting } from "../harness/active.js";
+import { runtimeWorkspace } from "../state/workspace.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
 import { buildTokenBudgetSnapshot, estimateSystemPromptTokens } from "../utils/tokens.js";
@@ -450,7 +451,7 @@ async function fullCompaction(
         keepRecentMessages: keepRecentMessages(),
       },
       ...(options.signal ? { signal: options.signal } : {}),
-      cwd: options.cwd ?? process.cwd(),
+      cwd: options.cwd ?? runtimeWorkspace(),
       assemble: (output) => assemble(output.summary, output.messages),
     }).catch(compaction.failed);
     compaction.done(outcome.compacted, outcome.output.summary);

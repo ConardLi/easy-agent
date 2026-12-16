@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { withValidatedWorkspacePath, WorkspacePathError } from "./pathUtils.js";
 import { harnessSettingFor } from "../harness/active.js";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -19,7 +20,7 @@ interface GrepInput {
  */
 async function hasCommand(command: string): Promise<boolean> {
   try {
-    await execFileAsync(command, ["--version"], { windowsHide: true });
+    await execFileAsync(command, ["--version"], { windowsHide: true, env: childProcessEnvironment() });
     return true;
   } catch {
     return false;
@@ -62,6 +63,7 @@ export const grepTool: Tool = {
           args.push(input.pattern, targetIsDirectory ? "." : targetPath);
           const { stdout } = await execFileAsync("rg", args, {
             cwd: targetIsDirectory ? targetPath : undefined,
+            env: childProcessEnvironment(),
             maxBuffer: 1024 * 1024,
           });
           const output = stdout.trim();
@@ -71,7 +73,10 @@ export const grepTool: Tool = {
         }
 
         const grepArgs = ["-RIn", input.pattern, targetPath];
-        const { stdout } = await execFileAsync("grep", grepArgs, { maxBuffer: 1024 * 1024 });
+        const { stdout } = await execFileAsync("grep", grepArgs, {
+          env: childProcessEnvironment(),
+          maxBuffer: 1024 * 1024,
+        });
         const output = stdout.trim();
         return {
           content: output ? output : `No matches found for pattern: ${input.pattern}`,
