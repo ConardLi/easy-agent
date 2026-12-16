@@ -26,7 +26,9 @@
     "test:e2e": "playwright test --project=e2e",
     "test:visual": "playwright test --project=visual",
     "package": "node scripts/package.mjs",
-    "package:dir": "node scripts/package.mjs --dir"
+    "package:dir": "node scripts/package.mjs --dir",
+    "licenses": "node scripts/third-party-licenses.mjs",
+    "licenses:check": "node scripts/third-party-licenses.mjs --check"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

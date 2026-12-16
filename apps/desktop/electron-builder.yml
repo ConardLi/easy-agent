@@ -17,6 +17,11 @@ npmRebuild: false
 # No spaces: GitHub renames them in release assets, and the update metadata must match the uploaded names.
 artifactName: easy-agent-${version}-${os}-${arch}.${ext}
 
+# The license list of everything the app carries (scripts/third-party-licenses.mjs).
+extraResources:
+  - from: THIRD_PARTY_LICENSES.txt
+    to: THIRD_PARTY_LICENSES.txt
+
 # The Agent (resources/eagent) and ripgrep (resources/ripgrep) stay outside asar: the Agent runs as a
 # separate process, and its sandbox runtime finds its signed helpers relative to its own package folder.
 mac:
