@@ -115,7 +115,7 @@ export function SettingsView() {
 
   return (
     <section className="flex min-w-0 flex-1 flex-col">
-      <header className="drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
+      <header className="drag titlebar-end flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
         {!sidebarOpen && (
           <div className="flex items-center gap-2 pl-1.5">
             <WindowControls />

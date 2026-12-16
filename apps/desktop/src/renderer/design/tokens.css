@@ -171,8 +171,13 @@
   --color-danger: var(--danger);
   --color-info: var(--info);
 
-  --font-sans: "Inter Variable", "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", "SF Mono", ui-monospace, Menlo, monospace;
+  /* Bundled Latin fonts first, then each platform's own Chinese fonts: macOS, Windows, Linux. */
+  --font-sans:
+    "Inter Variable", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI",
+    "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Ubuntu", "Cantarell", system-ui, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", ui-monospace, "PingFang SC", "Microsoft YaHei UI",
+    "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace;
 
   --shadow-canvas: var(--sh-canvas);
   --shadow-pop: var(--sh-pop);

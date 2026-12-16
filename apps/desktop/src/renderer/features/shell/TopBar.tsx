@@ -13,7 +13,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { ContextRing } from "../../design/ContextRing";
-import { IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
+import { cn, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
 import { tokens } from "../../lib/format";
 import { copyLastReply, exportSession, forkSession, newSession, runCommand } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
@@ -38,8 +38,9 @@ export function TopBar() {
   const rightTab = useUi((s) => s.rightTab);
   const setRightPanel = useUi((s) => s.setRightPanel);
 
+  // The window buttons of Windows and Linux sit over the rightmost header: this one, or the details panel when it is open.
   return (
-    <header className="drag titlebar-end flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
+    <header className={cn("drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3", !(rightPanel && view) && "titlebar-end")}>
       {!sidebarOpen && (
         <div className="flex items-center gap-2 pl-1.5">
           <WindowControls />

@@ -7,6 +7,7 @@ import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
+import { SHIFT } from "../../lib/platform";
 
 const pill =
   "no-drag inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg [&_svg]:size-[14px]";
@@ -37,7 +38,7 @@ export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange:
   const Icon = MODE_STYLE[mode].icon;
   return (
     <Menu>
-      <Tooltip content="权限模式" keys={["⇧", "Tab"]} side="top">
+      <Tooltip content="权限模式" keys={[SHIFT, "Tab"]} side="top">
         <MenuTrigger asChild>
           <button type="button" className={cn(pill, MODE_STYLE[mode].className)}>
             <Icon />
@@ -64,7 +65,7 @@ export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange:
         })}
         <MenuSeparator />
         <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11.5px] text-fg-3">
-          <Kbd>⇧</Kbd>
+          <Kbd>{SHIFT}</Kbd>
           <Kbd>Tab</Kbd>
           在模式之间切换
         </div>

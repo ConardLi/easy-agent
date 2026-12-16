@@ -5,8 +5,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export const cn = (...v: ClassValue[]): string => clsx(v);
 
-export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-export const MOD = isMac ? "⌘" : "Ctrl";
+export { isMac, MOD } from "../lib/platform";
 
 /* ------------------------------------------------------------------ */
 
