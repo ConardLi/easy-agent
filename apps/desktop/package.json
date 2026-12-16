@@ -24,7 +24,9 @@
     "format:check": "biome format .",
     "test": "playwright test --project=unit --project=e2e",
     "test:e2e": "playwright test --project=e2e",
-    "test:visual": "playwright test --project=visual"
+    "test:visual": "playwright test --project=visual",
+    "package": "node scripts/package.mjs",
+    "package:dir": "node scripts/package.mjs --dir"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

@@ -1,0 +1,22 @@
+{
+  "version": "15.1.0",
+  "url": "https://github.com/BurntSushi/ripgrep/releases/download/{version}/{file}",
+  "targets": {
+    "darwin-arm64": {
+      "file": "ripgrep-15.1.0-aarch64-apple-darwin.tar.gz",
+      "sha256": "378e973289176ca0c6054054ee7f631a065874a352bf43f0fa60ef079b6ba715"
+    },
+    "darwin-x64": {
+      "file": "ripgrep-15.1.0-x86_64-apple-darwin.tar.gz",
+      "sha256": "64811cb24e77cac3057d6c40b63ac9becf9082eedd54ca411b475b755d334882"
+    },
+    "win32-x64": {
+      "file": "ripgrep-15.1.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "124510b94b6baa3380d051fdf4650eaa80a302c876d611e9dba0b2e18d87493a"
+    },
+    "linux-x64": {
+      "file": "ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "1c9297be4a084eea7ecaedf93eb03d058d6faae29bbc57ecdaf5063921491599"
+    }
+  }
+}
