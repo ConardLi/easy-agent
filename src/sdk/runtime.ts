@@ -6,9 +6,11 @@
  * execution settings); sessions created from it share those registries and
  * keep their conversation state in their own session scopes.
  *
- * Settings layers and the workspace `.env` still affect the process,
- * so a process runs one runtime at a time. Frontends that serve several
- * workspaces run one process per workspace.
+ * A process may run several runtimes at once. Each holds its own settings
+ * layers, environment (`env` settings and the workspace `.env`, never
+ * written to the process environment), trust granted for the session, extra
+ * directories, registries, and records. The OS sandbox library is shared:
+ * commands from different runtimes take turns, each with its own profile.
  */
 
 import * as fs from "node:fs/promises";
@@ -109,7 +111,6 @@ export const INTERACTIVE_DEFAULT_MAX_TURNS = INTERACTIVE_MAX_TOOL_TURNS;
 
 /** Runtimes of this process that are running, in creation order. */
 const liveRuntimes = new Set<AgentRuntime>();
-let bootstrapping = false;
 
 /**
  * @internal After Agent definitions changed: every runtime in this process
@@ -735,15 +736,11 @@ export class AgentRuntime {
 }
 
 /**
- * Bootstrap a workspace and return its runtime. Rejects when another runtime
- * is still active in this process.
+ * Bootstrap a workspace and return its runtime. Other runtimes of this
+ * process keep running alongside it.
  */
 export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<AgentRuntime> {
   if (!path.isAbsolute(options.cwd)) throw new TypeError("AgentRuntimeOptions.cwd must be an absolute path.");
-  if (liveRuntimes.size > 0 || bootstrapping) {
-    throw new AgentSdkError("runtime_active", "Another runtime is already active in this process.");
-  }
-  bootstrapping = true;
   const scope = createRuntimeScope();
   // The command line installs its flag layer before any runtime starts; a
   // runtime starts with a copy of it unless its options carry their own.
@@ -780,8 +777,6 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       if (runtime) await runtime.dispose();
       else await disposeRuntimeScope(scope);
       throw error;
-    } finally {
-      bootstrapping = false;
     }
   });
 }

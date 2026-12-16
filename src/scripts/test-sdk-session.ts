@@ -135,10 +135,16 @@ let runtime: AgentRuntime = await sdk.createAgentRuntime({ cwd, services: false,
 try {
   console.log("\n[1] runtime");
 
-  await check("a second runtime in the same process is rejected", async () => {
-    await assert.rejects(sdk.createAgentRuntime({ cwd, services: false }), (error: unknown) =>
-      sdk.isAgentSdkError(error, "runtime_active"),
-    );
+  await check("a second runtime runs alongside the first in the same process", async () => {
+    const second = await sdk.createAgentRuntime({ cwd, services: false, logger: { warn() {}, error() {} } });
+    try {
+      assert.notEqual(second, runtime);
+      assert.ok(second.getCapabilities().builtinCommands.includes("help"));
+      assert.ok(runtime.getCapabilities().builtinCommands.includes("help"), "the first runtime keeps working");
+    } finally {
+      await second.dispose();
+    }
+    assert.ok(runtime.getCapabilities().agents.length > 0, "disposing the second leaves the first running");
   });
 
   await check("capabilities list built-in commands and agents", async () => {
