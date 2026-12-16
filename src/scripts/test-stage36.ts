@@ -1070,6 +1070,8 @@ try {
       "custom-compaction.mjs",
       "custom-tool.mjs",
       "define-harness.mjs",
+      "harness-package/agent.mjs",
+      "harness-package/test/agent.test.mjs",
       "lifecycle-hook.mjs",
       "minimal-agent.mjs",
       "permission-step.mjs",
@@ -1092,10 +1094,15 @@ try {
     const outsideImports: string[] = [];
     for (const file of exampleFiles) {
       const source = await fs.readFile(path.join(examplesRoot, ...file.split("/")), "utf8");
-      // A plugin entry gets everything through its `api`; the others use `eagent/sdk`.
-      const allowed = file.startsWith("plugin-extensions/")
-        ? (name: string) => name.startsWith("node:")
-        : (name: string) => name.startsWith("node:") || name === "eagent/sdk";
+      // A plugin entry gets everything through its `api`, and so does a Harness
+      // package's module; the others use `eagent/sdk`, and a package's test
+      // imports its module.
+      const allowed =
+        file.startsWith("plugin-extensions/") || file === "harness-package/agent.mjs"
+          ? (name: string) => name.startsWith("node:")
+          : file.startsWith("harness-package/")
+            ? (name: string) => name.startsWith("node:") || name === "eagent/sdk" || name === "../agent.mjs"
+            : (name: string) => name.startsWith("node:") || name === "eagent/sdk";
       for (const match of source.matchAll(/from\s+"([^"]+)"/g)) {
         if (!allowed(match[1]!)) outsideImports.push(`${file}: ${match[1]}`);
       }
@@ -1104,7 +1111,7 @@ try {
     }
     assert(
       outsideImports.length === 0,
-      "examples import only eagent/sdk and Node built-ins; the plugin entry only Node built-ins",
+      "examples import only eagent/sdk and Node built-ins; the plugin entry and the Harness package's module only Node built-ins",
       outsideImports.join(", "),
     );
     await fs.writeFile(
@@ -1519,6 +1526,131 @@ try {
         `${scaffold.stderr}${scaffoldTest.stdout}${scaffoldTest.stderr}${scaffoldRun.stderr}${scaffoldRun.stdout}`.slice(
           -2_000,
         ),
+      );
+
+      // The Harness package example: its own tests pass against the installed
+      // package, and `--harness <dir>` runs it the way the scaffold runs.
+      const expenseDir = path.join(sdkProject, "expense-desk");
+      await fs.cp(path.join(PROJECT_ROOT, "examples", "harness-package"), expenseDir, { recursive: true });
+      await fs.mkdir(path.join(expenseDir, "node_modules"), { recursive: true });
+      await fs.symlink(installedPackage, path.join(expenseDir, "node_modules", "eagent"), "junction");
+      const expenseTest = await runAsync(process.execPath, ["--test", "--test-reporter=tap"], {
+        cwd: expenseDir,
+        env: isolatedCliEnv(path.join(tempRoot, "expense-test-home")),
+        timeoutMs: 120_000,
+      });
+      assert(
+        expenseTest.status === 0 && /^# pass 3$/m.test(expenseTest.stdout) && /^# fail 0$/m.test(expenseTest.stdout),
+        "examples/harness-package: its own tests pass against the installed package",
+        `${expenseTest.stdout}${expenseTest.stderr}`.slice(-2_000),
+      );
+      const expenseWorkspace = path.join(tempRoot, "expense-workspace");
+      await fs.mkdir(expenseWorkspace, { recursive: true });
+      const expenseScript = () =>
+        modelFixture.script([
+          { kind: "tool", name: "CheckExpense", input: { category: "taxi", amount: 42, receipt: true } },
+          {
+            kind: "tool",
+            name: "FileClaim",
+            input: {
+              category: "taxi",
+              amount: 42,
+              receipt: true,
+              date: "2026-12-01",
+              description: "Taxi to the airport",
+            },
+          },
+          {
+            kind: "tool",
+            name: "FileClaim",
+            input: { category: "meal", amount: 75, receipt: true, date: "2026-12-01", description: "Team dinner" },
+          },
+          { kind: "text", text: "Filed C-001; the dinner is over the meal limit." },
+        ]);
+      const toolResults = () =>
+        ((modelFixture.requests.at(-1)?.messages ?? []) as Array<{ content?: unknown }>).flatMap((message) =>
+          Array.isArray(message.content)
+            ? (message.content as Array<{ type: string; content?: unknown }>)
+                .filter((block) => block.type === "tool_result")
+                .map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)))
+            : [],
+        );
+      const claimFiles = () => fs.readdir(path.join(expenseWorkspace, "claims")).catch(() => [] as string[]);
+      modelFixture.requests.length = 0;
+      expenseScript();
+      const expenseRun = await runAsync(
+        process.execPath,
+        [
+          path.join(installedPackage, "dist", "eagent.js"),
+          "--harness",
+          expenseDir,
+          "--trust-project-config",
+          "-p",
+          "File my taxi and my team dinner.",
+        ],
+        { cwd: expenseWorkspace, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const expenseTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [])
+        .map((tool) => tool.name)
+        .sort();
+      const expenseSystem = JSON.stringify(modelFixture.requests[0]?.system ?? "");
+      const expenseResults = toolResults();
+      const expenseClaims = await claimFiles();
+      const claim =
+        expenseClaims.length === 1
+          ? (JSON.parse(await fs.readFile(path.join(expenseWorkspace, "claims", expenseClaims[0]!), "utf8")) as Record<
+              string,
+              unknown
+            >)
+          : null;
+      assert(
+        expenseRun.status === 0 &&
+          expenseRun.stdout.includes("Filed C-001; the dinner is over the meal limit.") &&
+          JSON.stringify(expenseTools) === JSON.stringify(["CheckExpense", "FileClaim"]) &&
+          modelFixture.requests.length === 4,
+        "examples/harness-package runs with --harness <dir> and offers only its two tools",
+        `${expenseTools.join(", ")} ${expenseRun.stderr}${expenseRun.stdout}`.slice(-2_000),
+      );
+      assert(
+        JSON.stringify(expenseResults) ===
+          JSON.stringify([
+            "Within policy: taxi 42 EUR.",
+            "Filed claim C-001: taxi 42 EUR.",
+            "Permission denied for FileClaim: meal is limited to 60 EUR",
+          ]) &&
+          JSON.stringify(expenseClaims) === JSON.stringify(["C-001.json"]) &&
+          claim?.category === "taxi" &&
+          claim?.amount === 42,
+        "examples/harness-package: CheckExpense answers from the shipped policy, its step allows the taxi claim and denies the dinner over the limit, and only the allowed claim is written",
+        `${expenseResults.join(" | ")} ${expenseClaims.join(", ")}`,
+      );
+      assert(
+        expenseSystem.includes("You are the expense desk of a small company.") &&
+          expenseSystem.includes("| taxi | 80 | 30 |") &&
+          expenseSystem.includes("Claims filed in this workspace:\\nNone yet.") &&
+          !expenseSystem.includes(MINIMAL_IDENTITY),
+        "examples/harness-package sends its identity, the policy file it ships, and the claims filed so far",
+        expenseSystem.slice(0, 1_500),
+      );
+      // In a workspace that is not trusted, the step's allow for a write becomes
+      // a confirmation, which -p denies: nothing is filed.
+      await fs.rm(path.join(expenseWorkspace, "claims"), { recursive: true, force: true });
+      modelFixture.requests.length = 0;
+      expenseScript();
+      const expenseUntrusted = await runAsync(
+        process.execPath,
+        [path.join(installedPackage, "dist", "eagent.js"), "--harness", expenseDir, "-p", "File my expenses."],
+        { cwd: expenseWorkspace, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const untrustedResults = toolResults();
+      assert(
+        expenseUntrusted.status === 0 &&
+          untrustedResults[0] === "Within policy: taxi 42 EUR." &&
+          untrustedResults[1] === "Permission denied for FileClaim." &&
+          untrustedResults[2] === "Permission denied for FileClaim: meal is limited to 60 EUR" &&
+          (await claimFiles()).length === 0,
+        "examples/harness-package in an untrusted workspace: the step cannot approve a write, so -p files nothing",
+        `${untrustedResults.join(" | ")} ${expenseUntrusted.stderr}`.slice(-2_000),
       );
 
       // The RPC example drives the installed CLI over stdio and approves with --yes.
