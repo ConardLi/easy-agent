@@ -4,6 +4,19 @@ All notable changes to Easy Agent are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- The define functions, `defineHarness()`, `loadHarnessPackage()`, the Agent management functions, and `createTraceReader()` are stable exports of `eagent/sdk`. `eagent/sdk/experimental` still exports the same function objects, so programs written against it keep working.
+- `examples/harness-package/`: an expense-desk Harness package with its own tools, a policy file it ships, a per-turn context source, a permission step, and offline tests. The release check runs it from the installed package.
+- Documentation: [docs/harness-concepts.md](docs/harness-concepts.md), [docs/harness-transparency.md](docs/harness-transparency.md), and [docs/harness-reference.md](docs/harness-reference.md), which `npm run harness:reference` generates from the spec schema and `verify:production` checks. The learning path maps each component to its document, example, and article.
+- Desktop: installers for macOS (dmg and zip, arm64 and x64), Windows (NSIS), and Linux (AppImage and deb). Each carries its own copy of eagent and a pinned ripgrep, and is released from `desktop-v*` tags as a draft GitHub release; npm releases (`v*` tags) are unaffected. See [apps/desktop/README.md](apps/desktop/README.md).
+- Desktop: automatic updates from GitHub releases, with a setting to turn off automatic checks, a check on the About page, and a notice to restart into a downloaded update.
+- Desktop: the app ships `THIRD_PARTY_LICENSES.txt`; `npm run licenses:check` keeps it current.
+
+### Changed
+
+- Grep and Glob look for `rg` on the process `PATH` instead of through a login shell.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
