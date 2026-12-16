@@ -194,7 +194,7 @@ export class HostManager {
     const host = new AgentHost({
       cwd: workspace.path,
       ...(agent ? { harness: agent } : {}),
-      launch: () => launchCommand(this.#prefs.get(), this.#secrets.env()),
+      launch: () => launchCommand(this.#prefs.get(), this.#secrets.env(), app.isPackaged ? process.resourcesPath : undefined),
       clientVersion: app.getVersion(),
       autoRestart: () => this.#prefs.get().autoRestart,
       onStatus: (status) => broadcast(IPC.agentStatus, workspaceId, status, agent),
