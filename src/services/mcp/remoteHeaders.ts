@@ -2,6 +2,7 @@ import { runControlledProcess } from "../../utils/controlledProcess.js";
 import type { McpHTTPServerConfig, McpSSEServerConfig } from "../../types/mcp.js";
 import { USER_AGENT } from "../../version.js";
 import { childProcessEnvironment, environmentValue } from "../../config/environment.js";
+import { bindRuntimeScope } from "../../state/runtimeScope.js";
 
 type RemoteConfig = McpHTTPServerConfig | McpSSEServerConfig;
 
@@ -58,13 +59,14 @@ export async function resolveMcpHeaders(
 
 export function createMcpFetch(config: RemoteConfig): typeof fetch {
   const origin = new URL(config.url).origin;
-  // Requests arrive from the transport, outside the runtime that connected it.
-  const env = childProcessEnvironment();
+  // Requests arrive from the transport, outside the runtime that connected
+  // it: each one reads that runtime's environment as it is then.
+  const environment = bindRuntimeScope(childProcessEnvironment);
   return async (input, init) => {
     const target = new URL(input instanceof Request ? input.url : String(input));
     if (target.origin !== origin) return fetch(input, init);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    const resolved = await resolveMcpHeaders(config, env);
+    const resolved = await resolveMcpHeaders(config, environment());
     resolved.forEach((value, name) => {
       headers.set(name, value);
     });
