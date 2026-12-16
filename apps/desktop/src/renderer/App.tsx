@@ -14,6 +14,7 @@ import { RewindDialog } from "./features/session/RewindDialog";
 import { ResumeModelDialog } from "./features/session/ResumeModelDialog";
 import { Toasts } from "./features/shell/Toasts";
 import { TopBar } from "./features/shell/TopBar";
+import { UpdateNotice } from "./features/shell/UpdateNotice";
 import { FirstRun } from "./features/workspace/FirstRun";
 import { AgentNotice } from "./features/composer/AgentNotice";
 import { HostBanner } from "./features/workspace/HostBanner";
@@ -168,6 +169,7 @@ export function App() {
         </main>
       </div>
       <Toasts />
+      <UpdateNotice />
       <RewindDialog />
       <ResumeModelDialog />
       <ComparisonDialog />
