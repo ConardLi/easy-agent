@@ -38,7 +38,7 @@ There is no app icon yet, so the builds use Electron's default icon. When artwor
 
 ## Signing and notarization
 
-Signing runs only when its secrets are set in the environment. Without them, `scripts/package.mjs` sets `CSC_IDENTITY_AUTO_DISCOVERY=false` and the build succeeds unsigned.
+Signing runs only when its secrets are set in the environment. Without them, `scripts/package.mjs` sets `CSC_IDENTITY_AUTO_DISCOVERY=false` and the build succeeds unsigned. Unsigned macOS builds are still signed ad hoc, because electron-builder's changes to the Electron bundle would otherwise leave a broken signature that macOS reports as a damaged app.
 
 | Variable | Used for |
 |---|---|

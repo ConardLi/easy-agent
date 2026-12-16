@@ -112,16 +112,11 @@ test("the packaged app completes a turn with its bundled Agent and ripgrep", asy
 
   let app: ElectronApplication | undefined;
   try {
-    app = await electron.launch({
-      executablePath: executable,
-      args: ELECTRON_FLAGS,
-      env: electronEnv({
-        ...world.env,
-        PATH: pathWithFakeRipgrep(root),
-        EASY_AGENT_DESKTOP_USER_DATA: userData,
-        EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1",
-      }),
-    });
+    const env = electronEnv({ ...world.env, EASY_AGENT_DESKTOP_USER_DATA: userData, EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1" });
+    // Windows names it Path; leave exactly one entry.
+    for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
+    env.PATH = pathWithFakeRipgrep(root);
+    app = await electron.launch({ executablePath: executable, args: ELECTRON_FLAGS, env });
     const page = await app.firstWindow();
     await page.locator("aside, main").first().waitFor();
 

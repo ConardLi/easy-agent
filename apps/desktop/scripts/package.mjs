@@ -30,5 +30,8 @@ if (!env.CSC_LINK && !env.CSC_NAME && !env.WIN_CSC_LINK) env.CSC_IDENTITY_AUTO_D
 
 const builder = join(APP_DIR, "node_modules", "electron-builder", "cli.js");
 const platformFlag = { darwin: "--mac", win32: "--win", linux: "--linux" }[platform];
-const builderArgs = [platformFlag, ...(dir ? ["--dir"] : []), ...archs.map((arch) => `--${arch}`), "--publish", "never"];
+// electron-builder renames Electron's executable and edits its Info.plist, which breaks Electron's own signature.
+// Without a certificate, sign ad hoc so macOS reports a downloaded app as unverified instead of damaged.
+const adHoc = platform === "darwin" && !env.CSC_LINK && !env.CSC_NAME ? ["--config.mac.identity=-"] : [];
+const builderArgs = [platformFlag, ...(dir ? ["--dir"] : []), ...archs.map((arch) => `--${arch}`), ...adHoc, "--publish", "never"];
 execFileSync(process.execPath, [builder, ...builderArgs], { cwd: APP_DIR, stdio: "inherit", env });
