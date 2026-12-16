@@ -6,6 +6,7 @@ import { registerIpc } from "./ipc";
 import { buildMenu } from "./menu";
 import { createPrefsStore } from "./services/prefs";
 import { createSecretStore } from "./services/secrets";
+import { fromAppUpdater, UpdateService } from "./services/updates";
 import { createWorkspaceStore } from "./services/workspaces";
 import { applyWindowTheme, createMainWindow } from "./window";
 
@@ -23,6 +24,20 @@ function lockDownSession(): void {
   app.on("web-contents-created", (_event, contents) => contents.on("will-attach-webview", (e) => e.preventDefault()));
 }
 
+/**
+ * Updates come from the GitHub releases named in the packaged app's
+ * app-update.yml. Development and unpackaged runs have no such file and
+ * never check.
+ */
+async function createUpdateService(automatic: () => boolean): Promise<UpdateService> {
+  const onStatus = (status: UpdateService["status"]) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.updatesChanged, status);
+  };
+  if (!app.isPackaged) return new UpdateService({ updater: null, unsupportedReason: "开发版本不检查更新", automatic, onStatus });
+  const { default: electronUpdater } = await import("electron-updater");
+  return new UpdateService({ updater: fromAppUpdater(electronUpdater.autoUpdater), unsupportedReason: "", automatic, onStatus });
+}
+
 function focusOrOpen(): BrowserWindow {
   const win = BrowserWindow.getAllWindows()[0] ?? createMainWindow();
   if (win.isMinimized()) win.restore();
@@ -38,7 +53,9 @@ async function start(): Promise<void> {
   const hosts = new HostManager(workspaces, prefs, secrets);
   nativeTheme.themeSource = prefs.get().theme;
   lockDownSession();
-  registerIpc({ prefs, workspaces, hosts, secrets });
+  const updates = await createUpdateService(() => prefs.get().checkForUpdates);
+  registerIpc({ prefs, workspaces, hosts, secrets, updates });
+  updates.schedule();
   workspaces.onChange((state) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.workspacesChanged, state);
   });
@@ -58,6 +75,7 @@ async function start(): Promise<void> {
 
   prefs.onChange((next) => {
     nativeTheme.themeSource = next.theme;
+    updates.schedule();
     refreshMenu();
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.prefsChanged, next);
   });

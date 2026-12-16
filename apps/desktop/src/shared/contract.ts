@@ -53,6 +53,8 @@ export interface Prefs {
   extraSettingsFile: string;
   autoRestart: boolean;
   debugLogging: boolean;
+  /** Check for new versions of the app in the background (packaged builds only). */
+  checkForUpdates: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -69,6 +71,7 @@ export const DEFAULT_PREFS: Prefs = {
   extraSettingsFile: "",
   autoRestart: true,
   debugLogging: false,
+  checkForUpdates: true,
 };
 
 export interface AppInfo {
@@ -79,6 +82,20 @@ export interface AppInfo {
   /** Login name of the OS user, shown in the sidebar footer. */
   userName: string;
 }
+
+/**
+ * Where the app stands with its own updates. `unsupported`: development and
+ * unpackaged runs, which never check; `latest`: the last check found nothing
+ * newer; `ready`: a new version is downloaded and installs on restart.
+ */
+export type UpdateStatus =
+  | { state: "unsupported"; reason: string }
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "latest"; checkedAt: number }
+  | { state: "downloading"; version: string; percent: number }
+  | { state: "ready"; version: string }
+  | { state: "error"; message: string };
 
 /** Application menu items the renderer acts on. */
 export type MenuCommand = "toggle-sidebar" | "new-session" | "open-folder" | "open-settings" | "open-customize";
@@ -151,6 +168,10 @@ export const IPC = {
   customizeInstallSkill: "customize:install-skill",
   customizeTrashSkill: "customize:trash-skill",
   customizeMcpJson: "customize:mcp-json",
+  updatesStatus: "updates:status",
+  updatesCheck: "updates:check",
+  updatesInstall: "updates:install",
+  updatesChanged: "updates:changed",
 } as const;
 
 /** A skill folder read before it is installed. */
@@ -190,6 +211,15 @@ export interface DesktopApi {
     onChange(listener: (prefs: Prefs) => void): () => void;
   };
   menu: { onCommand(listener: (command: MenuCommand) => void): () => void };
+  /** The app's own updates, from GitHub releases. */
+  updates: {
+    status(): Promise<UpdateStatus>;
+    /** Check now, whatever the preference; resolves once the feed has been read. */
+    check(): Promise<UpdateStatus>;
+    /** Restart into a downloaded update; false when none is ready. */
+    install(): Promise<boolean>;
+    onChange(listener: (status: UpdateStatus) => void): () => void;
+  };
   workspaces: {
     get(): Promise<WorkspacesState>;
     /** Pick a folder with the system dialog and add it; null when cancelled. */

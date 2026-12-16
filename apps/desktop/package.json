@@ -1,8 +1,17 @@
 {
   "name": "easy-agent-desktop",
+  "productName": "Easy Agent",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Easy Agent desktop client",
+  "author": "ConardLi",
+  "license": "MIT",
+  "homepage": "https://github.com/ConardLi/easy-agent",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ConardLi/easy-agent.git",
+    "directory": "apps/desktop"
+  },
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -15,7 +24,12 @@
     "format:check": "biome format .",
     "test": "playwright test --project=unit --project=e2e",
     "test:e2e": "playwright test --project=e2e",
-    "test:visual": "playwright test --project=visual"
+    "test:visual": "playwright test --project=visual",
+    "package": "node scripts/package.mjs",
+    "package:dir": "node scripts/package.mjs --dir",
+    "licenses": "node scripts/third-party-licenses.mjs",
+    "licenses:check": "node scripts/third-party-licenses.mjs --check",
+    "test:packaged": "playwright test --project=packaged -x"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
@@ -29,7 +43,9 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
     "clsx": "2.1.1",
+    "eagent": "file:../..",
     "electron": "44.4.5",
+    "electron-builder": "26.18.0",
     "electron-vite": "5.0.0",
     "lucide-react": "1.48.0",
     "motion": "13.4.4",
@@ -45,6 +61,6 @@
     "zustand": "5.0.15"
   },
   "dependencies": {
-    "eagent": "file:../.."
+    "electron-updater": "6.8.11"
   }
 }

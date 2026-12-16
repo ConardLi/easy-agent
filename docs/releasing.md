@@ -61,3 +61,7 @@ After publication, check the registry copy from a clean cache:
 ```bash
 npm_config_cache="$(mktemp -d)" npx --yes eagent@latest --version
 ```
+
+## Desktop client
+
+The desktop client in `apps/desktop/` is released separately, with `desktop-v<version>` tags and [its own workflow](../.github/workflows/desktop-release.yml), which uploads installers to a draft GitHub release. The `v*` tags of this workflow and the `desktop-v*` tags never trigger each other. Building, signing, releasing, and updating the client are described in [apps/desktop/README.md](../apps/desktop/README.md).

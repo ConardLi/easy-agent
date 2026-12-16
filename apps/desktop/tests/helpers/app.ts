@@ -42,7 +42,8 @@ export async function launchApp(options: { prefs?: Partial<Prefs>; userData?: st
   if (options.prefs) writeFileSync(join(userData, "preferences.json"), JSON.stringify(options.prefs));
   const app = await electron.launch({
     args: [...ELECTRON_FLAGS, APP_DIR],
-    env: electronEnv({ EASY_AGENT_DESKTOP_USER_DATA: userData, ...options.env }),
+    // The window opens without taking focus, so a test run does not interrupt the developer.
+    env: electronEnv({ EASY_AGENT_DESKTOP_USER_DATA: userData, EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1", ...options.env }),
   });
   const page = await app.firstWindow();
   await page.locator("aside, main").first().waitFor();

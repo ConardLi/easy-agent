@@ -13,6 +13,7 @@ import { searchFiles } from "./services/files";
 import { currentBranch } from "./services/git";
 import type { PrefsStore } from "./services/prefs";
 import type { SecretStore } from "./services/secrets";
+import type { UpdateService } from "./services/updates";
 import type { WorkspaceStore } from "./services/workspaces";
 
 function appInfo(): AppInfo {
@@ -39,11 +40,13 @@ export function registerIpc({
   workspaces,
   hosts,
   secrets,
+  updates,
 }: {
   prefs: PrefsStore;
   workspaces: WorkspaceStore;
   hosts: HostManager;
   secrets: SecretStore;
+  updates: UpdateService;
 }): void {
   ipcMain.handle(IPC.appInfo, () => appInfo());
   ipcMain.handle(IPC.appCaptureScreen, () => captureScreenRegion());
@@ -63,6 +66,9 @@ export function registerIpc({
     const link = asString(url);
     if (/^https:\/\/[^\s]+$/.test(link)) await shell.openExternal(link);
   });
+  ipcMain.handle(IPC.updatesStatus, () => updates.status);
+  ipcMain.handle(IPC.updatesCheck, () => updates.check());
+  ipcMain.handle(IPC.updatesInstall, () => updates.install());
   ipcMain.handle(IPC.secretsList, () => secrets.list());
   ipcMain.handle(IPC.secretsSet, (_event, name: unknown, value: unknown) => {
     const key = asString(name);

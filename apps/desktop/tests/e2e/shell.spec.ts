@@ -28,6 +28,7 @@ test("the renderer has no Node access and only sees the preload API", async () =
       "platform",
       "prefs",
       "secrets",
+      "updates",
       "workspaces",
     ]);
 

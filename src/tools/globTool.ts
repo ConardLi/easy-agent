@@ -13,9 +13,14 @@ interface GlobInput {
   path?: string;
 }
 
+/**
+ * Whether `command` runs from this process's PATH, the same lookup `execFile`
+ * uses below. A login shell would reset PATH on some systems (and Windows has
+ * no `sh`), hiding an `rg` the process itself can run.
+ */
 async function hasCommand(command: string): Promise<boolean> {
   try {
-    await execFileAsync("sh", ["-lc", `command -v ${command}`]);
+    await execFileAsync(command, ["--version"], { windowsHide: true });
     return true;
   } catch {
     return false;

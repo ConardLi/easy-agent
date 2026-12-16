@@ -6,6 +6,7 @@ import { desktop } from "../../lib/desktop";
 import { usePrefs } from "../../state/prefs";
 import { restartIdleAgents, setWorkspaceTrust, updateAgent, useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
+import { describeUpdate, useUpdates } from "../../state/updates";
 import { useRuntime, useWorkspaces } from "../../state/workspaces";
 import { MODES } from "../composer/Pickers";
 import type { AgentSettings, RuleEntry, SettingKey } from "./agentSettings";
@@ -63,6 +64,9 @@ export function GeneralPage() {
         </Row>
         <Row title="启动时打开上次的工作区">
           <Switch checked={prefs.reopenLastWorkspace} onChange={(reopenLastWorkspace) => setPrefs({ reopenLastWorkspace })} />
+        </Row>
+        <Row title="自动检查更新" hint="在后台从 GitHub Releases 检查并下载新版本，重启后安装；关于页里随时可以手动检查">
+          <Switch checked={prefs.checkForUpdates} onChange={(checkForUpdates) => setPrefs({ checkForUpdates })} />
         </Row>
       </Group>
     </>
@@ -851,6 +855,10 @@ export function AboutPage() {
   const workspaceId = useWorkspaces((s) => s.activeId) ?? undefined;
   const status = useRuntime(workspaceId).status;
   const agentVersion = status.state === "ready" ? status.init.serverInfo.version : "未启动";
+  const update = useUpdates((s) => s.status);
+  const checkUpdates = useUpdates((s) => s.check);
+  const installUpdate = useUpdates((s) => s.install);
+  const busy = update.state === "checking" || update.state === "downloading";
   return (
     <div className="flex flex-col items-center py-10 text-center">
       <div className="mb-4 flex size-16 items-center justify-center rounded-[19px] bg-[linear-gradient(145deg,var(--accent),color-mix(in_oklab,var(--accent)_55%,black))] shadow-[inset_0_1px_0_rgb(255_255_255/0.3)]">
@@ -863,10 +871,16 @@ export function AboutPage() {
         桌面端 {info?.version ?? "–"} · Agent 核心 eagent {agentVersion} · RPC 协议 v1
       </div>
       <div className="mt-5 flex gap-2">
-        {/* TODO(M7): updates; TODO: diagnostics need a doctor call that does not depend on a session. */}
-        <Button variant="secondary" size="sm" disabled>
-          检查更新
-        </Button>
+        {update.state === "ready" ? (
+          <Button size="sm" onClick={() => void installUpdate()}>
+            重启并更新
+          </Button>
+        ) : (
+          <Button variant="secondary" size="sm" disabled={update.state === "unsupported" || busy} onClick={() => void checkUpdates()}>
+            检查更新
+          </Button>
+        )}
+        {/* TODO: diagnostics need a doctor call that does not depend on a session. */}
         <Button variant="secondary" size="sm" disabled>
           运行诊断
         </Button>
@@ -875,6 +889,11 @@ export function AboutPage() {
           GitHub
         </Button>
       </div>
+      {describeUpdate(update) && (
+        <div role="status" className="mt-3 text-[12px] text-fg-3">
+          {describeUpdate(update)}
+        </div>
+      )}
       <div className="mt-8 grid w-full max-w-[420px] grid-cols-2 gap-2 text-left">
         {[
           ["运行时", info ? `Electron ${info.versions.electron} · Node ${info.versions.node}` : "–"],
