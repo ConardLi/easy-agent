@@ -179,6 +179,10 @@ A legitimate match, such as the Explanatory output style's teaching wording, goe
 
 It also fails when an entry no longer matches the code: a listed variable nobody reads, a `SettingsSchema` key without a catalog entry or the reverse, or a behavior constant whose declaration changed. `docs/configuration-inventory.md` is generated from the same data; run `npm run config:inventory` after changing it. A self-test runs first, so the check cannot pass because the detector stopped finding reads.
 
+## Harness spec reference
+
+`npm run check:harness-reference` (part of `verify:production`) reads the Harness spec schema in `src/harness/spec.ts` and the key table `HARNESS_KEYS` in `src/harness/keys.ts`. It fails when a key of the schema has no entry in the table or the reverse, and when `docs/harness-reference.md` differs from what the two generate; run `npm run harness:reference` after changing either.
+
 The bundle is not minified, so comments from application modules ship in `dist/eagent.js`. The release gate runs `node --import tsx scripts/check-source-hygiene.ts --bundle dist/eagent.js`, which applies the same rules and allowances to every `src/` module in the bundle and fails if a module from an excluded directory was bundled or no module markers were found.
 
 ## Platform and external checks
