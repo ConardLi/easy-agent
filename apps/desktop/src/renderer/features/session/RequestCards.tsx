@@ -18,6 +18,7 @@ import { toolCall } from "../../agent/tools";
 import type { Block } from "../../agent/viewModel";
 import { Button, cn, Kbd } from "../../design/primitives";
 import { interrupt, respond } from "../../state/actions";
+import { useExpanded } from "../../state/expanded";
 import { useSessions } from "../../state/sessions";
 import { DiffStat, DiffView } from "./DiffView";
 import { Markdown } from "./Markdown";
@@ -89,7 +90,7 @@ function ResolvedRow({
   tone?: "default" | "success" | "danger" | "warning";
   detail?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExpanded("resolved", false);
   return (
     <div>
       <button

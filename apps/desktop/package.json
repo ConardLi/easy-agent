@@ -24,6 +24,7 @@
     "@lobehub/icons-static-svg": "1.95.1",
     "@playwright/test": "1.63.0",
     "@tailwindcss/vite": "4.3.3",
+    "@tanstack/react-virtual": "3.15.0",
     "@types/node": "^22.19.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

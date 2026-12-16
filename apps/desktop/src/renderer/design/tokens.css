@@ -298,6 +298,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A conversation row something jumped to, e.g. from the timeline, is outlined for a moment. */
+[data-revealed] > .reveal-target {
+  box-shadow: 0 0 0 2px var(--accent-line);
+  transition: box-shadow 200ms ease;
+}
+
 /* Text that shimmers while the agent is working on it. */
 .text-shimmer {
   background: linear-gradient(90deg, var(--fg-3) 0%, var(--fg-3) 35%, var(--fg) 50%, var(--fg-3) 65%, var(--fg-3) 100%);

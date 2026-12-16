@@ -28,6 +28,13 @@ export interface ResumeModelRequest {
 
 export type RightTab = "changes" | "tasks" | "context" | "timeline" | "agents";
 
+/** A block of a session's conversation to scroll to and highlight, e.g. the tool call a timeline decision is about. */
+export interface RevealRequest {
+  sessionId: string;
+  blockId: string;
+  nonce: number;
+}
+
 interface UiState {
   appInfo: AppInfo | null;
   toasts: Toast[];
@@ -39,10 +46,12 @@ interface UiState {
   composerInject: { text: string; images: ImageInput[]; nonce: number } | null;
   rewind: RewindRequest | null;
   resumeModel: ResumeModelRequest | null;
+  reveal: RevealRequest | null;
   setRightPanel(open: boolean, tab?: RightTab): void;
   setPicker(picker: "model" | "effort" | null): void;
   injectComposer(text: string, images?: ImageInput[]): void;
   setRewind(rewind: RewindRequest | null): void;
+  revealBlock(sessionId: string, blockId: string): void;
   toast(text: string, tone?: Toast["tone"]): void;
   dismissToast(id: string): void;
 }
@@ -56,10 +65,12 @@ export const useUi = create<UiState>()((set, get) => ({
   composerInject: null,
   rewind: null,
   resumeModel: null,
+  reveal: null,
   setRightPanel: (open, tab) => set((s) => ({ rightPanel: open, rightTab: tab ?? s.rightTab })),
   setPicker: (picker) => set({ picker }),
   injectComposer: (text, images = []) => set({ composerInject: { text, images, nonce: Date.now() } }),
   setRewind: (rewind) => set({ rewind }),
+  revealBlock: (sessionId, blockId) => set({ reveal: { sessionId, blockId, nonce: Date.now() } }),
   toast: (text, tone = "default") => {
     const id = crypto.randomUUID();
     set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text, tone }] }));

@@ -17,7 +17,8 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
+import { useExpanded } from "../../state/expanded";
 import { basename, dirname, duration, tokens } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
 import type { ToolCall, ToolName } from "../../agent/viewModel";
@@ -123,7 +124,7 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 /* ------------------------------------------------------------------ */
 
 export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExpanded(`row:${tool.id}`, false);
   const Icon = ICONS[tool.name];
   const verb = VERBS[tool.name][tool.status === "running" ? 0 : 1];
   const expandable = !!tool.output;
@@ -162,7 +163,7 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
 
 export function ExploreGroup({ tools }: { tools: ToolCall[] }) {
   const running = tools.some((t) => t.status === "running");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExpanded("group", false);
   const files = tools.filter((t) => t.name === "Read").length;
   const searches = tools.filter((t) => t.name === "Grep" || t.name === "Glob").length;
   const web = tools.filter((t) => t.name === "WebFetch" || t.name === "WebSearch").length;
@@ -208,7 +209,7 @@ function CardShell({ header, children, className }: { header: ReactNode; childre
 
 export function EditCard({ tool }: { tool: ToolCall }) {
   const lines = tool.diff ?? [];
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useExpanded(`edit:${tool.id}`, true);
   const Icon = ICONS[tool.name];
   const verb = tool.name === "Write" ? "新建" : "编辑";
   return (
@@ -253,7 +254,7 @@ function colorLine(line: string): string {
 export function BashCard({ tool }: { tool: ToolCall }) {
   const ref = useRef<HTMLDivElement>(null);
   const running = tool.status === "running";
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useExpanded(`bash:${tool.id}`, true);
 
   useEffect(() => {
     if (running && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
@@ -295,7 +296,7 @@ export function BashCard({ tool }: { tool: ToolCall }) {
 export function TaskCard({ tool }: { tool: ToolCall }) {
   const agent = tool.agent;
   const running = tool.status === "running";
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useExpanded(`task:${tool.id}`, true);
   if (!agent) return null;
   const done = agent.steps.filter((s) => s.done).length;
 

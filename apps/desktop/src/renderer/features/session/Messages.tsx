@@ -21,6 +21,7 @@ import type { Block } from "../../agent/viewModel";
 import { cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from "../../design/primitives";
 import { duration, shortTime } from "../../lib/format";
 import { forkFrom, loadCheckpoints, regenerate, requestRewind } from "../../state/actions";
+import { useExpanded } from "../../state/expanded";
 import { CopyButton, Markdown } from "./Markdown";
 
 type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
@@ -138,7 +139,7 @@ export function AssistantMessage({ block, last, sessionId, busy }: { block: Of<"
 }
 
 export function ThinkingBlock({ block, showThinking = true }: { block: Of<"thinking">; showThinking?: boolean }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useExpanded("thinking", false);
   const expanded = open || (block.streaming && showThinking);
   return (
     <div>
