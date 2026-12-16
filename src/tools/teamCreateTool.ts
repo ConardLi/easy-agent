@@ -39,6 +39,7 @@ import {
 } from "../utils/teamHelpers.js";
 import { releaseMemberTasks } from "../state/taskStore.js";
 import { getActiveTeam, setActiveTeam } from "../state/teamContext.js";
+import { defineRuntimeState } from "../state/runtimeScope.js";
 
 interface TeamCreateInput {
   team_name: string;
@@ -46,7 +47,7 @@ interface TeamCreateInput {
   resume?: boolean;
 }
 
-let createInFlight = false;
+const createGate = defineRuntimeState("teamCreateInFlight", () => ({ busy: false }));
 
 function readInput(raw: Record<string, unknown>): TeamCreateInput {
   const team_name = typeof raw["team_name"] === "string" ? raw["team_name"].trim() : "";
@@ -96,8 +97,9 @@ export const teamCreateTool: Tool = {
     if (context.teammateIdentity || context.taskScope === "session") {
       return { content: "Error: only the main session can create or resume a team.", isError: true };
     }
-    if (createInFlight) return { content: "Error: another TeamCreate call is in progress.", isError: true };
-    createInFlight = true;
+    const gate = createGate();
+    if (gate.busy) return { content: "Error: another TeamCreate call is in progress.", isError: true };
+    gate.busy = true;
     try {
       const { team_name, description, resume } = readInput(input);
       if (!team_name) {
@@ -222,7 +224,7 @@ export const teamCreateTool: Tool = {
         content: lines,
       };
     } finally {
-      createInFlight = false;
+      gate.busy = false;
     }
   },
 

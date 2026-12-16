@@ -30,6 +30,7 @@ import { presetLabel, presetSpec } from "./presets.js";
 import { BUILT_IN_HARNESSES, HARNESS_NAME, HarnessSpecSchema, type HarnessSpec, type TextSource } from "./spec.js";
 import { configurationEnvironment } from "../config/environment.js";
 import { ConfigurationError } from "../config/values.js";
+import { defineRuntimeState } from "../state/runtimeScope.js";
 
 export interface HarnessContribution {
   source: HarnessLayerSource;
@@ -583,7 +584,9 @@ export async function definedHarnesses(cwd: string): Promise<Record<string, { de
 }
 
 const ENVIRONMENT_NAMES = [...new Set(HARNESS_KEYS.flatMap((key) => key.env?.names ?? []))];
-let processHarness: { fingerprint: string; resolved: ResolvedHarness } | undefined;
+const processHarness = defineRuntimeState("processHarness", () => ({
+  cached: undefined as { fingerprint: string; resolved: ResolvedHarness } | undefined,
+}));
 
 /** Capture Harness environment inputs so later process mutations do not apply. */
 export function harnessEnvironment(env: NodeJS.ProcessEnv = configurationEnvironment()): NodeJS.ProcessEnv {
@@ -601,13 +604,14 @@ export function resolveProcessHarness(): ResolvedHarness {
   const env = configurationEnvironment();
   const agentTeamsFlag = hasAgentTeamsFlag();
   const fingerprint = JSON.stringify([agentTeamsFlag, ...ENVIRONMENT_NAMES.map((name) => env[name] ?? null)]);
-  if (processHarness?.fingerprint !== fingerprint) {
-    processHarness = {
+  const cell = processHarness();
+  if (cell.cached?.fingerprint !== fingerprint) {
+    cell.cached = {
       fingerprint,
       resolved: resolveHarnessFromInputs({ layers: [], workspaceTrusted: false, env, agentTeamsFlag }),
     };
   }
-  return processHarness.resolved;
+  return cell.cached.resolved;
 }
 
 /** The resolved value of one key. */

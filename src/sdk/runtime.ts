@@ -48,8 +48,10 @@ import {
   currentRuntimeScope,
   disposeRuntimeScope,
   runInRuntimeScope,
-  setDefaultRuntimeScope,
+  addDefaultRuntimeScope,
+  processRuntimeScope,
 } from "../state/runtimeScope.js";
+import { getFlagSettings, setFlagSettings } from "../config/sources.js";
 import { getActiveOutputStyleName } from "../styles/registry.js";
 import { logWarn } from "../utils/log.js";
 import type { McpServerConfig } from "../types/mcp.js";
@@ -105,22 +107,27 @@ import type {
 /** Tool-turn default interactive frontends use; scripts keep the loop's lower default. */
 export const INTERACTIVE_DEFAULT_MAX_TURNS = INTERACTIVE_MAX_TOOL_TURNS;
 
-let activeRuntime: AgentRuntime | null = null;
+/** Runtimes of this process that are running, in creation order. */
+const liveRuntimes = new Set<AgentRuntime>();
 let bootstrapping = false;
 
 /**
- * @internal After Agent definitions changed: when the runtime in this
- * process uses one of `agents` (its Agent or one it extends), resolve it
- * again and reload the permission settings of its open sessions. Returns
- * whether it did.
+ * @internal After Agent definitions changed: every runtime in this process
+ * that uses one of `agents` (its Agent or one it extends) resolves it again
+ * and reloads the permission settings of its open sessions. Returns whether
+ * any did.
  */
 export async function reloadRuntimeUsing(agents: readonly string[]): Promise<boolean> {
-  const runtime = activeRuntime;
-  if (!runtime || agents.length === 0) return false;
-  const current = await runtime.getHarness();
-  if (![current.name, ...current.chain].some((name) => agents.includes(name))) return false;
-  await Promise.all(runtime.listOpenSessions().map((session) => reloadSettingsOf(session)));
-  return true;
+  if (agents.length === 0) return false;
+  const reloaded = await Promise.all(
+    [...liveRuntimes].map(async (runtime) => {
+      const current = await runtime.getHarness().catch(() => null);
+      if (!current || ![current.name, ...current.chain].some((name) => agents.includes(name))) return false;
+      await Promise.all(runtime.listOpenSessions().map((session) => reloadSettingsOf(session)));
+      return true;
+    }),
+  );
+  return reloaded.some(Boolean);
 }
 
 export class AgentRuntime {
@@ -637,7 +644,7 @@ export class AgentRuntime {
         try {
           await disposeRuntimeScope(this.#scope);
         } finally {
-          if (activeRuntime === this) activeRuntime = null;
+          liveRuntimes.delete(this);
         }
       }
     })();
@@ -733,11 +740,14 @@ export class AgentRuntime {
  */
 export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<AgentRuntime> {
   if (!path.isAbsolute(options.cwd)) throw new TypeError("AgentRuntimeOptions.cwd must be an absolute path.");
-  if (activeRuntime || bootstrapping) {
+  if (liveRuntimes.size > 0 || bootstrapping) {
     throw new AgentSdkError("runtime_active", "Another runtime is already active in this process.");
   }
   bootstrapping = true;
   const scope = createRuntimeScope();
+  // The command line installs its flag layer before any runtime starts; a
+  // runtime starts with a copy of it unless its options carry their own.
+  const processFlags = runInRuntimeScope(processRuntimeScope(), getFlagSettings);
   return runInRuntimeScope(scope, async () => {
     let runtime: AgentRuntime | undefined;
     try {
@@ -758,11 +768,12 @@ export async function createAgentRuntime(options: AgentRuntimeOptions): Promise<
       if (effective.permissionSteps !== undefined) registerDefinedPermissionSteps(effective.permissionSteps);
       if (effective.hooks !== undefined) registerDefinedHooks(effective.hooks, logger);
       recordSdkComponents(provenance);
+      setFlagSettings(effective.flagSettings ? { ...effective.flagSettings } : processFlags);
       const report = await loadWorkspace(effective);
       await activateWorkspace(effective);
       runtime = new AgentRuntime(effective, report);
-      activeRuntime = runtime;
-      setDefaultRuntimeScope(scope);
+      liveRuntimes.add(runtime);
+      addDefaultRuntimeScope(scope);
       if (options.services !== false) await runtime.startServices(options.services ?? {});
       return runtime;
     } catch (error) {
