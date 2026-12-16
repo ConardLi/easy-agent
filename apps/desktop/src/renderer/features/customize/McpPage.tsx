@@ -19,7 +19,7 @@ import {
 import { useUi } from "../../state/ui";
 import { useActiveWorkspace } from "../../state/workspaces";
 import { CodeBlock } from "../session/Markdown";
-import { displayPath, mcpTokens, originOf, reasonText } from "./model";
+import { displayPath, mcpTokens, originOf, reasonText, splitCommand } from "./model";
 import {
   DetailDrawer,
   Field,
@@ -66,7 +66,7 @@ type Transport = McpServerInventoryItem["transport"];
 /** The settings entry for a server as it is written, without environment values. */
 function serverEntry(transport: Transport, command: string, url: string, env: Record<string, string>): Record<string, unknown> {
   if (transport !== "stdio") return { type: transport, url };
-  const [bin, ...args] = command.trim().split(/\s+/);
+  const [bin, ...args] = splitCommand(command);
   return { command: bin, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) };
 }
 

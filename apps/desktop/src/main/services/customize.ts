@@ -35,7 +35,7 @@ const inside = (root: string, path: string): boolean => {
 
 /** The path with `~` expanded and symlinks resolved; a file that does not exist yet resolves through its folder. */
 async function resolveReal(path: string): Promise<string> {
-  const absolute = resolve(path.replace(/^~(?=$|\/)/, homedir()));
+  const absolute = resolve(path.replace(/^~(?=$|[\\/])/, homedir()));
   try {
     return await realpath(absolute);
   } catch {

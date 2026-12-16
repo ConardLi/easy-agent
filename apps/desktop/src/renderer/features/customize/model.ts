@@ -3,6 +3,7 @@
  * customize pages and the context panel show. Pure functions, no state.
  */
 
+import { relativeTo } from "../../lib/format";
 import type { ContextCategoryId, HookInventoryItem, InventorySource, McpServerInventoryItem, RuntimeInventory, SessionContext } from "../../../shared/agent";
 
 export type OriginKind = "user" | "project" | "local" | "flag" | "policy" | "plugin" | "builtin" | "sdk";
@@ -27,13 +28,47 @@ export function originOf(item: { source: InventorySource; pluginId?: string }, i
 
 /** A path as people read it: relative to the workspace, or under `~`. */
 export function displayPath(path: string, workspace: string, home?: string): string {
-  if (path === workspace) return ".";
-  if (path.startsWith(`${workspace}/`)) return path.slice(workspace.length + 1);
-  if (home && path.startsWith(`${home}/`)) return `~/${path.slice(home.length + 1)}`;
+  const inWorkspace = relativeTo(path, workspace);
+  if (inWorkspace !== null) return inWorkspace || ".";
+  const inHome = home ? relativeTo(path, home) : null;
+  if (inHome !== null) return inHome ? `~/${inHome}` : "~";
   // Easy Agent's own folder is always `~/.easy-agent`.
-  const own = path.indexOf("/.easy-agent/");
-  if (own >= 0) return `~${path.slice(own)}`;
-  return path.replace(/^\/(?:Users|home)\/[^/]+\//, "~/");
+  const own = path.search(/[\\/]\.easy-agent[\\/]/);
+  if (own >= 0) return `~${path.slice(own).replace(/\\/g, "/")}`;
+  return path
+    .replace(/^\/(?:Users|home)\/[^/]+\//, "~/")
+    .replace(/^[A-Za-z]:\\Users\\[^\\]+\\/i, "~/")
+    .replace(/\\/g, "/");
+}
+
+/**
+ * Split a command line typed for a stdio server into the program and its
+ * arguments. Single or double quotes keep spaces together (a Windows path
+ * such as `"C:\\Program Files\\nodejs\\node.exe"`); backslashes are kept as typed.
+ */
+export function splitCommand(command: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let quote: '"' | "'" | null = null;
+  let started = false;
+  for (const char of command.trim()) {
+    if (quote) {
+      if (char === quote) quote = null;
+      else current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      started = true;
+    } else if (/\s/.test(char)) {
+      if (started) parts.push(current);
+      current = "";
+      started = false;
+    } else {
+      current += char;
+      started = true;
+    }
+  }
+  if (started) parts.push(current);
+  return parts;
 }
 
 const REASONS: [RegExp, (m: RegExpMatchArray) => string][] = [

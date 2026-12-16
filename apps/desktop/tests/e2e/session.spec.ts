@@ -1,7 +1,6 @@
-import { execSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { type AgentWorld, createAgentWorld, openProject as open, send, sessionRow } from "../helpers/agent";
+import { type AgentWorld, createAgentWorld, killProcess, openProject as open, rpcChildren, send, sessionRow } from "../helpers/agent";
 import { launchApp } from "../helpers/app";
 
 let world: AgentWorld;
@@ -139,7 +138,9 @@ test("a crashed Agent process restarts and reopens its sessions", async () => {
     await expect(page.getByText("崩溃前的回答。")).toBeVisible({ timeout: 20_000 });
 
     // Kill the workspace's `eagent --rpc` child of the app.
-    execSync(`pkill -KILL -P ${app.process().pid} -f -- "--rpc"`);
+    const children = rpcChildren(app.process().pid ?? 0);
+    expect(children.length).toBeGreaterThan(0);
+    for (const pid of children) killProcess(pid);
     await expect(page.getByText("Agent 进程退出了，正在重新启动。")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("Agent 进程退出了，正在重新启动。")).toHaveCount(0, { timeout: 20_000 });
     // The composer takes input again once the restarted process is ready.

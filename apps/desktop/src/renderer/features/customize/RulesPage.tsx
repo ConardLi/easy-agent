@@ -4,7 +4,7 @@ import type { RuleInventoryItem } from "../../../shared/agent";
 import { describeError } from "../../agent/client";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuTrigger, Switch, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
-import { tokens } from "../../lib/format";
+import { basename, tokens } from "../../lib/format";
 import { SCOPE_FILE } from "../../lib/scopes";
 import { newSession, sendMessage } from "../../state/actions";
 import { loadInventory, sourceValues, useCustomize, useWorkspaceData, writeSetting } from "../../state/customize";
@@ -76,8 +76,8 @@ export function RulesPage({ query }: { query: string }) {
   /** Open a rule file, creating it with a heading when it does not exist yet. */
   const createFile = async (path: string, scope: "global" | "project") => {
     if (!workspace) return;
-    const name = path.split("/").pop() ?? path;
-    const find = (list: RuleInventoryItem[]) => list.find((r) => r.scope === scope && r.path?.endsWith(`/${name}`));
+    const name = basename(path);
+    const find = (list: RuleInventoryItem[]) => list.find((r) => r.scope === scope && r.path !== undefined && basename(r.path) === name);
     const existing = find(all);
     if (existing) {
       setSelectedId(existing.id);

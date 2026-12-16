@@ -420,7 +420,9 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 <div className="mb-2 flex items-center gap-2">
                   <SourceTag v={identityValue} agent={name} path="prompt.identity" />
                   {identity?.file && (
-                    <span className="truncate font-mono text-[11px] text-fg-3">{identity.file.replace(/^.*\/\.easy-agent\//, "~/.easy-agent/")}</span>
+                    <span className="truncate font-mono text-[11px] text-fg-3">
+                      {identity.file.replace(/^.*[\\/]\.easy-agent[\\/]/, "~/.easy-agent/").replace(/\\/g, "/")}
+                    </span>
                   )}
                   <span className="flex-1" />
                   {identityValue.source === "harness" && identityValue.detail === name && (

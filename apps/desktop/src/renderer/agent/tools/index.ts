@@ -1,4 +1,5 @@
 import type { SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
+import { relativeTo } from "../../lib/format";
 import type { DiffLine, ToolCall, ToolName, ToolStatus } from "../viewModel";
 
 /** What is known about one tool call, from the committed messages and the live events. */
@@ -27,8 +28,7 @@ const DIFF_LIMIT = 400;
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
 function relative(path: string, cwd?: string): string {
-  if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
-  return path;
+  return (cwd && relativeTo(path, cwd)) || path;
 }
 
 const clip = (text: string) => (text.length > OUTPUT_LIMIT ? `${text.slice(0, OUTPUT_LIMIT)}\n…` : text);

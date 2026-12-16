@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type AgentWorld, createAgentWorld, openProject as open, send } from "../helpers/agent";
+import { type AgentWorld, createAgentWorld, openProject as open, send, trustKey } from "../helpers/agent";
 import { answerFolderDialog } from "../helpers/app";
 
 let world: AgentWorld;
@@ -43,7 +43,10 @@ async function openCustomize(page: Page, tab?: string): Promise<void> {
 
 /** Trust the project before the app starts, so its `.mcp.json` and project settings apply. */
 function trustProject(): void {
-  writeFileSync(join(world.home, ".easy-agent", "state.json"), JSON.stringify({ version: 1, prefs: {}, projects: { [world.project]: { trusted: true } } }));
+  writeFileSync(
+    join(world.home, ".easy-agent", "state.json"),
+    JSON.stringify({ version: 1, prefs: {}, projects: { [trustKey(world.project)]: { trusted: true } } }),
+  );
 }
 
 /** A stdio MCP server with one read-only `echo` tool. */
@@ -200,7 +203,7 @@ test("a .mcp.json server is approved, connects, and shows in the details panel",
     await page.getByRole("button", { name: "返回对话" }).click();
     await send(page, "你好");
     await expect(page.getByText("好的。")).toBeVisible({ timeout: 20_000 });
-    await page.keyboard.press("Meta+j");
+    await page.keyboard.press("ControlOrMeta+j");
     await page.getByRole("tab", { name: "后台" }).click();
     await expect(page.getByLabel("详情面板").getByText("1 个工具")).toBeVisible();
   } finally {
@@ -216,7 +219,7 @@ test("a global MCP server is added and connects after the Agent restarts", async
     await page.getByRole("button", { name: "添加服务器" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByPlaceholder("例如 github").fill("echo");
-    await dialog.getByPlaceholder("npx -y @modelcontextprotocol/server-github").fill(`${process.execPath} ${server}`);
+    await dialog.getByPlaceholder("npx -y @modelcontextprotocol/server-github").fill(`"${process.execPath}" "${server}"`);
     await dialog.getByRole("button", { name: "添加并连接" }).click();
     await expect.poll(() => (userSettings().mcpServers as Record<string, unknown> | undefined)?.echo).toEqual({ command: process.execPath, args: [server] });
     await expect(page.getByText("已连接", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
@@ -304,7 +307,7 @@ test("the context panel shows recorded sources and links rules to the session Ag
   try {
     await send(page, "看一下上下文");
     await expect(page.getByText("收到。")).toBeVisible({ timeout: 20_000 });
-    await page.keyboard.press("Meta+j");
+    await page.keyboard.press("ControlOrMeta+j");
     await page.getByRole("tab", { name: "上下文" }).click();
     const panel = page.getByLabel("详情面板");
     for (const label of ["系统提示词", "内置工具", "技能", "规则", "对话消息"]) {

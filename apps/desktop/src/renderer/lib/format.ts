@@ -86,8 +86,28 @@ export function parsePatch(patch: string): { lines: DiffLine[]; added: number; r
   return { lines, added, removed };
 }
 
-export const basename = (p: string): string => p.split("/").pop() ?? p;
-export const dirname = (p: string): string => p.split("/").slice(0, -1).join("/");
+/** Paths come from the Agent as the platform writes them: `/` on macOS and Linux, `\\` (or `/`) on Windows. */
+const SEPARATOR = /[\\/]/;
+
+export const basename = (p: string): string => p.split(SEPARATOR).pop() ?? p;
+
+/** Everything before the last separator, with the separators as written. */
+export function dirname(p: string): string {
+  const cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  return cut < 0 ? "" : p.slice(0, cut);
+}
+
+/** `path` relative to `root` with `/` between the parts, or null when it is not inside `root`. Windows drive letters and separators compare loosely. */
+export function relativeTo(path: string, root: string): string | null {
+  if (!root) return null;
+  const windows = /^[A-Za-z]:[\\/]/.test(root) || root.startsWith("\\\\");
+  const norm = (p: string) => (windows ? p.replace(/\\/g, "/").toLowerCase() : p);
+  const base = norm(root).replace(/\/+$/, "");
+  const full = norm(path);
+  if (full === base) return "";
+  if (!full.startsWith(`${base}/`)) return null;
+  return path.slice(base.length + 1).replace(/\\/g, "/");
+}
 
 export function languageOf(path: string): string {
   const ext = path.split(".").pop() ?? "";

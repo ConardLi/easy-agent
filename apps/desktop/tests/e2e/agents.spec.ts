@@ -1,9 +1,8 @@
-import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { RecordedRequest } from "../../../../src/scripts/fixtures/anthropicFixture";
-import { type AgentWorld, createAgentWorld, openProject, send, sessionRow } from "../helpers/agent";
+import { type AgentWorld, createAgentWorld, killProcess, openProject, rpcChildren as childrenOf, send, sessionRow } from "../helpers/agent";
 import { launchApp } from "../helpers/app";
 
 let world: AgentWorld;
@@ -169,7 +168,7 @@ test("a crashed Agent process restarts alone, and a reloaded window still knows 
     { kind: "text", text: "重启后的审查。" },
   ]);
   const { app, page } = await openProject(world);
-  const rpcChildren = () => execSync(`pgrep -P ${app.process().pid} -f -- "--rpc" || true`).toString().split(/\s+/).filter(Boolean);
+  const rpcChildren = () => childrenOf(app.process().pid ?? 0);
   try {
     await send(page, "默认会话");
     await expect(page.getByText("默认会话的回答。")).toBeVisible({ timeout: 20_000 });
@@ -182,7 +181,7 @@ test("a crashed Agent process restarts alone, and a reloaded window still knows 
     expect(reviewerProcess).toBeDefined();
 
     // Only the reviewer's process dies; its session shows the restart and continues with the reviewer.
-    execSync(`kill -KILL ${reviewerProcess}`);
+    killProcess(reviewerProcess ?? 0);
     await expect(page.getByText("Agent 进程退出了，正在重新启动。")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("Agent 进程退出了，正在重新启动。")).toHaveCount(0, { timeout: 20_000 });
     await expect(page.getByPlaceholder("继续对话")).toBeVisible({ timeout: 20_000 });
