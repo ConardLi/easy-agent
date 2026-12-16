@@ -13,7 +13,7 @@
 import type { BackgroundAgentInfo, InteractionRequest, MessageParam, SessionEvent, SessionState, SessionUsage, Task, TodoItem } from "../../../shared/agent";
 import { partialInput } from "../../lib/partialJson";
 import { toolCall } from "../tools";
-import type { Block, Effort, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
+import type { Block, Effort, NoticeAction, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
 import { CARDLESS_TOOLS, projectMessages, resultText, type ToolLive, thinkingKey } from "./messages";
 
 type NoticeTone = Extract<Block, { kind: "notice" }>["tone"];
@@ -120,10 +120,27 @@ export function statusOf(view: SessionView): SessionStatus {
   return view.busy ? "running" : "idle";
 }
 
-function notice(view: SessionView, tone: NoticeTone, icon: NoticeIcon, text: string, detail?: string): SessionView {
+function notice(view: SessionView, tone: NoticeTone, icon: NoticeIcon, text: string, detail?: string, actions?: NoticeAction[]): SessionView {
   const counter = view.counter + 1;
-  const block: Block = { kind: "notice", id: `n${counter}`, tone, icon, text, ...(detail ? { detail } : {}) };
+  const block: Block = { kind: "notice", id: `n${counter}`, tone, icon, text, ...(detail ? { detail } : {}), ...(actions ? { actions } : {}) };
   return { ...view, counter, extras: [...view.extras, { anchor: view.messages.length, block }] };
+}
+
+const CONTEXT_FULL = "上下文已满，这一轮停下了。压缩或清空上下文后再继续";
+const CONTEXT_LIMIT = /^Context window limit reached \((\d+) tokens estimated, blocking limit (\d+), window (\d+)\)/;
+const RETRYING = /正在重试（第 \d+\/\d+ 次）$/;
+
+/** What a retry is about, from the Agent's message (rate limits and overloads say so). */
+function retryText(message: string, attempt: number, max: number): string {
+  const what = /\b429\b|rate limit/i.test(message) ? "请求被限流" : /\b529\b|overload/i.test(message) ? "服务繁忙" : "请求失败";
+  return `${what}，正在重试（第 ${attempt}/${max} 次）`;
+}
+
+const hasActions = (block: Block | undefined) => block?.kind === "notice" && !!block.actions?.length;
+
+function lastNotice(view: SessionView): Extract<Block, { kind: "notice" }> | undefined {
+  const last = view.extras[view.extras.length - 1];
+  return last?.block.kind === "notice" && last.anchor === view.messages.length ? last.block : undefined;
 }
 
 /** Blocks of the committed conversation with the extras pinned between them. */
@@ -270,7 +287,13 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "session_cleared":
       return notice(next, "info", "clear", "上下文已清空");
     case "session_replaced":
-      return { ...next, id: event.sessionId, messages: event.messages, archived: [], extras: [], reverted: [], stream: EMPTY_STREAM };
+      return notice(
+        { ...next, id: event.sessionId, messages: event.messages, archived: [], extras: [], reverted: [], stream: EMPTY_STREAM },
+        "info",
+        "command",
+        "已换成另一个会话",
+        "上面是那个会话的内容",
+      );
     case "session_rewound":
       return rewound(next, event);
     case "notice":
@@ -281,7 +304,9 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
       let out = settleStream({ ...next, busy: false, turn: null });
       if (event.reason === "aborted") out = notice(out, "warning", "interrupt", "已中断");
       else if (event.reason === "max_turns") out = notice(out, "warning", "interrupt", "达到工具调用轮数上限，这一轮停下了");
-      else if (event.reason === "blocking_limit") out = notice(out, "danger", "error", "上下文已满，先压缩或清空上下文再继续");
+      // The Agent reports the limit as an error first, which already left a notice with the way out.
+      else if (event.reason === "blocking_limit" && !hasActions(out.extras.at(-1)?.block))
+        out = notice(out, "danger", "error", CONTEXT_FULL, undefined, ["compact", "clear"]);
       return out;
     }
     case "turn_failed":
@@ -350,20 +375,23 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
         ),
       };
     case "api_retry": {
-      const text = `请求失败，正在重试（第 ${event.attempt}/${event.maxRetries} 次）`;
-      const last = next.extras[next.extras.length - 1];
+      const text = retryText(event.message, event.attempt, event.maxRetries);
       // Consecutive retries update one notice instead of stacking.
-      const base =
-        last?.block.kind === "notice" && last.block.text.startsWith("请求失败，正在重试") && last.anchor === next.messages.length
-          ? { ...next, extras: next.extras.slice(0, -1) }
-          : next;
+      const base = RETRYING.test(lastNotice(next)?.text ?? "") ? { ...next, extras: next.extras.slice(0, -1) } : next;
       return notice(base, "warning", "error", text, event.message);
     }
     case "compacted":
       if (event.trigger === "micro") return next;
       return notice(next, "info", "compact", event.trigger === "auto" ? "上下文已自动压缩" : "上下文已压缩");
-    case "error":
+    case "error": {
+      const limit = CONTEXT_LIMIT.exec(event.message);
+      if (limit) return notice(next, "danger", "error", CONTEXT_FULL, `估算 ${limit[1]} tokens，上限 ${limit[2]}（窗口 ${limit[3]}）`, ["compact", "clear"]);
+      // A connection setting the Agent could not use (no key, an unset variable): the request never left.
+      if (/^API Error: (?:models?\.|model:|configuration:)/.test(event.message))
+        return notice(next, "danger", "error", "模型连接配置有问题，请求没有发出", event.message.replace(/^API Error: /, ""));
+      if (/^API Error\b/.test(event.message)) return notice(next, "danger", "error", "模型请求失败", event.message);
       return notice(next, "danger", "error", event.message);
+    }
     case "command_output": {
       const input = next.turn?.input ?? "";
       if (QUIET_COMMANDS.test(input)) return event.kind === "error" ? notice(next, "danger", "error", event.message) : next;

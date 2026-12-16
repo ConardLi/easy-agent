@@ -47,6 +47,9 @@ interface UiState {
   rewind: RewindRequest | null;
   resumeModel: ResumeModelRequest | null;
   reveal: RevealRequest | null;
+  /** Banners closed in this window, by key; they come back after a restart. */
+  dismissed: Record<string, true>;
+  dismiss(key: string): void;
   setRightPanel(open: boolean, tab?: RightTab): void;
   setPicker(picker: "model" | "effort" | null): void;
   injectComposer(text: string, images?: ImageInput[]): void;
@@ -66,6 +69,8 @@ export const useUi = create<UiState>()((set, get) => ({
   rewind: null,
   resumeModel: null,
   reveal: null,
+  dismissed: {},
+  dismiss: (key) => set((s) => ({ dismissed: { ...s.dismissed, [key]: true } })),
   setRightPanel: (open, tab) => set((s) => ({ rightPanel: open, rightTab: tab ?? s.rightTab })),
   setPicker: (picker) => set({ picker }),
   injectComposer: (text, images = []) => set({ composerInject: { text, images, nonce: Date.now() } }),

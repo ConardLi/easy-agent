@@ -88,7 +88,7 @@ const OVERSCAN = 6;
 /** How long a row stays highlighted after something jumped to it. */
 const REVEAL_MS = 1600;
 
-function Working({ busy, blocks }: { busy: boolean; blocks: Block[] }) {
+function Working({ busy, blocks, input }: { busy: boolean; blocks: Block[]; input: string | undefined }) {
   const last = blocks[blocks.length - 1];
   const show =
     busy &&
@@ -110,7 +110,7 @@ function Working({ busy, blocks }: { busy: boolean; blocks: Block[] }) {
           className="mt-3 flex h-7 items-center gap-2 text-[13px]"
         >
           <Spinner className="text-accent" />
-          <span className="text-shimmer font-medium">正在处理</span>
+          <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? "正在压缩上下文" : "正在处理"}</span>
         </motion.div>
       )}
     </AnimatePresence>
@@ -144,7 +144,7 @@ function Row({
     case "request":
       return <RequestBlock block={block} sessionId={view.id} cwd={view.cwd} latest={block.id === latestRequest} />;
     default:
-      return <NoticeBlock block={block} />;
+      return <NoticeBlock block={block} busy={view.busy} />;
   }
 }
 
@@ -357,7 +357,7 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
               );
             })}
           </div>
-          <Working busy={view.busy} blocks={blocks} />
+          <Working busy={view.busy} blocks={blocks} input={view.turn?.input} />
         </div>
       </div>
 

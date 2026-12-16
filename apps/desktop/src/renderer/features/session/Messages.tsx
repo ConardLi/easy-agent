@@ -18,9 +18,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { SessionCheckpoint } from "../../../shared/agent";
 import type { Block } from "../../agent/viewModel";
-import { cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from "../../design/primitives";
+import { Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from "../../design/primitives";
 import { duration, shortTime } from "../../lib/format";
-import { forkFrom, loadCheckpoints, regenerate, requestRewind } from "../../state/actions";
+import { forkFrom, loadCheckpoints, regenerate, requestRewind, runCommand } from "../../state/actions";
 import { useExpanded } from "../../state/expanded";
 import { CopyButton, Markdown } from "./Markdown";
 
@@ -185,8 +185,40 @@ const NOTICE_ICONS = {
   model: FileImage,
 } as const;
 
-export function NoticeBlock({ block }: { block: Of<"notice"> }) {
+const NOTICE_ACTIONS = { compact: "压缩上下文", clear: "清空上下文" } as const;
+
+export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy?: boolean }) {
   const Icon = NOTICE_ICONS[block.icon];
+  if (block.actions?.length) {
+    // A notice that asks for something: the reason, the detail, and the commands that resolve it.
+    return (
+      <div
+        role={block.tone === "danger" ? "alert" : "status"}
+        className={cn(
+          "flex items-center gap-3 rounded-xl border px-4 py-3",
+          block.tone === "danger" ? "border-danger/30 bg-danger/8" : "border-warning/30 bg-warning/8",
+        )}
+      >
+        <Icon className={cn("size-4 shrink-0", block.tone === "danger" ? "text-danger" : "text-warning")} />
+        <div className="min-w-0 flex-1 text-[12.5px] leading-[1.55] text-fg-2">
+          <span className="font-medium text-fg">{block.text}</span>
+          {block.detail && <span className="block text-[12px] text-fg-3">{block.detail}</span>}
+        </div>
+        {block.actions.map((action, i) => (
+          <Button
+            key={action}
+            size="sm"
+            variant={i === 0 ? "outline" : "ghost"}
+            disabled={busy}
+            title={busy ? BUSY : undefined}
+            onClick={() => void runCommand(action)}
+          >
+            {NOTICE_ACTIONS[action]}
+          </Button>
+        ))}
+      </div>
+    );
+  }
   if (block.detail && block.icon === "command") {
     return (
       <div className="overflow-hidden rounded-xl border border-line bg-surface">

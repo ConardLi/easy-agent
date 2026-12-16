@@ -61,6 +61,9 @@ export interface Attachment {
 
 export type NoticeIcon = "compact" | "mode" | "interrupt" | "clear" | "command" | "error" | "model";
 
+/** A local command a notice offers, e.g. compacting after the context filled up. */
+export type NoticeAction = "compact" | "clear";
+
 export type Block =
   /** `messageIndex` is the prompt's place in the conversation the Agent holds; absent once cleared or compacted away. */
   | { kind: "user"; id: string; text: string; attachments?: Attachment[]; at?: number; messageIndex?: number }
@@ -69,7 +72,15 @@ export type Block =
   | { kind: "tool"; id: string; tool: ToolCall }
   /** A request the Agent raised: pending until `resolution` says how it ended. */
   | { kind: "request"; id: string; request: InteractionRequest; resolution?: InteractionResolution }
-  | { kind: "notice"; id: string; tone: "info" | "success" | "warning" | "danger"; icon: NoticeIcon; text: string; detail?: string };
+  | {
+      kind: "notice";
+      id: string;
+      tone: "info" | "success" | "warning" | "danger";
+      icon: NoticeIcon;
+      text: string;
+      detail?: string;
+      actions?: NoticeAction[];
+    };
 
 /** A file this session changed, for the Changes panel. */
 export interface FileChange {

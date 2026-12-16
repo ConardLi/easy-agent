@@ -411,3 +411,63 @@ test("a sub-agent call shows its progress and conclusion", () => {
   ]);
   expect(blocksOf(view).find((b) => b.kind === "tool")).toMatchObject({ tool: { status: "success", agent: { result: "It is src/cli.ts." } } });
 });
+
+test("retries update one notice and say when the provider throttles", () => {
+  let view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "api_retry", attempt: 1, maxRetries: 3, delayMs: 500, message: "API Error: Rate limit reached (429). The request was throttled — retry shortly." },
+    { type: "api_retry", attempt: 2, maxRetries: 3, delayMs: 1000, message: "API Error: Rate limit reached (429). The request was throttled — retry shortly." },
+  ]);
+  let notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({ tone: "warning", text: "请求被限流，正在重试（第 2/3 次）" });
+  view = run(view, [{ type: "api_retry", attempt: 3, maxRetries: 3, delayMs: 2000, message: "API Error: The server returned an error (5xx)." }]);
+  notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({ text: "请求失败，正在重试（第 3/3 次）" });
+  view = run(view, [
+    { type: "error", message: "API Error: The server returned an error (5xx)." },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "model_error" },
+  ]);
+  expect(
+    blocksOf(view)
+      .filter((b) => b.kind === "notice")
+      .at(-1),
+  ).toMatchObject({ tone: "danger", text: "模型请求失败" });
+});
+
+test("a full context stops the turn with one notice that offers compaction", () => {
+  const view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    {
+      type: "error",
+      message: "Context window limit reached (9000 tokens estimated, blocking limit 5400, window 8000). Use /compact to free space.",
+    },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "blocking_limit" },
+  ]);
+  const notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({
+    tone: "danger",
+    text: "上下文已满，这一轮停下了。压缩或清空上下文后再继续",
+    detail: "估算 9000 tokens，上限 5400（窗口 8000）",
+    actions: ["compact", "clear"],
+  });
+  expect(view.busy).toBe(false);
+});
+
+test("a session switched with /resume says so", () => {
+  const view = run(start(), [{ type: "session_replaced", messages: [user("old")], totalUsage: { input_tokens: 0, output_tokens: 0 } }]);
+  expect(blocksOf(view).map((b) => (b.kind === "notice" ? b.text : b.kind))).toEqual(["user", "已换成另一个会话"]);
+});
+
+test("a connection setting the Agent cannot use is told apart from a failed request", () => {
+  const view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "error", message: "API Error: models.fixture-model.apiKey: provide this profile's API Key." },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "model_error" },
+  ]);
+  expect(blocksOf(view).filter((b) => b.kind === "notice")).toEqual([
+    expect.objectContaining({ text: "模型连接配置有问题，请求没有发出", detail: "models.fixture-model.apiKey: provide this profile's API Key." }),
+  ]);
+});

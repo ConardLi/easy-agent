@@ -49,6 +49,8 @@ export class AgentHost {
   /** Why `initialize` failed; the process is stopped and the host reports it as crashed, without restarting. */
   #initFailure: string | null = null;
   #crashes: number[] = [];
+  /** Whether the current process finished initializing. */
+  #reachedReady = false;
   readonly #open = new Set<string>();
   /** Last event sequence per session, so a snapshot can say which events it already contains. */
   readonly #lastSeq = new Map<string, number>();
@@ -129,6 +131,7 @@ export class AgentHost {
   #launch(reopen: string[]): Promise<void> {
     this.#stopping = false;
     this.#initFailure = null;
+    this.#reachedReady = false;
     this.#open.clear();
     this.#lastSeq.clear();
     this.#setStatus({ state: "starting" });
@@ -138,7 +141,7 @@ export class AgentHost {
       launch = this.#options.launch();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.#setStatus({ state: "crashed", message, restarting: false });
+      this.#setStatus({ state: "crashed", message, restarting: false, beforeReady: true });
       return Promise.reject(error);
     }
     const child = spawn(launch.command, launch.args, { cwd: this.#options.cwd, env: launch.env, stdio: "pipe" });
@@ -186,6 +189,7 @@ export class AgentHost {
           this.#options.onLog("warn", `会话 ${sessionId} 没能恢复：${(error as Error).message}`);
         }
       }
+      this.#reachedReady = true;
       this.#setStatus({ state: "ready", init, trust, harness: { name, hash } });
     })();
     this.#ready = ready;
@@ -220,16 +224,18 @@ export class AgentHost {
     this.#child = null;
     this.#rpc = null;
     if (this.#stopping) {
-      this.#setStatus(this.#initFailure ? { state: "crashed", message: this.#initFailure, restarting: false } : { state: "stopped" });
+      this.#setStatus(this.#initFailure ? { state: "crashed", message: this.#initFailure, restarting: false, beforeReady: true } : { state: "stopped" });
       return;
     }
     const reopen = this.openSessions();
     const now = Date.now();
     this.#crashes = [...this.#crashes.filter((at) => now - at < CRASH_WINDOW_MS), now];
     const lastLine = stderr.trim().split("\n").filter(Boolean).pop();
-    const message = lastLine ? `${lastLine}（${detail}）` : `Agent 进程意外退出（${detail}）`;
-    const restarting = this.#options.autoRestart() && this.#crashes.length < CRASH_LIMIT;
-    this.#setStatus({ state: "crashed", message, restarting });
+    const ready = this.#reachedReady;
+    const message = lastLine ? `${lastLine}（${detail}）` : ready ? `Agent 进程意外退出（${detail}）` : `Agent 进程没能启动（${detail}）`;
+    // A process that never finished starting would fail the same way again; the person retries once the cause is fixed.
+    const restarting = ready && this.#options.autoRestart() && this.#crashes.length < CRASH_LIMIT;
+    this.#setStatus({ state: "crashed", message, restarting, ...(ready ? {} : { beforeReady: true }) });
     if (restarting) setTimeout(() => void this.#launch(reopen).catch(() => {}), RESTART_DELAY_MS);
   }
 }
