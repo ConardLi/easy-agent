@@ -1,8 +1,8 @@
 /**
  * The packaged app (electron-builder `--dir`) opens a workspace and
  * completes a turn with the Agent and ripgrep it carries. The turn runs a
- * Grep call against the repository's fixture model; a fake `rg` earlier on
- * the app's PATH, and no other `rg` there, show which ripgrep answered.
+ * Grep call against the repository's fixture model; a fake `rg` first on the
+ * PATH the app inherits shows which ripgrep answered.
  *
  * `npm run test:packaged` builds the app first; set
  * EASY_AGENT_PACKAGED_SKIP_BUILD=1 to test an existing release/ folder.
@@ -61,14 +61,14 @@ function toolResults(messages: unknown[]): string[] {
 }
 
 /**
- * PATH for the app: a folder with a fake `rg` first, then the inherited
- * folders without any other `rg`. Only the app's own ripgrep, which it puts
- * ahead of all of these, prints real results.
+ * PATH for the app. On macOS and Linux a fake `rg` comes first, ahead of any
+ * system one; Windows cannot run the fake, so folders holding an `rg.exe` are
+ * left out there. Either way only the app's own ripgrep, which it puts ahead
+ * of all of these, prints real results.
  */
 function pathWithFakeRipgrep(root: string): string {
-  const exe = process.platform === "win32" ? "rg.exe" : "rg";
-  const inherited = (process.env.PATH ?? process.env.Path ?? "").split(delimiter).filter((dir) => dir && !existsSync(join(dir, exe)));
-  if (process.platform === "win32") return inherited.join(delimiter);
+  const inherited = (process.env.PATH ?? process.env.Path ?? "").split(delimiter).filter(Boolean);
+  if (process.platform === "win32") return inherited.filter((dir) => !existsSync(join(dir, "rg.exe"))).join(delimiter);
   const fake = join(root, "fake-bin");
   mkdirSync(fake);
   writeFileSync(join(fake, "rg"), "#!/bin/sh\necho 'FAKE-RG: not the bundled ripgrep'\n");

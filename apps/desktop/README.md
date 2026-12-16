@@ -28,7 +28,7 @@ Add `--x64` or `--arm64` to build one architecture. Build each platform on that 
 
 The resources folder is `Easy Agent.app/Contents/Resources` on macOS and `resources/` next to the executable on Windows and Linux.
 
-The packaged app always runs its own `eagent`, the version it was built with. With **Settings → Agent process → System installed**, it runs the `eagent` the user installed instead. In both cases the bundled `ripgrep` folder is first on `PATH` for the Agent processes it starts. Development runs use the linked repository build and the system's `rg`.
+The packaged app always runs its own `eagent`, the version it was built with. With **设置 → Agent 进程 → 系统安装** (Settings → Agent process → System installed), it runs the `eagent` the user installed instead. In both cases the bundled `ripgrep` folder is first on `PATH` for the Agent processes it starts. Development runs use the linked repository build and the system's `rg`.
 
 There is no app icon yet, so the builds use Electron's default icon. When artwork exists, put `icon.icns`, `icon.ico`, and `icon.png` (512×512 or larger) in `build/`.
 
@@ -62,7 +62,7 @@ On pull requests that change `apps/desktop/`, the same workflow builds the unpac
 
 ## Updates
 
-Packaged builds check this repository's latest GitHub release for a newer version 10 seconds after start and then every six hours, download it in the background, and show **Restart and update** (重启并更新) once it is ready. Otherwise the update installs when the app quits. **Settings → General → Check for updates automatically** turns the background checks off; **Settings → About → Check for updates** checks on demand. Development and unpackaged runs never check.
+Packaged builds check this repository's latest GitHub release for a newer version 10 seconds after start and then every six hours, download it in the background, and show **重启并更新** (restart and update) once it is ready. Otherwise the update installs when the app quits. **设置 → 通用 → 自动检查更新** turns the background checks off; **设置 → 关于 → 检查更新** checks on demand. Development and unpackaged runs never check.
 
 - The updater reads the release GitHub marks as **latest**, so that must be a desktop release with its `latest*.yml` files. Do not mark another kind of release as latest.
 - macOS installs updates only into a signed app (Squirrel.Mac validates the signature), from the zip target. Unsigned builds can check but cannot install.
