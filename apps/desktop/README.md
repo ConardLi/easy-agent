@@ -1,0 +1,90 @@
+# Easy Agent desktop client
+
+The Electron client for Easy Agent. It is a separate npm project with its own lockfile; it starts one `eagent --rpc` process per workspace and talks to it over JSON-RPC (see `docs/rpc.md` at the repository root). Development commands are listed in the repository's `AGENT.md`.
+
+## Building installers
+
+The app carries the repository's own Agent build, so build the root package first:
+
+```sh
+npm ci && npm run build             # repository root
+cd apps/desktop
+npm ci && npm run build             # main, preload, and renderer bundles into out/
+npm run package:dir                 # unpacked app for this machine, in release/
+npm run package -- --mac            # dmg and zip, arm64 and x64
+npm run package -- --win            # NSIS installer, x64
+npm run package -- --linux          # AppImage and deb, x64
+```
+
+Add `--x64` or `--arm64` to build one architecture. Build each platform on that platform; the release workflow does this on macOS, Windows, and Ubuntu runners. `scripts/package.mjs` prepares two folders under `.stage/<platform>-<arch>/`, then runs electron-builder (`electron-builder.yml`) without publishing anything:
+
+| In the app's resources folder | What it is |
+|---|---|
+| `app.asar` | `out/` and the app's production dependencies (electron-updater) |
+| `eagent/` | The repository's `eagent` package as `npm pack` publishes it, with the runtime dependencies pinned by the root `package-lock.json`. Only the target platform's sandbox helpers are kept. It stays outside asar because the Agent runs as a separate process and the sandbox runtime finds its helpers next to its own package files |
+| `ripgrep/` | `rg` for the Grep and Glob tools, pinned in `scripts/ripgrep.json` |
+| `THIRD_PARTY_LICENSES.txt` | Licenses of everything above (see below) |
+| `app-update.yml` | The update feed: this repository's GitHub releases |
+
+The resources folder is `Easy Agent.app/Contents/Resources` on macOS and `resources/` next to the executable on Windows and Linux.
+
+The packaged app always runs its own `eagent`, the version it was built with. With **Settings → Agent process → System installed**, it runs the `eagent` the user installed instead. In both cases the bundled `ripgrep` folder is first on `PATH` for the Agent processes it starts. Development runs use the linked repository build and the system's `rg`.
+
+There is no app icon yet, so the builds use Electron's default icon. When artwork exists, put `icon.icns`, `icon.ico`, and `icon.png` (512×512 or larger) in `build/`.
+
+### Updating ripgrep
+
+`scripts/ripgrep.json` names the release archive and its SHA-256 for each platform and architecture. To change the version, update `version` and every `file` and `sha256` with the values published next to the archives (`<archive>.sha256`), then run `npm run package:dir` and `npm run licenses`. A download whose checksum does not match fails the build.
+
+## Signing and notarization
+
+Signing runs only when its secrets are set in the environment. Without them, `scripts/package.mjs` sets `CSC_IDENTITY_AUTO_DISCOVERY=false` and the build succeeds unsigned.
+
+| Variable | Used for |
+|---|---|
+| `CSC_LINK`, `CSC_KEY_PASSWORD` | macOS: Developer ID Application certificate (`.p12`, base64 or a path) and its password |
+| `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | macOS notarization with notarytool; all three or none |
+| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows: code-signing certificate and its password |
+
+macOS builds use the hardened runtime with electron-builder's default entitlements. Unsigned macOS builds open only after the user allows them in System Settings → Privacy & Security; unsigned Windows installers show a SmartScreen warning. Linux packages are not signed.
+
+## Releasing
+
+Desktop releases use `desktop-v<version>` tags and their own workflow, [`.github/workflows/desktop-release.yml`](../../.github/workflows/desktop-release.yml). npm releases use `v<version>` tags and `release.yml`; neither workflow runs for the other's tags.
+
+1. Set `version` in `apps/desktop/package.json`.
+2. Run `npm run build`, `npm run licenses:check` (or `npm run licenses` and commit the result), and `npm run test:packaged`.
+3. Commit, then tag and push: `git tag desktop-v<version> && git push origin desktop-v<version>`.
+
+The workflow checks that the tag matches `apps/desktop/package.json`, builds the installers on macOS, Windows, and Ubuntu (signing when the secrets above are configured as repository secrets), runs the packaged-app test on each, and uploads the installers with their `latest*.yml` update files and blockmaps to a **draft** GitHub release. Check the draft, then publish it.
+
+On pull requests that change `apps/desktop/`, the same workflow builds the unpacked app on all three platforms and runs the packaged-app test.
+
+## Updates
+
+Packaged builds check this repository's latest GitHub release for a newer version 10 seconds after start and then every six hours, download it in the background, and show **Restart and update** (重启并更新) once it is ready. Otherwise the update installs when the app quits. **Settings → General → Check for updates automatically** turns the background checks off; **Settings → About → Check for updates** checks on demand. Development and unpackaged runs never check.
+
+- The updater reads the release GitHub marks as **latest**, so that must be a desktop release with its `latest*.yml` files. Do not mark another kind of release as latest.
+- macOS installs updates only into a signed app (Squirrel.Mac validates the signature), from the zip target. Unsigned builds can check but cannot install.
+- On Linux, the AppImage replaces itself; the deb package installs through the system package manager and asks for administrator rights.
+
+The update logic is unit-tested against a mocked feed (`tests/unit/updates.spec.ts`); a real update from a published release has not been exercised yet.
+
+## Third-party licenses
+
+```sh
+npm run licenses          # write THIRD_PARTY_LICENSES.txt (after npm run build)
+npm run licenses:check    # fail when the committed file is out of date
+```
+
+`scripts/third-party-licenses.mjs` lists the packages inlined into the main, preload, and renderer bundles (recorded at build time in `out/*/bundled-packages.json`), the app's production dependencies, the bundled `eagent` and its runtime dependencies, ripgrep, and Electron. It fails when a license is outside its allowlist. The packages inlined into `eagent` itself are listed in `eagent/dist/THIRD_PARTY_LICENSES.txt`. Electron's own license and Chromium's notices ship as `LICENSE.electron.txt` and `LICENSES.chromium.html`, which electron-builder keeps next to the executable (Windows, Linux) or in the resources folder (macOS).
+
+## Tests
+
+```sh
+npm test                  # unit and e2e tests against the development build
+npm run test:visual       # layout checks in the real client
+npm run test:packaged     # package with --dir, then run a turn in the packaged app
+```
+
+`test:packaged` launches the packaged executable with a temporary home and data folder and the repository's fixture model. It opens a workspace, runs a Grep call, and checks the reply, that ripgrep came from the app, and that the Agent process is the app's own `eagent` at the repository's version. Set `EASY_AGENT_PACKAGED_SKIP_BUILD=1` to test an app already in `release/`.
