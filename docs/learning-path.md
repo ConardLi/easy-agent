@@ -47,3 +47,31 @@ The snapshots are useful if you want to study how a terminal coding agent is ass
 | 36 | Packaging, publishing, and documentation | [`step/step36.js`](../step/step36.js) |
 
 After milestone 36 the product went through a hardening pass covering the Bash read-only analysis, path boundaries, configuration trust, the sandbox, local data permissions, atomic persistence, subprocess limits, Agent Teams concurrency, MCP recovery, tool input validation, hooks, configuration, user output, and the release gate. Those changes are in `src/` and the documents under [`docs/`](./); the snapshots were not updated for them.
+
+## Components
+
+The milestones follow the order the code was written. To study one part of the current harness, start from its row: the document that describes it, an example that uses it, and the article of the tutorial series that builds it, named by file. A dash means none exists yet. The articles explain the milestone code, which is older than `src/`, so read the document for current behavior.
+
+| Component | Document | Example | Article |
+|---|---|---|---|
+| Agent spec, layers, and precedence | [Harness concepts](./harness-concepts.md), [spec reference](./harness-reference.md) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | `25-config-system.md`, `P04-project-config-trust.md` |
+| The `minimal` Agent | [The minimal Agent](./configuration.md#the-minimal-agent) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | — |
+| Model profiles and roles | [Model profiles](./model-profiles.md), [Model roles](./configuration.md#model-roles) | — | `01-llm-api-streaming.md`, `30-multi-provider.md` |
+| Tools | [Tools and MCP servers](./configuration.md#tools-and-mcp-servers), [Custom tools](./sdk.md#custom-tools) | [custom-tool.mjs](../examples/custom-tool.mjs) | `03-tool-interface.md`, `05-core-tools-file-shell-search.md` |
+| Prompt sections | [Prompt and context sources](./configuration.md#prompt-and-context-sources), [Prompt sections and context sources](./sdk.md#prompt-sections-and-context-sources) | [prompt-context.mjs](../examples/prompt-context.mjs) | `06-system-prompt-dynamic-assembly.md` |
+| Context sources and rule files | [Prompt and context sources](./configuration.md#prompt-and-context-sources), [Prompt sections and context sources](./sdk.md#prompt-sections-and-context-sources) | [prompt-context.mjs](../examples/prompt-context.mjs) | `10-project-memory.md` |
+| Compaction | [Compaction](./configuration.md#compaction), [Custom compaction](./sdk.md#custom-compaction) | [custom-compaction.mjs](../examples/custom-compaction.mjs) | `11-context-compaction.md` |
+| Permissions and permission steps | [Configuration trust](./configuration-security.md), [Custom permission steps](./sdk.md#custom-permission-steps) | [permission-step.mjs](../examples/permission-step.mjs) | `07-permission-model-allow-ask-deny.md`, `29-auto-mode.md` |
+| Sandbox | [Sandbox security](./sandbox-security.md) | — | `18-sandbox-mechanism.md` |
+| Hooks | [Hooks](./hooks.md), [Lifecycle hooks](./sdk.md#lifecycle-hooks) | [lifecycle-hook.mjs](../examples/lifecycle-hook.mjs) | `22-hooks-lifecycle.md` |
+| Skills and sub-agents | [Skills and sub-agents](./configuration.md#skills-and-sub-agents), [Sub-agents as overlays](./configuration.md#sub-agents-as-overlays) | — | `17-skills-system.md`, `19-sub-agent.md` |
+| MCP servers | [MCP servers](./mcp.md) | — | `16-mcp-protocol.md` |
+| Commands and output styles | [Resource library](./resource-library.md), [`commands`](./harness-reference.md#commands), [`outputStyle`](./harness-reference.md#outputstyle) | — | `23-output-styles-commands.md` |
+| Plugins and plugin code components | [Resource library](./resource-library.md), [Plugin code components](./sdk.md#plugin-code-components) | [plugin-extensions/](../examples/plugin-extensions/) | `35-plugin-system.md` |
+| Feature switches: ToolSearch, prompt caching | [Feature switches](./configuration.md#feature-switches), [ToolSearch](./configuration.md#toolsearch), [Prompt caching](./configuration.md#prompt-caching) | — | `bonus-tool-search.md`, `P08-prompt-caching.md` |
+| Agents defined in code | [Agents defined in code](./sdk.md#agents-defined-in-code) | [define-harness.mjs](../examples/define-harness.mjs), [support-desk/](../examples/support-desk/) | — |
+| Harness packages | [Harness packages](./harness-packages.md) | [harness-package/](../examples/harness-package/) | — |
+| Request and decision records | [Request records](./configuration.md#request-records), [Seeing what an Agent sends](./harness-transparency.md) | — | — |
+| Runtime and sessions (SDK) | [Session SDK](./sdk.md) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | `P09-session-sdk.md` |
+| Headless mode | [Headless output](./headless-output.md) | — | `28-pipe-mode.md` |
+| RPC and ACP | [RPC mode](./rpc.md), [ACP](./acp.md) | [rpc-client.mjs](../examples/rpc-client.mjs) | `P10-rpc-mode.md`, `P11-acp-editors.md` |
