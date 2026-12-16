@@ -1,6 +1,6 @@
 # Harness packages
 
-A Harness package puts an Agent — its settings and its code components — into an npm package, so it can be versioned, tested, shared, and run with `eagent --harness <package>`.
+A Harness package puts an Agent — its settings and its code components — into an npm package, so it can be versioned, tested, shared, and run with `eagent --harness <package>`. [Harness concepts](./harness-concepts.md) explains how packages, plugins, and Agents relate, and [examples/harness-package](../examples/harness-package/) is a complete package that writes no code.
 
 ## Create one
 
@@ -68,7 +68,7 @@ Everything [Agents defined in code](./sdk.md#agents-defined-in-code) describes a
 | `reviewer` | An Agent name from `harnesses`, as before |
 | `./reviewer.json` | A spec file, as before |
 
-It works for the terminal UI, Headless (`-p`), RPC (the default for `initialize`), and ACP. The package applies to that run only; nothing is written to the settings. `eagent harness show <package>` lists the settings the Agent resolves to, and `eagent harness diff <a> <b>` compares them with another Agent. `diff --prompt` and `--dump-system-prompt` take Agent names and spec files only, because rendering a package's request would run its code.
+It works for the terminal UI, Headless (`-p`), RPC (the default for `initialize`), and ACP. The package applies to that run only; nothing is written to the settings. `eagent harness show <package>` lists the settings the Agent resolves to, and `eagent harness diff <a> <b>` compares them with another Agent (see [Seeing what an Agent sends](./harness-transparency.md)). `diff --prompt` and `--dump-system-prompt` take Agent names and spec files only, because rendering a package's request would run its code.
 
 From the SDK, `loadHarnessPackage(reference, { cwd })` returns the definition for `createAgentRuntime({ harness })`:
 
