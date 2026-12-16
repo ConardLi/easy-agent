@@ -6,6 +6,7 @@ All notable changes to Easy Agent are documented in this file.
 
 ### Added
 
+- One process can run several `AgentRuntime`s at once, each with its own workspace, Agent, environment, trust, registries, and records. `createAgentRuntime()` no longer rejects with `runtime_active`; the code stays in the error type and is no longer thrown.
 - The define functions, `defineHarness()`, `loadHarnessPackage()`, the Agent management functions, and `createTraceReader()` are stable exports of `eagent/sdk`. `eagent/sdk/experimental` still exports the same function objects, so programs written against it keep working.
 - `examples/harness-package/`: an expense-desk Harness package with its own tools, a policy file it ships, a per-turn context source, a permission step, and offline tests. The release check runs it from the installed package.
 - Documentation: [docs/harness-concepts.md](docs/harness-concepts.md), [docs/harness-transparency.md](docs/harness-transparency.md), and [docs/harness-reference.md](docs/harness-reference.md), which `npm run harness:reference` generates from the spec schema and `verify:production` checks. The learning path maps each component to its document, example, and article.
@@ -15,7 +16,10 @@ All notable changes to Easy Agent are documented in this file.
 
 ### Changed
 
-- Grep and Glob look for `rg` on the process `PATH` instead of through a login shell.
+- `env` settings and a trusted workspace `.env` are no longer written to `process.env`. Each runtime keeps its own environment, which its model profiles and child processes (shell commands, hooks, MCP servers, LSP servers, git) use. Programs that embed the SDK and read these values from `process.env` must read them from their own configuration instead.
+- `trust: "session"`, `flagSettings`, `additionalDirectories`, and `cleanupPeriodDays: 0` apply to the runtime that sets them, not to the whole process. Trust granted before a runtime starts (`--trust-project-config`) still applies to it.
+- ACP no longer changes the process working directory.
+- Grep and Glob look for `rg` on the runtime's `PATH` instead of through a login shell.
 
 ## [0.2.0] - 2026-12-15
 

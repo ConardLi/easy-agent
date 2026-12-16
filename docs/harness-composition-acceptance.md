@@ -110,6 +110,5 @@ These existing tests guard the same contracts as the composition test. All are i
 
 These are planned for the next milestone and are not part of what is described above:
 
-- Isolation of the process environment, API client caches, and global execution settings between runtimes.
-- Several runtimes at once in one process. `createAgentRuntime()` still fails with `runtime_active` while another runtime is active.
+- ACP serving several workspaces from one process. Each ACP process still serves the workspace of its first session.
 - Publishing the Agent concept, reference, and transparency pages on the documentation site. They are in `docs/`; the site builds from its own content and does not include them yet.
