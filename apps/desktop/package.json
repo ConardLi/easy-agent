@@ -28,7 +28,8 @@
     "package": "node scripts/package.mjs",
     "package:dir": "node scripts/package.mjs --dir",
     "licenses": "node scripts/third-party-licenses.mjs",
-    "licenses:check": "node scripts/third-party-licenses.mjs --check"
+    "licenses:check": "node scripts/third-party-licenses.mjs --check",
+    "test:packaged": "playwright test --project=packaged -x"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
