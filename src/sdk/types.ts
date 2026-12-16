@@ -138,37 +138,35 @@ export interface AgentRuntimeOptions {
   /** Where startup warnings go. Defaults to the console. */
   logger?: RuntimeLogger;
   /**
-   * Experimental. The Agent this runtime's sessions use: a name from
-   * `harnesses` in the user settings, a spec object resolved over its
-   * `extends`, or a definition from `defineHarness()` (`eagent/sdk/experimental`),
+   * The Agent this runtime's sessions use: a name from `harnesses` in the
+   * user settings, a spec object resolved over its `extends`, or a
+   * definition from `defineHarness()`,
    * whose components are installed before those of the other options.
    * Defaults to `default`. Creation fails with code `harness` when the Agent
    * does not resolve.
    */
   harness?: HarnessTarget | import("./defineHarness.js").DefinedHarness;
   /**
-   * Experimental. Tools from `defineTool()` (`eagent/sdk/experimental`) that
+   * Tools from `defineTool()` that
    * this runtime's sessions can call, next to the built-in ones. The Agent's
    * `tools.include` and `tools.exclude` select among them by name. Creation
    * fails with code `tool` when a name is already taken; no tool is replaced.
    */
   tools?: readonly DefinedTool[];
   /**
-   * Experimental. Prompt sections from `definePromptSection()`
-   * (`eagent/sdk/experimental`) that this runtime's sessions put in the
+   * Prompt sections from `definePromptSection()` that this runtime's sessions put in the
    * dynamic block of their system prompt. The Agent's `prompt.sections`
    * turns them off, replaces their text, or moves them by name. Creation
    * fails with code `prompt` when a name is taken or `after` names no section.
    */
   promptSections?: readonly DefinedPromptSection[];
   /**
-   * Experimental. Context sources from `defineContextSource()`, placed like
+   * Context sources from `defineContextSource()`, placed like
    * `promptSections`; each shows what its `load` returns under its title.
    */
   contextSources?: readonly DefinedContextSource[];
   /**
-   * Experimental. A strategy from `defineCompactionStrategy()`
-   * (`eagent/sdk/experimental`) that makes this runtime's compaction
+   * A strategy from `defineCompactionStrategy()` that makes this runtime's compaction
    * summaries in place of the built-in one: automatic compaction, `/compact`,
    * and compaction after a prompt-too-long error. `compaction.*` settings
    * still decide when compaction runs. Creation fails with code `compaction`
@@ -176,15 +174,14 @@ export interface AgentRuntimeOptions {
    */
   compaction?: import("./defineCompactionStrategy.js").DefinedCompactionStrategy;
   /**
-   * Experimental. Permission steps from `definePermissionStep()`
-   * (`eagent/sdk/experimental`), placed among the built-in steps for every
+   * Permission steps from `definePermissionStep()`, placed among the built-in steps for every
    * tool call of this runtime's sessions. Creation fails with code
    * `permission_step` when two steps share an id, two replace one built-in
    * step, or a position names no step.
    */
   permissionSteps?: readonly DefinedPermissionStep[];
   /**
-   * Experimental. Hooks from `defineHook()` (`eagent/sdk/experimental`) that
+   * Hooks from `defineHook()` that
    * observe this runtime's model requests, permission decisions, compaction,
    * and session ends. Creation fails with code `hook` when two share an id.
    */
@@ -192,7 +189,7 @@ export interface AgentRuntimeOptions {
 }
 
 /**
- * Experimental. An Agent by name (default `default`), a spec object resolved
+ * An Agent by name (default `default`), a spec object resolved
  * over its `extends`, or the Agent a saved session last ran with. One of them.
  */
 export interface HarnessTarget {
@@ -976,7 +973,7 @@ export type SessionEventBody =
       type: "compacted";
       trigger: "auto" | "manual" | "micro";
       summary?: string;
-      /** Experimental. Set when the runtime's compaction strategy made the summary. */
+      /** Set when the runtime's compaction strategy made the summary. */
       strategy?: import("./defineCompactionStrategy.js").CompactionReport;
     }
   | { type: "error"; message: string }

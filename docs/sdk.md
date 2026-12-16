@@ -4,6 +4,8 @@
 
 The SDK is **experimental** in the 0.x releases. The event and request shapes carry a protocol version (`SESSION_PROTOCOL_VERSION`); additive changes keep it, removals and changed meanings bump it.
 
+Everything below is exported from `eagent/sdk`: the runtime and sessions, the define functions for code components and Agents (`defineTool()`, `definePromptSection()`, `defineContextSource()`, `defineCompactionStrategy()`, `definePermissionStep()`, `defineHook()`, `defineHarness()`), `loadHarnessPackage()`, the Agent management functions, `createTraceReader()`, and their types. Those functions were first published in `eagent/sdk/experimental`, which still exports them for programs written against it: each is the same function object as the one `eagent/sdk` exports, and the types are the same, so a program may import from either entry or both. New programs import from `eagent/sdk`. Fields and methods marked experimental below may still change in a minor release.
+
 Model selections are saved [profile IDs](./model-profiles.md), with one API Key source per connection. Environment and trust are captured at runtime startup; environment edits require rebuilding it, while supported settings edits apply to the next request. `previewConfigMigration(scope)` and `applyConfigMigration(scope, revision)` expose redacted review and exact-byte private backups. Invalid profiles use the exported `ConfigurationError` (`code`, `field`, optional `source`).
 
 ## Quick start
@@ -59,13 +61,13 @@ const runtime = await createAgentRuntime({
   pluginDirs: [],            // extra plugin directories
   services: { mcpServers: true, wait: true }, // or false, then call runtime.startServices()
   logger: { warn, error },   // startup warnings; defaults to the console
-  harness: { name: "reviewer" }, // experimental: the Agent sessions use, or { spec } or { session }; default: the workspace's default Agent
-  tools: [lookupTicket],     // experimental: tools from defineTool(); see Custom tools
-  promptSections: [policy],  // experimental: see Prompt sections and context sources
+  harness: { name: "reviewer" }, // the Agent sessions use, or { spec }, { session }, or a defineHarness() definition; default: the workspace's default Agent
+  tools: [lookupTicket],     // tools from defineTool(); see Custom tools
+  promptSections: [policy],  // see Prompt sections and context sources
   contextSources: [ticket],
-  compaction: recentPrompts, // experimental: a strategy from defineCompactionStrategy(); see Custom compaction
-  permissionSteps: [noPush], // experimental: steps from definePermissionStep(); see Custom permission steps
-  hooks: [usage],            // experimental: hooks from defineHook(); see Lifecycle hooks
+  compaction: recentPrompts, // a strategy from defineCompactionStrategy(); see Custom compaction
+  permissionSteps: [noPush], // steps from definePermissionStep(); see Custom permission steps
+  hooks: [usage],            // hooks from defineHook(); see Lifecycle hooks
 });
 ```
 
@@ -163,10 +165,10 @@ When the Agent or its settings differ from the record, or there was no record, t
 
 ### Agent management
 
-`eagent/sdk/experimental` creates, edits, renames, deletes, exports, and imports the Agents in `harnesses`, and sets the workspace's default Agent. These exports may change in a minor release. They work with or without a runtime, and share the module instance of `eagent/sdk`, so a change to the Agent of the runtime in the same process reloads it.
+These functions create, edit, rename, delete, export, and import the Agents in `harnesses`, and set the workspace's default Agent. They work with or without a runtime, so a change to the Agent of the runtime in the same process reloads it.
 
 ```ts
-import { listHarnesses, writeHarness, setProjectHarness } from "eagent/sdk/experimental";
+import { listHarnesses, writeHarness, setProjectHarness } from "eagent/sdk";
 
 await writeHarness("reviewer", { description: "Reviews code", tools: { exclude: ["Write", "Edit"] } });
 await setProjectHarness("reviewer", { cwd }); // runtimes started in cwd now use it
@@ -196,11 +198,10 @@ Errors carry the SDK codes `not_found`, `invalid_argument`, `harness`, and `untr
 
 ### Custom tools
 
-Experimental. `defineTool()` from `eagent/sdk/experimental` describes a tool your code implements, and `createAgentRuntime({ tools })` adds it to that runtime. The model calls it like a built-in tool. A complete program is in [examples/custom-tool.mjs](../examples/custom-tool.mjs).
+`defineTool()` describes a tool your code implements, and `createAgentRuntime({ tools })` adds it to that runtime. The model calls it like a built-in tool. A complete program is in [examples/custom-tool.mjs](../examples/custom-tool.mjs).
 
 ```ts
-import { createAgentRuntime } from "eagent/sdk";
-import { defineTool } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineTool } from "eagent/sdk";
 
 const lookupTicket = defineTool<{ id: string }>({
   name: "LookupTicket",
@@ -255,11 +256,10 @@ Trust boundary: the function runs in your Node process with your process's right
 
 ### Prompt sections and context sources
 
-Experimental. `definePromptSection()` and `defineContextSource()` from `eagent/sdk/experimental` add text your code produces to the system prompt; `createAgentRuntime({ promptSections, contextSources })` gives them to that runtime. A prompt section is instruction text. A context source is content the session should know about, shown under its title (`Current ticket:` and the content on the next line). A complete program is in [examples/prompt-context.mjs](../examples/prompt-context.mjs).
+`definePromptSection()` and `defineContextSource()` add text your code produces to the system prompt; `createAgentRuntime({ promptSections, contextSources })` gives them to that runtime. A prompt section is instruction text. A context source is content the session should know about, shown under its title (`Current ticket:` and the content on the next line). A complete program is in [examples/prompt-context.mjs](../examples/prompt-context.mjs).
 
 ```ts
-import { createAgentRuntime } from "eagent/sdk";
-import { defineContextSource, definePromptSection } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineContextSource, definePromptSection } from "eagent/sdk";
 
 const releasePolicy = definePromptSection({
   name: "release_policy",
@@ -306,10 +306,10 @@ Trust boundary: the functions run in your Node process with your process's right
 
 ### Custom compaction
 
-Experimental. `defineCompactionStrategy()` from `eagent/sdk/experimental` describes how your code shortens a conversation, and `createAgentRuntime({ compaction })` makes every session of that runtime use it in place of the built-in summary request: automatic compaction at the threshold, `/compact`, and compaction after the model rejects a request as too long. A complete program is in [examples/custom-compaction.mjs](../examples/custom-compaction.mjs).
+`defineCompactionStrategy()` describes how your code shortens a conversation, and `createAgentRuntime({ compaction })` makes every session of that runtime use it in place of the built-in summary request: automatic compaction at the threshold, `/compact`, and compaction after the model rejects a request as too long. A complete program is in [examples/custom-compaction.mjs](../examples/custom-compaction.mjs).
 
 ```ts
-import { defineCompactionStrategy } from "eagent/sdk/experimental";
+import { defineCompactionStrategy } from "eagent/sdk";
 
 const recentPrompts = defineCompactionStrategy({
   id: "recent-prompts",
@@ -354,11 +354,10 @@ Trust boundary: the function runs in your Node process with your process's right
 
 ### Custom permission steps
 
-Experimental. `definePermissionStep()` from `eagent/sdk/experimental` adds a decision of your own to the permission check every tool call goes through, and `createAgentRuntime({ permissionSteps })` installs it in that runtime. A complete program is in [examples/permission-step.mjs](../examples/permission-step.mjs).
+`definePermissionStep()` adds a decision of your own to the permission check every tool call goes through, and `createAgentRuntime({ permissionSteps })` installs it in that runtime. A complete program is in [examples/permission-step.mjs](../examples/permission-step.mjs).
 
 ```ts
-import { createAgentRuntime } from "eagent/sdk";
-import { definePermissionStep } from "eagent/sdk/experimental";
+import { createAgentRuntime, definePermissionStep } from "eagent/sdk";
 
 const noPush = definePermissionStep({
   id: "no-push",
@@ -401,11 +400,10 @@ Trust boundary: `decide` runs in your Node process as trusted code. Only an SDK 
 
 ### Lifecycle hooks
 
-Experimental. `defineHook()` from `eagent/sdk/experimental` defines a function that observes one kind of event, and `createAgentRuntime({ hooks })` registers it with that runtime. Hooks run in your process; they are separate from the shell hooks in the settings files, which keep working as before. A complete program is in [examples/lifecycle-hook.mjs](../examples/lifecycle-hook.mjs).
+`defineHook()` defines a function that observes one kind of event, and `createAgentRuntime({ hooks })` registers it with that runtime. Hooks run in your process; they are separate from the shell hooks in the settings files, which keep working as before. A complete program is in [examples/lifecycle-hook.mjs](../examples/lifecycle-hook.mjs).
 
 ```ts
-import { createAgentRuntime } from "eagent/sdk";
-import { defineHook } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineHook } from "eagent/sdk";
 
 const usage = defineHook({
   id: "usage",
@@ -449,11 +447,10 @@ How hooks run:
 
 ### Agents defined in code
 
-Experimental. `defineHarness()` from `eagent/sdk/experimental` puts an Agent's settings and its code components into one handle, and `createAgentRuntime({ harness })` takes it in place of `{ name }` or `{ spec }`. A complete program is in [examples/define-harness.mjs](../examples/define-harness.mjs).
+`defineHarness()` puts an Agent's settings and its code components into one handle, and `createAgentRuntime({ harness })` takes it in place of `{ name }` or `{ spec }`. A complete program is in [examples/define-harness.mjs](../examples/define-harness.mjs).
 
 ```ts
-import { createAgentRuntime } from "eagent/sdk";
-import { defineHarness } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineHarness } from "eagent/sdk";
 
 const reviewer = defineHarness({
   name: "reviewer",
@@ -490,7 +487,7 @@ To share an Agent defined in code as an npm package, and run it with `eagent --h
 
 ### Plugin code components
 
-Experimental. A plugin may give code components through an `extensions` entry in `.easy-agent-plugin/plugin.json`: `"extensions": "extensions.mjs"`, or `{ "entry": "extensions.mjs", "requires": ["other-plugin"] }`. The entry is an ES module (`.mjs` or `.js`) inside the plugin directory; its default export is a function that receives the define functions and returns the components. A complete plugin is in [examples/plugin-extensions](../examples/plugin-extensions/).
+A plugin may give code components through an `extensions` entry in `.easy-agent-plugin/plugin.json`: `"extensions": "extensions.mjs"`, or `{ "entry": "extensions.mjs", "requires": ["other-plugin"] }`. The entry is an ES module (`.mjs` or `.js`) inside the plugin directory; its default export is a function that receives the define functions and returns the components. A complete plugin is in [examples/plugin-extensions](../examples/plugin-extensions/).
 
 ```js
 export default function (api) {
@@ -599,7 +596,7 @@ A `files` rewind leaves the undone Write, Edit, and MultiEdit calls in the conve
 
 ### Request and decision records
 
-Experimental. A session's [request and decision records](./configuration.md#request-records) can be read and followed without parsing its record file. The types (`TraceQuery`, `TracePage`, `TraceEntry`, `TraceEvent`, `DecisionRecord`, ...) come from `eagent/sdk/experimental`.
+Experimental. A session's [request and decision records](./configuration.md#request-records) can be read and followed without parsing its record file. The types (`TraceQuery`, `TracePage`, `TraceEntry`, `TraceEvent`, `DecisionRecord`, ...) come from `eagent/sdk`.
 
 ```ts
 let cursor: string | undefined;
@@ -640,7 +637,7 @@ The page also says what could not be read: `skippedLines` (lines that are not va
 `createTraceReader({ cwd? })` reads a workspace's saved sessions and their records without a runtime: `listSessions(limit?)` returns the saved sessions, most recent first, and `readTrace(sessionId, query?)` reads a saved session as `runtime.readTrace()` does, with the same query, page, and error codes. It applies no settings, runs no retention cleanup or command, and writes nothing; a session another process is writing is read as far as its records are written. `eagent trace` is built on it (see [Reading records](./configuration.md#reading-records-eagent-trace)).
 
 ```ts
-import { createTraceReader } from "eagent/sdk/experimental";
+import { createTraceReader } from "eagent/sdk";
 
 const reader = createTraceReader({ cwd: "/path/to/project" });
 const [latest] = await reader.listSessions(1);
@@ -665,7 +662,7 @@ Every event carries `sessionId` and `seq`, a per-session sequence number. A new 
 
 `tool_started` arrives as soon as the model begins a tool call, before its input exists. While the model writes the input, `tool_input_delta` events carry it as JSON fragments (`partialJson`); concatenated in order, the fragments of one `toolUseId` make up the input. A frontend can parse the unfinished JSON leniently to show a path or command early. The committed input is in the `assistant_message` that follows, and tools run only after it. Calls streamed before a `stream_restart` are never committed; the restarted request streams new ones.
 
-Tool display metadata is experimental (`ToolRenderMetadata` and `ToolRenderKind` types in `eagent/sdk/experimental`). `tool_started`, `tool_completed`, and permission interactions carry optional `render: { kind, summaryKey? }`. Kinds are `generic`, `terminal`, `diff`, `read`, `search`, `web`, `subagent`, and `question`; `summaryKey` names the input field to show as the primary target. Diff cards use `content`, `old_string`/`new_string`, or `edits` for the preview. `SessionState.toolDisplay` maps tool names to their current declarations so a restored conversation can render without importing tool implementations. Metadata is not written into model messages or tool schemas. Clients should use a readable generic view for unknown kinds, and retain their legacy rendering when metadata is absent. Presentation never grants permission or selects an execution path.
+Tool display metadata is experimental (`ToolRenderMetadata` and `ToolRenderKind` types in `eagent/sdk`). `tool_started`, `tool_completed`, and permission interactions carry optional `render: { kind, summaryKey? }`. Kinds are `generic`, `terminal`, `diff`, `read`, `search`, `web`, `subagent`, and `question`; `summaryKey` names the input field to show as the primary target. Diff cards use `content`, `old_string`/`new_string`, or `edits` for the preview. `SessionState.toolDisplay` maps tool names to their current declarations so a restored conversation can render without importing tool implementations. Metadata is not written into model messages or tool schemas. Clients should use a readable generic view for unknown kinds, and retain their legacy rendering when metadata is absent. Presentation never grants permission or selects an execution path.
 
 Stop reasons are `completed`, `aborted`, `model_error`, `max_turns`, and `blocking_limit`.
 

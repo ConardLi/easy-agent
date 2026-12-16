@@ -46,7 +46,7 @@ export function countWords(text) {
   return text.split(/\\s+/).filter(Boolean).length;
 }
 
-/** @param {import("eagent/sdk/experimental").HarnessPackageApi} api */
+/** @param {import("eagent/sdk").HarnessPackageApi} api */
 export default function agent({ defineHarness, defineTool, definePromptSection }) {
   const countWordsTool = defineTool({
     name: "CountWords",
@@ -112,8 +112,7 @@ function testModule(name: string): string {
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createAgentRuntime } from "eagent/sdk";
-import { loadHarnessPackage } from "eagent/sdk/experimental";
+import { createAgentRuntime, loadHarnessPackage } from "eagent/sdk";
 import { countWords } from "../agent.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));

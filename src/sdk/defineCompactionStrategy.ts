@@ -1,5 +1,5 @@
 /**
- * Compaction strategies an SDK caller gives a runtime (`eagent/sdk/experimental`).
+ * Compaction strategies an SDK caller gives a runtime (`eagent/sdk`).
  *
  * `defineCompactionStrategy()` validates a definition and returns a handle;
  * the runtime created with `compaction: handle` uses it for every full

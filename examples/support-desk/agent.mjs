@@ -28,15 +28,15 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createAgentRuntime } from "eagent/sdk";
 import {
+  createAgentRuntime,
   defineContextSource,
   defineHarness,
   defineHook,
   definePermissionStep,
   definePromptSection,
   defineTool,
-} from "eagent/sdk/experimental";
+} from "eagent/sdk";
 
 const dataDir = path.resolve(process.env.SUPPORT_DESK_DATA ?? fileURLToPath(new URL("./data/", import.meta.url)));
 const ticketsDir = path.join(dataDir, "tickets");

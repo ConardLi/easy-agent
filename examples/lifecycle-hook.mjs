@@ -15,8 +15,7 @@
  * checkout of this repository, run `npm run build` first.
  */
 
-import { createAgentRuntime } from "eagent/sdk";
-import { defineHook } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineHook } from "eagent/sdk";
 
 /** @param {string} line */
 const log = (line) => process.stderr.write(`[hook] ${line}\n`);

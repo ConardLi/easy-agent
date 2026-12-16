@@ -27,7 +27,7 @@ import {
   type InteractionResponse,
   type SessionEvent,
 } from "../sdk/index.js";
-import * as harnesses from "../sdk/experimental.js";
+import * as harnesses from "../sdk/harnessManagement.js";
 import {
   type MethodName,
   MethodParams,

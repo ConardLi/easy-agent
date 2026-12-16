@@ -20,7 +20,7 @@
 
 import { readFile } from "node:fs/promises";
 
-/** @param {import("eagent/sdk/experimental").PluginExtensionApi} api Types only; nothing is imported at run time. */
+/** @param {import("eagent/sdk").PluginExtensionApi} api Types only; nothing is imported at run time. */
 export default function wordTools(api) {
   const countWords = api.defineTool({
     name: "CountWords",

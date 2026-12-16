@@ -19,8 +19,7 @@
  */
 
 import path from "node:path";
-import { createAgentRuntime } from "eagent/sdk";
-import { definePermissionStep } from "eagent/sdk/experimental";
+import { createAgentRuntime, definePermissionStep } from "eagent/sdk";
 
 const docsOnly = definePermissionStep({
   id: "docs-only",

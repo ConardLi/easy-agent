@@ -1,6 +1,6 @@
 /**
  * One definition of an Agent made of settings and code components
- * (`eagent/sdk/experimental`).
+ * (`eagent/sdk`).
  *
  * `defineHarness()` puts a base Agent (a name, or another definition), the
  * settings of a Harness spec, model roles, and the handles of `defineTool()`,

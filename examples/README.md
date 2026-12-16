@@ -17,22 +17,22 @@ Small programs that use Easy Agent from code. Each one is a complete program: it
 
 ## Stability
 
-- **`eagent/sdk`** (`createAgentRuntime`, runtimes, sessions, events, interaction requests) is the session SDK. Its event and request shapes carry a protocol version (`SESSION_PROTOCOL_VERSION`): additive changes keep it, removals and changed meanings bump it. The SDK as a whole is still marked experimental in the 0.x releases; see [docs/sdk.md](../docs/sdk.md).
-- **`eagent/sdk/experimental`** holds the define functions (`defineTool`, `definePromptSection`, `defineContextSource`, `defineCompactionStrategy`, `definePermissionStep`, `defineHook`, `defineHarness`), the `harness` runtime option's definitions, and the plugin `extensions` API that receives them. These can change in any release, without a protocol version change, until they move to `eagent/sdk`. Every example except `rpc-client.mjs` uses them.
+- **`eagent/sdk`** is the session SDK (`createAgentRuntime`, runtimes, sessions, events, interaction requests) and the APIs for Agents and code components: the define functions (`defineTool`, `definePromptSection`, `defineContextSource`, `defineCompactionStrategy`, `definePermissionStep`, `defineHook`, `defineHarness`), `loadHarnessPackage`, the Agent management functions, `createTraceReader`, and the plugin `extensions` API types. Event and request shapes carry a protocol version (`SESSION_PROTOCOL_VERSION`): additive changes keep it, removals and changed meanings bump it. The SDK as a whole is still marked experimental in the 0.x releases; see [docs/sdk.md](../docs/sdk.md). Every example except `rpc-client.mjs` and the plugin entry imports from it.
+- **`eagent/sdk/experimental`** is where the define functions and the other APIs above were first published. It still exports them, as the same function objects and types as `eagent/sdk`, so programs and packages written against it keep working. No example imports it.
 - **The RPC protocol** is versioned (`protocolVersion`, currently `1`) and experimental in the 0.x releases; see [docs/rpc.md](../docs/rpc.md). `rpc-client.mjs` uses only Node built-ins.
 
-| Example | `eagent/sdk` | `eagent/sdk/experimental` | Other |
-| --- | --- | --- | --- |
-| custom-tool.mjs | `createAgentRuntime`, sessions | `defineTool` | |
-| prompt-context.mjs | `createAgentRuntime`, sessions, `getContext` | `definePromptSection`, `defineContextSource` | |
-| custom-compaction.mjs | `createAgentRuntime`, sessions, `compacted` event | `defineCompactionStrategy` | |
-| permission-step.mjs | `createAgentRuntime`, sessions | `definePermissionStep` | |
-| lifecycle-hook.mjs | `createAgentRuntime`, sessions | `defineHook` | |
-| define-harness.mjs | `createAgentRuntime`, sessions, `getInventory` | `defineHarness`, `defineTool`, `definePromptSection`, `definePermissionStep`, `defineHook` | |
-| minimal-agent.mjs | `createAgentRuntime`, sessions, permission handler | `defineHarness`, `definePromptSection` | built-in `minimal` Agent |
-| support-desk/agent.mjs | `createAgentRuntime` with `trust: "session"`, sessions, permission handler | `defineHarness`, `defineTool`, `definePromptSection`, `defineContextSource`, `definePermissionStep`, `defineHook` | built-in `minimal` Agent |
-| plugin-extensions/ | | The `api` its entry receives (`PluginExtensionApi`) | Plugin manifest `extensions` |
-| rpc-client.mjs | | | RPC protocol over `eagent --rpc` |
+| Example | `eagent/sdk` | Other |
+| --- | --- | --- |
+| custom-tool.mjs | `createAgentRuntime`, sessions, `defineTool` | |
+| prompt-context.mjs | `createAgentRuntime`, sessions, `getContext`, `definePromptSection`, `defineContextSource` | |
+| custom-compaction.mjs | `createAgentRuntime`, sessions, `compacted` event, `defineCompactionStrategy` | |
+| permission-step.mjs | `createAgentRuntime`, sessions, `definePermissionStep` | |
+| lifecycle-hook.mjs | `createAgentRuntime`, sessions, `defineHook` | |
+| define-harness.mjs | `createAgentRuntime`, sessions, `getInventory`, `defineHarness`, `defineTool`, `definePromptSection`, `definePermissionStep`, `defineHook` | |
+| minimal-agent.mjs | `createAgentRuntime`, sessions, permission handler, `defineHarness`, `definePromptSection` | built-in `minimal` Agent |
+| support-desk/agent.mjs | `createAgentRuntime` with `trust: "session"`, sessions, permission handler, `defineHarness`, `defineTool`, `definePromptSection`, `defineContextSource`, `definePermissionStep`, `defineHook` | built-in `minimal` Agent |
+| plugin-extensions/ | The `api` its entry receives (`PluginExtensionApi`), types only | Plugin manifest `extensions` |
+| rpc-client.mjs | | RPC protocol over `eagent --rpc` |
 
 ## Trust
 

@@ -15,8 +15,7 @@
  * checkout of this repository, run `npm run build` first.
  */
 
-import { createAgentRuntime } from "eagent/sdk";
-import { defineCompactionStrategy } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineCompactionStrategy } from "eagent/sdk";
 
 /**
  * A prompt the user typed, as opposed to a message that carries tool results.

@@ -1,6 +1,6 @@
 /**
  * Prompt sections and context sources an SDK caller adds to a runtime
- * (`eagent/sdk/experimental`).
+ * (`eagent/sdk`).
  *
  * `definePromptSection()` and `defineContextSource()` validate a definition
  * and return a handle; the runtime created with `promptSections` and

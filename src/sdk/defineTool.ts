@@ -1,5 +1,5 @@
 /**
- * Tools an SDK caller adds to a runtime (`eagent/sdk/experimental`).
+ * Tools an SDK caller adds to a runtime (`eagent/sdk`).
  *
  * `defineTool()` validates a definition and returns a handle; the runtime
  * created with `tools: [handle]` owns the tool. The model calls it like a

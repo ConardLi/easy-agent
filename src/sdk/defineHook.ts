@@ -1,5 +1,5 @@
 /**
- * In-process hooks an SDK caller adds to a runtime (`eagent/sdk/experimental`).
+ * In-process hooks an SDK caller adds to a runtime (`eagent/sdk`).
  *
  * `defineHook()` validates a definition and returns a handle; the runtime
  * created with `hooks: [handle]` calls the function for each event of that

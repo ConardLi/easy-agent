@@ -19,14 +19,14 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { createAgentRuntime } from "eagent/sdk";
 import {
+  createAgentRuntime,
   defineHarness,
   defineHook,
   definePermissionStep,
   definePromptSection,
   defineTool,
-} from "eagent/sdk/experimental";
+} from "eagent/sdk";
 
 const countLines = defineTool({
   name: "CountLines",

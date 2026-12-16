@@ -1,14 +1,13 @@
 /**
  * Built as `dist/sdk-experimental.js`, the `eagent/sdk/experimental` entry.
  * The build resolves `./sdkEntry.js` to the `eagent/sdk` bundle (`./sdk.js`)
- * instead of bundling it again, so both entries share one module instance:
- * the runtime, its registries, and its settings cache. Its declarations come
- * from `experimental.ts`.
+ * instead of bundling it again, so both entries share one module instance
+ * (the runtime, its registries, and its settings cache) and export the same
+ * function objects. Its declarations come from `experimental.ts`, which
+ * lists the same names.
  */
 
-import { __experimental } from "./sdkEntry.js";
-
-export const {
+export {
   createTraceReader,
   defineCompactionStrategy,
   defineContextSource,
@@ -28,4 +27,4 @@ export const {
   setProjectHarness,
   writeHarness,
   writeHarnessPrompt,
-} = __experimental;
+} from "./sdkEntry.js";

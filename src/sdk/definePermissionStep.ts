@@ -1,5 +1,5 @@
 /**
- * Permission steps an SDK caller adds to a runtime (`eagent/sdk/experimental`).
+ * Permission steps an SDK caller adds to a runtime (`eagent/sdk`).
  *
  * `definePermissionStep()` validates a definition and returns a handle; the
  * runtime created with `permissionSteps: [handle]` runs the step for every

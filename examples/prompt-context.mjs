@@ -17,8 +17,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createAgentRuntime } from "eagent/sdk";
-import { defineContextSource, definePromptSection } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineContextSource, definePromptSection } from "eagent/sdk";
 
 const workingAgreement = definePromptSection({
   name: "working_agreement",
