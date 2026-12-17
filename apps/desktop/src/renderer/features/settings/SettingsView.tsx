@@ -205,7 +205,7 @@ export function SettingsView() {
                       />
                     )}
                     <item.icon className="relative size-[15px]" />
-                    <span className="relative">{item.label}</span>
+                    <span className="relative min-w-0 truncate">{item.label}</span>
                   </button>
                 );
               })}

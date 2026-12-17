@@ -14,7 +14,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { InteractionResolution, InteractionResponse, PermissionInteraction, PlanApprovalInteraction, QuestionInteraction } from "../../../shared/agent";
-import { t } from "../../../shared/i18n";
+import { getLocale, t } from "../../../shared/i18n";
 import { toolCall } from "../../agent/tools";
 import type { Block } from "../../agent/viewModel";
 import { Button, cn, Kbd } from "../../design/primitives";
@@ -155,7 +155,8 @@ function riskText(risk: string): string | undefined {
 
 /** The question a permission card asks; file tools name the file. */
 function permissionTitle(card: ReturnType<typeof toolCall>, toolName: string): ReactNode {
-  const file = <span className="ml-1.5 font-mono text-[13px] font-medium text-fg-2">{card.target.split("/").pop()}</span>;
+  // Chinese puts no space before the name, so a margin separates it; English has a space.
+  const file = <span className={cn("font-mono text-[13px] font-medium text-fg-2", getLocale() === "zh-CN" && "ml-1.5")}>{card.target.split("/").pop()}</span>;
   switch (card.name) {
     case "Bash":
       return t("允许 Easy Agent 运行命令？");

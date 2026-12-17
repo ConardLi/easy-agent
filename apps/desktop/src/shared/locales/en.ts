@@ -988,7 +988,7 @@ export const en: Catalog = {
   模型: "Models",
   行为: "Behavior",
   沙箱: "Sandbox",
-  环境与凭据: "Environment and credentials",
+  环境与凭据: "Env & credentials",
   会话与存储: "Sessions and storage",
   终端界面: "Terminal UI",
   "这个文件还不存在，第一次写入时创建": "This file doesn't exist yet; it's created on the first save",

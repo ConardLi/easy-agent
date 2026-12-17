@@ -415,7 +415,8 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
           </div>
         )}
 
-        <div className="mb-6 flex gap-1 border-b border-line" role="tablist">
+        {/* Longer labels, as in English, wrap onto a second row instead of widening the page. */}
+        <div className="mb-6 flex flex-wrap gap-x-1 border-b border-line" role="tablist">
           {harnessTabs().map((item) => (
             <button
               key={item.id}
@@ -424,7 +425,7 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
               aria-selected={tab === item.id}
               onClick={() => openAgents(name, item.id)}
               className={cn(
-                "relative -mb-px flex h-9 items-center gap-1.5 border-b-2 px-2.5 text-[13px] font-medium transition-colors",
+                "relative -mb-px flex h-9 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[13px] font-medium transition-colors",
                 tab === item.id ? "border-accent text-fg" : "border-transparent text-fg-3 hover:text-fg-2",
               )}
             >
