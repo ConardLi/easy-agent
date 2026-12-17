@@ -29,20 +29,43 @@ let leaseTail = Promise.resolve();
 // guard still rejects loopback, link-local, metadata, and other protected IPs.
 const allowUnlistedPublicDestination = async (): Promise<boolean> => true;
 
-async function acquireRuntimeLease(): Promise<() => void> {
+/**
+ * Wait for the sandbox library, which one command at a time may use, and
+ * return the function that hands it to the next waiter. A waiter whose
+ * `signal` aborts stops waiting at once; its place still passes the library
+ * on in order once the holder before it is done. Exported for tests.
+ */
+export async function acquireRuntimeLease(signal?: AbortSignal): Promise<() => void> {
   const previous = leaseTail;
   let releaseNext!: () => void;
   leaseTail = new Promise<void>((resolve) => {
     releaseNext = resolve;
   });
-  await previous;
-
   let released = false;
-  return () => {
+  const release = () => {
     if (released) return;
     released = true;
     releaseNext();
   };
+
+  const giveUp = () => {
+    void previous.then(release);
+    return new SandboxInitializationError("sandbox command preparation was aborted");
+  };
+  if (!signal) {
+    await previous;
+    return release;
+  }
+  if (signal.aborted) throw giveUp();
+  let onAbort!: () => void;
+  const aborted = new Promise<"aborted">((resolve) => {
+    onAbort = () => resolve("aborted");
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const outcome = await Promise.race([previous.then(() => "acquired" as const), aborted]);
+  signal.removeEventListener("abort", onAbort);
+  if (outcome === "aborted") throw giveUp();
+  return release;
 }
 
 export function toSandboxRuntimeConfig(profile: SandboxProfile): SandboxRuntimeConfig {
@@ -130,7 +153,7 @@ export async function wrapWithSandbox(params: {
   abortSignal?: AbortSignal;
   commandId?: string;
 }): Promise<SandboxedCommand> {
-  const releaseLease = await acquireRuntimeLease();
+  const releaseLease = await acquireRuntimeLease(params.abortSignal);
   try {
     if (params.abortSignal?.aborted) {
       throw new SandboxInitializationError("sandbox command preparation was aborted");

@@ -152,6 +152,8 @@ export async function managedShellCall(
       sandboxCommand = wrapped;
       sandboxLabel = `enabled (${wrapped.backend})`;
     } catch (error) {
+      // Aborted while waiting for the sandbox: the command was cancelled, not refused.
+      if (context.abortSignal?.aborted) return { content: "Command aborted", isError: true };
       const reason = error instanceof Error ? error.message : String(error);
       if (sandboxSettings.failClosed) {
         return {

@@ -21,6 +21,7 @@ import {
   toSandboxRuntimeConfig,
   type ResolvedSandboxSettings,
 } from "../sandbox/index.js";
+import { acquireRuntimeLease, SandboxInitializationError } from "../sandbox/runtime.js";
 
 const failures: string[] = [];
 
@@ -200,6 +201,43 @@ async function main(): Promise<void> {
   const linuxAnnotated = annotateStderrWithSandboxFailures("Read-only file system", 1);
   assert(hasSandboxViolationTag(linuxAnnotated), "Linux read-only denial gets a machine-readable tag");
   assert(!hasSandboxViolationTag(removeSandboxViolationTags(annotated)), "UI removal strips the tag");
+
+  section("[6] sandbox library lease");
+  const holder = await acquireRuntimeLease();
+  const cancelled = new AbortController();
+  const cancelledWait = acquireRuntimeLease(cancelled.signal);
+  let nextAcquired = false;
+  const next = acquireRuntimeLease().then((release) => {
+    nextAcquired = true;
+    return release;
+  });
+  cancelled.abort();
+  const cancelledError = await cancelledWait.then(
+    () => null,
+    (error: unknown) => error,
+  );
+  assert(
+    cancelledError instanceof SandboxInitializationError,
+    "a waiter whose command is aborted stops waiting at once",
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert(!nextAcquired, "the waiter behind it still waits for the holder");
+  holder();
+  const releaseNext = await next;
+  assert(nextAcquired, "the aborted place passes the library on once the holder is done");
+  releaseNext();
+  const alreadyAborted = AbortSignal.abort();
+  const earlyError = await acquireRuntimeLease(alreadyAborted).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  assert(earlyError instanceof SandboxInitializationError, "an already aborted command does not wait");
+  const free = await Promise.race([
+    acquireRuntimeLease(new AbortController().signal),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_000)),
+  ]);
+  assert(free !== null, "the library is free again afterwards");
+  free?.();
 
   console.log("");
   if (failures.length > 0) {
