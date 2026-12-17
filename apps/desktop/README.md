@@ -70,6 +70,12 @@ Packaged builds check this repository's latest GitHub release for a newer versio
 
 The update logic is unit-tested against a mocked feed (`tests/unit/updates.spec.ts`); a real update from a published release has not been exercised yet.
 
+## Interface language
+
+The interface comes in Chinese and English. **Settings → General → Language** chooses **System**, **中文** or **English**; System, the default, shows Chinese when the first Chinese entry in the system's preferred languages comes before any English one, and English otherwise. A change applies at once to the window, the application menu, and the dialogs and messages of the main process, and is kept with the other preferences. Starting the app with `--lang=<code>` (for example `--lang=en-US`) stands in for the system's preferred languages.
+
+The Chinese text is the message id: `t("…")` in `src/shared/i18n.ts` returns it as is in Chinese and looks it up in `src/shared/locales/en.ts` in English. `npm run check:i18n`, part of `npm run lint`, fails on Chinese text outside a `t()` call, a message that is not a literal, a message without an English entry, an English entry no message uses, and placeholders that differ between the two.
+
 ## Third-party licenses
 
 ```sh
@@ -86,5 +92,7 @@ npm test                  # unit and e2e tests against the development build
 npm run test:visual       # layout checks in the real client
 npm run test:packaged     # package with --dir, then run a turn in the packaged app
 ```
+
+The unit, e2e, visual and packaged tests read the Chinese interface, so `tests/helpers/app.ts` starts the app with `--lang=zh-CN` and they pass on English systems too. `tests/e2e/english.spec.ts` walks the main screens in English, checks that none of them shows Chinese, and switches the language in Settings.
 
 `test:packaged` launches the packaged executable with a temporary home and data folder and the repository's fixture model. It opens a workspace, runs a Grep call, and checks the reply, that ripgrep came from the app, and that the Agent process is the app's own `eagent` at the repository's version. Set `EASY_AGENT_PACKAGED_SKIP_BUILD=1` to test an app already in `release/`.
