@@ -136,7 +136,12 @@ test("the packaged app completes a turn with its bundled Agent and ripgrep", asy
     // The Agent process is the app's own copy of eagent.
     const agentScript = join(resources, "eagent", "dist", "eagent.js");
     const commands = childCommandLines(app.process().pid!);
-    expect(commands.some((command) => command.includes(agentScript) && command.includes("--rpc"))).toBe(true);
+    // Windows paths compare case-insensitively (the drive letter's case can differ).
+    const comparable = (text: string) => (process.platform === "win32" ? text.toLowerCase() : text);
+    expect(
+      commands.some((command) => comparable(command).includes(comparable(agentScript)) && command.includes("--rpc")),
+      `no child runs ${agentScript} --rpc:\n${commands.join("\n")}`,
+    ).toBe(true);
 
     // The About page reports that version, and a packaged app can check for updates.
     await page.getByRole("button", { name: "设置" }).click();
