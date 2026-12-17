@@ -1,6 +1,6 @@
 import { Bot, Lock } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
-import { cn, Tooltip } from "../../design/primitives";
+import { type ReactNode, useEffect, useId } from "react";
+import { cn, LabelledBy, Tooltip } from "../../design/primitives";
 import { changeWorkspaceAgent, keyOf, loadAgent, useAgents } from "../../state/agents";
 import { primaryAgentOf, useRuntime, useWorkspaces } from "../../state/workspaces";
 import { lockedBy, setKey, sourceText } from "../agents/model";
@@ -35,6 +35,7 @@ export function AgentSettingRow<T>({
   const value = data?.resolved.values[path];
   const locked = lockedBy(value);
   const set = (next: T) => void changeWorkspaceAgent((spec) => setKey(spec, path, next), { message: (name) => `已写入 harnesses.${name}.${path}` });
+  const titleId = useId();
   return (
     <div
       data-row={path}
@@ -42,7 +43,9 @@ export function AgentSettingRow<T>({
     >
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-medium text-fg">{title}</span>
+          <span id={titleId} className="text-[13.5px] font-medium text-fg">
+            {title}
+          </span>
           <Tooltip content={`每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.${agent}`}>
             <span className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] font-medium text-accent">
               <Bot className="size-2.5" />
@@ -61,7 +64,7 @@ export function AgentSettingRow<T>({
         )}
       </div>
       <div className={cn("shrink-0", (locked || !data) && "pointer-events-none opacity-45")} aria-disabled={locked || !data ? true : undefined}>
-        {render(value?.value as T | undefined, set)}
+        <LabelledBy.Provider value={titleId}>{render(value?.value as T | undefined, set)}</LabelledBy.Provider>
       </div>
     </div>
   );

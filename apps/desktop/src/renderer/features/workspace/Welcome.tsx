@@ -32,6 +32,7 @@ export function Welcome({ workspace }: { workspace: WorkspaceInfo }) {
   const { branch, status } = useRuntime(workspace.id);
   const userName = useUi((s) => s.appInfo?.userName);
   const setDraft = useSessions((s) => s.setDraft);
+  const draft = useSessions((s) => s.draft);
 
   const start = (prompt: string, mode?: PermissionMode) => {
     if (status.state !== "ready") return;
@@ -66,7 +67,7 @@ export function Welcome({ workspace }: { workspace: WorkspaceInfo }) {
             </p>
           </div>
 
-          <HostBanner workspace={workspace} className="mb-4" />
+          <HostBanner workspace={workspace} agent={draft.agent} model={draft.model} className="mb-4" />
 
           <Composer variant="hero" />
 

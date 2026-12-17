@@ -8,7 +8,7 @@ import type { ImageInput, InteractionResponse, RewindResult, RewindScope, Sessio
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
-import { blocksOf, viewFromState } from "../agent/projector/session";
+import { blocksOf, endedByExit, viewFromState } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
 import type { UiAction } from "../lib/slash";
 import type { Effort, PermissionMode } from "../agent/viewModel";
@@ -68,6 +68,7 @@ export async function bootstrap(): Promise<void> {
   desktop.agent.onEvent(({ workspaceId, event }) => enqueue(workspaceId, event));
   void import("./timeline").then((m) => m.followTrace());
   desktop.agent.onStatus((workspaceId, status, agentName) => {
+    if (status.state === "crashed") endTurnsOf(workspaceId, agentName);
     if (agentName !== null) {
       const { agentHosts = {} } = useWorkspaces.getState().runtime[workspaceId] ?? {};
       useWorkspaces.getState().patchRuntime(workspaceId, { agentHosts: { ...agentHosts, [agentName]: status } });
@@ -91,6 +92,22 @@ export async function bootstrap(): Promise<void> {
   useWorkspaces.setState(state);
   const { usePrefs } = await import("./prefs");
   if (state.activeId && usePrefs.getState().reopenLastWorkspace) await showWorkspace(state.activeId, { reopenLast: true });
+}
+
+/** Turns that were running in a process that exited: no event will end them, so end them here. */
+function endTurnsOf(workspaceId: string, agentName: string | null): void {
+  // Sessions of the workspace's default process are the ones no other Agent's process runs.
+  const others = Object.keys(useWorkspaces.getState().runtime[workspaceId]?.agentHosts ?? {});
+  useSessions.setState((s) => {
+    let views = s.views;
+    for (const view of Object.values(s.views)) {
+      if (view.workspaceId !== workspaceId || !view.busy) continue;
+      const owner = s.agentOf[view.id];
+      if (agentName === null ? owner !== undefined && others.includes(owner) : owner !== agentName) continue;
+      views = { ...views, [view.id]: endedByExit(view) };
+    }
+    return views === s.views ? s : { views };
+  });
 }
 
 /** Start the workspace's Agent, load its sessions, and pick the conversation to show. */

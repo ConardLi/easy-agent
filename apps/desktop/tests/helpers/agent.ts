@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { expect, type Page } from "@playwright/test";
 // The repository's scripted Anthropic API; the Agent the app starts talks to it instead of a real provider.
 import { type AnthropicFixture, createAnthropicFixture } from "../../../../src/scripts/fixtures/anthropicFixture";
@@ -18,7 +19,8 @@ export interface AgentWorld {
 
 /** A scripted model, an empty home directory, and a small project. */
 export async function createAgentWorld(): Promise<AgentWorld> {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "easy-agent-desktop-world-")));
+  // The native realpath expands Windows short names (RUNNER~1) the way the app's own realpath does.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "easy-agent-desktop-world-")));
   const home = join(root, "home");
   const project = join(root, "demo-project");
   mkdirSync(join(home, ".easy-agent"), { recursive: true });
@@ -64,3 +66,31 @@ export async function send(page: Page, text: string): Promise<void> {
 }
 
 export const sessionRow = (page: Page, title: string) => page.locator("nav").getByRole("button", { name: title, exact: true });
+
+/** The key the Agent's state file uses for a project: the resolved path with forward slashes. */
+export function trustKey(path: string): string {
+  return resolve(path).split(sep).join("/");
+}
+
+/** Process ids of the `eagent --rpc` children of `parent`, on POSIX and Windows. */
+export function rpcChildren(parent: number): number[] {
+  if (process.platform === "win32") {
+    const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent}" | Where-Object { $_.CommandLine -match '--rpc' } | ForEach-Object { $_.ProcessId }`;
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
+    return out.split(/\s+/).filter(Boolean).map(Number);
+  }
+  try {
+    return execFileSync("pgrep", ["-P", String(parent), "-f", "--", "--rpc"], { encoding: "utf8" })
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(Number);
+  } catch {
+    // pgrep exits 1 when nothing matches.
+    return [];
+  }
+}
+
+/** Kill a process the way a crash would end it, without letting it clean up. */
+export function killProcess(pid: number): void {
+  process.kill(pid, "SIGKILL");
+}

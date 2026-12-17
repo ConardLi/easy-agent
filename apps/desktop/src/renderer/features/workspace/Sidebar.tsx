@@ -70,6 +70,7 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
       ) : (
         <button
           type="button"
+          aria-current={active ? "page" : undefined}
           onClick={() => void openSession(workspaceId, item.id)}
           onDoubleClick={() => setEditing(true)}
           className="relative min-w-0 flex-1 truncate text-left after:absolute after:inset-0 after:content-['']"
@@ -78,7 +79,7 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
         </button>
       )}
       {!editing && (
-        <span className={cn("relative flex items-center gap-1.5", menuOpen ? "" : "group-hover:hidden")}>
+        <span className={cn("relative flex items-center gap-1.5", menuOpen ? "" : "group-focus-within:hidden group-hover:hidden")}>
           {item.agent && (
             <span title={`Agent：${item.agent}`} className="max-w-[76px] truncate rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] leading-[17px] text-fg-3">
               {item.agent}
@@ -94,7 +95,7 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
       {!editing && (
         <Menu open={menuOpen} onOpenChange={setMenuOpen}>
           <MenuTrigger asChild>
-            <IconButton size="sm" className={cn("relative -my-1", menuOpen ? "flex" : "hidden group-hover:flex")} aria-label="更多">
+            <IconButton size="sm" className={cn("relative -my-1", menuOpen ? "flex" : "hidden group-focus-within:flex group-hover:flex")} aria-label="更多">
               <Ellipsis />
             </IconButton>
           </MenuTrigger>

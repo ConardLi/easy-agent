@@ -241,7 +241,7 @@ export function RightPanel() {
 
   return (
     <aside aria-label="详情面板" className="flex h-full w-[360px] shrink-0 flex-col border-l border-line bg-surface/40">
-      <div className="drag flex h-[52px] shrink-0 items-center gap-1 border-b border-line px-2.5">
+      <div className="drag titlebar-end flex h-[52px] shrink-0 items-center gap-1 border-b border-line px-2.5">
         <div role="tablist" className="no-drag flex flex-1 items-center gap-0.5 rounded-[10px] bg-surface-2/70 p-[3px]">
           {TABS.map((t) => (
             <button

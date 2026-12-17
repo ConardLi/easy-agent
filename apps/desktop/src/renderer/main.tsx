@@ -1,4 +1,5 @@
 import "./design/tokens.css";
+import { MotionConfig } from "motion/react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App, applyTheme } from "./App";
@@ -17,7 +18,10 @@ applyTheme(usePrefs.getState().theme);
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {/* Follows the system 「减少动态效果」 setting: no movement, only fades. */}
+    <MotionConfig reducedMotion="user">
+      <App />
+    </MotionConfig>
   </StrictMode>,
 );
 void bootstrap();

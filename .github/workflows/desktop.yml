@@ -7,6 +7,7 @@ on:
       - "src/sdk/**"
       - "src/rpc/**"
       - "src/jsonrpc/**"
+      - "src/scripts/fixtures/**"
       - ".github/workflows/desktop.yml"
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - "src/sdk/**"
       - "src/rpc/**"
       - "src/jsonrpc/**"
+      - "src/scripts/fixtures/**"
       - ".github/workflows/desktop.yml"
 
 concurrency:
@@ -48,14 +50,30 @@ jobs:
       - run: npx playwright test --project=unit
 
   app:
-    name: App tests (macOS)
-    runs-on: macos-latest
+    name: App tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+        # One shell everywhere (Git Bash on Windows), so the steps read the same.
+        shell: bash
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
           package-manager-cache: false
+      - name: Electron dependencies and CJK fonts (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libgtk-3-0t64 libgbm1 libasound2t64 libxss1 libxtst6 fonts-noto-cjk
+          # Ubuntu 24.04 blocks the unprivileged user namespaces Chromium's sandbox uses.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build eagent (the client runs the repository's own build)
         working-directory: .
         run: npm ci && npm run build
@@ -64,10 +82,19 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm run build
       # UI layout scenarios can also be run locally with test:visual; screenshots stay local.
-      - run: npx playwright test --project=e2e
+      - name: e2e (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test --project=e2e
+      - name: Use Git Bash for the Agent's Bash tool (Windows)
+        if: runner.os == 'Windows'
+        # The Agent's Bash tool runs $SHELL; without it Windows would find WSL's bash.exe first.
+        run: echo 'SHELL=C:\Program Files\Git\bin\bash.exe' >> "$GITHUB_ENV"
+      - name: e2e
+        if: runner.os != 'Linux'
+        run: npx playwright test --project=e2e
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-test-results
+          name: desktop-test-results-${{ matrix.os }}
           path: apps/desktop/test-results
           retention-days: 7

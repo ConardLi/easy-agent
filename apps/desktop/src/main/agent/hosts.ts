@@ -61,7 +61,7 @@ export class HostManager {
       host = this.#host(workspaceId, null);
     } catch (error) {
       // No eagent build to run, or the workspace is gone.
-      return { state: "crashed", message: error instanceof Error ? error.message : String(error), restarting: false };
+      return { state: "crashed", message: error instanceof Error ? error.message : String(error), restarting: false, beforeReady: true };
     }
     await host.start().catch(() => {});
     return host.status;

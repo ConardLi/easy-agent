@@ -314,7 +314,8 @@ export type HostStatus =
       /** The Agent the process runs, and the hash of its settings when it started. */
       harness: { name: string; hash: string };
     }
-  | { state: "crashed"; message: string; restarting: boolean }
+  /** `beforeReady`: the process ended (or could not be started) before it finished initializing. */
+  | { state: "crashed"; message: string; restarting: boolean; beforeReady?: boolean }
   | { state: "stopped" };
 
 /** A session open in one of a workspace's Agent processes. */

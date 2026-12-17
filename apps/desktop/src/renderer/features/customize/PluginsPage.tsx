@@ -319,7 +319,7 @@ export function PluginsPage({ query }: { query: string }) {
                       <span className="block text-[10.5px] text-fg-3">{p.scope ? `由${SCOPE_LABEL[p.scope]}设置` : "未启用"}</span>
                     </span>
                     <ResourceUsage kind="plugins" name={p.pluginId} />
-                    <Switch checked={p.enabled} onChange={(v) => toggle(p, v)} />
+                    <Switch checked={p.enabled} onChange={(v) => toggle(p, v)} label={`启用 ${p.name}`} />
                   </>
                 }
               />

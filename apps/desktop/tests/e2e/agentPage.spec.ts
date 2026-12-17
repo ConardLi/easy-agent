@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ElectronApplication, expect, type Page, test } from "@playwright/test";
 import type { RecordedRequest } from "../../../../src/scripts/fixtures/anthropicFixture";
-import { type AgentWorld, createAgentWorld, openProject, send } from "../helpers/agent";
+import { type AgentWorld, createAgentWorld, openProject, send, trustKey } from "../helpers/agent";
 import { launchApp } from "../helpers/app";
 
 let world: AgentWorld;
@@ -16,7 +16,10 @@ function writeAgents(agents: Record<string, unknown>): void {
 }
 
 function trustProject(): void {
-  writeFileSync(join(world.home, ".easy-agent", "state.json"), JSON.stringify({ version: 1, prefs: {}, projects: { [world.project]: { trusted: true } } }));
+  writeFileSync(
+    join(world.home, ".easy-agent", "state.json"),
+    JSON.stringify({ version: 1, prefs: {}, projects: { [trustKey(world.project)]: { trusted: true } } }),
+  );
 }
 
 function requestFor(prompt: string): RecordedRequest {

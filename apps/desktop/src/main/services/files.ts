@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { readdir } from "node:fs/promises";
-import { basename, join, relative } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 
 /** How many files a workspace listing holds, and how long it is reused. */
 const MAX_FILES = 50_000;
@@ -33,7 +33,7 @@ async function walk(root: string): Promise<string[]> {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIPPED_DIRS.has(entry.name)) queue.push(path);
-      } else if (entry.isFile()) files.push(relative(root, path));
+      } else if (entry.isFile()) files.push(relative(root, path).split(sep).join("/"));
     }
   }
   return files;

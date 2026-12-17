@@ -10,6 +10,7 @@
  */
 
 import type { RuntimeCapabilities, RuntimeInventory } from "../../shared/agent";
+import { MOD, SHIFT, shortcut } from "./platform";
 
 export type SlashGroup = "skill" | "command" | "agent" | "action";
 
@@ -63,13 +64,13 @@ export const UI_ACTIONS: SlashEntry[] = (
   [
     ["model", ["model"], "切换模型", "打开输入框下方的模型选择器"],
     ["effort", ["think", "effort"], "调整思考强度", "打开思考强度选择器"],
-    ["plan", ["plan"], "切换计划模式", "也可以按 ⇧Tab"],
-    ["auto", ["auto", "mode"], "切换自动模式", "也可以按 ⇧Tab"],
+    ["plan", ["plan"], "切换计划模式", `也可以按 ${shortcut(SHIFT, "Tab")}`],
+    ["auto", ["auto", "mode"], "切换自动模式", `也可以按 ${shortcut(SHIFT, "Tab")}`],
     ["context", ["context", "cost", "status"], "上下文和用量", "右侧「上下文」面板"],
     ["changes", ["diff"], "查看改动", "右侧「改动」面板"],
     ["tasks", ["tasks", "todos"], "查看任务", "右侧「任务」面板"],
     ["background", ["agents", "bashes"], "后台任务", "右侧「后台」面板"],
-    ["new", ["new"], "新建会话", "⌘N"],
+    ["new", ["new"], "新建会话", shortcut(MOD, "N")],
     ["clear", ["clear"], "清空上下文", "保留会话，模型从这里重新开始"],
     ["export", ["export"], "导出为 Markdown", "会话菜单里也有"],
     ["copy", ["copy"], "复制最后一条回复", "消息下方的复制按钮"],
@@ -83,7 +84,7 @@ export const UI_ACTIONS: SlashEntry[] = (
     ["tools", ["tools"], "选择内置工具", "资源库 · 工具"],
     ["permissions", ["permissions", "allowed-tools"], "权限规则", "设置 · 权限"],
     ["output-style", ["output-style"], "输出风格", "设置 · 行为"],
-    ["settings", ["config", "settings"], "设置", "⌘,"],
+    ["settings", ["config", "settings"], "设置", shortcut(MOD, ",")],
     ["doctor", ["doctor"], "运行诊断", "设置 · 关于"],
     ["help", ["help"], "快捷键", "设置 · 快捷键"],
   ] as const

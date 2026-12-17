@@ -102,13 +102,13 @@ export function ScopeCards({ cards, active, onSelect }: { cards: ScopeCardInfo[]
         const Icon = SCOPE_ICON[c.scope];
         const selected = active === c.id;
         return (
-          // biome-ignore lint/a11y/useSemanticElements: the card holds a nested button
+          // A click anywhere on the card selects it; the title button is the same control for the keyboard
+          // and screen readers, and its click bubbles up here.
+          // biome-ignore lint/a11y/useKeyWithClickEvents: the title button handles the keyboard
+          // biome-ignore lint/a11y/noStaticElementInteractions: see above
           <div
             key={c.id}
-            role="button"
-            tabIndex={0}
             onClick={() => onSelect(selected ? "all" : c.id)}
-            onKeyDown={(e) => e.key === "Enter" && onSelect(selected ? "all" : c.id)}
             className={cn(
               "group relative cursor-default rounded-xl border p-3 text-left transition-all",
               selected ? "border-accent-line bg-accent-softer shadow-[0_0_0_3px_var(--accent-softer)]" : "border-line bg-canvas hover:border-line-strong",
@@ -121,7 +121,13 @@ export function ScopeCards({ cards, active, onSelect }: { cards: ScopeCardInfo[]
                   c.scope === "user" ? "text-info" : c.scope === "project" ? "text-success" : c.scope === "local" ? "text-warning" : "text-fg-3",
                 )}
               />
-              <span className="text-[12.5px] font-medium text-fg">{c.title}</span>
+              <button
+                type="button"
+                aria-pressed={selected}
+                className="text-[12.5px] font-medium text-fg outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-accent"
+              >
+                {c.title}
+              </button>
               <span className="tabular ml-auto text-[12px] text-fg-3">{c.count}</span>
             </div>
             <div className="mt-1.5 flex items-center gap-1">
@@ -135,7 +141,7 @@ export function ScopeCards({ cards, active, onSelect }: { cards: ScopeCardInfo[]
                     e.stopPropagation();
                     void desktop.app.openPath(c.open!);
                   }}
-                  className="shrink-0 rounded px-1 text-[10.5px] text-fg-3 opacity-0 transition-opacity hover:text-fg group-hover:opacity-100"
+                  className="shrink-0 rounded px-1 text-[10.5px] text-fg-3 opacity-0 transition-opacity hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   打开
                 </button>
@@ -219,14 +225,14 @@ export function ItemRow({
   dimmed?: boolean;
 }) {
   return (
-    // biome-ignore lint/a11y/useSemanticElements: rows contain switches
+    // A click anywhere on the row selects it; the title button is the same control for the keyboard
+    // and screen readers, and its click bubbles up here.
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the title button handles the keyboard
+    // biome-ignore lint/a11y/noStaticElementInteractions: see above
     <div
-      role="button"
-      tabIndex={0}
       onClick={onClick}
-      onKeyDown={(e) => e.key === "Enter" && onClick?.()}
       className={cn(
-        "group flex cursor-default items-center gap-3 border-b border-line px-3.5 py-3 transition-colors last:border-b-0",
+        "group relative flex cursor-default items-center gap-3 border-b border-line px-3.5 py-3 transition-colors last:border-b-0",
         selected ? "bg-accent-softer" : "hover:bg-surface-2/50",
       )}
     >
@@ -240,7 +246,13 @@ export function ItemRow({
       </span>
       <div className={cn("min-w-0 flex-1", dimmed && "opacity-55")}>
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13px] font-medium text-fg">{title}</span>
+          <button
+            type="button"
+            aria-current={selected || undefined}
+            className="min-w-0 truncate text-left text-[13px] font-medium text-fg outline-none after:pointer-events-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
+          >
+            {title}
+          </button>
           {badges}
         </div>
         {description && <div className="mt-0.5 truncate text-[12px] text-fg-3">{description}</div>}

@@ -666,7 +666,7 @@ function Body({ label, value, missing }: { label: string; value: unknown; missin
   );
 }
 
-function DecisionScreen({ entry, depth, onBack, onOpen, onConfigure }: ScreenProps & { entry: DecisionEntry }) {
+function DecisionScreen({ entry, sessionId, depth, onBack, onOpen, onConfigure }: ScreenProps & { entry: DecisionEntry }) {
   const { decision } = entry;
   const target = decisionTarget(decision);
   const rows: [string, ReactNode][] = [
@@ -708,6 +708,9 @@ function DecisionScreen({ entry, depth, onBack, onOpen, onConfigure }: ScreenPro
       <div className="flex flex-col gap-1.5">
         {decision.parentRequestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.parentRequestId ?? "" })}>来源请求</LinkButton>}
         {decision.requestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.requestId ?? "" })}>它发出的请求</LinkButton>}
+        {decision.toolUseId && !decision.agent && (
+          <LinkButton onClick={() => useUi.getState().revealBlock(sessionId, decision.toolUseId ?? "")}>在对话中查看</LinkButton>
+        )}
         {target && <LinkButton onClick={() => onConfigure(target)}>在 Harness 中配置</LinkButton>}
       </div>
     </div>

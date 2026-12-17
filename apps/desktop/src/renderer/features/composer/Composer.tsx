@@ -407,6 +407,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
 
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the drop target wraps the text box, which stays the focusable control */}
       <div
+        data-composer={focused ? "focused" : ""}
         onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
@@ -440,7 +441,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                     <button
                       type="button"
                       onClick={() => setAttachments((list) => list.filter((x) => x.id !== a.id))}
-                      className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-line bg-elevated text-fg-2 opacity-0 shadow-sm transition-opacity hover:text-fg group-hover/att:opacity-100"
+                      className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-line bg-elevated text-fg-2 opacity-0 shadow-sm transition-opacity hover:text-fg focus-visible:opacity-100 group-hover/att:opacity-100"
                       aria-label="移除附件"
                     >
                       <X className="size-3" />

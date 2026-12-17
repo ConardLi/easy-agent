@@ -1,4 +1,5 @@
 import type { Prefs } from "../../src/shared/contract";
+import type { StateName } from "./stateSteps";
 
 /** Client states exercised through real Electron windows and isolated workspaces. */
 export interface Scenario {
@@ -8,7 +9,11 @@ export interface Scenario {
   resumeModel?: "available" | "empty";
   /** The session's request and decision timeline, with a request opened. */
   timeline?: boolean;
+  /** An error or edge state set up through real configuration (see `stateSteps.ts`). */
+  state?: StateName;
 }
+
+const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
 
 export const SCENARIOS: Scenario[] = [
   { name: "first-run-dark", prefs: { theme: "dark" } },
@@ -21,6 +26,7 @@ export const SCENARIOS: Scenario[] = [
     { name: `resume-model-${theme}`, prefs: { theme }, resumeModel: "available" as const },
     { name: `resume-model-empty-${theme}`, prefs: { theme }, resumeModel: "empty" as const },
     { name: `timeline-${theme}`, prefs: { theme }, timeline: true },
+    ...STATES.map((state) => ({ name: `${state}-${theme}`, prefs: { theme }, state })),
   ]),
 ];
 

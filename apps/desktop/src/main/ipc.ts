@@ -1,6 +1,6 @@
 import { userInfo } from "node:os";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { AgentMethod } from "../shared/agent";
 import { type AppInfo, IPC, type Prefs, type WorkspacePatch } from "../shared/contract";
@@ -59,8 +59,8 @@ export function registerIpc({
     return picked.filePath;
   });
   ipcMain.handle(IPC.appOpenPath, async (_event, path: unknown) => {
-    const target = asString(path).replace(/^~(?=$|\/)/, homedir());
-    if (target) await shell.openPath(target.startsWith("/") ? target : join(homedir(), target));
+    const target = asString(path).replace(/^~(?=$|[\\/])/, homedir());
+    if (target) await shell.openPath(isAbsolute(target) ? target : join(homedir(), target));
   });
   ipcMain.handle(IPC.appOpenExternal, async (_event, url: unknown) => {
     const link = asString(url);

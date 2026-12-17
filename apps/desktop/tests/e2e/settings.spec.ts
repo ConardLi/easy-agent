@@ -74,7 +74,7 @@ test("a provider is configured, checked, and offered in the composer", async () 
     await expect(page.getByText(/连接正常 · \d+ms/)).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole("button", { name: "返回对话" }).click();
-    const selector = page.getByRole("button", { name: "选择模型", exact: true });
+    const selector = page.getByRole("button", { name: /^选择模型：/ });
     const priorSelection = await selector.textContent();
     await selector.click();
     await expect(page.getByRole("button", { name: /Claude Opus 4\.1/ })).toBeVisible();
@@ -116,7 +116,7 @@ test("sending with ⌘Enter leaves Enter for new lines", async () => {
     await input.fill("第一行");
     await input.press("Enter");
     await expect(input).toHaveValue("第一行\n");
-    await input.press("Meta+Enter");
+    await input.press("ControlOrMeta+Enter");
     await expect(page.getByText("收到。")).toBeVisible({ timeout: 20_000 });
   } finally {
     await app.close();

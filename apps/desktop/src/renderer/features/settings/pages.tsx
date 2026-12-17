@@ -1,7 +1,8 @@
-import { Check, FolderOpen, Globe, HardDrive, Monitor, Moon, Plus, ShieldAlert, ShieldCheck, Sun, X } from "lucide-react";
+import { Check, FolderOpen, Globe, HardDrive, Monitor, Moon, Plus, Shield, ShieldAlert, ShieldCheck, Sun, X } from "lucide-react";
 import { useState } from "react";
 import { ACCENTS, type Theme } from "../../../shared/contract";
-import { Button, cn, IconButton, isMac, Kbd, MOD, Segmented, Switch } from "../../design/primitives";
+import { Button, cn, IconButton, Kbd, MOD, Segmented, Switch } from "../../design/primitives";
+import { platform, SHIFT } from "../../lib/platform";
 import { desktop } from "../../lib/desktop";
 import { usePrefs } from "../../state/prefs";
 import { restartIdleAgents, setWorkspaceTrust, updateAgent, useSettings } from "../../state/settings";
@@ -486,7 +487,7 @@ export function PermissionsPage() {
               <ScopeTag scope={r.scope} />
               <IconButton
                 size="sm"
-                className="opacity-0 group-hover:opacity-100"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 onClick={() => set(["rules"], (a) => ({ ...a, rules: a.rules.filter((x) => x !== r) }))}
                 aria-label="删除规则"
               >
@@ -524,7 +525,7 @@ export function PermissionsPage() {
                 <ScopeTag scope={d.scope} />
                 <IconButton
                   size="sm"
-                  className="opacity-0 group-hover:opacity-100"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={() => set(["additionalDirectories"], (a) => ({ ...a, additionalDirectories: a.additionalDirectories.filter((x) => x !== d) }))}
                   aria-label="移除"
                 >
@@ -557,6 +558,15 @@ export function PermissionsPage() {
 
 /* ------------------------------------------------------------------ */
 
+/** What runs commands in the sandbox on each platform. */
+const SANDBOX_BACKEND: Record<string, string> = { darwin: "macOS sandbox-exec", linux: "Linux bubblewrap" };
+
+const SANDBOX_HINT: Record<string, string> = {
+  darwin: "启用后用 macOS sandbox-exec 运行命令",
+  linux: "启用后用 bubblewrap 运行命令；系统里没有 bubblewrap 时 Agent 会说明原因",
+  win32: "Windows 上还没有命令沙箱，启用后 Agent 会说明原因",
+};
+
 export function SandboxPage() {
   const sb = useAgent().sandbox;
   const workspaceId = useWorkspaces((s) => s.activeId) ?? undefined;
@@ -576,11 +586,20 @@ export function SandboxPage() {
             <span className="font-medium text-fg">沙箱不可用</span> · {unavailable}
           </div>
         </div>
-      ) : (
+      ) : status.state === "ready" && sb.enabled ? (
         <div className="mb-7 flex items-center gap-3 rounded-xl border border-success/30 bg-success/[0.06] px-4 py-3">
           <ShieldCheck className="size-5 text-success" />
           <div className="flex-1 text-[12.5px] text-fg-2">
-            <span className="font-medium text-fg">沙箱可用</span> · {isMac ? "macOS sandbox-exec" : "Linux bubblewrap"}
+            <span className="font-medium text-fg">沙箱可用</span> · {SANDBOX_BACKEND[platform] ?? platform}
+          </div>
+        </div>
+      ) : (
+        // The Agent checks availability only while the sandbox is on; say what it would use here.
+        <div className="mb-7 flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+          <Shield className="size-5 text-fg-3" />
+          <div className="flex-1 text-[12.5px] text-fg-2">
+            <span className="font-medium text-fg">沙箱未启用</span> ·{" "}
+            {SANDBOX_HINT[platform] ?? "启用后 Agent 会检查这个系统能否使用沙箱，不能用时在这里说明原因"}
           </div>
         </div>
       )}
@@ -660,7 +679,7 @@ export function EnvPage() {
               <ScopeTag scope={e.scope} />
               <IconButton
                 size="sm"
-                className="opacity-0 group-hover:opacity-100"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 onClick={() => set(["env"], (a) => ({ ...a, env: a.env.filter((x) => x !== e) }))}
                 aria-label="删除"
               >
@@ -806,8 +825,8 @@ const SHORTCUTS: [string, string[][]][] = [
     "输入框",
     [
       ["发送", ["↵"]],
-      ["换行", ["⇧", "↵"]],
-      ["切换权限模式", ["⇧", "Tab"]],
+      ["换行", [SHIFT, "↵"]],
+      ["切换权限模式", [SHIFT, "Tab"]],
       ["命令和技能", ["/"]],
       ["引用文件", ["@"]],
       ["中断", ["Esc"]],
@@ -897,7 +916,7 @@ export function AboutPage() {
       <div className="mt-8 grid w-full max-w-[420px] grid-cols-2 gap-2 text-left">
         {[
           ["运行时", info ? `Electron ${info.versions.electron} · Node ${info.versions.node}` : "–"],
-          ["沙箱", isMac ? "sandbox-exec" : "bubblewrap"],
+          ["沙箱", SANDBOX_BACKEND[platform] ?? "不支持"],
           ["配置目录", "~/.easy-agent"],
           ["更新通道", "稳定版"],
         ].map(([k, v]) => (

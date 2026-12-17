@@ -66,7 +66,9 @@ async function start(): Promise<void> {
     if (quitting || !hosts.running) return;
     event.preventDefault();
     quitting = true;
-    void hosts.stopAll().finally(() => app.quit());
+    // Electron ignores app.quit() while will-quit is still being handled, and with no process
+    // left to stop (an Agent that never started) stopAll() settles before the handler returns.
+    void hosts.stopAll().finally(() => setImmediate(() => app.quit()));
   });
 
   const send = (command: MenuCommand) => (BrowserWindow.getFocusedWindow() ?? focusOrOpen()).webContents.send(IPC.menuCommand, command);
