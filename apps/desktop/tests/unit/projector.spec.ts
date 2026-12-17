@@ -3,6 +3,7 @@ import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
 import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
+import { setLocale } from "../../src/shared/i18n";
 
 const SESSION = "s1";
 
@@ -268,9 +269,37 @@ test("archived prompts lose their message index, so they cannot be rewound to", 
     { type: "session_cleared" },
     { type: "messages_changed", messages: [] },
   ]);
-  const archived = view.archived.find((b) => b.kind === "user");
-  expect(archived).toBeDefined();
+  expect(view.messages).toEqual([]);
+  const archived = blocksOf(view).find((b) => b.kind === "user");
+  expect(archived).toMatchObject({ text: "one" });
   expect(archived).not.toHaveProperty("messageIndex");
+});
+
+test("notices and the archived conversation are worded in the language they are shown in", () => {
+  const read = { role: "assistant", content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "/work/demo/a.ts" } }] };
+  const view = run(start(), [
+    { type: "messages_changed", messages: [user("one"), read, { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "1\ta\n2\tb" }] }] },
+    { type: "mode_changed", mode: "plan", previousMode: "default" },
+    { type: "session_cleared" },
+    { type: "messages_changed", messages: [] },
+    { type: "api_retry", message: "429 rate limit", attempt: 1, maxRetries: 3 },
+  ]);
+  const words = () => blocksOf(view).map((b) => (b.kind === "notice" ? [b.text, b.detail] : b.kind === "tool" ? [b.tool.name, b.tool.summary] : [b.kind]));
+  const chinese = [["user"], ["Read", "2 行"], ["已切换到计划模式"], ["上下文已清空"], ["请求被限流，正在重试（第 1/3 次）", "429 rate limit"]];
+  expect(words()).toEqual(chinese);
+  setLocale("en");
+  try {
+    expect(words()).toEqual([
+      ["user"],
+      ["Read", "2 lines"],
+      ["Switched to Plan mode"],
+      ["Context cleared"],
+      ["Rate limited; retrying (1/3)", "429 rate limit"],
+    ]);
+  } finally {
+    setLocale("zh-CN");
+  }
+  expect(words()).toEqual(chinese);
 });
 
 test("a files rewind keeps the conversation, says what it restored, and leaves the undone edits out of the changes", () => {

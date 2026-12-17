@@ -1,7 +1,7 @@
 import { CircleAlert, KeyRound, Plug, ShieldAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { WorkspaceInfo } from "../../../shared/contract";
-import { t } from "../../../shared/i18n";
+import { shown, t } from "../../../shared/i18n";
 import { Button, cn, Spinner } from "../../design/primitives";
 import { restartAgent, trustWorkspace } from "../../state/actions";
 import { reconnectMcpServer, useCustomize } from "../../state/customize";
@@ -79,7 +79,7 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
   if (status.state === "crashed") {
     if (status.beforeReady)
       return (
-        <Banner tone="danger" role="alert" icon={<CircleAlert />} title={t("Agent 进程没能启动。")} detail={status.message} className={className}>
+        <Banner tone="danger" role="alert" icon={<CircleAlert />} title={t("Agent 进程没能启动。")} detail={shown(status.message)} className={className}>
           <Button size="sm" variant="ghost" onClick={() => useSettings.getState().openSettings("runtime")}>
             {t("进程设置")}
           </Button>
@@ -94,7 +94,7 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
         role="alert"
         icon={<CircleAlert />}
         title={status.restarting ? t("Agent 进程退出了，正在重新启动。") : t("Agent 进程已停止。")}
-        detail={status.message}
+        detail={shown(status.message)}
         className={className}
       >
         {status.restarting ? (

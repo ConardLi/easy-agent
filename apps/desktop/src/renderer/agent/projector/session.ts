@@ -11,13 +11,17 @@
  */
 
 import type { BackgroundAgentInfo, InteractionRequest, MessageParam, SessionEvent, SessionState, SessionUsage, Task, TodoItem } from "../../../shared/agent";
-import { t } from "../../../shared/i18n";
+import { getLocale, type LaterText, type Locale, shown, type Text, tLater } from "../../../shared/i18n";
 import { partialInput } from "../../lib/partialJson";
 import { toolCall } from "../tools";
 import type { Block, Effort, NoticeAction, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
 import { CARDLESS_TOOLS, projectMessages, resultText, type ToolLive, thinkingKey } from "./messages";
 
-type NoticeTone = Extract<Block, { kind: "notice" }>["tone"];
+type Notice = Extract<Block, { kind: "notice" }>;
+type NoticeTone = Notice["tone"];
+
+/** A notice as a view keeps it: its text is worded when the conversation is shown, in the language of that moment. */
+type StoredNotice = Omit<Notice, "text" | "detail"> & { text: Text; detail?: Text };
 
 export interface StreamState {
   text: string;
@@ -31,7 +35,21 @@ export interface StreamState {
 /** A block outside the committed conversation, shown after message `anchor - 1`. */
 export interface Extra {
   anchor: number;
-  block: Block;
+  block: Exclude<Block, Notice> | StoredNotice;
+}
+
+/**
+ * Part of the conversation from before it was cleared or compacted: still
+ * shown, no longer sent to the model. It is kept as the conversation rather
+ * than as blocks, so it is worded in the language it is shown in.
+ */
+export interface ArchivedPart {
+  messages: MessageParam[];
+  extras: Extra[];
+  tools: Record<string, ToolLive>;
+  thinkingMs: Record<string, number>;
+  cwd: string;
+  toolDisplay?: SessionState["toolDisplay"];
 }
 
 export interface SessionView {
@@ -46,8 +64,8 @@ export interface SessionView {
   effort: Effort;
   usage: SessionUsage | null;
   messages: MessageParam[];
-  /** Blocks from before the context was cleared or compacted; still shown, no longer sent to the model. */
-  archived: Block[];
+  /** The conversation from before the context was cleared or compacted, oldest first. */
+  archived: ArchivedPart[];
   extras: Extra[];
   stream: StreamState;
   tools: Record<string, ToolLive>;
@@ -67,8 +85,8 @@ export interface SessionView {
 
 const EMPTY_STREAM: StreamState = { text: "", thinking: null, tools: [] };
 
-export function modeLabel(mode: PermissionMode): string {
-  return { default: t("默认"), plan: t("计划"), auto: t("自动") }[mode];
+function modeLabel(mode: PermissionMode): LaterText {
+  return { default: tLater("默认"), plan: tLater("计划"), auto: tLater("自动") }[mode];
 }
 
 /** Commands the composer's pickers run; their text output is replaced by a notice of the change. */
@@ -127,12 +145,12 @@ function notice(
   view: SessionView,
   tone: NoticeTone,
   icon: NoticeIcon,
-  text: string,
-  detail?: string,
+  text: Text,
+  detail?: Text,
   { actions, retry }: { actions?: NoticeAction[]; retry?: boolean } = {},
 ): SessionView {
   const counter = view.counter + 1;
-  const block: Block = {
+  const block: StoredNotice = {
     kind: "notice",
     id: `n${counter}`,
     tone,
@@ -145,50 +163,69 @@ function notice(
   return { ...view, counter, extras: [...view.extras, { anchor: view.messages.length, block }] };
 }
 
-const contextFull = () => t("上下文已满，这一轮停下了。压缩或清空上下文后再继续");
+const contextFull = () => tLater("上下文已满，这一轮停下了。压缩或清空上下文后再继续");
 const CONTEXT_LIMIT = /^Context window limit reached \((\d+) tokens estimated, blocking limit (\d+), window (\d+)\)/;
 
 /** What a retry is about, from the Agent's message (rate limits and overloads say so). */
-function retryText(message: string, attempt: number, max: number): string {
-  if (/\b429\b|rate limit/i.test(message)) return t("请求被限流，正在重试（第 {attempt}/{max} 次）", { attempt, max });
-  if (/\b529\b|overload/i.test(message)) return t("服务繁忙，正在重试（第 {attempt}/{max} 次）", { attempt, max });
-  return t("请求失败，正在重试（第 {attempt}/{max} 次）", { attempt, max });
+function retryText(message: string, attempt: number, max: number): LaterText {
+  if (/\b429\b|rate limit/i.test(message)) return tLater("请求被限流，正在重试（第 {attempt}/{max} 次）", { attempt, max });
+  if (/\b529\b|overload/i.test(message)) return tLater("服务繁忙，正在重试（第 {attempt}/{max} 次）", { attempt, max });
+  return tLater("请求失败，正在重试（第 {attempt}/{max} 次）", { attempt, max });
 }
 
-const hasActions = (block: Block | undefined) => block?.kind === "notice" && !!block.actions?.length;
+const hasActions = (block: Extra["block"] | undefined) => block?.kind === "notice" && !!block.actions?.length;
 
-function lastNotice(view: SessionView): Extract<Block, { kind: "notice" }> | undefined {
+function lastNotice(view: SessionView): StoredNotice | undefined {
   const last = view.extras[view.extras.length - 1];
   return last?.block.kind === "notice" && last.anchor === view.messages.length ? last.block : undefined;
 }
 
-/** Blocks of the committed conversation with the extras pinned between them. */
-function committedBlocks(view: SessionView): Block[] {
-  const projected = projectMessages(view.messages, {
-    tools: view.tools,
-    busy: view.busy,
-    cwd: view.cwd,
-    thinkingMs: view.thinkingMs,
-    toolDisplay: view.toolDisplay,
+/** An extra block worded in the current language. */
+function worded(block: Extra["block"]): Block {
+  if (block.kind !== "notice") return block;
+  const { text, detail, ...rest } = block;
+  return { ...rest, text: shown(text), ...(detail !== undefined ? { detail: shown(detail) } : {}) };
+}
+
+/** Blocks of a conversation with the extras pinned between them; `busy` while its turn runs. */
+function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
+  const projected = projectMessages(part.messages, {
+    tools: part.tools,
+    busy,
+    cwd: part.cwd,
+    thinkingMs: part.thinkingMs,
+    toolDisplay: part.toolDisplay,
   });
   const out: Block[] = [];
   let next = 0;
-  const extras = [...view.extras].sort((a, b) => a.anchor - b.anchor);
+  const extras = [...part.extras].sort((a, b) => a.anchor - b.anchor);
   for (const { at, block } of projected) {
-    while (next < extras.length && extras[next]!.anchor <= at) out.push(extras[next++]!.block);
+    while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block));
     out.push(block);
   }
-  while (next < extras.length) out.push(extras[next++]!.block);
+  while (next < extras.length) out.push(worded(extras[next++]!.block));
   return out;
 }
 
-/** Blocks kept on screen after the conversation was cleared or compacted; their prompts can no longer be rewound to. */
-function archive(view: SessionView): Block[] {
-  return committedBlocks(view).map((block) => {
+function archive(view: SessionView): ArchivedPart {
+  const { messages, extras, tools, thinkingMs, cwd, toolDisplay } = view;
+  return { messages, extras, tools, thinkingMs, cwd, ...(toolDisplay ? { toolDisplay } : {}) };
+}
+
+/** Parts never change once archived, so their blocks are kept until the language changes. */
+const archivedCache = new WeakMap<ArchivedPart, { locale: Locale; blocks: Block[] }>();
+
+/** The blocks of an archived part; its prompts can no longer be rewound to. */
+function archivedBlocks(part: ArchivedPart): Block[] {
+  const cached = archivedCache.get(part);
+  if (cached?.locale === getLocale()) return cached.blocks;
+  const blocks = committedBlocks(part, false).map((block) => {
     if (block.kind !== "user" || block.messageIndex === undefined) return block;
     const { messageIndex: _, ...rest } = block;
     return rest;
   });
+  archivedCache.set(part, { locale: getLocale(), blocks });
+  return blocks;
 }
 
 /** Tool calls in the conversation that changed files, from message `from` on. */
@@ -207,26 +244,32 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
   if (event.scope === "conversation") return next;
   const undone =
     event.messageIndex === null
-      ? [...next.archived.filter((b) => b.kind === "tool").map((b) => b.id), ...editsSince(view, 0)]
+      ? [
+          ...next.archived
+            .flatMap(archivedBlocks)
+            .filter((b) => b.kind === "tool")
+            .map((b) => b.id),
+          ...editsSince(view, 0),
+        ]
       : editsSince(view, event.messageIndex);
   next = { ...next, reverted: [...new Set([...next.reverted, ...undone])] };
   if (event.scope === "both") return next;
   const count = event.files.length;
   if (event.messageIndex === null) {
-    return notice(next, "info", "clear", count ? t("已回退本会话的全部文件改动，恢复了 {count} 个文件", { count }) : t("没有需要回退的文件改动"));
+    return notice(next, "info", "clear", count ? tLater("已回退本会话的全部文件改动，恢复了 {count} 个文件", { count }) : tLater("没有需要回退的文件改动"));
   }
   return notice(
     next,
     "info",
     "clear",
-    count ? t("已把 {count} 个文件恢复到这条消息之前", { count }) : t("这条消息之后没有文件改动"),
-    count ? t("对话保留不变，Agent 会知道文件被回退了") : undefined,
+    count ? tLater("已把 {count} 个文件恢复到这条消息之前", { count }) : tLater("这条消息之后没有文件改动"),
+    count ? tLater("对话保留不变，Agent 会知道文件被回退了") : undefined,
   );
 }
 
 /** Everything the conversation shows, top to bottom. */
 export function blocksOf(view: SessionView): Block[] {
-  const blocks = [...view.archived, ...committedBlocks(view)];
+  const blocks = [...view.archived.flatMap(archivedBlocks), ...committedBlocks(view, view.busy)];
   const shown = new Set(blocks.map((b) => b.id));
   const { stream } = view;
   if (stream.thinking !== null && stream.thinking.length > 0) {
@@ -283,7 +326,7 @@ function settleStream(view: SessionView): SessionView {
  */
 export function endedByExit(view: SessionView): SessionView {
   if (!view.busy) return view;
-  return notice(settleStream({ ...view, busy: false, turn: null }), "warning", "interrupt", t("Agent 进程退出了，这一轮停下了"));
+  return notice(settleStream({ ...view, busy: false, turn: null }), "warning", "interrupt", tLater("Agent 进程退出了，这一轮停下了"));
 }
 
 export function applyEvent(view: SessionView, event: SessionEvent, now = Date.now()): SessionView {
@@ -296,7 +339,7 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "messages_changed": {
       let out = next;
       // A shorter conversation means it was cleared or compacted; keep showing what came before.
-      if (event.messages.length < view.messages.length) out = { ...out, archived: [...out.archived, ...archive(view)], extras: [] };
+      if (event.messages.length < view.messages.length) out = { ...out, archived: [...out.archived, archive(view)], extras: [] };
       const last = event.messages[event.messages.length - 1];
       if (last?.role === "assistant") out = { ...out, stream: EMPTY_STREAM };
       return { ...out, messages: event.messages };
@@ -304,23 +347,23 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "usage_changed":
       return { ...next, usage: event.usage };
     case "mode_changed":
-      return notice({ ...next, permissionMode: event.mode }, "info", "mode", t("已切换到{mode}模式", { mode: modeLabel(event.mode) }));
+      return notice({ ...next, permissionMode: event.mode }, "info", "mode", tLater("已切换到{mode}模式", { mode: modeLabel(event.mode) }));
     case "model_changed":
       return notice(
         { ...next, model: event.model },
         "info",
         "model",
-        event.source === "default" ? t("模型已恢复默认：{model}", { model: event.model }) : t("模型已切换为 {model}", { model: event.model }),
+        event.source === "default" ? tLater("模型已恢复默认：{model}", { model: event.model }) : tLater("模型已切换为 {model}", { model: event.model }),
       );
     case "session_cleared":
-      return notice(next, "info", "clear", t("上下文已清空"));
+      return notice(next, "info", "clear", tLater("上下文已清空"));
     case "session_replaced":
       return notice(
         { ...next, id: event.sessionId, messages: event.messages, archived: [], extras: [], reverted: [], stream: EMPTY_STREAM },
         "info",
         "command",
-        t("已换成另一个会话"),
-        t("上面是那个会话的内容"),
+        tLater("已换成另一个会话"),
+        tLater("上面是那个会话的内容"),
       );
     case "session_rewound":
       return rewound(next, event);
@@ -330,15 +373,15 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
       return { ...next, busy: true, turn: { input: event.input, runsModel: event.runsModel }, stream: EMPTY_STREAM };
     case "turn_completed": {
       let out = settleStream({ ...next, busy: false, turn: null });
-      if (event.reason === "aborted") out = notice(out, "warning", "interrupt", t("已中断"));
-      else if (event.reason === "max_turns") out = notice(out, "warning", "interrupt", t("达到工具调用轮数上限，这一轮停下了"));
+      if (event.reason === "aborted") out = notice(out, "warning", "interrupt", tLater("已中断"));
+      else if (event.reason === "max_turns") out = notice(out, "warning", "interrupt", tLater("达到工具调用轮数上限，这一轮停下了"));
       // The Agent reports the limit as an error first, which already left a notice with the way out.
       else if (event.reason === "blocking_limit" && !hasActions(out.extras.at(-1)?.block))
         out = notice(out, "danger", "error", contextFull(), undefined, { actions: ["compact", "clear"] });
       return out;
     }
     case "turn_failed":
-      return notice(settleStream({ ...next, busy: false, turn: null }), "danger", "error", t("这一轮出错了"), event.error.message);
+      return notice(settleStream({ ...next, busy: false, turn: null }), "danger", "error", tLater("这一轮出错了"), event.error.message);
     case "text_delta":
       return { ...next, stream: { ...next.stream, text: next.stream.text + event.text } };
     case "thinking_started":
@@ -410,23 +453,23 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     }
     case "compacted":
       if (event.trigger === "micro") return next;
-      return notice(next, "info", "compact", event.trigger === "auto" ? t("上下文已自动压缩") : t("上下文已压缩"));
+      return notice(next, "info", "compact", event.trigger === "auto" ? tLater("上下文已自动压缩") : tLater("上下文已压缩"));
     case "error": {
       const limit = CONTEXT_LIMIT.exec(event.message);
       if (limit) {
-        const detail = t("估算 {estimated} tokens，上限 {limit}（窗口 {window}）", { estimated: limit[1]!, limit: limit[2]!, window: limit[3]! });
+        const detail = tLater("估算 {estimated} tokens，上限 {limit}（窗口 {window}）", { estimated: limit[1]!, limit: limit[2]!, window: limit[3]! });
         return notice(next, "danger", "error", contextFull(), detail, { actions: ["compact", "clear"] });
       }
       // A connection setting the Agent could not use (no key, an unset variable): the request never left.
       if (/^API Error: (?:models?\.|model:|configuration:)/.test(event.message))
-        return notice(next, "danger", "error", t("模型连接配置有问题，请求没有发出"), event.message.replace(/^API Error: /, ""));
-      if (/^API Error\b/.test(event.message)) return notice(next, "danger", "error", t("模型请求失败"), event.message);
+        return notice(next, "danger", "error", tLater("模型连接配置有问题，请求没有发出"), event.message.replace(/^API Error: /, ""));
+      if (/^API Error\b/.test(event.message)) return notice(next, "danger", "error", tLater("模型请求失败"), event.message);
       return notice(next, "danger", "error", event.message);
     }
     case "command_output": {
       const input = next.turn?.input ?? "";
       if (QUIET_COMMANDS.test(input)) return event.kind === "error" ? notice(next, "danger", "error", event.message) : next;
-      return notice(next, event.kind === "error" ? "danger" : "info", "command", input || t("命令输出"), event.message);
+      return notice(next, event.kind === "error" ? "danger" : "info", "command", input || tLater("命令输出"), event.message);
     }
     default:
       return next;

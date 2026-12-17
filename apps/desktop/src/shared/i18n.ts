@@ -67,6 +67,32 @@ export function t(source: string, vars?: Vars): string {
   return translate(message(source), vars);
 }
 
+/**
+ * Text kept in state and worded each time it is shown, so it follows a later
+ * change of language. Its values may be such text too.
+ */
+export interface LaterText {
+  source: string;
+  vars?: Record<string, string | number | LaterText>;
+}
+
+/** Text from outside the app, shown as written, or the app's own text worded when shown. */
+export type Text = string | LaterText;
+
+/** `t`, worded later: for text a view keeps, such as a notice in a conversation. Show it with `shown`. */
+export function tLater(source: string, vars?: LaterText["vars"]): LaterText {
+  return vars ? { source, vars } : { source };
+}
+
+/** `text` in the current locale. */
+export function shown(text: Text): string {
+  if (typeof text === "string") return text;
+  if (!text.vars) return t(text.source);
+  const vars: Vars = {};
+  for (const [name, value] of Object.entries(text.vars)) vars[name] = typeof value === "object" ? shown(value) : value;
+  return t(text.source, vars);
+}
+
 /** `t` for Chinese text whose English depends on where it is used; `context` is a short English word such as "off". */
 export function tc(source: string, context: string, vars?: Vars): string {
   return translate(message(source, context), vars);

@@ -1,6 +1,6 @@
 /**
  * Keeps the interface translatable. Fails when
- *  - text with Chinese (CJK) characters in src/ is not the message of a `t()`, `tc()`, or `tx()` call;
+ *  - text with Chinese (CJK) characters in src/ is not the message of a `t()`, `tc()`, `tx()`, or `tLater()` call;
  *  - a message is not a plain string literal, or a call runs at module scope (before the locale is known);
  *  - a message has no English entry, or an English entry has no call;
  *  - the placeholders of a message, its English entry, and the call's values differ.
@@ -17,7 +17,7 @@ const SRC = join(APP_DIR, "src");
 const CATALOG = "src/shared/locales/en.ts";
 
 /** Functions whose first argument is a message, when imported from an `i18n` module; `tc` takes a context second. */
-const TRANSLATORS = new Set(["t", "tc", "tx"]);
+const TRANSLATORS = new Set(["t", "tc", "tx", "tLater"]);
 
 /** CJK text that stays as written in every language: language names, shown in their own language. */
 const ALLOWED: Record<string, string[]> = {

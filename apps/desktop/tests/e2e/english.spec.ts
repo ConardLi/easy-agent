@@ -123,6 +123,19 @@ test("a conversation in English: tool cards, a permission request, mode changes,
     await page.getByRole("textbox", { name: "Message" }).fill("/");
     await expect(page.getByRole("listbox", { name: "Skills and commands" })).toBeVisible();
     await expectEnglish(page, "the slash command menu");
+    await page.keyboard.press("Escape");
+    await page.getByRole("textbox", { name: "Message" }).fill("");
+
+    // The notices already in the conversation follow a change of language.
+    await openSettingsInEnglish(page);
+    await page.getByRole("button", { name: "General", exact: true }).click();
+    await page.getByRole("button", { name: "中文", exact: true }).click();
+    await expect.poll(() => htmlLang(page)).toBe("zh-CN");
+    await page.getByRole("button", { name: "返回对话", exact: true }).click();
+    await expect(page.getByText("已切换到计划模式")).toBeVisible();
+    await expect(page.getByText("请求被限流，正在重试（第 1/2 次）")).toBeVisible();
+    await expect(page.getByText("模型请求失败")).toBeVisible();
+    await expect(page.getByText("Switched to Plan mode")).toHaveCount(0);
   } finally {
     await app.close();
   }

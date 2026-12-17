@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState, TraceEvent } from "../../shared/agent";
 import { RPC_PROTOCOL_VERSION } from "../../shared/agent";
-import { t } from "../../shared/i18n";
+import { type LaterText, t, tLater } from "../../shared/i18n";
 import { RpcClient, RpcError } from "./rpc";
 
 /** How to start the Agent process; read again for every launch, so preference changes apply on restart. */
@@ -159,13 +159,13 @@ export class AgentHost {
     // A write after the process died must not take the main process down.
     child.stdin.on("error", () => {});
     let exited = false;
-    const onExit = (detail: string) => {
+    const onExit = (detail: LaterText | string) => {
       if (exited) return;
       exited = true;
       this.#onExit(child, detail, stderr);
     };
     child.once("exit", (code, signal) => {
-      const detail = signal ? t("信号 {signal}", { signal }) : t("退出码 {code}", { code: String(code) });
+      const detail = signal ? tLater("信号 {signal}", { signal }) : tLater("退出码 {code}", { code: String(code) });
       if (this.#stopping) return onExit(detail);
       // The process can exit before its last lines are read; deliver those events first, so the
       // exit ends a turn after them. A process of its own holding the pipe open must not delay the restart.
@@ -232,7 +232,7 @@ export class AgentHost {
     }
   }
 
-  #onExit(child: ChildProcessWithoutNullStreams, detail: string, stderr: string): void {
+  #onExit(child: ChildProcessWithoutNullStreams, detail: LaterText | string, stderr: string): void {
     if (child !== this.#child) return;
     this.#rpc?.close(t("Agent 进程已经退出"));
     this.#child = null;
@@ -247,10 +247,10 @@ export class AgentHost {
     const lastLine = stderr.trim().split("\n").filter(Boolean).pop();
     const ready = this.#reachedReady;
     const message = lastLine
-      ? t("{line}（{detail}）", { line: lastLine, detail })
+      ? tLater("{line}（{detail}）", { line: lastLine, detail })
       : ready
-        ? t("Agent 进程意外退出（{detail}）", { detail })
-        : t("Agent 进程没能启动（{detail}）", { detail });
+        ? tLater("Agent 进程意外退出（{detail}）", { detail })
+        : tLater("Agent 进程没能启动（{detail}）", { detail });
     // A process that never finished starting would fail the same way again; the person retries once the cause is fixed.
     const restarting = ready && this.#options.autoRestart() && this.#crashes.length < CRASH_LIMIT;
     this.#setStatus({ state: "crashed", message, restarting, sessions: reopen, ...(ready ? {} : { beforeReady: true }) });
