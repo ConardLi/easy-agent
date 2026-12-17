@@ -258,7 +258,7 @@ async function openSavedSession(workspaceId: string, sessionId: string, model?: 
       ...(picked ? { agent: picked } : {}),
       ...(model ? { model } : {}),
     });
-    const notice = agentNotice(harness);
+    const notice = agentNotice(harness) ? harness : undefined;
     const runsWith = harness?.current.name ?? picked ?? primaryAgentOf(useWorkspaces.getState().runtime[workspaceId]);
     // The snapshot event may still be queued for the next frame; seed the view from the response.
     useSessions.setState((s) => ({

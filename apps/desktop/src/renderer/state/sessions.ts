@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { InteractionResponse, SessionEvent } from "../../shared/agent";
+import type { InteractionResponse, SessionEvent, SessionHarnessCheck } from "../../shared/agent";
 import { applyEvent, type SessionView, viewFromState } from "../agent/projector/session";
 import type { Effort, PermissionMode } from "../agent/viewModel";
 
@@ -25,8 +25,8 @@ interface SessionsStore {
   responses: Record<string, InteractionResponse>;
   /** The Agent each open session runs with. */
   agentOf: Record<string, string>;
-  /** Shown above the composer: the session's Agent changed since it last ran, or was deleted. */
-  agentNotices: Record<string, string>;
+  /** Shown above the composer: the session's Agent changed since it last ran, or was deleted. Worded when shown (see `agentNotice`). */
+  agentNotices: Record<string, SessionHarnessCheck>;
   applyEvents(events: { workspaceId: string; event: SessionEvent }[]): void;
   setDraft(patch: Partial<Draft>): void;
 }

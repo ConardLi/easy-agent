@@ -1,12 +1,13 @@
 import { Bot } from "lucide-react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../design/primitives";
-import { dismissAgentNotice } from "../../state/actions";
+import { agentNotice, dismissAgentNotice } from "../../state/actions";
 import { useSessions } from "../../state/sessions";
 
 /** Opening a session whose Agent changed since it last ran, or was deleted, says so above the composer. */
 export function AgentNotice({ sessionId }: { sessionId: string }) {
-  const notice = useSessions((s) => s.agentNotices[sessionId]);
+  // Worded here rather than when the session opened, so it follows a change of language.
+  const notice = agentNotice(useSessions((s) => s.agentNotices[sessionId]));
   if (!notice) return null;
   return (
     <div className="mb-3 flex items-center gap-3 rounded-xl border border-info/30 bg-info/8 px-4 py-3">

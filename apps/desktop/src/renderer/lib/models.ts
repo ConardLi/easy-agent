@@ -104,11 +104,6 @@ export interface ProviderConfig {
 
 export type ProviderCategory = "official" | "china" | "aggregator" | "cloud" | "local" | "custom";
 
-/** A provider category as the interface names it. */
-export function categoryLabel(category: ProviderCategory): string {
-  return { official: t("官方"), china: t("国内"), aggregator: t("聚合"), cloud: t("云平台"), local: t("本地"), custom: t("自定义") }[category];
-}
-
 export interface ProviderTemplate {
   id: string;
   name: string;

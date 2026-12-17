@@ -75,7 +75,9 @@ export function tc(source: string, context: string, vars?: Vars): string {
 /**
  * `t` for text with other things in it, such as React elements: the
  * translated text split at its placeholders, each replaced by its value.
- * Strings and numbers among the values are filled in as `t` would.
+ * Strings and numbers among the values are filled in as `t` would; an
+ * English function entry gets `{name}` for any other value, so its plural
+ * form cannot depend on that value.
  */
 export function tParts<V>(source: string, values: Record<string, V>): (string | V)[] {
   const vars: Vars = {};
