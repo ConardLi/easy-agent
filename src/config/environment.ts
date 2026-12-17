@@ -73,9 +73,24 @@ export function runtimeEnvironment(): Readonly<NodeJS.ProcessEnv> {
   return state().runtime ?? captureInheritedEnvironment();
 }
 
+/**
+ * On Windows, read names regardless of letter case, as `process.env` does
+ * there: `env.PATH` finds the inherited `Path`. Keys keep their spelling, so
+ * a copy passed to a child process has one entry per variable.
+ */
+function readIgnoringCaseOnWindows(env: Readonly<NodeJS.ProcessEnv>): Readonly<NodeJS.ProcessEnv> {
+  if (process.platform !== "win32") return env;
+  return new Proxy(env, {
+    get: (target, key, receiver) =>
+      typeof key === "string" && !Object.hasOwn(target, key)
+        ? environmentValue(target, key)
+        : Reflect.get(target, key, receiver),
+  });
+}
+
 /** Model configuration reads this immutable runtime snapshot, never ambient mutations. */
 export function installConfigurationEnvironment(env: Readonly<NodeJS.ProcessEnv>): Readonly<NodeJS.ProcessEnv> {
-  state().snapshot = Object.freeze({ ...env });
+  state().snapshot = readIgnoringCaseOnWindows(Object.freeze({ ...env }));
   return state().snapshot!;
 }
 
