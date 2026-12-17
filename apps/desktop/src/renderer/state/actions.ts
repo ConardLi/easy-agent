@@ -5,6 +5,7 @@
  */
 
 import type { ImageInput, InteractionResponse, RewindResult, RewindScope, SessionCheckpoint, SessionEvent, SessionHarnessCheck } from "../../shared/agent";
+import { t, tc } from "../../shared/i18n";
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
@@ -54,7 +55,7 @@ async function notify(sessionId: string, kind: "turn_completed" | "request_opene
   const { usePrefs } = await import("./prefs");
   if (!usePrefs.getState().notifyOnFinish || document.hasFocus()) return;
   const title = titleOf(sessionId);
-  const notification = new Notification(kind === "request_opened" ? "Easy Agent 在等你确认" : "Easy Agent 完成了一轮", { body: title, silent: false });
+  const notification = new Notification(kind === "request_opened" ? t("Easy Agent 在等你确认") : t("Easy Agent 完成了一轮"), { body: title, silent: false });
   notification.onclick = () => {
     window.focus();
     const view = useSessions.getState().views[sessionId];
@@ -187,7 +188,7 @@ export async function switchWorkspace(id: string): Promise<void> {
 export async function trustWorkspace(workspaceId: string): Promise<void> {
   const status = await desktop.agent.restart(workspaceId, "session");
   useWorkspaces.getState().patchRuntime(workspaceId, { status });
-  if (status.state === "ready") toast("已信任这个工作区，直到退出应用", "success");
+  if (status.state === "ready") toast(t("已信任这个工作区，直到退出应用"), "success");
 }
 
 export async function restartAgent(workspaceId: string): Promise<void> {
@@ -217,12 +218,14 @@ export function agentNotice(check: SessionHarnessCheck | undefined): string | nu
   if (!check || check.status === "same") return null;
   const { recorded, current } = check;
   if (check.status === "changed") {
-    const listed = check.changed.slice(0, 8).join("、");
-    const more = check.changed.length > 8 ? ` 等 ${check.changed.length} 项` : "";
-    return `Agent「${current.name}」的设置在这个会话上次运行后改过：${listed}${more}`;
+    const changes = check.changed.slice(0, 8).join(t("、"));
+    return check.changed.length > 8
+      ? t("Agent「{agent}」的设置在这个会话上次运行后改过：{changes} 等 {count} 项", { agent: current.name, changes, count: check.changed.length })
+      : t("Agent「{agent}」的设置在这个会话上次运行后改过：{changes}", { agent: current.name, changes });
   }
-  if (check.status === "deleted") return `这个会话原来用的 Agent「${recorded.name}」已经删除，改用 ${current.name} 继续`;
-  return `这个会话原来用的 Agent「${recorded.name}」现在用不了，改用 ${current.name} 继续`;
+  if (check.status === "deleted")
+    return t("这个会话原来用的 Agent「{recorded}」已经删除，改用 {current} 继续", { recorded: recorded.name, current: current.name });
+  return t("这个会话原来用的 Agent「{recorded}」现在用不了，改用 {current} 继续", { recorded: recorded.name, current: current.name });
 }
 
 export function dismissAgentNotice(sessionId: string): void {
@@ -255,7 +258,7 @@ async function openSavedSession(workspaceId: string, sessionId: string, model?: 
       ...(picked ? { agent: picked } : {}),
       ...(model ? { model } : {}),
     });
-    const notice = agentNotice(harness);
+    const notice = agentNotice(harness) ? harness : undefined;
     const runsWith = harness?.current.name ?? picked ?? primaryAgentOf(useWorkspaces.getState().runtime[workspaceId]);
     // The snapshot event may still be queued for the next frame; seed the view from the response.
     useSessions.setState((s) => ({
@@ -281,7 +284,9 @@ export async function openSession(workspaceId: string, sessionId: string): Promi
     if (selection !== sessionSelection || useWorkspaces.getState().activeId !== workspaceId) return;
     if (!needsSessionModel(error)) return fail(error);
     const saved = useWorkspaces.getState().runtime[workspaceId]?.sessions?.find((s) => s.sessionId === sessionId);
-    useUi.setState({ resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || saved?.firstPrompt || "历史会话" } });
+    useUi.setState({
+      resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || saved?.firstPrompt || tc("历史会话", "one") },
+    });
   }
 }
 
@@ -292,7 +297,7 @@ export async function resumeWithModel(request: ResumeModelRequest, model: string
     await refreshSessions(request.workspaceId);
     return null;
   } catch (error) {
-    return needsSessionModel(error) ? "这个模型配置已不可用，请刷新列表后重新选择。" : describeError(error);
+    return needsSessionModel(error) ? t("这个模型配置已不可用，请刷新列表后重新选择。") : describeError(error);
   }
 }
 
@@ -372,7 +377,7 @@ export async function respond(sessionId: string, requestId: string, response: In
   useSessions.setState((s) => ({ responses: { ...s.responses, [requestId]: response } }));
   try {
     const { outcome } = await agent.call(view.workspaceId, "session/respond", { sessionId, requestId, response });
-    if (outcome === "stale") toast("这个请求已经结束了");
+    if (outcome === "stale") toast(t("这个请求已经结束了"));
   } catch (error) {
     fail(error);
   }
@@ -383,7 +388,7 @@ export async function stopBackgroundAgent(sessionId: string, agentId: string): P
   if (!view) return;
   try {
     const { stopped } = await agent.call(view.workspaceId, "session/stopBackgroundAgent", { sessionId, agentId });
-    toast(stopped ? "已停止后台 Agent" : "这个后台 Agent 已经结束了");
+    toast(stopped ? t("已停止后台 Agent") : t("这个后台 Agent 已经结束了"));
   } catch (error) {
     fail(error);
   }
@@ -393,7 +398,7 @@ export async function stopBackgroundAgent(sessionId: string, agentId: string): P
 export async function runCommand(name: string, args: string[] = []): Promise<void> {
   const view = useSessions.getState().activeId ? useSessions.getState().views[useSessions.getState().activeId!] : undefined;
   if (!view) return;
-  if (view.busy) return toast("这一轮结束后再操作");
+  if (view.busy) return toast(t("这一轮结束后再操作"));
   await agent.call(view.workspaceId, "session/command", { sessionId: view.id, name, args }).catch(fail);
 }
 
@@ -408,10 +413,10 @@ export async function renameSession(workspaceId: string, sessionId: string, titl
 
 export async function forkSession(workspaceId: string, sessionId: string, title?: string): Promise<void> {
   try {
-    const { session } = await agent.call(workspaceId, "session/fork", { sessionId, ...(title ? { title: `${title}（分叉）` } : {}) });
+    const { session } = await agent.call(workspaceId, "session/fork", { sessionId, ...(title ? { title: t("{title}（分叉）", { title }) } : {}) });
     await refreshSessions(workspaceId);
     await openSession(workspaceId, session.sessionId);
-    toast("已分叉为新会话", "success");
+    toast(t("已分叉为新会话"), "success");
   } catch (error) {
     fail(error);
   }
@@ -436,7 +441,7 @@ export function requestRewind(sessionId: string, checkpoint: SessionCheckpoint |
   const view = useSessions.getState().views[sessionId];
   if (!view) return;
   if (view.busy) {
-    toast("这一轮结束后再操作");
+    toast(t("这一轮结束后再操作"));
     return;
   }
   const prompt = checkpoint ? promptOf(view.messages[checkpoint.messageIndex]) : null;
@@ -484,8 +489,8 @@ export async function applyRewind(request: RewindRequest): Promise<boolean> {
     return true;
   }
   if (followUp?.kind === "edit") useUi.getState().injectComposer(followUp.text, followUp.images);
-  if (request.scope === "both") toast("已回退到这条消息之前，文件改动一并撤销", "success");
-  else if (request.scope === "conversation") toast("已回退到这条消息之前", "success");
+  if (request.scope === "both") toast(t("已回退到这条消息之前，文件改动一并撤销"), "success");
+  else if (request.scope === "conversation") toast(t("已回退到这条消息之前"), "success");
   return true;
 }
 
@@ -493,11 +498,11 @@ export async function applyRewind(request: RewindRequest): Promise<boolean> {
 export async function regenerate(sessionId: string): Promise<void> {
   const view = useSessions.getState().views[sessionId];
   if (!view) return;
-  if (view.busy) return toast("这一轮结束后再操作");
+  if (view.busy) return toast(t("这一轮结束后再操作"));
   const checkpoints = await loadCheckpoints(sessionId);
   if (!checkpoints) return;
   const last = checkpoints[checkpoints.length - 1];
-  if (!last) return toast("上下文清空或压缩后，之前的消息不能重新生成");
+  if (!last) return toast(t("上下文清空或压缩后，之前的消息不能重新生成"));
   const prompt = promptOf(view.messages[last.messageIndex]);
   const request: RewindRequest = {
     workspaceId: view.workspaceId,
@@ -521,12 +526,12 @@ export async function forkFrom(sessionId: string, checkpoint: SessionCheckpoint)
     const { session } = await agent.call(view.workspaceId, "session/fork", {
       sessionId,
       fromMessage: checkpoint.id,
-      title: `${titleOf(sessionId)}（分叉）`,
+      title: t("{title}（分叉）", { title: titleOf(sessionId) }),
     });
     await refreshSessions(view.workspaceId);
     await openSession(view.workspaceId, session.sessionId);
     useUi.getState().injectComposer(prompt.text, prompt.images);
-    toast("已从这条消息分叉为新会话", "success");
+    toast(t("已从这条消息分叉为新会话"), "success");
   } catch (error) {
     fail(error);
   }
@@ -544,7 +549,7 @@ export async function deleteSession(workspaceId: string, sessionId: string): Pro
     }
     await agent.call(workspaceId, "session/delete", { sessionId });
     await refreshSessions(workspaceId);
-    toast("会话已删除");
+    toast(t("会话已删除"));
   } catch (error) {
     fail(error);
   }
@@ -569,23 +574,23 @@ const activeView = () => {
 export async function copyLastReply(): Promise<void> {
   const view = activeView();
   const last = view ? [...blocksOf(view)].reverse().find((b) => b.kind === "assistant") : undefined;
-  if (last?.kind !== "assistant") return toast("还没有回复可以复制");
+  if (last?.kind !== "assistant") return toast(t("还没有回复可以复制"));
   await navigator.clipboard.writeText(last.text);
-  toast("已复制到剪贴板");
+  toast(t("已复制到剪贴板"));
 }
 
 export async function exportSession(sessionId = useSessions.getState().activeId): Promise<void> {
   const view = sessionId ? useSessions.getState().views[sessionId] : undefined;
-  if (!view) return toast("先打开这个会话再导出");
+  if (!view) return toast(t("先打开这个会话再导出"));
   const title = titleOf(view.id);
   const path = await desktop.app.saveText(`${title.slice(0, 40)}.md`, exportMarkdown(view, title));
-  if (path) toast("已导出", "success");
+  if (path) toast(t("已导出"), "success");
 }
 
 /** UI aliases typed after `/` that do not need the composer. Returns false for the composer's own pickers and modes. */
 export function runUiAction(action: UiAction): boolean {
   const { setRightPanel } = useUi.getState();
-  const panel = (tab: "context" | "changes" | "tasks" | "agents") => (activeView() ? setRightPanel(true, tab) : toast("先开始一个会话"));
+  const panel = (tab: "context" | "changes" | "tasks" | "agents") => (activeView() ? setRightPanel(true, tab) : toast(t("先开始一个会话")));
   switch (action) {
     case "model":
     case "effort":
@@ -617,10 +622,10 @@ export function runUiAction(action: UiAction): boolean {
       void copyLastReply();
       break;
     case "rewind":
-      toast("在你的消息上悬停，点回退按钮");
+      toast(t("在你的消息上悬停，点回退按钮"));
       break;
     case "resume":
-      toast("在左侧会话列表里选择要继续的会话");
+      toast(t("在左侧会话列表里选择要继续的会话"));
       break;
     case "skills":
     case "mcp":

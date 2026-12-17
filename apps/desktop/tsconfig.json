@@ -13,5 +13,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node"]
   },
-  "include": ["src/main", "src/preload", "src/shared", "electron.vite.config.ts", "playwright.config.ts"]
+  "include": ["src/main", "src/preload", "src/shared", "scripts/check-i18n.ts", "electron.vite.config.ts", "playwright.config.ts"]
 }

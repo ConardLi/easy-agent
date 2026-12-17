@@ -2,11 +2,12 @@ import { ArrowUp, ArrowUpRight, AtSign, Bot, Camera, FileCode2, ImagePlus, Paper
 import { AnimatePresence, motion } from "motion/react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImageInput } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import type { Attachment } from "../../agent/viewModel";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
 import { basename, dirname, uid } from "../../lib/format";
-import { aliasFor, GROUP_LABEL, listSlash, matchSlash, type SlashEntry, type SlashGroup } from "../../lib/slash";
+import { aliasFor, groupLabel, listSlash, matchSlash, type SlashEntry, type SlashGroup } from "../../lib/slash";
 import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
@@ -14,7 +15,7 @@ import { interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } fro
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
-import { AgentPicker, EffortPicker, MODES, ModelPicker, ModePicker } from "./Pickers";
+import { AgentPicker, EffortPicker, ModelPicker, ModePicker, modes } from "./Pickers";
 
 type Suggest = { kind: "slash"; query: string } | { kind: "mention"; query: string; start: number } | null;
 
@@ -97,7 +98,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
       inject.images.map((image, i) => ({
         id: uid("att"),
         kind: "image",
-        name: `图片 ${i + 1}`,
+        name: t("图片 {index}", { index: i + 1 }),
         preview: `center / cover no-repeat url(data:${image.mimeType};base64,${image.data})`,
         image,
       })),
@@ -182,7 +183,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const submit = async () => {
     const value = text.trim();
     if ((!value && attachments.length === 0) || sending || !ready) return;
-    if (running) return toast(waiting ? "先处理上面的请求，或按 Esc 中断" : "Agent 正在工作，按 Esc 中断后再发送");
+    if (running) return toast(waiting ? t("先处理上面的请求，或按 Esc 中断") : t("Agent 正在工作，按 Esc 中断后再发送"));
     const slash = /^\/([\w:-]+)\s*$/.exec(value);
     const alias = slash && !entries.some((e) => e.name === slash[1]) ? aliasFor(slash[1]!) : undefined;
     if (alias) return runAction(alias);
@@ -199,7 +200,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   };
 
   const cycleMode = () => {
-    const order = MODES.map((m) => m.id);
+    const order = modes().map((m) => m.id);
     void setMode(order[(order.indexOf(settings.mode) + 1) % order.length]!);
   };
 
@@ -243,8 +244,8 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   };
 
   const addImage = async (blob: Blob, name: string) => {
-    if (!IMAGE_TYPES.has(blob.type)) return toast("只支持 PNG、JPEG、GIF 和 WebP 图片");
-    if (blob.size > MAX_IMAGE_BYTES) return toast("图片太大了，超过 3.75 MB");
+    if (!IMAGE_TYPES.has(blob.type)) return toast(t("只支持 PNG、JPEG、GIF 和 WebP 图片"));
+    if (blob.size > MAX_IMAGE_BYTES) return toast(t("图片太大了，超过 3.75 MB"));
     const data = await readAsBase64(blob);
     const mimeType = blob.type as ImageInput["mimeType"];
     setAttachments((list) => [
@@ -257,13 +258,13 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const takeFiles = (list: FileList | File[]) => {
     for (const file of Array.from(list)) {
       if (file.type.startsWith("image/")) {
-        void addImage(file, file.name || "粘贴的图片");
+        void addImage(file, file.name || t("粘贴的图片"));
         continue;
       }
       const path = desktop.pathOf(file);
       const root = workspace ? `${workspace.path.replace(/[/\\]+$/, "")}/` : "";
       if (path && root && path.startsWith(root)) insertMention(path.slice(root.length));
-      else toast("只能引用当前工作区里的文件");
+      else toast(t("只能引用当前工作区里的文件"));
     }
   };
 
@@ -272,7 +273,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
     if (!shot) return;
     const bytes = Uint8Array.from(atob(shot.data), (c) => c.charCodeAt(0));
     const time = new Date().toTimeString().slice(0, 8).replace(/:/g, ".");
-    await addImage(new Blob([bytes], { type: shot.mimeType }), `截图 ${time}.png`);
+    await addImage(new Blob([bytes], { type: shot.mimeType }), t("截图 {time}.png", { time }));
   };
 
   const onPaste = (e: ClipboardEvent) => {
@@ -292,15 +293,15 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const canSend = (text.trim().length > 0 || attachments.length > 0) && !running && !sending && ready;
   const placeholder = !ready
     ? status.state === "crashed"
-      ? "Agent 进程已停止"
-      : "Agent 正在启动…"
+      ? t("Agent 进程已停止")
+      : t("Agent 正在启动…")
     : waiting
-      ? "先处理上面的请求，或按 Esc 中断"
+      ? t("先处理上面的请求，或按 Esc 中断")
       : running
-        ? "Agent 正在工作…"
+        ? t("Agent 正在工作…")
         : hero
-          ? `在 ${workspace?.name ?? "工作区"} 里想做点什么？`
-          : "继续对话，/ 使用技能，@ 引用文件";
+          ? t("在 {name} 里想做点什么？", { name: workspace?.name ?? tc("工作区", "this") })
+          : t("继续对话，/ 使用技能，@ 引用文件");
 
   return (
     <div className={cn("relative mx-auto w-full", hero ? "max-w-[720px]" : "max-w-[796px] px-8 pb-5")}>
@@ -319,16 +320,16 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           >
             <div className="flex h-8 items-center gap-1.5 border-b border-line px-3 text-[11.5px] font-medium text-fg-3">
               {suggest.kind === "slash" ? <Slash className="size-3" /> : <AtSign className="size-3" />}
-              {suggest.kind === "slash" ? "技能与命令" : `${workspace?.name ?? ""} 中的文件`}
+              {suggest.kind === "slash" ? t("技能与命令") : t("{name} 中的文件", { name: workspace?.name ?? "" })}
               <span className="ml-auto flex items-center gap-1">
                 <Kbd>↑</Kbd>
                 <Kbd>↓</Kbd>
-                选择
+                {tc("选择", "keys")}
                 <Kbd className="ml-1">↵</Kbd>
-                确认
+                {tc("确认", "keys")}
               </span>
             </div>
-            <div role="listbox" aria-label={suggest.kind === "slash" ? "技能与命令" : "文件"} className="scroll-thin max-h-[280px] overflow-y-auto p-1">
+            <div role="listbox" aria-label={suggest.kind === "slash" ? t("技能与命令") : t("文件")} className="scroll-thin max-h-[280px] overflow-y-auto p-1">
               {suggest.kind === "slash"
                 ? commands.map((c, i) => {
                     const Icon = GROUP_ICON[c.group];
@@ -337,8 +338,8 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                       <div key={`${c.group}-${c.name}`}>
                         {header && (
                           <div className="flex items-center gap-1.5 px-2.5 pb-1 pt-2 text-[11px] font-medium text-fg-3">
-                            {GROUP_LABEL[c.group]}
-                            {c.group === "action" && <span className="font-normal text-fg-4">不会发送消息</span>}
+                            {groupLabel(c.group)}
+                            {c.group === "action" && <span className="font-normal text-fg-4">{t("不会发送消息")}</span>}
                           </div>
                         )}
                         <button
@@ -398,7 +399,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                 className="flex h-8 w-full items-center gap-1.5 border-t border-line px-3 text-left text-[11.5px] text-fg-3 hover:bg-surface-2 hover:text-fg"
               >
                 <Sparkles className="size-3" />
-                管理技能和命令
+                {t("管理技能和命令")}
               </button>
             )}
           </motion.div>
@@ -422,7 +423,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
       >
         {dragging && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[20px] bg-accent-softer text-[13px] font-medium text-accent">
-            松开即可添加附件
+            {t("松开即可添加附件")}
           </div>
         )}
 
@@ -442,7 +443,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                       type="button"
                       onClick={() => setAttachments((list) => list.filter((x) => x.id !== a.id))}
                       className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full border border-line bg-elevated text-fg-2 opacity-0 shadow-sm transition-opacity hover:text-fg focus-visible:opacity-100 group-hover/att:opacity-100"
-                      aria-label="移除附件"
+                      aria-label={t("移除附件")}
                     >
                       <X className="size-3" />
                     </button>
@@ -465,12 +466,12 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                   )}
                 >
                   <Icon className="size-3" />
-                  {GROUP_LABEL[invoked.group]} /{invoked.name}
+                  {groupLabel(invoked.group)} /{invoked.name}
                 </span>
               );
             })()}
             <span className="min-w-0 truncate text-fg-3">{invoked.description}</span>
-            {invoked.args && <span className="shrink-0 font-mono text-[11.5px] text-fg-4">参数 {invoked.args}</span>}
+            {invoked.args && <span className="shrink-0 font-mono text-[11.5px] text-fg-4">{t("参数 {args}", { args: invoked.args })}</span>}
           </div>
         )}
         <textarea
@@ -478,7 +479,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           value={text}
           rows={1}
           placeholder={placeholder}
-          aria-label="消息"
+          aria-label={t("消息")}
           onFocus={() => setFocused(true)}
           onBlur={() => {
             setFocused(false);
@@ -502,7 +503,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           accept="image/png,image/jpeg,image/gif,image/webp"
           multiple
           hidden
-          aria-label="选择图片"
+          aria-label={t("选择图片")}
           onChange={(e) => {
             if (e.target.files) takeFiles(e.target.files);
             e.target.value = "";
@@ -511,11 +512,11 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
 
         <div className="flex items-center gap-0.5 px-2 pb-2 pt-1">
           <Menu>
-            <Tooltip content="添加附件" side="top">
+            <Tooltip content={t("添加附件")} side="top">
               <MenuTrigger asChild>
                 <button
                   type="button"
-                  aria-label="添加附件"
+                  aria-label={t("添加附件")}
                   className="no-drag inline-flex size-7 items-center justify-center rounded-lg text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2"
                 >
                   <Paperclip className="size-[15px]" />
@@ -524,11 +525,11 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
             </Tooltip>
             <MenuContent side="top" className="w-[220px]">
               <MenuItem icon={<ImagePlus />} onSelect={() => imagePicker.current?.click()}>
-                上传图片
+                {t("上传图片")}
               </MenuItem>
               {desktop.platform === "darwin" && (
                 <MenuItem icon={<Camera />} onSelect={() => void captureScreen()}>
-                  截取屏幕
+                  {t("截取屏幕")}
                 </MenuItem>
               )}
               <MenuItem
@@ -543,7 +544,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                   });
                 }}
               >
-                引用文件
+                {t("引用文件")}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -571,19 +572,19 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           <span className="flex-1" />
 
           {running ? (
-            <Tooltip content="中断" keys={["Esc"]} side="top">
+            <Tooltip content={t("中断")} keys={["Esc"]} side="top">
               <button
                 type="button"
                 onClick={() => void interrupt()}
                 className="relative flex size-8 items-center justify-center rounded-full bg-fg text-canvas transition-transform active:scale-95"
-                aria-label="中断"
+                aria-label={t("中断")}
               >
                 <span className="absolute inset-0 animate-ping rounded-full bg-fg/20 [animation-duration:2s]" />
                 <Square className="size-3 fill-current" />
               </button>
             </Tooltip>
           ) : (
-            <Tooltip content="发送" keys={sendWith === "enter" ? ["↵"] : [MOD, "↵"]} side="top">
+            <Tooltip content={t("发送")} keys={sendWith === "enter" ? ["↵"] : [MOD, "↵"]} side="top">
               <button
                 type="button"
                 onClick={() => void submit()}
@@ -592,7 +593,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
                   "flex size-8 items-center justify-center rounded-full transition-all active:scale-95",
                   canSend ? "bg-accent text-accent-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] hover:bg-accent-hover" : "bg-surface-3 text-fg-4",
                 )}
-                aria-label="发送"
+                aria-label={t("发送")}
               >
                 <ArrowUp className="size-4" strokeWidth={2.4} />
               </button>
@@ -603,7 +604,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
 
       {!hero && (
         <div className="mt-2 flex items-center justify-center gap-3 text-[11px] text-fg-4">
-          <span>Easy Agent 可能会出错，重要改动请复核</span>
+          <span>{t("Easy Agent 可能会出错，重要改动请复核")}</span>
         </div>
       )}
     </div>

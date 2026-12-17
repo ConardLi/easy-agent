@@ -1,4 +1,5 @@
 import type { ImageInput, MessageParam, SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
+import { t } from "../../../shared/i18n";
 import { type ToolFacts, toolCall } from "../tools";
 import type { Attachment, Block } from "../viewModel";
 
@@ -136,7 +137,7 @@ export function projectMessages(messages: readonly MessageParam[], { tools, busy
             attachments.push({
               id: `m${mi}.${bi}`,
               kind: "image",
-              name: "图片",
+              name: t("图片"),
               preview: `center / cover no-repeat url(data:${source.media_type};base64,${source.data})`,
             });
         }

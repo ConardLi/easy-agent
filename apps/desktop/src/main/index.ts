@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { app, BrowserWindow, Menu, nativeTheme, session } from "electron";
 import { IPC, type MenuCommand } from "../shared/contract";
+import { t } from "../shared/i18n";
 import { HostManager } from "./agent/hosts";
 import { registerIpc } from "./ipc";
+import { applyLanguage } from "./locale";
 import { buildMenu } from "./menu";
 import { createPrefsStore } from "./services/prefs";
 import { createSecretStore } from "./services/secrets";
@@ -33,7 +35,7 @@ async function createUpdateService(automatic: () => boolean): Promise<UpdateServ
   const onStatus = (status: UpdateService["status"]) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.updatesChanged, status);
   };
-  if (!app.isPackaged) return new UpdateService({ updater: null, unsupportedReason: "开发版本不检查更新", automatic, onStatus });
+  if (!app.isPackaged) return new UpdateService({ updater: null, unsupportedReason: () => t("开发版本不检查更新"), automatic, onStatus });
   const { default: electronUpdater } = await import("electron-updater");
   return new UpdateService({ updater: fromAppUpdater(electronUpdater.autoUpdater), unsupportedReason: "", automatic, onStatus });
 }
@@ -48,6 +50,7 @@ function focusOrOpen(): BrowserWindow {
 async function start(): Promise<void> {
   await app.whenReady();
   const prefs = createPrefsStore(join(app.getPath("userData"), "preferences.json"));
+  let locale = applyLanguage(prefs.get().language);
   const workspaces = createWorkspaceStore(join(app.getPath("userData"), "workspaces.json"));
   const secrets = createSecretStore(join(app.getPath("userData"), "secrets.json"));
   const hosts = new HostManager(workspaces, prefs, secrets);
@@ -76,10 +79,16 @@ async function start(): Promise<void> {
   refreshMenu();
 
   prefs.onChange((next) => {
+    const previousLocale = locale;
+    locale = applyLanguage(next.language);
     nativeTheme.themeSource = next.theme;
     updates.schedule();
     refreshMenu();
-    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.prefsChanged, next);
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC.prefsChanged, next);
+      // The update status can carry text from the main process.
+      if (locale !== previousLocale) win.webContents.send(IPC.updatesChanged, updates.status);
+    }
   });
   nativeTheme.on("updated", () => {
     for (const win of BrowserWindow.getAllWindows()) applyWindowTheme(win);

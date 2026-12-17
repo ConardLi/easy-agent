@@ -11,6 +11,7 @@
 
 import { create } from "zustand";
 import type { ConfigSnapshot, ParamsOf, PluginInstallPreview, PluginViewData, RuntimeInventory, SessionContext } from "../../shared/agent";
+import { t } from "../../shared/i18n";
 import { AgentCallError, agent, describeError } from "../agent/client";
 import { SCOPE_FILE, type WriteScope } from "../lib/scopes";
 import { useUi } from "./ui";
@@ -106,7 +107,7 @@ export async function reloadExtensions(workspaceId = activeId()): Promise<void> 
   if (!ready(workspaceId)) return;
   try {
     const result = await agent.call(workspaceId, "runtime/reload", {});
-    if (result.errors.length > 0) toast(`重新加载时有 ${result.errors.length} 个插件报错：${result.errors[0]}`, "danger");
+    if (result.errors.length > 0) toast(t("重新加载时有 {count} 个插件报错：{error}", { count: result.errors.length, error: result.errors[0]! }), "danger");
   } catch (error) {
     fail(error);
   }
@@ -119,9 +120,10 @@ export async function approveMcpServer(name: string, approved: boolean): Promise
   try {
     const result = await agent.call(workspaceId, "mcp/approve", { name, approved });
     if (result.error) toast(result.error, "danger");
-    else if (!approved) toast(`已拒绝 ${name}，记录在 ${SCOPE_FILE[result.scope]} 的 disabledMcpjsonServers`);
-    else if (result.status === "connected") toast(`已批准 ${name}，写入 ${SCOPE_FILE[result.scope]} 的 enabledMcpjsonServers`, "success");
-    else toast(`已批准 ${name}，但没有连上`, "danger");
+    else if (!approved) toast(t("已拒绝 {name}，记录在 {file} 的 disabledMcpjsonServers", { name, file: SCOPE_FILE[result.scope] }));
+    else if (result.status === "connected")
+      toast(t("已批准 {name}，写入 {file} 的 enabledMcpjsonServers", { name, file: SCOPE_FILE[result.scope] }), "success");
+    else toast(t("已批准 {name}，但没有连上", { name }), "danger");
   } catch (error) {
     fail(error);
   }
@@ -133,8 +135,8 @@ export async function reconnectMcpServer(name: string): Promise<void> {
   if (!ready(workspaceId)) return;
   try {
     const result = await agent.call(workspaceId, "mcp/reconnect", { name });
-    if (result.status === "connected") toast(`${name} 已重新连接，${result.toolCount} 个工具`, "success");
-    else toast(result.error ? `${name} 连接失败：${result.error}` : `${name} 还没有连上`, "danger");
+    if (result.status === "connected") toast(t("{name} 已重新连接，{count} 个工具", { name, count: result.toolCount }), "success");
+    else toast(result.error ? t("{name} 连接失败：{error}", { name, error: result.error }) : t("{name} 还没有连上", { name }), "danger");
   } catch (error) {
     fail(error);
   }
@@ -149,7 +151,8 @@ export async function writeSetting(scope: WriteScope, key: string, value: unknow
   try {
     const { reload } = await agent.call(workspaceId, "config/write", { scope, key, value });
     ok = true;
-    toast(reload === "restart" ? `${message ?? `已写入 ${SCOPE_FILE[scope]}`}，重启 Agent 进程后生效` : (message ?? `已写入 ${SCOPE_FILE[scope]}`));
+    const written = message ?? t("已写入 {file}", { file: SCOPE_FILE[scope] });
+    toast(reload === "restart" ? t("{message}，重启 Agent 进程后生效", { message: written }) : written);
   } catch (error) {
     fail(error);
   }
@@ -171,7 +174,7 @@ export async function restartForMcp(workspaceId = activeId()): Promise<void> {
   const { useSessions } = await import("./sessions");
   const busy = Object.values(useSessions.getState().views).some((v) => v.workspaceId === workspaceId && v.busy);
   if (busy) {
-    toast("这一轮结束后，到「设置 · Agent 进程」里重启，新的 MCP 配置才会生效");
+    toast(t("这一轮结束后，到「设置 · Agent 进程」里重启，新的 MCP 配置才会生效"));
     return;
   }
   const { restartAgent } = await import("./actions");
@@ -209,7 +212,7 @@ export type PluginChange =
   | "marketplace/remove";
 
 function pluginError(error: unknown): string {
-  if (error instanceof AgentCallError && error.sdkCode === "untrusted") return "工作区还没被信任，项目和本机配置不会生效。先信任工作区，或者写到全局配置";
+  if (error instanceof AgentCallError && error.sdkCode === "untrusted") return t("工作区还没被信任，项目和本机配置不会生效。先信任工作区，或者写到全局配置");
   return describeError(error);
 }
 

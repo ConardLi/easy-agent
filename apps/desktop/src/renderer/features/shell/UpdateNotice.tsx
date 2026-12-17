@@ -1,5 +1,6 @@
 import { Download } from "lucide-react";
 import { useState } from "react";
+import { t } from "../../../shared/i18n";
 import { Button } from "../../design/primitives";
 import { useUpdates } from "../../state/updates";
 
@@ -15,12 +16,12 @@ export function UpdateNotice() {
       className="fixed bottom-5 right-5 z-[70] flex items-center gap-3 rounded-xl border border-line bg-elevated py-2 pl-3 pr-2 text-[12.5px] text-fg shadow-pop"
     >
       <Download className="size-4 text-accent" />
-      <span>新版本 {status.version} 已下载</span>
+      <span>{t("新版本 {version} 已下载", { version: status.version })}</span>
       <Button size="sm" variant="ghost" onClick={() => setDismissed(status.version)}>
-        稍后
+        {t("稍后")}
       </Button>
       <Button size="sm" onClick={() => void install()}>
-        重启并更新
+        {t("重启并更新")}
       </Button>
     </div>
   );

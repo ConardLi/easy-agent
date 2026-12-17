@@ -7,6 +7,7 @@
 
 import { create } from "zustand";
 import type { ConfigSnapshot, ModelCheckResult } from "../../shared/agent";
+import { t } from "../../shared/i18n";
 import { agent, describeError } from "../agent/client";
 import { type AgentSettings, agentFromConfig, type SettingKey, type SettingSources, writesFor } from "../features/settings/agentSettings";
 import { keyName, modelsMapFor, providersFromConfig, reconcileProviders } from "../features/settings/providers";
@@ -80,7 +81,7 @@ export async function loadConfig(): Promise<void> {
   const workspaceId = useWorkspaces.getState().activeId;
   const status = workspaceId ? useWorkspaces.getState().runtime[workspaceId]?.status : undefined;
   if (!workspaceId || status?.state !== "ready") {
-    useSettings.setState({ config: null, workspaceId, agent: null, providers: [], error: workspaceId ? "Agent 进程还没有就绪" : null });
+    useSettings.setState({ config: null, workspaceId, agent: null, providers: [], error: workspaceId ? t("Agent 进程还没有就绪") : null });
     return;
   }
   try {
@@ -100,7 +101,10 @@ async function write(writes: { key: string; value: unknown }[], scope: WriteScop
   try {
     const reloads = new Set<string>();
     for (const { key, value } of writes) reloads.add((await agent.call(workspaceId, "config/write", { scope, key, value })).reload);
-    if (!quiet) toast(reloads.has("restart") ? `已写入 ${SCOPE_FILE[scope]}，重启 Agent 进程后生效` : `已写入 ${SCOPE_FILE[scope]}`);
+    if (!quiet) {
+      const file = SCOPE_FILE[scope];
+      toast(reloads.has("restart") ? t("已写入 {file}，重启 Agent 进程后生效", { file }) : t("已写入 {file}", { file }));
+    }
     return true;
   } catch (error) {
     toast(describeError(error), "danger");
@@ -156,7 +160,7 @@ export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderCo
       await write([{ key: "models", value: Object.keys(merged).length ? merged : null }], scope, true);
     }
   }
-  if (secretsChanged) await restartIdleAgents("密钥已存进钥匙串");
+  if (secretsChanged) await restartIdleAgents(t("密钥已存进钥匙串"));
   else if (written) await loadConfig();
   // A newly added provider or a disabled one has no active profiles to
   // serialize yet. Keep its edits until it is enabled and complete, rather
@@ -184,7 +188,12 @@ export async function restartIdleAgents(reason: string): Promise<void> {
     restarted.push(id);
   }
   const skipped = running.length - restarted.length;
-  toast(skipped > 0 ? `${reason}。有 ${skipped} 个工作区正在运行，空闲后到「Agent 进程」里重启` : `${reason}，Agent 进程已重启`, "success");
+  toast(
+    skipped > 0
+      ? t("{reason}。有 {count} 个工作区正在运行，空闲后到「Agent 进程」里重启", { reason, count: skipped })
+      : t("{reason}，Agent 进程已重启", { reason }),
+    "success",
+  );
   await loadConfig();
 }
 
@@ -192,7 +201,7 @@ export async function restartIdleAgents(reason: string): Promise<void> {
 export async function checkProvider(p: ProviderConfig): Promise<void> {
   const { workspaceId } = useSettings.getState();
   const handle = p.models.find((m) => m.enabled)?.handle;
-  if (!workspaceId || !handle) return toast("先保存一个模型再检测");
+  if (!workspaceId || !handle) return toast(t("先保存一个模型再检测"));
   useSettings.setState((s) => ({ checks: { ...s.checks, [p.id]: { ok: false, protocol: p.protocol, model: handle, latencyMs: 0, checking: true } } }));
   try {
     const result = await agent.call(workspaceId, "models/check", { model: handle });
@@ -223,7 +232,7 @@ export async function setWorkspaceTrust(workspaceId: string, trusted: boolean): 
     await agent.call(workspaceId, "workspace/trust", { trusted });
     const status = await desktop.agent.restart(workspaceId, "persisted");
     useWorkspaces.getState().patchRuntime(workspaceId, { status });
-    toast(trusted ? "已信任这个工作区" : "已撤销信任", "success");
+    toast(trusted ? t("已信任这个工作区") : t("已撤销信任"), "success");
   } catch (error) {
     toast(describeError(error), "danger");
   }

@@ -80,6 +80,8 @@ export type Block =
       text: string;
       detail?: string;
       actions?: NoticeAction[];
+      /** A request being retried; the next retry replaces this notice. */
+      retry?: boolean;
     };
 
 /** A file this session changed, for the Changes panel. */

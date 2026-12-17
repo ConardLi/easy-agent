@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n";
 import { modelBrand } from "../design/BrandIcon";
 import { useSettings } from "../state/settings";
 import type { ProviderConfig } from "./models";
@@ -44,20 +45,23 @@ export function listModels(providers: ProviderConfig[], includeDisabled = false)
     );
 }
 
-const FALLBACK: Omit<ModelInfo, "id" | "label" | "icon"> = {
-  provider: "—",
-  providerId: "",
-  providerIcon: null,
-  context: 32_000,
-  note: "profile 未配置；请到模型设置中选择，窗口为估算",
-  thinking: false,
-  vision: false,
-  tools: true,
-  healthy: true,
-};
-
 /** Resolve a stable profile ID. Unknown IDs stay visibly unconfigured. */
 export function modelById(id: string): ModelInfo {
   const all = listModels(useSettings.getState().providers, true);
-  return all.find((m) => m.id === id) ?? { ...FALLBACK, id, label: id || "未设置", icon: modelBrand(id) };
+  return (
+    all.find((m) => m.id === id) ?? {
+      id,
+      label: id || t("未设置"),
+      provider: "—",
+      providerId: "",
+      providerIcon: null,
+      icon: modelBrand(id),
+      context: 32_000,
+      note: t("profile 未配置；请到模型设置中选择，窗口为估算"),
+      thinking: false,
+      vision: false,
+      tools: true,
+      healthy: true,
+    }
+  );
 }

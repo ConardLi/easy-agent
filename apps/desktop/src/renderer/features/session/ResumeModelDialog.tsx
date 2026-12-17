@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { t } from "../../../shared/i18n";
 import { agent, describeError } from "../../agent/client";
 import { Modal } from "../../design/Overlays";
 import { Button, Spinner } from "../../design/primitives";
@@ -59,24 +60,24 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
     <Modal
       open
       onOpenChange={(open) => !open && close()}
-      title="选择模型后继续会话"
-      description="原来的模型配置已不可用。选择一个模型继续，历史消息会保留。"
+      title={t("选择模型后继续会话")}
+      description={t("原来的模型配置已不可用。选择一个模型继续，历史消息会保留。")}
       width={520}
       footer={
         <>
           <Button variant="ghost" className="mr-auto" disabled={busy} onClick={() => void skipSessionRecovery(request)}>
-            新建会话
+            {t("新建会话")}
           </Button>
           <Button variant="ghost" disabled={busy} onClick={close}>
-            取消
+            {t("取消")}
           </Button>
           {empty ? (
             <Button variant="primary" onClick={configure}>
-              去配置模型
+              {t("去配置模型")}
             </Button>
           ) : (
             <Button variant="primary" disabled={busy || !models?.some((m) => m.id === selected)} onClick={() => void confirm()}>
-              {busy ? "正在恢复…" : "恢复会话"}
+              {busy ? t("正在恢复…") : t("恢复会话")}
             </Button>
           )}
         </>
@@ -88,30 +89,30 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
             {request.title}
           </div>
           <div className="mt-1.5 flex items-baseline gap-2 text-[12px] text-fg-3">
-            <span className="shrink-0">原模型</span>
-            <span className="break-all font-mono text-fg-2">{request.savedModel || "未记录"}</span>
+            <span className="shrink-0">{t("原模型")}</span>
+            <span className="break-all font-mono text-fg-2">{request.savedModel || t("未记录")}</span>
           </div>
         </div>
         {loadError ? (
           <div role="alert" className="text-[13px] leading-relaxed text-danger">
-            无法读取模型列表：{loadError}
+            {t("无法读取模型列表：{error}", { error: loadError })}
             <Button size="sm" className="mt-2" onClick={() => setRevision((v) => v + 1)}>
-              重试
+              {t("重试")}
             </Button>
           </div>
         ) : !models ? (
           <div role="status" className="flex items-center gap-2 py-2 text-[13px] text-fg-3">
             <Spinner />
-            正在读取模型配置…
+            {t("正在读取模型配置…")}
           </div>
         ) : empty ? (
           <p role="status" className="text-[13px] leading-relaxed text-fg-2">
-            还没有可用的模型配置。添加模型后，返回这里继续恢复。
+            {t("还没有可用的模型配置。添加模型后，返回这里继续恢复。")}
           </p>
         ) : (
           <div>
             <label htmlFor="resume-model" className="mb-1.5 block text-[12px] font-medium text-fg-2">
-              继续使用的模型
+              {t("继续使用的模型")}
             </label>
             <select
               id="resume-model"
@@ -123,7 +124,7 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
               }}
               className="h-10 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent disabled:opacity-50"
             >
-              <option value="">请选择已配置的模型</option>
+              <option value="">{t("请选择已配置的模型")}</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.id} · {m.model}
@@ -131,9 +132,9 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
               ))}
             </select>
             <div className="mt-2 flex items-start justify-between gap-3">
-              <p className="text-[11.5px] leading-relaxed text-fg-3">只更改这个会话的模型，下次打开时沿用。</p>
+              <p className="text-[11.5px] leading-relaxed text-fg-3">{t("只更改这个会话的模型，下次打开时沿用。")}</p>
               <button type="button" disabled={busy} onClick={configure} className="shrink-0 text-[11.5px] text-accent hover:underline">
-                管理模型
+                {t("管理模型")}
               </button>
             </div>
           </div>
@@ -149,7 +150,7 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
                 setRevision((v) => v + 1);
               }}
             >
-              刷新模型列表
+              {t("刷新模型列表")}
             </Button>
           </div>
         )}

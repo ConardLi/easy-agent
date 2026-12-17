@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, test } from "@playwright/test";
 import { type AgentWorld, createAgentWorld, rpcProcesses, send } from "../helpers/agent";
-import { answerFolderDialog, ELECTRON_FLAGS, electronEnv } from "../helpers/app";
+import { answerFolderDialog, ELECTRON_FLAGS, electronEnv, langFlag } from "../helpers/app";
 
 const APP_DIR = resolve(import.meta.dirname, "../..");
 const REPO_DIR = resolve(APP_DIR, "../..");
@@ -103,7 +103,7 @@ test("the packaged app completes a turn with its bundled Agent and ripgrep", asy
     // Windows names it Path; leave exactly one entry.
     for (const key of Object.keys(env)) if (key.toUpperCase() === "PATH") delete env[key];
     env.PATH = pathWithFakeRipgrep(root);
-    app = await electron.launch({ executablePath: executable, args: ELECTRON_FLAGS, env });
+    app = await electron.launch({ executablePath: executable, args: [...ELECTRON_FLAGS, langFlag()], env });
     const page = await app.firstWindow();
     await page.locator("aside, main").first().waitFor();
 

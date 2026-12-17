@@ -1,4 +1,5 @@
 import { Check, ChevronsUpDown, FolderOpen, FolderPlus, ShieldAlert } from "lucide-react";
+import { t } from "../../../shared/i18n";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, MOD } from "../../design/primitives";
 import { openFolder, switchWorkspace } from "../../state/actions";
 import { notYet } from "../../state/ui";
@@ -9,10 +10,10 @@ function OpenItems() {
   return (
     <>
       <MenuItem icon={<FolderOpen />} hint={`${MOD} O`} onSelect={() => void openFolder()}>
-        打开文件夹…
+        {t("打开文件夹…")}
       </MenuItem>
-      <MenuItem icon={<FolderPlus />} onSelect={() => notYet("克隆仓库")}>
-        克隆仓库…
+      <MenuItem icon={<FolderPlus />} onSelect={() => notYet(t("克隆仓库"))}>
+        {t("克隆仓库…")}
       </MenuItem>
     </>
   );
@@ -35,8 +36,8 @@ export function WorkspaceSwitcher() {
               <FolderOpen className="size-3.5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-fg">打开工作区</span>
-              <span className="block truncate text-[11px] text-fg-3">还没有打开文件夹</span>
+              <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-fg">{t("打开工作区")}</span>
+              <span className="block truncate text-[11px] text-fg-3">{t("还没有打开文件夹")}</span>
             </span>
             <ChevronsUpDown className="size-3.5 text-fg-3 transition-colors group-hover:text-fg-2" />
           </button>
@@ -63,7 +64,7 @@ export function WorkspaceSwitcher() {
         </button>
       </MenuTrigger>
       <MenuContent className="w-[260px]">
-        <MenuLabel>工作区</MenuLabel>
+        <MenuLabel>{t("工作区")}</MenuLabel>
         {workspaces.map((w) => {
           const status = runtime[w.id]?.status;
           const untrusted = status?.state === "ready" && !status.init.workspace.projectTrusted && status.trust === "persisted";
@@ -79,7 +80,7 @@ export function WorkspaceSwitcher() {
                 ) : untrusted ? (
                   <span className="flex items-center gap-1 text-[11px] text-fg-3">
                     <ShieldAlert className="size-3" />
-                    未信任
+                    {t("未信任")}
                   </span>
                 ) : undefined
               }

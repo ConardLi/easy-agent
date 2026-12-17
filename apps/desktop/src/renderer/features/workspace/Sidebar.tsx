@@ -1,8 +1,9 @@
 import { Bot, Download, Ellipsis, GitFork, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings, SlidersHorizontal, SquarePen, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
+import { t, tc } from "../../../shared/i18n";
 import { cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Spinner, Tooltip } from "../../design/primitives";
-import { type DayBucket, dayBucket, shortTime } from "../../lib/format";
+import { type DayBucket, dayBucket, dayBucketLabel, shortTime } from "../../lib/format";
 import { deleteSession, exportSession, forkSession, newSession, openSession, renameSession, togglePin } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
 import { useSessions } from "../../state/sessions";
@@ -55,7 +56,7 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
           // biome-ignore lint/a11y/noAutofocus: inline rename takes focus on purpose
           autoFocus
           defaultValue={item.title}
-          aria-label="会话名称"
+          aria-label={t("会话名称")}
           onBlur={(e) => {
             const title = e.currentTarget.value.trim();
             if (title && title !== item.title) void renameSession(workspaceId, item.id, title);
@@ -81,12 +82,15 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
       {!editing && (
         <span className={cn("relative flex items-center gap-1.5", menuOpen ? "" : "group-focus-within:hidden group-hover:hidden")}>
           {item.agent && (
-            <span title={`Agent：${item.agent}`} className="max-w-[76px] truncate rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] leading-[17px] text-fg-3">
+            <span
+              title={t("Agent：{name}", { name: item.agent })}
+              className="max-w-[76px] truncate rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] leading-[17px] text-fg-3"
+            >
               {item.agent}
             </span>
           )}
           {item.status === "waiting" ? (
-            <span className="text-[11px] font-medium text-warning">待确认</span>
+            <span className="text-[11px] font-medium text-warning">{t("待确认")}</span>
           ) : (
             <span className="tabular text-[11px] text-fg-3">{shortTime(item.updatedAt)}</span>
           )}
@@ -95,26 +99,30 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
       {!editing && (
         <Menu open={menuOpen} onOpenChange={setMenuOpen}>
           <MenuTrigger asChild>
-            <IconButton size="sm" className={cn("relative -my-1", menuOpen ? "flex" : "hidden group-focus-within:flex group-hover:flex")} aria-label="更多">
+            <IconButton
+              size="sm"
+              className={cn("relative -my-1", menuOpen ? "flex" : "hidden group-focus-within:flex group-hover:flex")}
+              aria-label={t("更多")}
+            >
               <Ellipsis />
             </IconButton>
           </MenuTrigger>
           <MenuContent align="start" className="w-[180px]">
             <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
-              重命名
+              {t("重命名")}
             </MenuItem>
             <MenuItem icon={item.pinned ? <PinOff /> : <Pin />} onSelect={() => void togglePin(workspaceId, item.id)}>
-              {item.pinned ? "取消置顶" : "置顶"}
+              {item.pinned ? t("取消置顶") : tc("置顶", "action")}
             </MenuItem>
             <MenuItem icon={<GitFork />} onSelect={() => void forkSession(workspaceId, item.id, item.title)}>
-              分叉
+              {t("分叉")}
             </MenuItem>
             <MenuItem icon={<Download />} onSelect={() => void exportSession(item.id)}>
-              导出为 Markdown
+              {t("导出为 Markdown")}
             </MenuItem>
             <MenuSeparator />
             <MenuItem icon={<Trash2 />} danger onSelect={() => void deleteSession(workspaceId, item.id)}>
-              删除
+              {t("删除")}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -124,7 +132,7 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
 }
 
 function UserBadge() {
-  const userName = useUi((s) => s.appInfo?.userName) || "本机用户";
+  const userName = useUi((s) => s.appInfo?.userName) || t("本机用户");
   return (
     <span data-visual-mask className="flex min-w-0 flex-1 items-center gap-2.5">
       <span className="flex size-7 items-center justify-center rounded-full bg-[linear-gradient(135deg,#f6d365,#fda085)] text-[11.5px] font-semibold text-[#5b2b0e]">
@@ -132,7 +140,7 @@ function UserBadge() {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-medium text-fg">{userName}</span>
-        <span className="block truncate text-[11px] text-fg-3">本地</span>
+        <span className="block truncate text-[11px] text-fg-3">{t("本地")}</span>
       </span>
     </span>
   );
@@ -145,13 +153,13 @@ export function Sidebar() {
   const items = useSessionList(workspace?.id);
 
   const groups = useMemo(() => {
-    const order: DayBucket[] = ["置顶", "今天", "昨天", "过去 7 天", "更早"];
+    const order: DayBucket[] = ["pinned", "today", "yesterday", "week", "earlier"];
     const map = new Map<DayBucket, SessionListItem[]>();
     for (const item of items) {
-      const bucket = item.pinned ? "置顶" : dayBucket(item.updatedAt);
+      const bucket = item.pinned ? "pinned" : dayBucket(item.updatedAt);
       map.set(bucket, [...(map.get(bucket) ?? []), item]);
     }
-    return order.filter((k) => map.has(k)).map((k) => ({ label: k, items: map.get(k) ?? [] }));
+    return order.filter((k) => map.has(k)).map((k) => ({ label: dayBucketLabel(k), items: map.get(k) ?? [] }));
   }, [items]);
 
   return (
@@ -159,13 +167,13 @@ export function Sidebar() {
       <div className="drag flex h-[52px] shrink-0 items-center justify-between pl-4 pr-2.5">
         <WindowControls />
         <div className="flex items-center gap-0.5">
-          <Tooltip content="搜索会话和命令" keys={[MOD, "K"]}>
-            <IconButton onClick={() => notYet("搜索")} aria-label="搜索">
+          <Tooltip content={t("搜索会话和命令")} keys={[MOD, "K"]}>
+            <IconButton onClick={() => notYet(t("搜索"))} aria-label={t("搜索")}>
               <Search />
             </IconButton>
           </Tooltip>
-          <Tooltip content="收起侧边栏" keys={[MOD, "B"]}>
-            <IconButton onClick={toggleSidebar} aria-label="收起侧边栏">
+          <Tooltip content={t("收起侧边栏")} keys={[MOD, "B"]}>
+            <IconButton onClick={toggleSidebar} aria-label={t("收起侧边栏")}>
               <PanelLeftClose />
             </IconButton>
           </Tooltip>
@@ -187,7 +195,7 @@ export function Sidebar() {
           )}
         >
           <SquarePen className="size-[15px]" />
-          <span className="flex-1 text-left">新建会话</span>
+          <span className="flex-1 text-left">{t("新建会话")}</span>
           <span className="hidden items-center gap-0.5 group-hover:flex">
             <Kbd>{MOD}</Kbd>
             <Kbd>N</Kbd>
@@ -199,8 +207,8 @@ export function Sidebar() {
           className="group flex h-[34px] items-center gap-2.5 rounded-[9px] px-2 text-[13px] font-medium text-fg-2 transition-colors hover:bg-fg/[0.06] hover:text-fg"
         >
           <SlidersHorizontal className="size-[15px]" />
-          <span className="flex-1 text-left">资源库</span>
-          <span className="text-[11px] font-normal text-fg-3 group-hover:hidden">技能 · MCP · 插件</span>
+          <span className="flex-1 text-left">{t("资源库")}</span>
+          <span className="text-[11px] font-normal text-fg-3 group-hover:hidden">{t("技能 · MCP · 插件")}</span>
           <span className="hidden items-center gap-0.5 group-hover:flex">
             <Kbd>{MOD}</Kbd>
             <Kbd>;</Kbd>
@@ -212,7 +220,7 @@ export function Sidebar() {
 
       <nav className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
         {groups.length === 0 && (
-          <p className="px-2 py-6 text-center text-[12.5px] text-fg-3">{workspace ? "这个工作区还没有会话" : "打开文件夹后，会话会显示在这里"}</p>
+          <p className="px-2 py-6 text-center text-[12.5px] text-fg-3">{workspace ? t("这个工作区还没有会话") : t("打开文件夹后，会话会显示在这里")}</p>
         )}
         {workspace &&
           groups.map((g) => (
@@ -230,8 +238,8 @@ export function Sidebar() {
       <div className="border-t border-line px-2.5 py-2.5">
         <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
           <UserBadge />
-          <Tooltip content="设置" keys={[MOD, ","]} side="top">
-            <IconButton onClick={() => useSettings.getState().openSettings()} aria-label="设置">
+          <Tooltip content={t("设置")} keys={[MOD, ","]} side="top">
+            <IconButton onClick={() => useSettings.getState().openSettings()} aria-label={t("设置")}>
               <Settings />
             </IconButton>
           </Tooltip>

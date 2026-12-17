@@ -12,6 +12,7 @@
 
 import { create } from "zustand";
 import type { HarnessDefinition, HarnessImportPreview, ResolvedHarness, RuntimeInventory } from "../../shared/agent";
+import { t } from "../../shared/i18n";
 import { AgentCallError, agent, describeError } from "../agent/client";
 import { type HarnessTab, type SelectionKind, toggleSelection } from "../features/agents/model";
 import { desktop } from "../lib/desktop";
@@ -113,7 +114,7 @@ export function changeResource(name: string, kind: SelectionKind, resource: stri
       if (useAgents.getState().errors[keyOf(workspaceId, name)] || activeId() !== workspaceId) return;
       await writeSpec(name, (spec, data) => toggleSelection(spec, data.resolved, kind, resource, on), {
         mcp: kind === "mcpServers" || kind === "plugins",
-        message: `${on ? "已加入" : "已移出"} Agent「${name}」`,
+        message: on ? t("已加入 Agent「{agent}」", { agent: name }) : t("已移出 Agent「{agent}」", { agent: name }),
       });
     });
   return resourceWrites;
@@ -158,7 +159,7 @@ export async function writeSpec(
       if (stale.length > 0)
         useAgents.setState((s) => ({ staleMcp: { ...s.staleMcp, [workspaceId]: [...new Set([...(s.staleMcp[workspaceId] ?? []), ...stale])] } }));
     }
-    toast(message ?? `已写入 harnesses.${name}`);
+    toast(message ?? t("已写入 {key}", { key: `harnesses.${name}` }));
     await refresh(workspaceId, result.affected);
     return true;
   } catch (error) {
@@ -179,7 +180,9 @@ export async function savePrompt(
   if (!workspaceId) return false;
   try {
     const { file, path } = await agent.call(workspaceId, "harness/writePrompt", { name: fileName, text });
-    return await writeSpec(name, (spec, data) => build(spec, data, file), { message: `已保存 ${path.replace(/^.*\/\.easy-agent\//, "~/.easy-agent/")}` });
+    return await writeSpec(name, (spec, data) => build(spec, data, file), {
+      message: t("已保存 {path}", { path: path.replace(/^.*\/\.easy-agent\//, "~/.easy-agent/") }),
+    });
   } catch (error) {
     fail(error);
     return false;
@@ -193,7 +196,7 @@ export async function restartStaleAgents(): Promise<void> {
   const restarted = await desktop.agent.restartAgents(workspaceId, names);
   // A stopped process also has no stale connections; its next launch reads the new settings.
   useAgents.setState((s) => ({ staleMcp: { ...s.staleMcp, [workspaceId]: [] } }));
-  toast(restarted.length > 0 ? `已重启 ${restarted.join("、")} 的进程` : "这些 Agent 的进程已经停了，下次用时会按新设置启动");
+  toast(restarted.length > 0 ? t("已重启 {names} 的进程", { names: restarted.join(t("、")) }) : t("这些 Agent 的进程已经停了，下次用时会按新设置启动"));
   await refresh(workspaceId, names);
 }
 
@@ -218,7 +221,11 @@ export async function renameAgent(from: string, to: string): Promise<boolean> {
   if (!workspaceId) return false;
   try {
     const result = await agent.call(workspaceId, "harness/rename", { from, to });
-    toast(`已把 ${from} 改名为 ${to}${result.updatedExtends.length ? `，${result.updatedExtends.join("、")} 的 extends 跟着改了` : ""}`);
+    toast(
+      result.updatedExtends.length
+        ? t("已把 {from} 改名为 {to}，{names} 的 extends 跟着改了", { from, to, names: result.updatedExtends.join(t("、")) })
+        : t("已把 {from} 改名为 {to}", { from, to }),
+    );
     useAgents.setState((s) => {
       const { [keyOf(workspaceId, from)]: _, ...data } = s.data;
       return { data };
@@ -238,7 +245,7 @@ export async function deleteAgent(name: string, { builtIn = name === "default" }
   if (!workspaceId) return false;
   try {
     const result = await agent.call(workspaceId, "harness/delete", { name });
-    toast(builtIn ? `${name} 已恢复成内置预设` : `已删除 ${name}`);
+    toast(builtIn ? t("{name} 已恢复成内置预设", { name }) : t("已删除 {name}", { name }));
     if (!builtIn)
       useAgents.setState((s) => {
         const { [keyOf(workspaceId, name)]: _, ...data } = s.data;
@@ -261,10 +268,10 @@ export async function setProjectDefault(name: string): Promise<void> {
   if (!workspaceId) return;
   try {
     const { path } = await agent.call(workspaceId, "harness/setProjectDefault", { name });
-    toast(`这个工作区默认用 ${name}，写在 ${path.replace(/^.*\/(\.easy-agent\/)/, "$1")}`);
+    toast(t("这个工作区默认用 {name}，写在 {path}", { name, path: path.replace(/^.*\/(\.easy-agent\/)/, "$1") }));
     await loadAgents(workspaceId);
   } catch (error) {
-    if (error instanceof AgentCallError && error.sdkCode === "untrusted") toast("信任这个工作区以后才能设默认 Agent", "danger");
+    if (error instanceof AgentCallError && error.sdkCode === "untrusted") toast(t("信任这个工作区以后才能设默认 Agent"), "danger");
     else fail(error);
   }
 }
@@ -275,7 +282,7 @@ export async function exportAgent(name: string): Promise<void> {
   try {
     const exported = await agent.call(workspaceId, "harness/export", { name });
     const saved = await desktop.app.saveText(`${name}.agent.json`, `${JSON.stringify(exported, null, 2)}\n`);
-    if (saved) toast(`已导出到 ${saved}，提示词文件已经内联`, "success");
+    if (saved) toast(t("已导出到 {path}，提示词文件已经内联", { path: saved }), "success");
   } catch (error) {
     fail(error);
   }
@@ -308,7 +315,7 @@ export async function confirmImport(name: string): Promise<boolean> {
       ...(replace ? { replace: true } : {}),
     });
     useAgents.setState({ pendingImport: null });
-    toast(`已导入 ${result.name}`, "success");
+    toast(t("已导入 {name}", { name: result.name }), "success");
     await refresh(workspaceId, result.affected);
     useAgents.getState().openAgents(result.name);
     return true;

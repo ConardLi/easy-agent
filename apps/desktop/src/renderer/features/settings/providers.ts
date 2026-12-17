@@ -11,7 +11,8 @@
 import { secretEnvName } from "../../../shared/contract";
 import type { Authentication, ProtocolOptions, ModelCapabilities } from "eagent/sdk";
 import type { ConfigSnapshot } from "../../../shared/agent";
-import { apiKeyEntry, type KeySource, type ModelEntry, type Protocol, type ProviderConfig, TEMPLATES, templateById } from "../../lib/models";
+import { t } from "../../../shared/i18n";
+import { apiKeyEntry, type KeySource, type ModelEntry, type Protocol, type ProviderConfig, templateById, templates } from "../../lib/models";
 import { WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { scopeValues } from "./agentSettings";
 
@@ -29,19 +30,21 @@ interface RawProfile {
 
 const ENV_REFERENCE = /^\$\{([A-Z0-9_]+)\}$/i;
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
-const hostname = (url: string) => {
+/** The URL's host name, or null when it is not a URL. */
+const hostname = (url: string): string | null => {
   try {
     return new URL(url).hostname;
   } catch {
-    return "自定义端点";
+    return null;
   }
 };
 
 function templateFor(protocol: Protocol, baseURL: string) {
   const url = trimSlash(baseURL);
+  const all = templates();
   return (
-    TEMPLATES.find((t) => t.id !== "custom" && t.baseURL && (trimSlash(t.baseURL) === url || t.endpoints?.some((e) => trimSlash(e.baseURL) === url))) ??
-    (!url ? TEMPLATES.find((t) => t.protocol === protocol && t.category === "官方") : undefined) ??
+    all.find((x) => x.id !== "custom" && x.baseURL && (trimSlash(x.baseURL) === url || x.endpoints?.some((e) => trimSlash(e.baseURL) === url))) ??
+    (!url ? all.find((x) => x.protocol === protocol && x.category === "official") : undefined) ??
     templateById("custom")
   );
 }
@@ -80,18 +83,18 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
       const groupKey = JSON.stringify([protocol, trimSlash(baseURL), raw.apiKey ?? "", headers, raw.authentication, raw.protocolOptions]);
       let provider = groups.get(groupKey);
       if (!provider) {
-        const t = templateFor(protocol, baseURL);
-        let id = t.id === "custom" ? `custom-${keyName(hostname(baseURL || "http://custom"))}` : t.id;
+        const template = templateFor(protocol, baseURL);
+        let id = template.id === "custom" ? `custom-${keyName(hostname(baseURL || "http://custom") ?? "")}` : template.id;
         if (scope !== "user") id = `${id}-${scope}`;
         while (ids.has(id)) id = `${id}-2`;
         ids.add(id);
         provider = {
           id,
-          templateId: t.id,
-          name: t.id === "custom" ? (baseURL ? hostname(baseURL) : "自定义服务商") : t.name,
-          icon: t.icon,
+          templateId: template.id,
+          name: template.id === "custom" ? (baseURL ? (hostname(baseURL) ?? t("自定义端点")) : t("自定义服务商")) : template.name,
+          icon: template.icon,
           protocol,
-          baseURL: baseURL || t.baseURL,
+          baseURL: baseURL || template.baseURL,
           key: keyFrom(raw.apiKey, secrets, effective?.credentialSource === "helper"),
           enabled: true,
           headers,
@@ -122,7 +125,7 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
         ...(raw.capabilities ? { capabilityOverrides: raw.capabilities } : {}),
         enabled: true,
         ...(effective?.metadata.pricing ? { price: effective.metadata.pricing } : {}),
-        ...(effective?.metadata.contextWindowSource === "estimate" ? { note: "上下文窗口为估算；价格未知时不计作零成本" } : {}),
+        ...(effective?.metadata.contextWindowSource === "estimate" ? { note: t("上下文窗口为估算；价格未知时不计作零成本") } : {}),
       };
       provider.models.push(entry);
     }
@@ -206,6 +209,8 @@ export function reconcileProviders(previous: ProviderConfig[], next: ProviderCon
       const known = catalog.find((c) => c.model === m.model);
       return known && m.name === m.model ? { ...m, name: known.name } : m;
     });
-    return { ...p, id: match.id, templateId: match.templateId, name: match.name, icon: match.icon, models };
+    // A template's name follows the interface language; a custom provider keeps the name it was given.
+    const name = match.templateId === "custom" ? match.name : templateById(match.templateId).name;
+    return { ...p, id: match.id, templateId: match.templateId, name, icon: match.icon, models };
   });
 }

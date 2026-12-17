@@ -1,6 +1,7 @@
 import { CircleAlert, KeyRound, Plug, ShieldAlert } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { WorkspaceInfo } from "../../../shared/contract";
+import { t } from "../../../shared/i18n";
 import { Button, cn, Spinner } from "../../design/primitives";
 import { restartAgent, trustWorkspace } from "../../state/actions";
 import { reconnectMcpServer, useCustomize } from "../../state/customize";
@@ -78,12 +79,12 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
   if (status.state === "crashed") {
     if (status.beforeReady)
       return (
-        <Banner tone="danger" role="alert" icon={<CircleAlert />} title="Agent 进程没能启动。" detail={status.message} className={className}>
+        <Banner tone="danger" role="alert" icon={<CircleAlert />} title={t("Agent 进程没能启动。")} detail={status.message} className={className}>
           <Button size="sm" variant="ghost" onClick={() => useSettings.getState().openSettings("runtime")}>
-            进程设置
+            {t("进程设置")}
           </Button>
           <Button size="sm" variant="outline" onClick={() => void restartAgent(workspace.id)}>
-            重新启动
+            {t("重新启动")}
           </Button>
         </Banner>
       );
@@ -92,7 +93,7 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
         tone="danger"
         role="alert"
         icon={<CircleAlert />}
-        title={status.restarting ? "Agent 进程退出了，正在重新启动。" : "Agent 进程已停止。"}
+        title={status.restarting ? t("Agent 进程退出了，正在重新启动。") : t("Agent 进程已停止。")}
         detail={status.message}
         className={className}
       >
@@ -100,7 +101,7 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
           <Spinner />
         ) : (
           <Button size="sm" variant="outline" onClick={() => void restartAgent(workspace.id)}>
-            重新启动
+            {t("重新启动")}
           </Button>
         )}
       </Banner>
@@ -108,7 +109,9 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
   }
 
   if (status.state === "starting")
-    return slowStart ? <Banner tone="info" icon={<Spinner />} title="Agent 进程正在启动…" detail="启动完成后就可以发送消息" className={className} /> : null;
+    return slowStart ? (
+      <Banner tone="info" icon={<Spinner />} title={t("Agent 进程正在启动…")} detail={t("启动完成后就可以发送消息")} className={className} />
+    ) : null;
 
   if (status.state !== "ready") return null;
 
@@ -119,14 +122,16 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
         key="trust"
         tone="warning"
         icon={<ShieldAlert />}
-        title="这个工作区还没有被信任。"
-        detail={`项目里的设置、hooks、MCP 服务器和 .env 凭据都不会生效。被忽略的：${status.init.workspace.ignoredProjectConfig.join("、")}`}
+        title={t("这个工作区还没有被信任。")}
+        detail={t("项目里的设置、hooks、MCP 服务器和 .env 凭据都不会生效。被忽略的：{ignored}", {
+          ignored: status.init.workspace.ignoredProjectConfig.join(t("、")),
+        })}
       >
         <Button size="sm" variant="ghost" onClick={() => void trustWorkspace(workspace.id)}>
-          仅本次
+          {t("仅本次")}
         </Button>
         <Button size="sm" variant="outline" onClick={() => void setWorkspaceTrust(workspace.id, true)}>
-          始终信任
+          {t("始终信任")}
         </Button>
       </Banner>,
     );
@@ -136,7 +141,7 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
     banners.push(
       <Banner key="model" tone="warning" icon={<KeyRound />} title={problem.title} detail={problem.detail}>
         <Button size="sm" variant="outline" onClick={() => useSettings.getState().openSettings("models")}>
-          去设置模型
+          {t("去设置模型")}
         </Button>
       </Banner>,
     );
@@ -151,20 +156,22 @@ export function HostBanner({ workspace, agent, model, className }: { workspace: 
         tone="warning"
         icon={<Plug />}
         title={
-          failed.length === 1 ? `MCP 服务器 ${first!.name} 连接失败，它的工具这次用不了。` : `${failed.length} 个 MCP 服务器连接失败，它们的工具这次用不了。`
+          failed.length === 1
+            ? t("MCP 服务器 {name} 连接失败，它的工具这次用不了。", { name: first!.name })
+            : t("{count} 个 MCP 服务器连接失败，它们的工具这次用不了。", { count: failed.length })
         }
-        detail={failed.length === 1 ? first!.error : failed.map((s) => s.name).join("、")}
+        detail={failed.length === 1 ? first!.error : failed.map((s) => s.name).join(t("、"))}
       >
         <Button size="sm" variant="ghost" onClick={() => dismiss(failedKey)}>
-          忽略
+          {t("忽略")}
         </Button>
         {failed.length === 1 ? (
           <Button size="sm" variant="outline" onClick={() => void reconnectMcpServer(first!.name)}>
-            重新连接
+            {t("重新连接")}
           </Button>
         ) : (
           <Button size="sm" variant="outline" onClick={() => useCustomize.getState().openCustomize("mcp")}>
-            查看
+            {t("查看")}
           </Button>
         )}
       </Banner>,

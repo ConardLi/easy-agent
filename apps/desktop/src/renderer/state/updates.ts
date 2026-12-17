@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { UpdateStatus } from "../../shared/contract";
+import { t } from "../../shared/i18n";
 import { desktop } from "../lib/desktop";
 
 interface UpdatesState {
@@ -26,18 +27,18 @@ desktop.updates.onChange((status) => useUpdates.setState({ status }));
 export function describeUpdate(status: UpdateStatus): string {
   switch (status.state) {
     case "unsupported":
-      return status.reason || "这个版本不支持自动更新";
+      return status.reason || t("这个版本不支持自动更新");
     case "idle":
       return "";
     case "checking":
-      return "正在检查更新…";
+      return t("正在检查更新…");
     case "latest":
-      return "已是最新版本";
+      return t("已是最新版本");
     case "downloading":
-      return `正在下载 ${status.version}（${status.percent}%）`;
+      return t("正在下载 {version}（{percent}%）", { version: status.version, percent: status.percent });
     case "ready":
-      return `${status.version} 已下载，重启后安装`;
+      return t("{version} 已下载，重启后安装", { version: status.version });
     case "error":
-      return `检查更新失败：${status.message}`;
+      return t("检查更新失败：{error}", { error: status.message });
   }
 }

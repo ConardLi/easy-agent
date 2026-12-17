@@ -1,4 +1,5 @@
 import type { AgentMethod, ParamsOf, ResultOf, RpcErrorInfo, SessionState } from "../../shared/agent";
+import { t } from "../../shared/i18n";
 import { desktop } from "../lib/desktop";
 
 /** A failed Agent call: a JSON-RPC error, or `code` 0 when the process itself failed. */
@@ -32,7 +33,7 @@ export const agent = {
 
 /** A message for the person, from any failure. */
 export function describeError(error: unknown): string {
-  if (error instanceof AgentCallError && error.sdkCode === "busy") return "Agent 正在处理上一条消息";
+  if (error instanceof AgentCallError && error.sdkCode === "busy") return t("Agent 正在处理上一条消息");
   // Errors thrown in the main process arrive wrapped in the IPC channel name.
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");

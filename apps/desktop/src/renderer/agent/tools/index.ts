@@ -1,4 +1,5 @@
 import type { SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import { relativeTo } from "../../lib/format";
 import type { DiffLine, ToolCall, ToolName, ToolStatus } from "../viewModel";
 
@@ -135,7 +136,7 @@ function card(name: string): { name: ToolName; label?: string; server?: string }
 function shellOutput(result: string, card: ToolCall): string {
   const exit = /^Exit code: (-?\d+)$/m.exec(result)?.[1];
   if (exit === undefined) return result;
-  if (exit !== "0") card.summary = `退出码 ${exit}`;
+  if (exit !== "0") card.summary = tc("退出码 {code}", "summary", { code: exit });
   const section = (label: string) => new RegExp(`(?:^|\\n)${label}:\\n([\\s\\S]*?)(?=\\n(?:STDOUT|STDERR):\\n|$)`).exec(result)?.[1] ?? "";
   return [section("STDOUT"), section("STDERR")].filter(Boolean).join("\n").replace(/\n+$/, "");
 }
@@ -207,7 +208,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
         // Read numbers each line ("  12\tcode"); notes the tool appends are not file lines.
         const all = lines(result);
         const numbered = all.filter((line) => /^\s*\d+\t/.test(line)).length;
-        out.summary = `${numbered || all.length} 行`;
+        out.summary = t("{count} 行", { count: numbered || all.length });
       }
       break;
     }
@@ -231,7 +232,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
       break;
     case "Glob": {
       out.target = str(input.pattern);
-      if (result !== undefined && !facts.result?.isError && !/^No files found/.test(result)) out.summary = `${lines(result).length} 个文件`;
+      if (result !== undefined && !facts.result?.isError && !/^No files found/.test(result)) out.summary = t("{count} 个文件", { count: lines(result).length });
       break;
     }
     case "WebFetch":
@@ -241,7 +242,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
       out.target = str(input.query);
       break;
     case "TodoWrite":
-      out.target = Array.isArray(input.todos) ? `${input.todos.length} 项待办` : "待办清单";
+      out.target = Array.isArray(input.todos) ? t("{count} 项待办", { count: input.todos.length }) : t("待办清单");
       break;
     case "Task": {
       const progress = facts.subagent;
