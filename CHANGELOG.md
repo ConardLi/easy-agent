@@ -22,13 +22,16 @@ All notable changes to Easy Agent are documented in this file.
 
 - `env` settings and a trusted workspace `.env` are no longer written to `process.env`. Each runtime keeps its own environment, which its model profiles and child processes (shell commands, hooks, MCP servers, LSP servers, git) use. Programs that embed the SDK and read these values from `process.env` must read them from their own configuration instead.
 - `trust: "session"`, `flagSettings`, `additionalDirectories`, and `cleanupPeriodDays: 0` apply to the runtime that sets them, not to the whole process. Trust granted before a runtime starts (`--trust-project-config`) still applies to it.
-- ACP no longer changes the process working directory.
+- ACP no longer changes the process working directory. MCP stdio servers and `headersHelper` commands start in the runtime's workspace instead of the process directory.
 - Grep and Glob look for `rg` on the runtime's `PATH` instead of through a login shell.
 
 ### Fixed
 
 - Desktop: a turn running when its Agent process exits now ends with a notice. Before, the conversation stayed busy after the restart. A process that ends before it finishes starting is no longer restarted in a loop, and the app quits when its Agent never started.
 - Desktop: paths on Windows accept both separators and compare case-insensitively, and the MCP command field keeps quoted paths with spaces together.
+- Glob reports "No files matched" when ripgrep finds nothing, instead of an error.
+- A sandboxed command cancelled while it waits for another command's sandbox stops waiting at once.
+- On Windows, MCP stdio servers get the runtime's `PATH` and other variables when settings change them, not the parent process's.
 
 ## [0.2.0] - 2026-12-15
 
