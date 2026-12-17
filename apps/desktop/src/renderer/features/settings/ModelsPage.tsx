@@ -18,7 +18,7 @@ import {
   TEMPLATES,
   templateById,
 } from "../../lib/models";
-import { SCOPE_FILE, SCOPE_LABEL, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
+import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { checkProvider, fetchProviderModels, updateAgent, updateProviders, useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { CodeBlock } from "../session/Markdown";
@@ -1089,7 +1089,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               <Select
                 value={p.scope}
                 onChange={(scope: WriteScope) => void save((x) => ({ ...x, scope }))}
-                options={WRITE_SCOPES.map((s) => ({ value: s, label: `${SCOPE_LABEL[s]} · ${SCOPE_FILE[s]}` }))}
+                options={WRITE_SCOPES.map((s) => ({ value: s, label: `${scopeLabel(s)} · ${SCOPE_FILE[s]}` }))}
                 width={300}
               />
             </div>

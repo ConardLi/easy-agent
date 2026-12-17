@@ -2,7 +2,7 @@ import { Bot, Download, Ellipsis, FileCode2, Package, Plug, Plus, ShieldAlert, S
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { PluginInstalledRow, PluginInstallPreview } from "../../../shared/agent";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Spinner, Switch } from "../../design/primitives";
-import { SCOPE_FILE, SCOPE_LABEL, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
+import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { changePlugins, loadPlugins, previewPlugin, useCustomize, useWorkspaceData } from "../../state/customize";
 import { useWorkspaces } from "../../state/workspaces";
 import { pluginTokens } from "./model";
@@ -44,7 +44,7 @@ function InstallMenu({ children, onPick }: { children: ReactNode; onPick: (scope
           const Icon = SCOPE_ICON[s];
           return (
             <MenuItem key={s} onSelect={() => onPick(s)} className="h-auto items-start py-2" icon={<Icon className="mt-0.5" />}>
-              <span className="block font-medium">{SCOPE_LABEL[s]}</span>
+              <span className="block font-medium">{scopeLabel(s)}</span>
               <span className="block font-mono text-[11px] text-fg-3">{SCOPE_FILE[s]} · enabledPlugins</span>
             </MenuItem>
           );
@@ -83,7 +83,7 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
     const ok = await changePlugins(
       pending.mode === "install" ? "plugins/install" : "plugins/update",
       { pluginId: pending.pluginId, scope: pending.scope, fingerprint: preview.fingerprint },
-      pending.mode === "install" ? `已安装 ${preview.pluginId} ${preview.version}，在${SCOPE_LABEL[pending.scope]}启用` : `已更新到 ${preview.version}`,
+      pending.mode === "install" ? `已安装 ${preview.pluginId} ${preview.version}，在${scopeLabel(pending.scope)}启用` : `已更新到 ${preview.version}`,
     );
     setBusy(false);
     if (ok) onClose();
@@ -101,7 +101,7 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
             取消
           </Button>
           <Button variant="primary" disabled={!preview || busy || preview.errors.length > 0 || sameVersion} onClick={() => void confirm()}>
-            {pending.mode === "install" ? `安装到${SCOPE_LABEL[pending.scope]}` : "更新"}
+            {pending.mode === "install" ? `安装到${scopeLabel(pending.scope)}` : "更新"}
           </Button>
         </>
       }
@@ -316,7 +316,7 @@ export function PluginsPage({ query }: { query: string }) {
                     </span>
                     <span className="text-right">
                       <TokenTag value={tokensOf(p)} per="/轮" />
-                      <span className="block text-[10.5px] text-fg-3">{p.scope ? `由${SCOPE_LABEL[p.scope]}设置` : "未启用"}</span>
+                      <span className="block text-[10.5px] text-fg-3">{p.scope ? `由${scopeLabel(p.scope)}设置` : "未启用"}</span>
                     </span>
                     <ResourceUsage kind="plugins" name={p.pluginId} />
                     <Switch checked={p.enabled} onChange={(v) => toggle(p, v)} label={`启用 ${p.name}`} />
@@ -451,7 +451,7 @@ export function PluginsPage({ query }: { query: string }) {
                       className={cn("flex h-10 items-center gap-2.5 border-b border-line px-3 last:border-b-0", decides ? "bg-accent-softer" : "bg-surface")}
                     >
                       <Icon className="size-3.5 text-fg-3" />
-                      <span className="text-[12.5px] text-fg">{SCOPE_LABEL[s]}</span>
+                      <span className="text-[12.5px] text-fg">{scopeLabel(s)}</span>
                       <span className="font-mono text-[11px] text-fg-3">{SCOPE_FILE[s]}</span>
                       <span className="flex-1" />
                       <span className={cn("text-[12px]", decides ? "font-medium text-fg" : "text-fg-4")}>
@@ -512,7 +512,7 @@ export function PluginsPage({ query }: { query: string }) {
           open
           onOpenChange={(v) => !v && setUninstalling(null)}
           title={`卸载 ${uninstalling.name}？`}
-          description={`从${SCOPE_LABEL[uninstalling.scope ?? "user"]}配置里移除它；没有别的配置再用它时，插件文件和它的数据目录一起删除。`}
+          description={`从${scopeLabel(uninstalling.scope ?? "user")}配置里移除它；没有别的配置再用它时，插件文件和它的数据目录一起删除。`}
           footer={
             <>
               <Button variant="ghost" onClick={() => setUninstalling(null)}>

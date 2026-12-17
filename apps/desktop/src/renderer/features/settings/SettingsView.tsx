@@ -20,7 +20,7 @@ import { useEffect, useMemo, useState } from "react";
 import { DetailDrawer } from "../../design/Overlays";
 import { Button, cn, IconButton, MOD, Spinner, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
-import { SCOPE_FILE, SCOPE_HINT, SCOPE_ICON, SCOPE_LABEL, WRITE_SCOPES } from "../../lib/scopes";
+import { SCOPE_FILE, SCOPE_ICON, scopeHint, scopeLabel, WRITE_SCOPES } from "../../lib/scopes";
 import { usePrefs } from "../../state/prefs";
 import { AGENT_SECTIONS, loadConfig, type SettingsSection, useSettings } from "../../state/settings";
 import { useActiveWorkspace, useRuntime } from "../../state/workspaces";
@@ -135,7 +135,7 @@ export function SettingsView() {
               {WRITE_SCOPES.map((s) => {
                 const Icon = SCOPE_ICON[s];
                 return (
-                  <Tooltip key={s} content={`${SCOPE_FILE[s]} · ${SCOPE_HINT[s]}`}>
+                  <Tooltip key={s} content={`${SCOPE_FILE[s]} · ${scopeHint(s)}`}>
                     <button
                       type="button"
                       onClick={() => setWriteScope(s)}
@@ -145,7 +145,7 @@ export function SettingsView() {
                       )}
                     >
                       <Icon className="size-3" />
-                      {SCOPE_LABEL[s]}
+                      {scopeLabel(s)}
                       {s !== "user" && writeScope === s && workspace && (
                         <span className="flex items-center gap-1 text-fg-3">
                           · <WorkspaceAvatar name={workspace.name} color={workspace.color} size={12} />
@@ -207,7 +207,7 @@ export function SettingsView() {
           ))}
           {agentSection && (
             <div className="mt-auto rounded-xl border border-line bg-canvas p-3 text-[11.5px] leading-[1.55] text-fg-3">
-              Agent 设置正在写入 <span className="font-medium text-fg-2">{SCOPE_LABEL[writeScope]}</span> 配置
+              Agent 设置正在写入 <span className="font-medium text-fg-2">{scopeLabel(writeScope)}</span> 配置
               <div className="mt-1 truncate font-mono text-[10.5px] text-fg-4">{SCOPE_FILE[writeScope]}</div>
               <div className="mt-1.5">同一项在多份文件里都有时，按 全局 → 项目 → 本机 后者覆盖前者；--settings 指定的文件和企业策略再往上。</div>
             </div>
@@ -240,7 +240,7 @@ export function SettingsView() {
             open={jsonOpen}
             onClose={() => setJsonOpen(false)}
             title={path}
-            subtitle={`${SCOPE_LABEL[writeScope]}配置 · ${SCOPE_HINT[writeScope]}`}
+            subtitle={`${scopeLabel(writeScope)}配置 · ${scopeHint(writeScope)}`}
             footer={
               <Button size="sm" variant="secondary" onClick={() => void desktop.app.openPath(path.replace(/\/[^/]+$/, ""))}>
                 打开所在文件夹

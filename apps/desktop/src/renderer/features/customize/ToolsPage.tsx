@@ -6,18 +6,18 @@ import { changeWorkspaceAgent } from "../../state/agents";
 import { tokens } from "../../lib/format";
 import { useWorkspaceData } from "../../state/customize";
 import { applySelection, offByAgent, setKey } from "../agents/model";
-import { BUILTIN_TOOLS, type ToolGroup, unavailableReason } from "./model";
+import { builtinTools, TOOL_GROUPS, type ToolGroup, toolGroupLabel, unavailableReason } from "./model";
 import { AgentSwitch, AgentTarget, Chips, DetailDrawer, Field, ItemRow, PageHeader, Section, Stat, TokenTag } from "./shared";
 
 const GROUP_ICON: Record<ToolGroup, typeof FileText> = {
-  文件: FileText,
-  执行: SquareTerminal,
-  网络: Globe,
-  协作: Bot,
-  规划: ClipboardList,
-  任务: ListTodo,
-  团队: Users,
-  扩展: Puzzle,
+  files: FileText,
+  execution: SquareTerminal,
+  web: Globe,
+  collaboration: Bot,
+  planning: ClipboardList,
+  tasks: ListTodo,
+  teams: Users,
+  extensions: Puzzle,
 };
 
 const OFF_EFFECT: Partial<Record<string, string>> = {
@@ -31,8 +31,6 @@ const OFF_EFFECT: Partial<Record<string, string>> = {
   ExitPlanMode: "关闭后计划模式无法提交计划，只能由你手动退出。",
 };
 
-const ORDER: ToolGroup[] = ["文件", "执行", "网络", "协作", "规划", "团队", "扩展", "任务"];
-
 interface ToolRow {
   item: ToolInventoryItem;
   group: ToolGroup;
@@ -45,10 +43,10 @@ interface ToolRow {
 }
 
 function toRow(item: ToolInventoryItem): ToolRow {
-  const known = BUILTIN_TOOLS[item.name];
+  const known = builtinTools()[item.name];
   return {
     item,
-    group: known?.group ?? "扩展",
+    group: known?.group ?? "extensions",
     description: known?.description ?? item.description,
     perTurn: item.enabled && !item.deferred ? item.schema.value : 0,
     off: offByAgent("tools", item.reason),
@@ -138,13 +136,13 @@ export function ToolsPage({ query }: { query: string }) {
         </div>
       </div>
 
-      {ORDER.map((group) => {
+      {TOOL_GROUPS.map((group) => {
         const items = rows.filter((t) => t.group === group);
         if (items.length === 0) return null;
         const Icon = GROUP_ICON[group];
         const on = items.filter((t) => !t.unavailable && !t.off);
         return (
-          <Section key={group} title={group} meta={`${on.length}/${items.length} · ${tokens(on.reduce((n, t) => n + t.perTurn, 0))} tokens`}>
+          <Section key={group} title={toolGroupLabel(group)} meta={`${on.length}/${items.length} · ${tokens(on.reduce((n, t) => n + t.perTurn, 0))} tokens`}>
             {items.map((t) => (
               <ItemRow
                 key={t.item.name}
@@ -185,7 +183,7 @@ export function ToolsPage({ query }: { query: string }) {
         open={!!tool}
         onClose={() => setSelected(null)}
         title={tool && <span className="font-mono">{tool.item.name}</span>}
-        subtitle={tool && `${tool.group} · ${tool.item.readOnly ? "只读" : "会修改文件或环境"}`}
+        subtitle={tool && `${toolGroupLabel(tool.group)} · ${tool.item.readOnly ? "只读" : "会修改文件或环境"}`}
       >
         {tool && (
           <>

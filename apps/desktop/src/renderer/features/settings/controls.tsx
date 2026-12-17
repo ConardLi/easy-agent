@@ -1,7 +1,7 @@
 import { Lock, Plus, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { cn, IconButton, LabelledBy, Tooltip } from "../../design/primitives";
-import { SCOPE_FILE, SCOPE_ICON, SCOPE_LABEL, type SettingLayer } from "../../lib/scopes";
+import { SCOPE_FILE, SCOPE_ICON, scopeLabel, type SettingLayer } from "../../lib/scopes";
 import { useSettings } from "../../state/settings";
 import { type SettingKey, TODO_SETTINGS } from "./agentSettings";
 
@@ -27,7 +27,7 @@ export function ScopeTag({ scope, plugin, className }: { scope?: SettingLayer; p
         )}
       >
         <Icon className="size-2.5" />
-        {SCOPE_LABEL[scope]}
+        {scopeLabel(scope)}
       </span>
     </Tooltip>
   );

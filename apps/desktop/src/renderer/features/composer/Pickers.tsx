@@ -2,6 +2,7 @@ import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, S
 import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
 import type { HarnessSummary } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import type { Effort, PermissionMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
@@ -12,20 +13,24 @@ import { SHIFT } from "../../lib/platform";
 const pill =
   "no-drag inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg [&_svg]:size-[14px]";
 
-export const MODES: { id: PermissionMode; label: string; hint: string }[] = [
-  { id: "default", label: "默认", hint: "编辑文件和执行命令前先问你" },
-  { id: "plan", label: "计划", hint: "只读分析，先给出计划，批准后再动手" },
-  { id: "auto", label: "自动", hint: "安全的操作直接执行，有风险的才问你" },
-];
+export function modes(): { id: PermissionMode; label: string; hint: string }[] {
+  return [
+    { id: "default", label: t("默认"), hint: t("编辑文件和执行命令前先问你") },
+    { id: "plan", label: t("计划"), hint: t("只读分析，先给出计划，批准后再动手") },
+    { id: "auto", label: t("自动"), hint: t("安全的操作直接执行，有风险的才问你") },
+  ];
+}
 
-export const EFFORTS: { id: Effort; label: string; budget: string }[] = [
-  { id: "off", label: "关闭", budget: "不思考" },
-  { id: "default", label: "默认", budget: "由模型决定" },
-  { id: "low", label: "低", budget: "low" },
-  { id: "medium", label: "中", budget: "medium" },
-  { id: "high", label: "高", budget: "high" },
-  { id: "max", label: "最大", budget: "max" },
-];
+export function efforts(): { id: Effort; label: string; budget: string }[] {
+  return [
+    { id: "off", label: tc("关闭", "off"), budget: t("不思考") },
+    { id: "default", label: t("默认"), budget: t("由模型决定") },
+    { id: "low", label: t("低"), budget: "low" },
+    { id: "medium", label: t("中"), budget: "medium" },
+    { id: "high", label: t("高"), budget: "high" },
+    { id: "max", label: t("最大"), budget: "max" },
+  ];
+}
 
 export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: string }> = {
   default: { icon: ShieldCheck, className: "" },
@@ -34,7 +39,8 @@ export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: s
 };
 
 export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange: (m: PermissionMode) => void }) {
-  const current = MODES.find((m) => m.id === mode) ?? MODES[0]!;
+  const all = modes();
+  const current = all.find((m) => m.id === mode) ?? all[0]!;
   const Icon = MODE_STYLE[mode].icon;
   return (
     <Menu>
@@ -48,7 +54,7 @@ export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange:
       </Tooltip>
       <MenuContent side="top" className="w-[300px]">
         <MenuLabel>权限模式</MenuLabel>
-        {MODES.map((m) => {
+        {all.map((m) => {
           const MIcon = MODE_STYLE[m.id].icon;
           return (
             <MenuItem
@@ -202,7 +208,8 @@ export function EffortPicker({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const current = EFFORTS.find((e) => e.id === effort) ?? EFFORTS[1]!;
+  const levels = efforts();
+  const current = levels.find((e) => e.id === effort) ?? levels[1]!;
   const level = effort === "off" ? 0 : effort === "default" ? 2 : ["low", "medium", "high", "max"].indexOf(effort) + 1;
   return (
     <Menu {...(open !== undefined ? { open } : {})} {...(onOpenChange ? { onOpenChange } : {})}>
@@ -224,7 +231,7 @@ export function EffortPicker({
       </Tooltip>
       <MenuContent side="top" className="w-[220px]">
         <MenuLabel>思考强度</MenuLabel>
-        {EFFORTS.map((e) => (
+        {levels.map((e) => (
           <MenuItem key={e.id} onSelect={() => onChange(e.id)} hint={e.budget} selected={e.id === effort}>
             {e.label}
           </MenuItem>

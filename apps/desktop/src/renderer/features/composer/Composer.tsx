@@ -14,7 +14,7 @@ import { interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } fro
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
-import { AgentPicker, EffortPicker, MODES, ModelPicker, ModePicker } from "./Pickers";
+import { AgentPicker, EffortPicker, ModelPicker, ModePicker, modes } from "./Pickers";
 
 type Suggest = { kind: "slash"; query: string } | { kind: "mention"; query: string; start: number } | null;
 
@@ -199,7 +199,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   };
 
   const cycleMode = () => {
-    const order = MODES.map((m) => m.id);
+    const order = modes().map((m) => m.id);
     void setMode(order[(order.indexOf(settings.mode) + 1) % order.length]!);
   };
 

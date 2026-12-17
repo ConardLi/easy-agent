@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ImageInput, RewindScope } from "../../shared/agent";
 import type { AppInfo } from "../../shared/contract";
+import { t } from "../../shared/i18n";
 
 /** A rewind waiting for the person to confirm it. */
 export interface RewindRequest {
@@ -85,4 +86,4 @@ export const useUi = create<UiState>()((set, get) => ({
 }));
 
 /** Entry points whose feature is not wired up yet say so instead of doing nothing. */
-export const notYet = (feature: string) => useUi.getState().toast(`${feature}还没接入`);
+export const notYet = (feature: string) => useUi.getState().toast(t("{feature}还没接入", { feature }));

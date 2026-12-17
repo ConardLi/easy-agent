@@ -11,7 +11,7 @@ import { restartIdleAgents, setWorkspaceTrust, updateAgent, useSettings } from "
 import { useUi } from "../../state/ui";
 import { describeUpdate, useUpdates } from "../../state/updates";
 import { useRuntime, useWorkspaces } from "../../state/workspaces";
-import { MODES } from "../composer/Pickers";
+import { modes } from "../composer/Pickers";
 import type { AgentSettings, RuleEntry, SettingKey } from "./agentSettings";
 import { AgentSettingRow } from "./AgentSettingRow";
 import { Group, ListEditor, NumberInput, PageTitle, Row, ScopeTag, Select, TextInput } from "./controls";
@@ -467,7 +467,7 @@ export function PermissionsPage() {
           <Segmented
             value={agent.mode}
             onChange={(mode) => set(["mode"], (a) => ({ ...a, mode }))}
-            options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+            options={modes().map((m) => ({ value: m.id, label: m.label }))}
           />
         </Row>
       </Group>

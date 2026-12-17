@@ -36,7 +36,7 @@ import { newSession } from "../../state/actions";
 import { type AgentData, exportAgent, restartStaleAgents, setProjectDefault, useAgents, writeSpec } from "../../state/agents";
 import { useSessions } from "../../state/sessions";
 import { useActiveWorkspace } from "../../state/workspaces";
-import { BUILTIN_TOOLS, reasonText, type ToolGroup, unavailableReason } from "../customize/model";
+import { builtinTools, reasonText, TOOL_GROUPS, toolGroupLabel, unavailableReason } from "../customize/model";
 import { NumberInput } from "../settings/controls";
 import type { AgentDialog } from "./AgentDialogs";
 import {
@@ -169,8 +169,6 @@ function DraftNumber({ value, onCommit, suffix, scale = 1 }: { value: number; on
 }
 
 const NO_AGENTS: string[] = [];
-
-const TOOL_GROUPS: ToolGroup[] = ["文件", "执行", "网络", "协作", "规划", "团队", "扩展", "任务"];
 
 export function HarnessView({ summary, data, onDialog }: { summary: HarnessSummary; data: AgentData; onDialog: (d: AgentDialog) => void }) {
   const tab = useAgents((s) => s.tab);
@@ -581,15 +579,15 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
         ) : tab === "tools" ? (
           <>
             {TOOL_GROUPS.map((group) => {
-              const items = tools.filter((t) => (BUILTIN_TOOLS[t.name]?.group ?? "扩展") === group);
+              const items = tools.filter((t) => (builtinTools()[t.name]?.group ?? "extensions") === group);
               if (items.length === 0) return null;
               return (
-                <Group key={group} title={group}>
+                <Group key={group} title={toolGroupLabel(group)}>
                   {items.map((t) => {
                     const st = selectionState(resolved, "tools", t.name);
                     return selectionRow(
                       "tools",
-                      { ...t, description: BUILTIN_TOOLS[t.name]?.description ?? t.description },
+                      { ...t, description: builtinTools()[t.name]?.description ?? t.description },
                       undefined,
                       st.on && !t.enabled ? unavailableReason(t.name) : undefined,
                     );
