@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, Minus, Plus, Search, Settings2, Star, Trash2, TriangleAlert } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
+import { t, tc } from "../../../shared/i18n";
 import { type BrandId, BrandIcon, modelBrand } from "../../design/BrandIcon";
 import { Modal } from "../../design/Overlays";
 import { Button, cn, IconButton, Segmented, Spinner, Switch, Tooltip } from "../../design/primitives";
@@ -9,14 +10,14 @@ import { tokens } from "../../lib/format";
 import { listModels, modelById } from "../../lib/modelIndex";
 import {
   type ModelEntry,
-  PROTOCOLS,
   type Protocol,
   type ProviderConfig,
   type ProviderTemplate,
   profileJson,
+  protocols,
   requestPath,
-  TEMPLATES,
   templateById,
+  templates,
 } from "../../lib/models";
 import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { checkProvider, fetchProviderModels, updateAgent, updateProviders, useSettings } from "../../state/settings";
@@ -48,7 +49,7 @@ const FAMILY: Partial<Record<BrandId, string>> = {
   meta: "Llama",
 };
 
-const familyOf = (model: string) => FAMILY[modelBrand(model) as BrandId] ?? "其他";
+const familyOf = (model: string) => FAMILY[modelBrand(model) as BrandId] ?? t("其他");
 
 function groupByFamily<T extends { model: string }>(list: T[]): [string, T[]][] {
   const map = new Map<string, T[]>();
@@ -59,27 +60,23 @@ function groupByFamily<T extends { model: string }>(list: T[]): [string, T[]][] 
 function Tags({ m }: { m: Pick<ModelEntry, "capabilities"> }) {
   return (
     <span className="flex items-center gap-1">
-      {m.capabilities.vision && <span className="rounded-[5px] bg-success/12 px-1.5 text-[10.5px] leading-[18px] text-success">视觉</span>}
-      {m.capabilities.reasoning && <span className="rounded-[5px] bg-[#a78bfa]/15 px-1.5 text-[10.5px] leading-[18px] text-[#a78bfa]">推理</span>}
-      {!m.capabilities.tools && <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10.5px] leading-[18px] text-warning">不支持工具</span>}
+      {m.capabilities.vision && <span className="rounded-[5px] bg-success/12 px-1.5 text-[10.5px] leading-[18px] text-success">{t("视觉")}</span>}
+      {m.capabilities.reasoning && <span className="rounded-[5px] bg-[#a78bfa]/15 px-1.5 text-[10.5px] leading-[18px] text-[#a78bfa]">{t("推理")}</span>}
+      {!m.capabilities.tools && <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10.5px] leading-[18px] text-warning">{t("不支持工具")}</span>}
     </span>
   );
 }
 
-const PROTOCOL_LABEL: Record<Protocol, string> = {
-  anthropic: "Anthropic",
-  "openai-chat": "OpenAI 兼容",
-  "openai-responses": "OpenAI Responses",
-  gemini: "Gemini",
-};
+const protocolLabel = (protocol: Protocol): string =>
+  ({ anthropic: "Anthropic", "openai-chat": t("OpenAI 兼容"), "openai-responses": "OpenAI Responses", gemini: "Gemini" })[protocol];
 
 const isEnvRef = (v: string) => /^\$\{[A-Z0-9_]+\}$/i.test(v.trim());
 
 function keyText(p: ProviderConfig): string {
   if (p.key.kind === "env") return `\${${p.key.name}}`;
   if (p.key.kind === "keychain") return p.key.masked;
-  if (p.key.kind === "inline") return "已写在配置文件里";
-  if (p.key.kind === "helper") return "已绑定辅助命令";
+  if (p.key.kind === "inline") return t("已写在配置文件里");
+  if (p.key.kind === "helper") return t("已绑定辅助命令");
   return "";
 }
 
@@ -87,19 +84,19 @@ const useAgent = (): AgentSettings => useSettings((s) => s.agent)!;
 const update = (fn: (a: AgentSettings) => AgentSettings, keys: SettingKey[]) => void updateAgent(fn, keys);
 
 /** A virtual provider for a template that has not been configured yet. */
-function fromTemplate(t: ProviderTemplate): ProviderConfig {
+function fromTemplate(template: ProviderTemplate): ProviderConfig {
   return {
-    id: t.id,
-    templateId: t.id,
-    name: t.name,
-    icon: t.icon,
-    protocol: t.protocol,
-    baseURL: t.baseURL,
+    id: template.id,
+    templateId: template.id,
+    name: template.name,
+    icon: template.icon,
+    protocol: template.protocol,
+    baseURL: template.baseURL,
     key: { kind: "none" },
-    ...(t.local ? { authentication: { type: "none" as const } } : {}),
+    ...(template.local ? { authentication: { type: "none" as const } } : {}),
     enabled: false,
     headers: [],
-    models: t.catalog.slice(0, 2).map((m) => ({
+    models: template.catalog.slice(0, 2).map((m) => ({
       ...m,
       capabilityOverrides: { ...m.capabilities, contextWindow: m.contextWindow, ...(m.price ? { pricing: m.price } : {}) },
     })),
@@ -133,7 +130,7 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
               <span className="truncate text-[11.5px] text-fg-3">{current.provider}</span>
             </>
           ) : (
-            <span className="flex-1 text-fg-3">{inherit ?? "选择已配置的模型"}</span>
+            <span className="flex-1 text-fg-3">{inherit ?? t("选择已配置的模型")}</span>
           )}
           <ChevronDown className="size-3.5 shrink-0 text-fg-3" />
         </button>
@@ -152,7 +149,7 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索模型"
+              placeholder={t("搜索模型")}
               className="h-full flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-3"
             />
           </div>
@@ -220,40 +217,40 @@ function DefaultsPane() {
   const updateAgent = update;
 
   const rows = [
-    { key: "defaultModel", title: "默认模型", hint: "新会话用这个模型，/model 可以在会话里临时换", value: agent.defaultModel, role: null },
+    { key: "defaultModel", title: t("默认模型"), hint: t("新会话用这个模型，/model 可以在会话里临时换"), value: agent.defaultModel, role: null },
     {
       key: "modelRoles.background",
-      title: "后台任务",
-      hint: "后台子 Agent 和团队队友。选一个便宜快速的模型能省不少钱",
+      title: t("后台任务"),
+      hint: t("后台子 Agent 和团队队友。选一个便宜快速的模型能省不少钱"),
       value: agent.modelRoles.background,
       role: "background",
     },
-    { key: "modelRoles.think", title: "深度思考", hint: "开启扩展思考的请求改用这个模型", value: agent.modelRoles.think, role: "think" },
-    { key: "modelRoles.compaction", title: "上下文压缩", hint: "为长会话生成摘要的模型", value: agent.modelRoles.compaction, role: "compaction" },
-    { key: "modelRoles.webFetch", title: "网页摘要", hint: "提取网页内容的模型", value: agent.modelRoles.webFetch, role: "webFetch" },
+    { key: "modelRoles.think", title: t("深度思考"), hint: t("开启扩展思考的请求改用这个模型"), value: agent.modelRoles.think, role: "think" },
+    { key: "modelRoles.compaction", title: t("上下文压缩"), hint: t("为长会话生成摘要的模型"), value: agent.modelRoles.compaction, role: "compaction" },
+    { key: "modelRoles.webFetch", title: t("网页摘要"), hint: t("提取网页内容的模型"), value: agent.modelRoles.webFetch, role: "webFetch" },
     {
       key: "modelRoles.longContext",
-      title: "长上下文",
-      hint: "对话快要超出默认模型的上下文时切换过去",
+      title: t("长上下文"),
+      hint: t("对话快要超出默认模型的上下文时切换过去"),
       value: agent.modelRoles.longContext,
       role: "longContext",
     },
-    { key: "autoModeModel", title: "自动模式审核", hint: "自动模式下判断每个工具调用是否安全，选一个快的小模型", value: undefined, role: "autoMode" },
+    { key: "autoModeModel", title: t("自动模式审核"), hint: t("自动模式下判断每个工具调用是否安全，选一个快的小模型"), value: undefined, role: "autoMode" },
   ] as const;
   const todo = (k: string) =>
     k in TODO_SETTINGS ? (
-      <Tooltip content={`settings.json 里还没有这一项，现在通过 ${TODO_SETTINGS[k]} 设置`}>
+      <Tooltip content={t("settings.json 里还没有这一项，现在通过 {setting} 设置", { setting: TODO_SETTINGS[k]! })}>
         <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10px] font-semibold leading-[18px] text-warning">TODO</span>
       </Tooltip>
     ) : null;
 
   return (
     <div className="@container/models max-w-[760px] px-10 py-8">
-      <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">默认模型</h2>
-      <p className="mt-1 text-[13px] text-fg-3">不同的任务可以交给不同的模型。没有单独指定的，都用默认模型。</p>
+      <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{t("默认模型")}</h2>
+      <p className="mt-1 text-[13px] text-fg-3">{t("不同的任务可以交给不同的模型。没有单独指定的，都用默认模型。")}</p>
       {!hasModels && (
         <p role="status" className="mt-4 rounded-xl border border-warning/25 bg-warning/5 p-4 text-[13px] text-fg-2">
-          还没有配置模型。请先选择服务商，明确协议和上游模型，并设置 API Key 来源；本地端点可以明确选择无认证。
+          {t("还没有配置模型。请先选择服务商，明确协议和上游模型，并设置 API Key 来源；本地端点可以明确选择无认证。")}
         </p>
       )}
 
@@ -273,7 +270,7 @@ function DefaultsPane() {
             <span className={cn(r.role === "autoMode" && "pointer-events-none opacity-45")}>
               <ModelSelect
                 value={r.value}
-                inherit={r.role ? "跟随默认模型" : undefined}
+                inherit={r.role ? t("跟随默认模型") : undefined}
                 onChange={(v) => {
                   if (r.role === null) {
                     if (v) updateAgent((a) => ({ ...a, defaultModel: v }), ["defaultModel"]);
@@ -285,51 +282,51 @@ function DefaultsPane() {
         ))}
       </div>
 
-      <h3 className="mt-8 text-[14px] font-semibold text-fg">思考</h3>
+      <h3 className="mt-8 text-[14px] font-semibold text-fg">{t("思考")}</h3>
       <div className="mt-3 divide-y divide-line rounded-xl border border-line bg-canvas">
         <div className="flex flex-col items-start justify-between gap-3 px-4 py-4 @min-[560px]/models:flex-row @min-[560px]/models:items-center @min-[560px]/models:gap-6">
           <div>
             <div className="flex items-center gap-2 text-[13.5px] font-medium text-fg">
-              推理模式
+              {t("推理模式")}
               <ScopeTag scope={sources.reasoningMode} />
             </div>
-            <div className="mt-0.5 text-[12.5px] text-fg-3">自动按已知能力选择；开启或关闭会检查模型是否支持</div>
+            <div className="mt-0.5 text-[12.5px] text-fg-3">{t("自动按已知能力选择；开启或关闭会检查模型是否支持")}</div>
           </div>
           <Segmented
             value={agent.reasoningMode}
             onChange={(reasoningMode) => updateAgent((a) => ({ ...a, reasoningMode }), ["reasoningMode"])}
             options={[
-              { value: "auto", label: "自动" },
-              { value: "on", label: "开启" },
-              { value: "off", label: "关闭" },
+              { value: "auto", label: t("自动") },
+              { value: "on", label: t("开启") },
+              { value: "off", label: tc("关闭", "off") },
             ]}
           />
         </div>
         <div className="flex flex-col items-start justify-between gap-3 px-4 py-4 @min-[560px]/models:flex-row @min-[560px]/models:items-center @min-[560px]/models:gap-6">
           <div>
             <div className="flex items-center gap-2 text-[13.5px] font-medium text-fg">
-              思考强度
+              {t("思考强度")}
               <ScopeTag scope={sources.effortLevel} />
             </div>
-            <div className="mt-0.5 text-[12.5px] text-fg-3">按所选协议转换；不支持的强度会提示修正</div>
+            <div className="mt-0.5 text-[12.5px] text-fg-3">{t("按所选协议转换；不支持的强度会提示修正")}</div>
           </div>
           <Segmented
             value={agent.effortLevel}
             onChange={(effortLevel) => updateAgent((a) => ({ ...a, effortLevel }), ["effortLevel"])}
             options={[
-              { value: "", label: "自动" },
-              { value: "low", label: "低" },
-              { value: "medium", label: "中" },
-              { value: "high", label: "高" },
-              { value: "max", label: "最大" },
+              { value: "", label: t("自动") },
+              { value: "low", label: t("低") },
+              { value: "medium", label: t("中") },
+              { value: "high", label: t("高") },
+              { value: "max", label: t("最大") },
             ]}
           />
         </div>
         <div className="px-4">
           <AgentSettingRow<number | undefined>
             stack
-            title="推理预算"
-            hint="清空可取消这项覆盖；正整数预算与输出上限和上下文窗口共同校验"
+            title={t("推理预算")}
+            hint={t("清空可取消这项覆盖；正整数预算与输出上限和上下文窗口共同校验")}
             path="reasoning.budgetTokens"
             render={(value, set) => <BudgetInput key={value} value={value} onCommit={set} />}
           />
@@ -351,17 +348,17 @@ function BudgetInput({ value, onCommit }: { value?: number; onCommit: (v: number
     } else if (/^\d+$/.test(draft) && Number.isSafeInteger(Number(draft)) && Number(draft) > 0) {
       setError("");
       onCommit(Number(draft));
-    } else setError("请输入正整数，或清空取消覆盖");
+    } else setError(t("请输入正整数，或清空取消覆盖"));
   };
   return (
     <div className="w-[160px]">
       <div className="flex h-8 items-center gap-2 rounded-[9px] border border-line bg-surface px-2">
         <input
-          aria-label="推理预算"
+          aria-label={t("推理预算")}
           type="number"
           min={1}
           step={1}
-          placeholder="自动"
+          placeholder={t("自动")}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
@@ -420,46 +417,46 @@ function ModelDialog({
       open
       onOpenChange={(v) => !v && onClose()}
       width={480}
-      title={entry ? "编辑模型" : "添加模型"}
+      title={entry ? t("编辑模型") : t("添加模型")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!m.model.trim() || taken} onClick={() => onSave({ ...m, handle, name: m.name.trim() || m.model.trim() })}>
-            保存
+            {t("保存")}
           </Button>
         </>
       }
     >
       <label className="mb-4 block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">上游模型名</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("上游模型名")}</span>
         <input
           // biome-ignore lint/a11y/noAutofocus: the dialog opens to type the id
           autoFocus
           value={m.model}
           onChange={(e) => setM((x) => ({ ...x, model: e.target.value }))}
-          placeholder="例如 deepseek-chat"
+          placeholder={t("例如 deepseek-chat")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
       <label className="mb-4 block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">显示名称</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("显示名称")}</span>
         <input
           value={m.name}
           onChange={(e) => setM((x) => ({ ...x, name: e.target.value }))}
-          placeholder={m.model || "可选"}
+          placeholder={m.model || t("可选")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
       <div className="mb-4">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">能力</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("能力")}</span>
         <div className="flex gap-2">
           {(
             [
-              ["vision", "视觉"],
-              ["reasoning", "推理"],
-              ["tools", "工具调用"],
+              ["vision", t("视觉")],
+              ["reasoning", t("推理")],
+              ["tools", tc("工具调用", "capability")],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -476,26 +473,28 @@ function ModelDialog({
             </button>
           ))}
         </div>
-        {!m.capabilities.tools && <p className="mt-2 text-[12px] text-warning">不支持工具调用的模型不能读写文件和执行命令。</p>}
+        {!m.capabilities.tools && <p className="mt-2 text-[12px] text-warning">{t("不支持工具调用的模型不能读写文件和执行命令。")}</p>}
       </div>
       <button type="button" onClick={() => setAdvanced((v) => !v)} className="flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg">
         <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
-        更多选项
+        {t("更多选项")}
       </button>
       {advanced && (
         <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-surface p-3">
           <label className="col-span-2 block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">Profile ID（/model 和角色选择使用）</span>
+            <span className="mb-1 block text-[11.5px] text-fg-3">{t("Profile ID（/model 和角色选择使用）")}</span>
             <input
               value={m.handle}
               onChange={(e) => setM((x) => ({ ...x, handle: e.target.value.replace(/\s/g, "-") }))}
-              placeholder={handle || "跟模型 ID 相同"}
+              placeholder={handle || t("跟模型 ID 相同")}
               className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 font-mono text-[12.5px] text-fg outline-none focus:border-accent-line"
             />
-            {taken && <span className="mt-1 block text-[11.5px] text-danger">这个句柄已被别的模型使用</span>}
+            {taken && <span className="mt-1 block text-[11.5px] text-danger">{t("这个句柄已被别的模型使用")}</span>}
           </label>
           <div className="block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">上下文窗口{m.contextWindowSource === "estimate" ? "（估算，可覆盖）" : ""}</span>
+            <span className="mb-1 block text-[11.5px] text-fg-3">
+              {m.contextWindowSource === "estimate" ? t("上下文窗口（估算，可覆盖）") : t("上下文窗口")}
+            </span>
             <NumberInput
               value={m.contextWindow}
               onChange={(contextWindow) =>
@@ -512,7 +511,7 @@ function ModelDialog({
             />
           </div>
           <div className="block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">最大输出（maxTokens，0 表示默认）</span>
+            <span className="mb-1 block text-[11.5px] text-fg-3">{t("最大输出（maxTokens，0 表示默认）")}</span>
             <NumberInput value={m.maxOutput} onChange={(maxOutput) => setM((x) => ({ ...x, maxOutput }))} step={1024} width={200} />
           </div>
         </div>
@@ -532,7 +531,7 @@ function ManageDialog({
   onAddAll: (models: ModelEntry[]) => void;
   onClose: () => void;
 }) {
-  const t = templateById(p.templateId);
+  const template = templateById(p.templateId);
   const [fetched, setFetched] = useState<string[] | null | undefined>(undefined);
   const [q, setQ] = useState("");
   useEffect(() => {
@@ -545,7 +544,7 @@ function ManageDialog({
   const loading = fetched === undefined;
   const have = new Set(p.models.map((m) => m.model));
   // The provider's own list when it answers, with catalog details where the model is known.
-  const known = new Map(t.catalog.map((m) => [m.model, m]));
+  const known = new Map(template.catalog.map((m) => [m.model, m]));
   const source: ModelEntry[] = fetched
     ? fetched.map(
         (id) =>
@@ -560,7 +559,7 @@ function ManageDialog({
             enabled: true,
           },
       )
-    : t.catalog;
+    : template.catalog;
   const list = source.filter((m) => !q || `${m.model} ${m.name}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
@@ -568,14 +567,14 @@ function ManageDialog({
       open
       onOpenChange={(v) => !v && onClose()}
       width={560}
-      title={`${p.name} 的模型`}
+      title={t("{name} 的模型", { name: p.name })}
       footer={
         <>
           <Button variant="ghost" onClick={() => onAddAll(list.filter((m) => !have.has(m.model)))}>
-            全部添加
+            {t("全部添加")}
           </Button>
           <Button variant="primary" onClick={onClose}>
-            完成
+            {t("完成")}
           </Button>
         </>
       }
@@ -585,18 +584,20 @@ function ManageDialog({
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="搜索模型"
+          placeholder={t("搜索模型")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface pl-9 pr-3 text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </div>
       {loading ? (
         <div className="flex h-40 items-center justify-center gap-2 text-[12.5px] text-fg-3">
           <Spinner />
-          正在获取模型列表
+          {t("正在获取模型列表")}
         </div>
       ) : list.length === 0 ? (
         <div className="py-12 text-center text-[12.5px] text-fg-3">
-          {fetched === null && p.models.length === 0 ? "先添加一个模型，才能从服务商获取列表。" : "这个服务商没有返回模型列表，请用「添加」手动填写模型 ID。"}
+          {fetched === null && p.models.length === 0
+            ? t("先添加一个模型，才能从服务商获取列表。")
+            : t("这个服务商没有返回模型列表，请用「添加」手动填写模型 ID。")}
         </div>
       ) : (
         groupByFamily(list).map(([family, items]) => (
@@ -622,7 +623,7 @@ function ManageDialog({
                         "flex size-7 items-center justify-center rounded-full transition-colors",
                         added ? "bg-surface-2 text-fg-2 hover:bg-danger/12 hover:text-danger" : "bg-accent text-accent-fg hover:bg-accent-hover",
                       )}
-                      aria-label={added ? "移除" : "添加"}
+                      aria-label={added ? t("移除") : t("添加")}
                     >
                       {added ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}
                     </button>
@@ -646,36 +647,36 @@ function AddProviderDialog({ onAdd, onClose }: { onAdd: (name: string, protocol:
       open
       onOpenChange={(v) => !v && onClose()}
       width={440}
-      title="添加服务商"
-      description="公司网关、自建推理服务，或者任何兼容这几种接口的服务。"
+      title={t("添加服务商")}
+      description={t("公司网关、自建推理服务，或者任何兼容这几种接口的服务。")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!name.trim()} onClick={() => onAdd(name.trim(), protocol, url.trim())}>
-            添加
+            {t("添加")}
           </Button>
         </>
       }
     >
       <label className="mb-4 block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">名称</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("名称")}</span>
         <input
           // biome-ignore lint/a11y/noAutofocus: the dialog opens to type
           autoFocus
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="例如 公司网关"
+          placeholder={t("例如 公司网关")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
       <div className="mb-4">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">接口类型</span>
-        <Select value={protocol} onChange={setProtocol} options={PROTOCOLS.map((x) => ({ value: x.id, label: PROTOCOL_LABEL[x.id] }))} width={392} />
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("接口类型")}</span>
+        <Select value={protocol} onChange={setProtocol} options={protocols().map((x) => ({ value: x.id, label: protocolLabel(x.id) }))} width={392} />
       </div>
       <label className="block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">API 地址</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("API 地址")}</span>
         <input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -704,18 +705,18 @@ function HeadersEditor({ headers, onCommit }: { headers: ProviderConfig["headers
             value={h.name}
             onChange={(e) => edit(i, { name: e.target.value })}
             onBlur={() => commit()}
-            placeholder="名称"
+            placeholder={t("名称")}
             className="h-8 w-[180px] rounded-lg border border-line bg-surface px-2.5 font-mono text-[12.5px] text-fg outline-none focus:border-accent-line"
           />
           <input
             value={h.value}
             onChange={(e) => edit(i, { value: e.target.value })}
             onBlur={() => commit()}
-            placeholder="值，可以用 ${ENV}"
+            placeholder={t("值，可以用 ${ENV}")}
             className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 font-mono text-[12.5px] text-fg outline-none focus:border-accent-line"
           />
           <IconButton
-            aria-label="删除请求头"
+            aria-label={t("删除请求头")}
             onClick={() => {
               const next = rows.filter((_, j) => j !== i);
               setRows(next);
@@ -732,7 +733,7 @@ function HeadersEditor({ headers, onCommit }: { headers: ProviderConfig["headers
         className="flex items-center gap-1 self-start text-[12.5px] text-fg-3 hover:text-fg"
       >
         <Plus className="size-3.5" />
-        添加请求头
+        {t("添加请求头")}
       </button>
     </div>
   );
@@ -745,7 +746,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
   const result = useSettings((s) => s.checks[p.id]);
   const allHandles = useMemo(() => providers.flatMap((x) => x.models.map((m) => m.handle)), [providers]);
   const toast = useUi((s) => s.toast);
-  const t = templateById(p.templateId);
+  const template = templateById(p.templateId);
   const [key, setKey] = useState(keyText(p));
   const [baseURL, setBaseURL] = useState(p.baseURL);
   const [showKey, setShowKey] = useState(false);
@@ -780,41 +781,43 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
     <div className="flex items-center gap-3">
       <BrandIcon id={p.icon} size={32} tile />
       <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{p.name}</h2>
-      {t.keyUrl && (
-        <Tooltip content="打开服务商控制台">
-          <button type="button" onClick={() => openLink(t.keyUrl!)} className="text-fg-3 hover:text-fg" aria-label="打开服务商控制台">
+      {template.keyUrl && (
+        <Tooltip content={t("打开服务商控制台")}>
+          <button type="button" onClick={() => openLink(template.keyUrl!)} className="text-fg-3 hover:text-fg" aria-label={t("打开服务商控制台")}>
             <ExternalLink className="size-3.5" />
           </button>
         </Tooltip>
       )}
       <span className="flex-1" />
       {custom && (
-        <Tooltip content="删除服务商">
+        <Tooltip content={t("删除服务商")}>
           <IconButton
-            aria-label={`删除 ${p.name}`}
+            aria-label={t("删除 {name}", { name: p.name })}
             onClick={() => {
               void updateProviders((list) => list.filter((x) => x.id !== p.id));
-              toast(`已删除 ${p.name}`);
+              toast(t("已删除 {name}", { name: p.name }));
             }}
           >
             <Trash2 />
           </IconButton>
         </Tooltip>
       )}
-      {!t.unsupported && <Switch checked={p.enabled} onChange={(enabled) => void save((x) => ({ ...x, enabled }))} label={`启用 ${p.name}`} />}
+      {!template.unsupported && (
+        <Switch checked={p.enabled} onChange={(enabled) => void save((x) => ({ ...x, enabled }))} label={t("启用 {name}", { name: p.name })} />
+      )}
     </div>
   );
 
-  if (t.unsupported) {
+  if (template.unsupported) {
     return (
       <div className="max-w-[720px] px-10 py-8">
         {header}
         <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.06] px-4 py-3 text-[13px] leading-[1.6] text-fg-2">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
-            {t.unsupported}
+            {template.unsupported}
             <span className="ml-1.5 rounded bg-warning/15 px-1 text-[10px] font-semibold text-warning">TODO</span>
-            <div className="text-[12.5px] text-fg-3">现在可以经过 OpenRouter 或公司网关这类 OpenAI 兼容的代理使用。</div>
+            <div className="text-[12.5px] text-fg-3">{t("现在可以经过 OpenRouter 或公司网关这类 OpenAI 兼容的代理使用。")}</div>
           </div>
         </div>
       </div>
@@ -824,12 +827,12 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
   const status = checking ? (
     <span className="flex items-center gap-1.5 text-fg-3">
       <Spinner className="size-3" />
-      正在检测
+      {t("正在检测")}
     </span>
   ) : result?.ok ? (
     <span className="flex items-center gap-1.5 text-success">
       <Check className="size-3.5" />
-      连接正常 · {result.latencyMs}ms
+      {t("连接正常 · {latency}ms", { latency: result.latencyMs })}
     </span>
   ) : result ? (
     <span className="flex min-w-0 items-center gap-1.5 text-danger">
@@ -847,9 +850,9 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
       <section className="mt-7">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[13px] font-medium text-fg">API Key</span>
-          {t.keyUrl && (
-            <button type="button" onClick={() => openLink(t.keyUrl!)} className="text-[12px] text-accent hover:underline">
-              获取密钥
+          {template.keyUrl && (
+            <button type="button" onClick={() => openLink(template.keyUrl!)} className="text-[12px] text-accent hover:underline">
+              {t("获取密钥")}
             </button>
           )}
         </div>
@@ -861,36 +864,36 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               disabled={p.authentication?.type === "none"}
               onChange={(e) => setKey(e.target.value)}
               onBlur={() => void commitKey()}
-              placeholder={p.authentication?.type === "none" ? "已明确选择无认证" : "${环境变量名} 或 API Key"}
+              placeholder={p.authentication?.type === "none" ? t("已明确选择无认证") : t("${环境变量名} 或 API Key")}
               className="h-10 w-full rounded-[10px] border border-line bg-surface pl-3 pr-10 font-mono text-[13px] text-fg outline-none transition-colors focus:border-accent-line focus:bg-canvas"
             />
             {!isEnvRef(key) && (
-              <IconButton size="sm" className="absolute right-2 top-1/2 -translate-y-1/2" onClick={() => setShowKey((v) => !v)} aria-label="显示密钥">
+              <IconButton size="sm" className="absolute right-2 top-1/2 -translate-y-1/2" onClick={() => setShowKey((v) => !v)} aria-label={t("显示密钥")}>
                 {showKey ? <EyeOff /> : <Eye />}
               </IconButton>
             )}
           </div>
           <Button variant="secondary" className="h-10 px-4" onClick={() => void check()} disabled={checking}>
-            检测
+            {t("检测")}
           </Button>
         </div>
         <div className="mt-1.5 flex min-h-[18px] items-center text-[12px]">
           {status ?? (
             <span className="text-fg-3">
               {p.authentication?.type === "none"
-                ? "这个端点不发送认证头"
+                ? t("这个端点不发送认证头")
                 : p.key.kind === "helper"
-                  ? "每次连接时执行所属 profile 的辅助命令，不修改全局凭据"
+                  ? t("每次连接时执行所属 profile 的辅助命令，不修改全局凭据")
                   : isEnvRef(key)
-                    ? "从环境变量读取，配置文件里只写这个引用"
-                    : "API Key 存在系统钥匙串里；也可以填写环境变量引用"}
+                    ? t("从环境变量读取，配置文件里只写这个引用")
+                    : t("API Key 存在系统钥匙串里；也可以填写环境变量引用")}
             </span>
           )}
         </div>
       </section>
 
       <section className="mt-4 flex items-center justify-between gap-4">
-        <span className="text-[13px] font-medium text-fg">认证策略</span>
+        <span className="text-[13px] font-medium text-fg">{t("认证策略")}</span>
         <Select
           value={p.authentication?.type ?? "default"}
           width={230}
@@ -903,16 +906,16 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
             }));
           }}
           options={[
-            { value: "default", label: "协议默认" },
-            { value: "none", label: "无认证（本地 / 私有端点）" },
-            { value: "header", label: "自定义认证头" },
+            { value: "default", label: t("协议默认") },
+            { value: "none", label: t("无认证（本地 / 私有端点）") },
+            { value: "header", label: t("自定义认证头") },
           ]}
         />
       </section>
       {p.authentication?.type === "header" && (
         <div className="mt-3 grid grid-cols-2 gap-3">
           <label className="text-[12px] text-fg-3">
-            认证头名称
+            {t("认证头名称")}
             <input
               key={p.authentication.name}
               defaultValue={p.authentication.name}
@@ -928,7 +931,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
             />
           </label>
           <label className="text-[12px] text-fg-3">
-            格式前缀（如 Bearer 加空格）
+            {t("格式前缀（如 Bearer 加空格）")}
             <input
               key={p.authentication.prefix ?? ""}
               defaultValue={p.authentication.prefix ?? ""}
@@ -946,7 +949,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
       )}
 
       <section className="mt-5">
-        <div className="mb-2 text-[13px] font-medium text-fg">API 地址</div>
+        <div className="mb-2 text-[13px] font-medium text-fg">{t("API 地址")}</div>
         <div className="flex gap-2">
           <input
             value={baseURL}
@@ -967,11 +970,11 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               void save((x) => changeProviderConnection(x, protocol, x.baseURL));
             }}
             className="h-10 w-[160px] rounded-[10px] border border-line bg-surface px-2.5 text-[12.5px] text-fg outline-none focus:border-accent-line"
-            title="接口类型"
+            title={t("接口类型")}
           >
-            {PROTOCOLS.map((x) => (
+            {protocols().map((x) => (
               <option key={x.id} value={x.id}>
-                {PROTOCOL_LABEL[x.id]}
+                {protocolLabel(x.id)}
               </option>
             ))}
           </select>
@@ -981,7 +984,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
             {p.baseURL.replace(/\/+$/, "")}
             {requestPath(p.protocol, p.models[0]?.model ?? "{model}")}
           </span>
-          {t.endpoints?.map((e) =>
+          {template.endpoints?.map((e) =>
             e.baseURL === p.baseURL ? null : (
               <button
                 key={e.label}
@@ -993,22 +996,22 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                 }}
                 className="shrink-0 text-accent hover:underline"
               >
-                改用{e.label}接口
+                {t("改用{name}接口", { name: e.label })}
               </button>
             ),
           )}
         </div>
-        <p className="mt-2 text-[12px] leading-relaxed text-fg-3">更换地址或协议后，请为这个连接重新填写 API Key；无认证端点可在认证策略中明确选择。</p>
+        <p className="mt-2 text-[12px] leading-relaxed text-fg-3">{t("更换地址或协议后，请为这个连接重新填写 API Key；无认证端点可在认证策略中明确选择。")}</p>
       </section>
 
       <section className="mt-7">
         <div className="mb-2 flex items-center gap-2">
-          <span className="text-[13px] font-medium text-fg">模型</span>
+          <span className="text-[13px] font-medium text-fg">{t("模型")}</span>
           <span className="tabular rounded-md bg-surface-2 px-1.5 text-[11px] leading-[18px] text-fg-3">{enabledModels.length}</span>
         </div>
         {enabledModels.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-fg-3">
-            还没有模型，点「管理」从服务商获取，或者「添加」手动填写
+            {t("还没有模型，点「管理」从服务商获取，或者「添加」手动填写")}
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-line">
@@ -1023,33 +1026,32 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                       <div className="flex min-w-0 flex-1 items-center gap-2">
                         <span className="truncate text-[13px] text-fg">{m.name}</span>
                         <Tags m={m} />
-                        {isDefault && <span className="rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">默认</span>}
+                        {isDefault && <span className="rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>}
                       </div>
                       <span className="tabular text-[11.5px] text-fg-4 group-hover:hidden">
-                        {m.contextWindowSource === "estimate" ? "约 " : ""}
-                        {tokens(m.contextWindow)}
+                        {m.contextWindowSource === "estimate" ? t("约 {tokens}", { tokens: tokens(m.contextWindow) }) : tokens(m.contextWindow)}
                       </span>
                       <div className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
                         {!isDefault && (
-                          <Tooltip content="设为默认模型">
+                          <Tooltip content={t("设为默认模型")}>
                             <IconButton
                               size="sm"
-                              aria-label={`把 ${m.name} 设为默认模型`}
+                              aria-label={t("把 {name} 设为默认模型", { name: m.name })}
                               onClick={() => updateAgent((a) => ({ ...a, defaultModel: m.handle }), ["defaultModel"])}
                             >
                               <Star />
                             </IconButton>
                           </Tooltip>
                         )}
-                        <Tooltip content="编辑">
-                          <IconButton size="sm" aria-label={`编辑 ${m.name}`} onClick={() => setEditing(m)}>
+                        <Tooltip content={t("编辑")}>
+                          <IconButton size="sm" aria-label={t("编辑 {name}", { name: m.name })} onClick={() => setEditing(m)}>
                             <Settings2 />
                           </IconButton>
                         </Tooltip>
-                        <Tooltip content="移除">
+                        <Tooltip content={t("移除")}>
                           <IconButton
                             size="sm"
-                            aria-label={`移除 ${m.name}`}
+                            aria-label={t("移除 {name}", { name: m.name })}
                             onClick={() => void save((x) => ({ ...x, models: x.models.filter((y) => y.handle !== m.handle) }))}
                           >
                             <Minus />
@@ -1065,11 +1067,11 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
         )}
         <div className="mt-3 flex gap-2">
           <Button variant="secondary" onClick={() => setManaging(true)}>
-            管理
+            {t("管理")}
           </Button>
           <Button variant="ghost" onClick={() => setEditing("new")}>
             <Plus />
-            添加
+            {t("添加")}
           </Button>
         </div>
       </section>
@@ -1077,14 +1079,14 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
       <section className="mt-8 border-t border-line pt-5">
         <button type="button" onClick={() => setAdvanced((v) => !v)} className="flex items-center gap-1 text-[13px] text-fg-2 hover:text-fg">
           <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
-          高级设置
+          {t("高级设置")}
         </button>
         {advanced && (
           <div className="mt-4 flex flex-col gap-5">
             <div className="flex items-center justify-between gap-6">
               <div>
-                <div className="text-[13px] text-fg">保存位置</div>
-                <div className="mt-0.5 text-[12px] text-fg-3">这个服务商的配置写进哪份 settings.json</div>
+                <div className="text-[13px] text-fg">{t("保存位置")}</div>
+                <div className="mt-0.5 text-[12px] text-fg-3">{t("这个服务商的配置写进哪份 settings.json")}</div>
               </div>
               <Select
                 value={p.scope}
@@ -1094,21 +1096,21 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               />
             </div>
             <div>
-              <div className="mb-1.5 text-[13px] text-fg">自定义请求头</div>
-              <p className="mb-2 text-[12px] text-fg-3">只用于非认证字段。认证头统一引用上方的一个 API Key。</p>
+              <div className="mb-1.5 text-[13px] text-fg">{t("自定义请求头")}</div>
+              <p className="mb-2 text-[12px] text-fg-3">{t("只用于非认证字段。认证头统一引用上方的一个 API Key。")}</p>
               <HeadersEditor headers={p.headers} onCommit={(headers) => void save((x) => ({ ...x, headers }))} />
             </div>
             {p.authentication?.type !== "none" && (
               <label className="block text-[13px] text-fg">
-                API Key 辅助命令
+                {t("API Key 辅助命令")}
                 <input
                   defaultValue={p.key.kind === "helper" && p.key.command !== "[redacted]" ? p.key.command : ""}
-                  placeholder={p.key.kind === "helper" ? "已配置，留空保留；输入新命令替换" : "可选，如 vault read …（替代环境引用或安全存储来源）"}
+                  placeholder={p.key.kind === "helper" ? t("已配置，留空保留；输入新命令替换") : t("可选，如 vault read …（替代环境引用或安全存储来源）")}
                   className="mt-2 h-9 w-full rounded-lg border border-line bg-surface px-3 font-mono text-[12px]"
                   onBlur={(e) => {
                     const command = e.target.value.trim();
                     if (command) {
-                      setKey("已绑定辅助命令");
+                      setKey(t("已绑定辅助命令"));
                       void save((x) => ({ ...x, key: { kind: "helper", command } }));
                     }
                   }}
@@ -1118,11 +1120,11 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
             {p.protocol.startsWith("openai") && (
               <div className="flex items-center justify-between gap-6">
                 <div>
-                  <div className="text-[13px] text-fg">发送 prompt_cache_key</div>
-                  <div className="mt-0.5 text-[12px] text-fg-3">让同一会话的请求命中同一份缓存，接口支持才打开</div>
+                  <div className="text-[13px] text-fg">{t("发送 prompt_cache_key")}</div>
+                  <div className="mt-0.5 text-[12px] text-fg-3">{t("让同一会话的请求命中同一份缓存，接口支持才打开")}</div>
                 </div>
                 <Switch
-                  label="发送 prompt_cache_key"
+                  label={t("发送 prompt_cache_key")}
                   checked={p.promptCacheKey ?? p.baseURL.includes("api.openai.com")}
                   onChange={(promptCacheKey) => void save((x) => ({ ...x, promptCacheKey }))}
                 />
@@ -1130,7 +1132,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
             )}
             <div>
               <button type="button" onClick={() => setJson((v) => !v)} className="text-[12.5px] text-accent hover:underline">
-                {json ? "收起" : "查看"}写入的配置
+                {json ? t("收起写入的配置") : t("查看写入的配置")}
               </button>
               {json && (
                 <div className="mt-2">
@@ -1186,8 +1188,10 @@ export function ModelsPage() {
   /** Configured providers first (enabled on top), then the remaining templates. */
   const list = useMemo(() => {
     const configured = [...providers].sort((a, b) => Number(b.enabled) - Number(a.enabled));
-    const rest = TEMPLATES.filter((t) => t.id !== "custom" && !providers.some((p) => p.templateId === t.id)).map(fromTemplate);
-    return [...configured, ...rest.filter((t) => !templateById(t.templateId).unsupported), ...rest.filter((t) => templateById(t.templateId).unsupported)];
+    const rest = templates()
+      .filter((x) => x.id !== "custom" && !providers.some((p) => p.templateId === x.id))
+      .map(fromTemplate);
+    return [...configured, ...rest.filter((x) => !templateById(x.templateId).unsupported), ...rest.filter((x) => templateById(x.templateId).unsupported)];
   }, [providers]);
   const shown = list.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   const current = list.find((p) => p.id === selected);
@@ -1210,7 +1214,7 @@ export function ModelsPage() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索服务商"
+              placeholder={t("搜索服务商")}
               className="h-8 w-full rounded-[9px] border border-line bg-surface pl-8 pr-2 text-[12.5px] text-fg outline-none focus:border-accent-line"
             />
           </div>
@@ -1229,7 +1233,7 @@ export function ModelsPage() {
                 <Star className="size-3.5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-fg">默认模型</span>
+                <span className="block text-[13px] font-medium text-fg">{t("默认模型")}</span>
                 <span className="block truncate text-[11px] text-fg-3">{modelById(defaultModel).label}</span>
               </span>
             </button>
@@ -1254,7 +1258,7 @@ export function ModelsPage() {
                   ) : (
                     <span className="rounded-[5px] bg-success/12 px-1.5 text-[10px] font-semibold leading-[16px] text-success">ON</span>
                   ))}
-                {unsupported && <span className="text-[10.5px] text-fg-4">不支持</span>}
+                {unsupported && <span className="text-[10.5px] text-fg-4">{t("不支持")}</span>}
               </button>
             );
           })}
@@ -1262,7 +1266,7 @@ export function ModelsPage() {
         <div className="border-t border-line p-2.5">
           <Button variant="ghost" className="w-full" onClick={() => setAdding(true)}>
             <Plus />
-            添加服务商
+            {t("添加服务商")}
           </Button>
         </div>
       </aside>

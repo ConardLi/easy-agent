@@ -13,6 +13,7 @@ import type {
   TraceQuery,
   TraceRequestSummary,
 } from "../../../shared/agent";
+import { getLocale, t, tc } from "../../../shared/i18n";
 import type { ConfigureTarget } from "../requests/model";
 
 export type RequestEntry = Extract<TraceEntry, { kind: "request" }>;
@@ -34,41 +35,52 @@ export interface TimelineFilter {
 
 export const PAGE_SIZE = 100;
 
-export const PURPOSE_LABELS: Record<RequestPurpose, string> = {
-  main: "主请求",
-  subagent: "子 Agent",
-  classifier: "分类器",
-  webFetch: "网页读取",
-  webSearch: "网页搜索",
-  compaction: "压缩摘要",
-};
+export const PURPOSES: readonly RequestPurpose[] = ["main", "subagent", "classifier", "webFetch", "webSearch", "compaction"];
 
-export const DECISION_LABELS: Record<DecisionKind, string> = {
-  permission: "权限",
-  hook: "Hook",
-  compaction: "压缩",
-  model_route: "模型路由",
-  tool_search: "工具搜索",
-  skill: "技能",
-  subagent: "子 Agent",
-};
+/** A request purpose's name; one the client doesn't know is shown as sent. */
+export function purposeLabel(purpose: string): string {
+  const labels: Record<RequestPurpose, string> = {
+    main: t("主请求"),
+    subagent: t("子 Agent"),
+    classifier: t("分类器"),
+    webFetch: t("网页读取"),
+    webSearch: t("网页搜索"),
+    compaction: t("压缩摘要"),
+  };
+  return labels[purpose as RequestPurpose] ?? purpose;
+}
 
-export const CONTENT_LABELS: Record<TraceContentStatus, string> = {
-  none: "没有记录正文（trace.level 为 summary 时只记摘要）",
-  skipped: "正文超出记录文件的预算，没有保存",
-  recorded: "已记录正文",
-  incomplete: "正文不完整：写入失败或被截断，无法还原",
-  omitted: "正文超过单页上限，没有随这一页读出",
-};
+export const DECISION_KINDS: readonly DecisionKind[] = ["permission", "hook", "compaction", "model_route", "tool_search", "skill", "subagent"];
+
+/** A decision kind's name; one the client doesn't know is shown as sent. */
+export function decisionLabel(kind: string): string {
+  const labels: Record<DecisionKind, string> = {
+    permission: tc("权限", "one"),
+    hook: "Hook",
+    compaction: t("压缩"),
+    model_route: t("模型路由"),
+    tool_search: t("工具搜索"),
+    skill: tc("技能", "one"),
+    subagent: t("子 Agent"),
+  };
+  return labels[kind as DecisionKind] ?? kind;
+}
+
+/** What was kept of a request's body. */
+export function contentLabel(status: TraceContentStatus): string {
+  return {
+    none: t("没有记录正文（trace.level 为 summary 时只记摘要）"),
+    skipped: t("正文超出记录文件的预算，没有保存"),
+    recorded: t("已记录正文"),
+    incomplete: t("正文不完整：写入失败或被截断，无法还原"),
+    omitted: t("正文超过单页上限，没有随这一页读出"),
+  }[status];
+}
 
 /** The same, in a word, for a list row. */
-export const CONTENT_SHORT: Record<TraceContentStatus, string> = {
-  none: "",
-  skipped: "正文未保存",
-  recorded: "正文已记录",
-  incomplete: "正文不完整",
-  omitted: "正文较大",
-};
+export function contentShort(status: TraceContentStatus): string {
+  return { none: "", skipped: t("正文未保存"), recorded: t("正文已记录"), incomplete: t("正文不完整"), omitted: t("正文较大") }[status];
+}
 
 /** The query a filter makes, without the cursor. */
 export function queryOf(filter: TimelineFilter): Omit<TraceQuery, "signal" | "cursor"> {
@@ -121,23 +133,27 @@ export function noteLines(notes: PageNotes, empty: boolean): { tone: "warn" | "i
       tone: "info",
       text:
         notes.level === "off"
-          ? "这个会话的 trace.level 是 off，不写记录文件。"
+          ? t("这个会话的 trace.level 是 off，不写记录文件。")
           : notes.level
-            ? "还没有记录文件：这个会话还没发出请求，也没有做出决定。"
-            : "没有记录文件：可能当时 trace.level 是 off，或者文件已按 cleanupPeriodDays 清理。",
+            ? t("还没有记录文件：这个会话还没发出请求，也没有做出决定。")
+            : t("没有记录文件：可能当时 trace.level 是 off，或者文件已按 cleanupPeriodDays 清理。"),
     });
   }
-  if (notes.source === "memory") lines.push({ tone: "info", text: "这个会话不保存记录文件，这里只有内存中最近的记录。" });
-  if (notes.missed > 0) lines.push({ tone: "warn", text: `${notes.missed} 条记录在读取前已被挤出内存。` });
-  if (notes.dropped > 0) lines.push({ tone: "warn", text: `写入时丢失了 ${notes.dropped} 条记录（等待写入的记录过多）。` });
-  if (notes.writeErrors && (notes.writeErrors.dropped > 0 || notes.writeErrors.failedWrites > 0))
+  if (notes.source === "memory") lines.push({ tone: "info", text: t("这个会话不保存记录文件，这里只有内存中最近的记录。") });
+  if (notes.missed > 0) lines.push({ tone: "warn", text: t("{count} 条记录在读取前已被挤出内存。", { count: notes.missed }) });
+  if (notes.dropped > 0) lines.push({ tone: "warn", text: t("写入时丢失了 {count} 条记录（等待写入的记录过多）。", { count: notes.dropped }) });
+  if (notes.writeErrors && (notes.writeErrors.dropped > 0 || notes.writeErrors.failedWrites > 0)) {
+    const { failedWrites, dropped, lastError } = notes.writeErrors;
     lines.push({
       tone: "warn",
-      text: `本次打开以来有 ${notes.writeErrors.failedWrites} 次写入失败、${notes.writeErrors.dropped} 条记录没写入${notes.writeErrors.lastError ? `：${notes.writeErrors.lastError}` : "。"}`,
+      text: lastError
+        ? t("本次打开以来有 {failures} 次写入失败、{count} 条记录没写入：{error}", { failures: failedWrites, count: dropped, error: lastError })
+        : t("本次打开以来有 {failures} 次写入失败、{count} 条记录没写入。", { failures: failedWrites, count: dropped }),
     });
-  if (notes.skippedLines > 0) lines.push({ tone: "warn", text: `跳过了 ${notes.skippedLines} 行无法解析的记录。` });
-  if (notes.incompleteTail) lines.push({ tone: "info", text: "文件末尾有一条记录还在写入，写完后会显示。" });
-  if (empty && lines.length === 0) lines.push({ tone: "info", text: "还没有记录。发送消息后，每个模型请求和 Agent 做出的决定都会出现在这里。" });
+  }
+  if (notes.skippedLines > 0) lines.push({ tone: "warn", text: t("跳过了 {count} 行无法解析的记录。", { count: notes.skippedLines }) });
+  if (notes.incompleteTail) lines.push({ tone: "info", text: t("文件末尾有一条记录还在写入，写完后会显示。") });
+  if (empty && lines.length === 0) lines.push({ tone: "info", text: t("还没有记录。发送消息后，每个模型请求和 Agent 做出的决定都会出现在这里。") });
   return lines;
 }
 
@@ -150,7 +166,7 @@ export function seconds(ms: number): string {
 export function clockOf(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleTimeString("zh-CN", { hour12: false });
+  return date.toLocaleTimeString(getLocale(), { hour12: false });
 }
 
 /** Bytes of the body sent, the way the context panel counts them. */
@@ -173,9 +189,9 @@ export function providerInputTokens(request: TraceRequestSummary): number | unde
 export function requestSummary(request: TraceRequestSummary): string {
   const parts = [request.model.sent];
   const input = providerInputTokens(request);
-  parts.push(input !== undefined ? `输入 ${number(input)}` : `≈${number(estimatedTokens(request))} 估算`);
+  parts.push(input !== undefined ? t("输入 {tokens}", { tokens: number(input) }) : t("≈{tokens} 估算", { tokens: number(estimatedTokens(request)) }));
   if (request.result) {
-    parts.push(`输出 ${number(request.result.usage.output_tokens)}`);
+    parts.push(t("输出 {tokens}", { tokens: number(request.result.usage.output_tokens) }));
     parts.push(seconds(request.result.durationMs));
   }
   return parts.join(" · ");
@@ -184,42 +200,55 @@ export function requestSummary(request: TraceRequestSummary): string {
 /** A request's state in one word: failed, stopped early, retried, or finished. */
 export function requestOutcome(request: TraceRequestSummary): { tone: "ok" | "warn" | "danger" | "muted"; text: string } {
   const result = request.result;
-  if (!result) return { tone: "muted", text: "没有结果" };
-  if (result.error) return { tone: "danger", text: `失败 · ${result.error}` };
-  if (result.retries.length > 0) return { tone: "warn", text: `重试 ${result.retries.length} 次` };
-  if (result.stopReason === "max_tokens") return { tone: "warn", text: "达到输出上限" };
+  if (!result) return { tone: "muted", text: t("没有结果") };
+  if (result.error) return { tone: "danger", text: t("失败 · {error}", { error: result.error }) };
+  if (result.retries.length > 0) return { tone: "warn", text: t("重试 {count} 次", { count: result.retries.length }) };
+  if (result.stopReason === "max_tokens") return { tone: "warn", text: t("达到输出上限") };
   return { tone: "ok", text: result.stopReason };
 }
 
 export function decisionSummary(decision: DecisionRecord): string {
   switch (decision.kind) {
     case "permission": {
-      const { detail } = decision;
-      return `${detail.tool} · ${decision.outcome}（检查结果 ${detail.checked}，模式 ${detail.mode}${detail.step ? `，${detail.step}` : ""}）`;
+      const { tool, checked, mode, step } = decision.detail;
+      return step
+        ? t("{tool} · {outcome}（检查结果 {checked}，模式 {mode}，{step}）", { tool, outcome: decision.outcome, checked, mode, step })
+        : t("{tool} · {outcome}（检查结果 {checked}，模式 {mode}）", { tool, outcome: decision.outcome, checked, mode });
     }
     case "hook": {
       const { detail } = decision;
-      return `${detail.event}${detail.matcher ? `[${detail.matcher}]` : ""} · ${detail.hook} · ${decision.outcome}${detail.exitCode !== undefined ? `，退出码 ${detail.exitCode}` : ""}`;
+      const summary = `${detail.event}${detail.matcher ? `[${detail.matcher}]` : ""} · ${detail.hook} · ${decision.outcome}`;
+      return detail.exitCode !== undefined ? t("{summary}，退出码 {code}", { summary, code: detail.exitCode }) : summary;
     }
     case "compaction": {
       const { detail } = decision;
-      return `${detail.trigger} · ${decision.outcome} · ${detail.messagesBefore}${detail.messagesAfter !== undefined ? ` → ${detail.messagesAfter}` : ""} 条消息`;
+      const messages =
+        detail.messagesAfter !== undefined
+          ? t("{before} → {after} 条消息", { before: detail.messagesBefore, after: detail.messagesAfter })
+          : t("{count} 条消息", { count: detail.messagesBefore });
+      return `${detail.trigger} · ${decision.outcome} · ${messages}`;
     }
     case "model_route": {
       const { detail } = decision;
-      return `${detail.role} · ${decision.outcome} · 来自 ${detail.chosen}${detail.model ? `（${detail.model}）` : ""}`;
+      const from = detail.model ? t("来自 {source}（{model}）", { source: detail.chosen, model: detail.model }) : t("来自 {source}", { source: detail.chosen });
+      return `${detail.role} · ${decision.outcome} · ${from}`;
     }
     case "tool_search": {
       const { detail } = decision;
-      return `${detail.mode} · 加载 ${detail.loaded.length > 0 ? detail.loaded.join(", ") : "无"} / 共 ${detail.deferredTools} 个延迟工具`;
+      return detail.loaded.length > 0
+        ? t("{mode} · 加载 {tools} / 共 {count} 个延迟工具", { mode: detail.mode, tools: detail.loaded.join(", "), count: detail.deferredTools })
+        : t("{mode} · 加载 无 / 共 {count} 个延迟工具", { mode: detail.mode, count: detail.deferredTools });
     }
     case "skill": {
-      const { detail } = decision;
-      return `${detail.skill} · ${detail.action === "invoked" ? "调用" : "激活"}（${detail.via}${detail.mode ? `，${detail.mode}` : ""}）`;
+      const { skill, via, mode, action } = decision.detail;
+      if (action === "invoked") return mode ? t("{skill} · 调用（{via}，{mode}）", { skill, via, mode }) : t("{skill} · 调用（{via}）", { skill, via });
+      return mode ? t("{skill} · 激活（{via}，{mode}）", { skill, via, mode }) : t("{skill} · 激活（{via}）", { skill, via });
     }
     case "subagent": {
       const { detail } = decision;
-      return `${detail.name} · Agent ${detail.harness.name} · ${detail.model} · ${detail.tools.length} 个工具${detail.narrowed.length > 0 ? ` · ${detail.narrowed.length} 项受上级限制` : ""}`;
+      const parts = [detail.name, `Agent ${detail.harness.name}`, detail.model, t("{count} 个工具", { count: detail.tools.length })];
+      if (detail.narrowed.length > 0) parts.push(t("{count} 项受上级限制", { count: detail.narrowed.length }));
+      return parts.join(" · ");
     }
   }
 }

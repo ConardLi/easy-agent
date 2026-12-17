@@ -1,4 +1,5 @@
 import { Bot } from "lucide-react";
+import { t } from "../../../shared/i18n";
 import { Button } from "../../design/primitives";
 import { dismissAgentNotice } from "../../state/actions";
 import { useSessions } from "../../state/sessions";
@@ -12,7 +13,7 @@ export function AgentNotice({ sessionId }: { sessionId: string }) {
       <Bot className="size-4 shrink-0 text-info" />
       <div className="min-w-0 flex-1 text-[12.5px] leading-[1.55] text-fg-2">{notice}</div>
       <Button size="sm" variant="ghost" onClick={() => dismissAgentNotice(sessionId)}>
-        知道了
+        {t("知道了")}
       </Button>
     </div>
   );

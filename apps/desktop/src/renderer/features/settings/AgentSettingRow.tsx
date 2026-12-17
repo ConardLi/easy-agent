@@ -1,5 +1,6 @@
 import { Bot, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useId } from "react";
+import { t } from "../../../shared/i18n";
 import { cn, LabelledBy, Tooltip } from "../../design/primitives";
 import { changeWorkspaceAgent, keyOf, loadAgent, useAgents } from "../../state/agents";
 import { primaryAgentOf, useRuntime, useWorkspaces } from "../../state/workspaces";
@@ -34,7 +35,8 @@ export function AgentSettingRow<T>({
 
   const value = data?.resolved.values[path];
   const locked = lockedBy(value);
-  const set = (next: T) => void changeWorkspaceAgent((spec) => setKey(spec, path, next), { message: (name) => `已写入 harnesses.${name}.${path}` });
+  const set = (next: T) =>
+    void changeWorkspaceAgent((spec) => setKey(spec, path, next), { message: (name) => t("已写入 harnesses.{agent}.{path}", { agent: name, path }) });
   const titleId = useId();
   return (
     <div
@@ -46,7 +48,7 @@ export function AgentSettingRow<T>({
           <span id={titleId} className="text-[13.5px] font-medium text-fg">
             {title}
           </span>
-          <Tooltip content={`每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.${agent}`}>
+          <Tooltip content={t("每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}", { agent })}>
             <span className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] font-medium text-accent">
               <Bot className="size-2.5" />
               {agent}

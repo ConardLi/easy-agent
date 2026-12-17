@@ -10,35 +10,40 @@
  */
 
 import type { HarnessLayerSource, ResolvedHarness, ResolvedHarnessValue } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 
 export type HarnessTab = "prompt" | "context" | "tools" | "skills" | "agents" | "mcp" | "resources" | "compaction" | "features" | "other";
 
-export const HARNESS_TABS: { id: HarnessTab; label: string }[] = [
-  { id: "prompt", label: "提示词" },
-  { id: "context", label: "上下文" },
-  { id: "tools", label: "工具" },
-  { id: "skills", label: "技能" },
-  { id: "agents", label: "子 Agent" },
-  { id: "mcp", label: "MCP" },
-  { id: "resources", label: "插件与规则" },
-  { id: "compaction", label: "压缩" },
-  { id: "features", label: "功能" },
-  { id: "other", label: "其他" },
-];
+export function harnessTabs(): { id: HarnessTab; label: string }[] {
+  return [
+    { id: "prompt", label: t("提示词") },
+    { id: "context", label: t("上下文") },
+    { id: "tools", label: t("工具") },
+    { id: "skills", label: t("技能") },
+    { id: "agents", label: tc("子 Agent", "plural") },
+    { id: "mcp", label: "MCP" },
+    { id: "resources", label: t("插件与规则") },
+    { id: "compaction", label: t("压缩") },
+    { id: "features", label: t("功能") },
+    { id: "other", label: t("其他") },
+  ];
+}
 
 export const SETTINGS_FILE = "~/.easy-agent/settings.json";
 export const PROMPTS_DIR = "~/.easy-agent/prompts/";
 
-export const LAYER_LABEL: Record<HarnessLayerSource, string> = {
-  "built-in": "内置",
-  user: "全局设置",
-  harness: "Agent",
-  project: "项目设置",
-  local: "本机设置",
-  environment: "环境变量",
-  flag: "命令行",
-  policy: "托管策略",
-};
+export function layerLabel(source: HarnessLayerSource): string {
+  return {
+    "built-in": t("内置"),
+    user: t("全局设置"),
+    harness: "Agent",
+    project: t("项目设置"),
+    local: t("本机设置"),
+    environment: tc("环境变量", "source"),
+    flag: t("命令行"),
+    policy: t("托管策略"),
+  }[source];
+}
 
 const LAYER_FILE: Partial<Record<HarnessLayerSource, string>> = {
   user: "~/.easy-agent/settings.json",
@@ -48,48 +53,58 @@ const LAYER_FILE: Partial<Record<HarnessLayerSource, string>> = {
 };
 
 /** Labels for prompt sections and context sources; unknown names show as they are. */
-export const SECTION_LABEL: Record<string, string> = {
-  identity: "身份",
-  instructions: "编码指令",
-  output_style: "输出风格",
-  language: "回复语言",
-  environment: "环境",
-  agent_md: "规则文件",
-  memory: "项目记忆",
-  session_instructions: "会话指令",
-  skills: "技能清单",
-  agents: "子 Agent 清单",
-  team: "团队",
-};
+export function sectionLabel(name: string): string | undefined {
+  const labels: Record<string, string> = {
+    identity: t("身份"),
+    instructions: t("编码指令"),
+    output_style: t("输出风格"),
+    language: t("回复语言"),
+    environment: t("环境"),
+    agent_md: t("规则文件"),
+    memory: t("项目记忆"),
+    session_instructions: t("会话指令"),
+    skills: t("技能清单"),
+    agents: t("子 Agent 清单"),
+    team: tc("团队", "section"),
+  };
+  return labels[name];
+}
 
-export const SECTION_HINT: Record<string, string> = {
-  identity: "Agent 是谁，文件工具能碰哪些目录",
-  instructions: "怎么改代码、怎么验证。可以换成自己的指令，留空就不发送",
-  output_style: "当前输出风格的说明",
-  language: "设置里的回复语言",
-  environment: "工作目录、日期、系统和 git 快照",
-  agent_md: "AGENTS.md 和 AGENT.md",
-  memory: "怎么用项目记忆，以及记忆索引",
-  session_instructions: "调用方给这个会话的额外指令",
-  skills: "模型能调用的技能列表",
-  agents: "模型能派出的子 Agent 列表",
-  team: "Agent Teams 的说明，没有团队时为空",
-};
+export function sectionHint(name: string): string | undefined {
+  const hints: Record<string, string> = {
+    identity: t("Agent 是谁，文件工具能碰哪些目录"),
+    instructions: t("怎么改代码、怎么验证。可以换成自己的指令，留空就不发送"),
+    output_style: t("当前输出风格的说明"),
+    language: t("设置里的回复语言"),
+    environment: t("工作目录、日期、系统和 git 快照"),
+    agent_md: t("AGENTS.md 和 AGENT.md"),
+    memory: t("怎么用项目记忆，以及记忆索引"),
+    session_instructions: t("调用方给这个会话的额外指令"),
+    skills: t("模型能调用的技能列表"),
+    agents: t("模型能派出的子 Agent 列表"),
+    team: t("Agent Teams 的说明，没有团队时为空"),
+  };
+  return hints[name];
+}
 
-export const CONTEXT_LABEL: Record<string, { label: string; hint: string }> = {
-  agent_md: { label: "规则文件", hint: "加载 AGENTS.md 和 AGENT.md" },
-  memory: { label: "项目记忆", hint: "加载项目记忆的索引" },
-  environment: { label: "运行环境", hint: "工作目录、日期和操作系统" },
-  git_status: { label: "Git 状态", hint: "会话开始时的分支、改动和最近一次提交" },
-  skills: { label: "技能清单", hint: "把技能列表写进系统提示词" },
-  agents: { label: "子 Agent 清单", hint: "把子 Agent 列表写进系统提示词" },
-};
+export function contextLabel(name: string): { label: string; hint: string } | undefined {
+  const labels: Record<string, { label: string; hint: string }> = {
+    agent_md: { label: t("规则文件"), hint: t("加载 AGENTS.md 和 AGENT.md") },
+    memory: { label: t("项目记忆"), hint: t("加载项目记忆的索引") },
+    environment: { label: t("运行环境"), hint: t("工作目录、日期和操作系统") },
+    git_status: { label: t("Git 状态"), hint: t("会话开始时的分支、改动和最近一次提交") },
+    skills: { label: t("技能清单"), hint: t("把技能列表写进系统提示词") },
+    agents: { label: t("子 Agent 清单"), hint: t("把子 Agent 列表写进系统提示词") },
+  };
+  return labels[name];
+}
 
 /** How the built-in Agents describe themselves in the Agent list and header. */
-export const BUILT_IN_DESCRIPTION: Readonly<Record<string, string>> = {
-  default: "内置 Agent：Easy Agent 现在的全部行为",
-  minimal: "内置 Agent：只带 Read、Write、Edit、Bash 和一段简短的身份提示词，适合作为定制的起点",
-};
+export function builtInDescription(name: string): string | undefined {
+  if (name === "default") return t("内置 Agent：Easy Agent 现在的全部行为");
+  if (name === "minimal") return t("内置 Agent：只带 Read、Write、Edit、Bash 和一段简短的身份提示词，适合作为定制的起点");
+  return undefined;
+}
 
 /** A built-in preset's own values come from `"<name> (built-in)"`; the name, or undefined for any other detail. */
 export const presetOf = (detail: string | undefined) => detail?.match(/^(.+) \(built-in\)$/)?.[1];
@@ -97,25 +112,41 @@ export const presetOf = (detail: string | undefined) => detail?.match(/^(.+) \(b
 /** Where a value comes from, for the source tag: built in, this Agent, an Agent it extends, or a layer above. */
 export function sourceText(v: Pick<ResolvedHarnessValue, "source" | "detail">, agent: string): string {
   const preset = v.source === "harness" ? presetOf(v.detail) : undefined;
-  if (preset) return preset === agent ? "内置预设" : `继承自内置 ${preset}`;
-  if (v.source === "harness") return v.detail === agent ? "这个 Agent" : `继承自 ${v.detail}`;
-  return LAYER_LABEL[v.source];
+  if (preset) return preset === agent ? t("内置预设") : t("继承自内置 {preset}", { preset });
+  if (v.source === "harness") return v.detail === agent ? t("这个 Agent") : t("继承自 {agent}", { agent: v.detail ?? "" });
+  return layerLabel(v.source);
+}
+
+/** A setting key in a settings file, e.g. `.easy-agent/settings.json 的 maxTurns`. */
+const keyIn = (file: string, key: string) => t("{file} 的 {key}", { file, key });
+
+/** What a layer above the Agent did to a value, and where, if known. */
+function lockText(source: "project" | "local" | "environment" | "flag" | "policy", where: string | undefined): string {
+  const vars = { where: where ?? "" };
+  return {
+    project: where ? t("被项目设置覆盖：{where}", vars) : t("被项目设置覆盖"),
+    local: where ? t("被本机设置覆盖：{where}", vars) : t("被本机设置覆盖"),
+    environment: where ? t("被环境变量覆盖：{where}", vars) : t("被环境变量覆盖"),
+    flag: where ? t("被命令行覆盖：{where}", vars) : t("被命令行覆盖"),
+    policy: where ? t("被托管策略收紧：{where}", vars) : t("被托管策略收紧"),
+  }[source];
 }
 
 /** Layers above the Agent decide the value: the control is locked and the row says by what. */
 export function lockedBy(v: Pick<ResolvedHarnessValue, "source" | "detail"> | undefined): string | undefined {
   if (!v || v.source === "built-in" || v.source === "harness" || v.source === "user") return undefined;
   const file = LAYER_FILE[v.source];
-  const where = v.source === "environment" ? v.detail : [file, v.detail].filter(Boolean).join(" 的 ");
-  return `${v.source === "policy" ? "被托管策略收紧" : `被${LAYER_LABEL[v.source]}覆盖`}${where ? `：${where}` : ""}`;
+  const where = v.source === "environment" ? v.detail : file && v.detail ? keyIn(file, v.detail) : (file ?? v.detail);
+  return lockText(v.source, where);
 }
 
 /** The tooltip of a source tag: the key it is stored under, or the file or variable that set it. */
 export function sourceTitle(v: Pick<ResolvedHarnessValue, "source" | "detail">, path: string): string {
-  if (v.source === "harness" && presetOf(v.detail)) return "内置预设的值";
+  if (v.source === "harness" && presetOf(v.detail)) return t("内置预设的值");
   if (v.source === "harness") return `harnesses.${v.detail}.${path}`;
-  if (v.source === "built-in") return "内置预设的值";
-  return lockedBy(v) ?? `${LAYER_FILE[v.source] ?? LAYER_LABEL[v.source]}${v.detail ? ` 的 ${v.detail}` : ""}`;
+  if (v.source === "built-in") return t("内置预设的值");
+  const where = LAYER_FILE[v.source] ?? layerLabel(v.source);
+  return lockedBy(v) ?? (v.detail ? keyIn(where, v.detail) : where);
 }
 
 export type SelectionKind = "tools" | "skills" | "agents" | "mcpServers" | "plugins" | "hooks" | "rules";
@@ -135,12 +166,19 @@ const listAt = (resolved: ResolvedHarness, path: string) => {
   return Array.isArray(value) ? (value as string[]) : undefined;
 };
 
-/** "这个 Agent 的" or "从 reviewer 继承的", before a key name. */
-const whose = (v: ResolvedHarnessValue, agent: string) => {
+/** Why an item is off: the `exclude` list (`key`) of this Agent, an Agent it extends, or a built-in preset left it out. */
+function excludedBy(v: ResolvedHarnessValue, agent: string, key: string): string {
   const preset = presetOf(v.detail);
-  if (preset) return preset === agent ? "内置预设的" : `从内置 ${preset} 继承的`;
-  return v.detail === agent ? "这个 Agent 的" : `从 ${v.detail} 继承的`;
-};
+  if (preset) return preset === agent ? t("内置预设的 {key} 去掉了它", { key }) : t("从内置 {preset} 继承的 {key} 去掉了它", { preset, key });
+  return v.detail === agent ? t("这个 Agent 的 {key} 去掉了它", { key }) : t("从 {agent} 继承的 {key} 去掉了它", { agent: v.detail ?? "", key });
+}
+
+/** Why an item is off: it is not in the `include` list (`key`) the Agent has. */
+function notIncludedBy(v: ResolvedHarnessValue, agent: string, key: string): string {
+  const preset = presetOf(v.detail);
+  if (preset) return preset === agent ? t("不在内置预设的 {key} 里", { key }) : t("不在从内置 {preset} 继承的 {key} 里", { preset, key });
+  return v.detail === agent ? t("不在这个 Agent 的 {key} 里", { key }) : t("不在从 {agent} 继承的 {key} 里", { agent: v.detail ?? "", key });
+}
 
 /** Whether the Agent keeps an item by its include and exclude lists, and why not. */
 export function selectionState(
@@ -152,12 +190,12 @@ export function selectionState(
   const exclude = resolved.values[`${kind}.exclude`];
   if (exclude && listAt(resolved, `${kind}.exclude`)?.some((entry) => matches(entry, name))) {
     const exclusionPattern = listAt(resolved, `${kind}.exclude`)?.find((entry) => entry.includes("*") && matches(entry, name));
-    return { on: false, reason: `${whose(exclude, agent)} ${kind}.exclude 去掉了它`, from: exclude, ...(exclusionPattern ? { exclusionPattern } : {}) };
+    return { on: false, reason: excludedBy(exclude, agent, `${kind}.exclude`), from: exclude, ...(exclusionPattern ? { exclusionPattern } : {}) };
   }
   const include = resolved.values[`${kind}.include`];
   const kept = listAt(resolved, `${kind}.include`);
   if (include && kept && !kept.some((entry) => matches(entry, name))) {
-    return { on: false, reason: `不在${whose(include, agent)} ${kind}.include 里`, from: include };
+    return { on: false, reason: notIncludedBy(include, agent, `${kind}.include`), from: include };
   }
   return { on: true };
 }
@@ -197,7 +235,7 @@ export function applySelection(
   for (const [name, on] of changes) {
     if (on) {
       if (exclude.some((entry) => entry.includes("*") && matches(entry, name))) {
-        throw new Error("排除模式覆盖了多项资源，请先调整 Agent 的 exclude 列表，避免同时启用其他资源");
+        throw new Error(t("排除模式覆盖了多项资源，请先调整 Agent 的 exclude 列表，避免同时启用其他资源"));
       }
       if (exclude.some((entry) => matches(entry, name))) exclude = exclude.filter((entry) => !matches(entry, name));
       if (include && !include.some((entry) => matches(entry, name))) include = [...include, name];
@@ -253,10 +291,10 @@ export const AGENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** Short text for a value in the read-only list. */
 export function formatValue(value: unknown): string {
-  if (value === undefined) return "未设置";
-  if (typeof value === "boolean") return value ? "开" : "关";
+  if (value === undefined) return t("未设置");
+  if (typeof value === "boolean") return value ? t("开") : t("关");
   if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.length === 0 ? "无" : value.join(", ");
+  if (Array.isArray(value)) return value.length === 0 ? t("无") : value.join(", ");
   return JSON.stringify(value);
 }
 

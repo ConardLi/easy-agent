@@ -1,5 +1,6 @@
 import { FolderGit2, FolderOpen, ShieldCheck } from "lucide-react";
 import { motion } from "motion/react";
+import { t } from "../../../shared/i18n";
 import { AppMark } from "../../design/AppMark";
 import { MOD, Shortcut } from "../../design/primitives";
 import { openFolder } from "../../state/actions";
@@ -8,8 +9,8 @@ import { notYet } from "../../state/ui";
 /** First launch: no workspace is open, so there is no Agent process yet. */
 export function FirstRun() {
   const actions = [
-    { icon: FolderOpen, title: "打开文件夹", hint: "选择本地的项目目录", keys: [MOD, "O"], onClick: () => void openFolder() },
-    { icon: FolderGit2, title: "克隆仓库", hint: "从 Git 地址克隆到本地", onClick: () => notYet("克隆仓库") },
+    { icon: FolderOpen, title: t("打开文件夹"), hint: t("选择本地的项目目录"), keys: [MOD, "O"], onClick: () => void openFolder() },
+    { icon: FolderGit2, title: t("克隆仓库"), hint: t("从 Git 地址克隆到本地"), onClick: () => notYet(t("克隆仓库")) },
   ];
 
   return (
@@ -19,8 +20,8 @@ export function FirstRun() {
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}>
           <div className="mb-8 flex flex-col items-center text-center">
             <AppMark />
-            <h2 className="text-[26px] font-semibold tracking-[-0.025em] text-fg">欢迎使用 Easy Agent</h2>
-            <p className="mt-2 text-[13.5px] text-fg-2">打开一个项目文件夹，Agent 会在里面读代码、改文件、跑命令。</p>
+            <h2 className="text-[26px] font-semibold tracking-[-0.025em] text-fg">{t("欢迎使用 Easy Agent")}</h2>
+            <p className="mt-2 text-[13.5px] text-fg-2">{t("打开一个项目文件夹，Agent 会在里面读代码、改文件、跑命令。")}</p>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -45,7 +46,7 @@ export function FirstRun() {
 
           <p className="mt-6 flex items-start justify-center gap-1.5 text-center text-[12px] leading-[1.6] text-fg-3">
             <ShieldCheck className="mt-[3px] size-3.5 shrink-0" />
-            每个工作区单独运行一个 Agent 进程，项目里的配置要你信任后才会生效。
+            {t("每个工作区单独运行一个 Agent 进程，项目里的配置要你信任后才会生效。")}
           </p>
         </motion.div>
       </div>

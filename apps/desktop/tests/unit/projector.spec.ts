@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
-import { applyEvent, blocksOf, ENDED_BY_EXIT, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
+import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
 
 const SESSION = "s1";
@@ -103,7 +103,7 @@ test("a turn running when its process exits ends with what had streamed kept", (
   expect(blocksOf(ended).map((b) => [b.kind, "text" in b ? b.text : ""])).toEqual([
     ["user", "hi"],
     ["assistant", "Half a rep"],
-    ["notice", ENDED_BY_EXIT],
+    ["notice", "Agent 进程退出了，这一轮停下了"],
   ]);
   // An idle conversation has nothing to end.
   const idle = start();

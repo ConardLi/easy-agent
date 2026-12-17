@@ -1,6 +1,7 @@
 import { CornerDownRight, Plus, Webhook } from "lucide-react";
 import { useState } from "react";
 import type { HookInventoryItem } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import { Button, cn, Segmented, Switch } from "../../design/primitives";
 import { SCOPE_FILE, type WriteScope } from "../../lib/scopes";
 import { sourceValues, useCustomize, useWorkspaceData, writeSetting } from "../../state/customize";
@@ -10,32 +11,48 @@ import { addHook, type HookDraft, type HooksBlock, hookIndex, originOf, removeHo
 import { Chips, DetailDrawer, Field, inputClass, ItemRow, Modal, PageHeader, ScopeBadge, ScopeCards, ScopeChoice, Section, Stat } from "./shared";
 import { ResourceUsage } from "./ResourceUsage";
 
-const HOOK_EVENTS: { id: string; label: string; hint: string; matcher?: { label: string; placeholder: string }; context: boolean }[] = [
-  {
-    id: "PreToolUse",
-    label: "工具调用前",
-    hint: "退出码 2 拦截这次调用，也可以用 JSON 改写输入",
-    matcher: { label: "匹配工具名", placeholder: "Bash|Edit" },
-    context: false,
-  },
-  {
-    id: "PostToolUse",
-    label: "工具调用后",
-    hint: "格式化代码、记日志；标准输出会作为上下文交给模型",
-    matcher: { label: "匹配工具名", placeholder: "Edit|Write" },
-    context: true,
-  },
-  { id: "UserPromptSubmit", label: "提交消息时", hint: "检查用户输入；标准输出会作为上下文交给模型", context: true },
-  {
-    id: "SessionStart",
-    label: "会话开始",
-    hint: "注入分支、待办这类环境信息；标准输出会作为上下文",
-    matcher: { label: "匹配启动方式", placeholder: "startup|resume|clear|compact" },
-    context: true,
-  },
-  { id: "Stop", label: "回合结束", hint: "检查结果，退出码 2 可以要求 Agent 继续", context: false },
-  { id: "SubagentStop", label: "子 Agent 结束", hint: "检查子 Agent 的结果", matcher: { label: "匹配 Agent 类型", placeholder: "Explore" }, context: false },
-];
+interface HookEvent {
+  id: string;
+  label: string;
+  hint: string;
+  matcher?: { label: string; placeholder: string };
+  context: boolean;
+}
+
+function hookEvents(): HookEvent[] {
+  return [
+    {
+      id: "PreToolUse",
+      label: t("工具调用前"),
+      hint: t("退出码 2 拦截这次调用，也可以用 JSON 改写输入"),
+      matcher: { label: t("匹配工具名"), placeholder: "Bash|Edit" },
+      context: false,
+    },
+    {
+      id: "PostToolUse",
+      label: t("工具调用后"),
+      hint: t("格式化代码、记日志；标准输出会作为上下文交给模型"),
+      matcher: { label: t("匹配工具名"), placeholder: "Edit|Write" },
+      context: true,
+    },
+    { id: "UserPromptSubmit", label: t("提交消息时"), hint: t("检查用户输入；标准输出会作为上下文交给模型"), context: true },
+    {
+      id: "SessionStart",
+      label: t("会话开始"),
+      hint: t("注入分支、待办这类环境信息；标准输出会作为上下文"),
+      matcher: { label: t("匹配启动方式"), placeholder: "startup|resume|clear|compact" },
+      context: true,
+    },
+    { id: "Stop", label: t("回合结束"), hint: t("检查结果，退出码 2 可以要求 Agent 继续"), context: false },
+    {
+      id: "SubagentStop",
+      label: t("子 Agent 结束"),
+      hint: t("检查子 Agent 的结果"),
+      matcher: { label: t("匹配 Agent 类型"), placeholder: "Explore" },
+      context: false,
+    },
+  ];
+}
 
 const hookJson = (h: Pick<HookDraft, "event" | "matcher" | "command" | "timeout" | "shell">) =>
   JSON.stringify(
@@ -67,7 +84,8 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
   );
   const [scope, setScope] = useState<WriteScope>(editing && writable(editing.source) ? editing.source : "project");
   const [busy, setBusy] = useState(false);
-  const meta = HOOK_EVENTS.find((e) => e.id === h.event);
+  const events = hookEvents();
+  const meta = events.find((e) => e.id === h.event);
 
   const save = async () => {
     setBusy(true);
@@ -75,14 +93,21 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
     // Editing within one file is one write; moving a hook to another file removes it from the old one first.
     if (editing && writable(editing.source) && editing.source !== scope) {
       const old = removeHook((sourceValues(config, editing.source).hooks ?? {}) as HooksBlock, editing.event, hookIndex(editing));
-      if (!(await writeSetting(editing.source, "hooks", Object.keys(old).length ? old : null, `已从 ${SCOPE_FILE[editing.source]} 移走这个 Hook`)))
+      if (
+        !(await writeSetting(
+          editing.source,
+          "hooks",
+          Object.keys(old).length ? old : null,
+          t("已从 {file} 移走这个 Hook", { file: SCOPE_FILE[editing.source] }),
+        ))
+      )
         return setBusy(false);
     }
     // The first write above read the settings again; edit what the file holds now.
     const current = useCustomize.getState().configs[useWorkspaces.getState().activeId ?? ""];
     let block = (sourceValues(current, scope).hooks ?? {}) as HooksBlock;
     if (editing && editing.source === scope) block = removeHook(block, editing.event, hookIndex(editing));
-    const ok = await writeSetting(scope, "hooks", addHook(block, draft), `已写入 ${SCOPE_FILE[scope]} 的 hooks.${draft.event}`);
+    const ok = await writeSetting(scope, "hooks", addHook(block, draft), t("已写入 {file} 的 {key}", { file: SCOPE_FILE[scope], key: `hooks.${draft.event}` }));
     setBusy(false);
     if (ok) onClose();
   };
@@ -92,22 +117,22 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
       open
       onOpenChange={(v) => !v && onClose()}
       width={640}
-      title={editing ? "编辑 Hook" : "添加 Hook"}
-      description="Hook 是在 Agent 生命周期的固定时刻运行的命令。它从标准输入拿到事件 JSON，在项目目录下运行，环境里有 EASY_AGENT_PROJECT_DIR。"
+      title={editing ? t("编辑 Hook") : t("添加 Hook")}
+      description={t("Hook 是在 Agent 生命周期的固定时刻运行的命令。它从标准输入拿到事件 JSON，在项目目录下运行，环境里有 EASY_AGENT_PROJECT_DIR。")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!h.command.trim() || busy} onClick={() => void save()}>
-            保存
+            {t("保存")}
           </Button>
         </>
       }
     >
-      <Field label="时机">
+      <Field label={t("时机")}>
         <div className="grid grid-cols-3 gap-1.5">
-          {HOOK_EVENTS.map((e) => (
+          {events.map((e) => (
             <button
               key={e.id}
               type="button"
@@ -125,7 +150,7 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
         <p className="mt-1.5 text-[11.5px] text-fg-3">{meta?.hint}</p>
       </Field>
       {meta?.matcher && (
-        <Field label={meta.matcher.label} hint="留空或 * 匹配全部；普通名字精确匹配；带正则语法时按正则匹配">
+        <Field label={meta.matcher.label} hint={t("留空或 * 匹配全部；普通名字精确匹配；带正则语法时按正则匹配")}>
           <input
             value={h.matcher ?? ""}
             onChange={(e) => setH((x) => ({ ...x, matcher: e.target.value || undefined }))}
@@ -134,7 +159,7 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
           />
         </Field>
       )}
-      <Field label="命令">
+      <Field label={tc("命令", "one")}>
         <textarea
           value={h.command}
           onChange={(e) => setH((x) => ({ ...x, command: e.target.value }))}
@@ -144,7 +169,7 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
         />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="超时（秒）" hint="默认 60 秒">
+        <Field label={t("超时（秒）")} hint={t("默认 60 秒")}>
           <input
             type="number"
             min={1}
@@ -153,12 +178,12 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
             className={cn(inputClass, "tabular")}
           />
         </Field>
-        <Field label="Shell" hint="macOS、Linux 默认 bash，Windows 默认 PowerShell">
+        <Field label="Shell" hint={t("macOS、Linux 默认 bash，Windows 默认 PowerShell")}>
           <Segmented
             value={h.shell ?? "default"}
             onChange={(v) => setH((x) => ({ ...x, shell: v === "default" ? undefined : v }))}
             options={[
-              { value: "default", label: "默认" },
+              { value: "default", label: t("默认") },
               { value: "bash", label: "bash" },
               { value: "sh", label: "sh" },
               { value: "pwsh", label: "pwsh" },
@@ -166,18 +191,18 @@ function HookDialog({ initial, onClose }: { initial: HookInventoryItem | { event
           />
         </Field>
       </div>
-      <Field label="保存到">
+      <Field label={t("保存到")}>
         <ScopeChoice<WriteScope>
           value={scope}
           onChange={setScope}
           options={[
-            { id: "project", scope: "project", title: "项目", path: ".easy-agent/settings.json", hint: "团队共享；工作区受信任后才运行" },
-            { id: "local", scope: "local", title: "仅本机", path: "settings.local.json", hint: "不提交到仓库" },
-            { id: "user", scope: "user", title: "全局", path: "~/.easy-agent/settings.json", hint: "所有项目都运行" },
+            { id: "project", scope: "project", title: t("项目"), path: ".easy-agent/settings.json", hint: t("团队共享；工作区受信任后才运行") },
+            { id: "local", scope: "local", title: t("仅本机"), path: "settings.local.json", hint: t("不提交到仓库") },
+            { id: "user", scope: "user", title: t("全局"), path: "~/.easy-agent/settings.json", hint: t("所有项目都运行") },
           ]}
         />
       </Field>
-      <Field label={`写入 ${SCOPE_FILE[scope]} 的内容`}>
+      <Field label={t("写入 {file} 的内容", { file: SCOPE_FILE[scope] })}>
         <CodeBlock code={hookJson(h)} lang="json" live />
       </Field>
     </Modal>
@@ -201,11 +226,12 @@ export function HooksPage({ query }: { query: string }) {
   const selected = hooks.find((h) => h.id === selectedId);
   const disabled = config?.effective.disableAllHooks?.value === true;
   const running = hooks.filter((h) => h.enabled).length;
+  const events = hookEvents();
 
   const remove = async (hook: HookInventoryItem) => {
     if (!writable(hook.source)) return;
     const block = removeHook((sourceValues(config, hook.source).hooks ?? {}) as HooksBlock, hook.event, hookIndex(hook));
-    if (await writeSetting(hook.source, "hooks", Object.keys(block).length ? block : null, "已删除 Hook")) setSelectedId(null);
+    if (await writeSetting(hook.source, "hooks", Object.keys(block).length ? block : null, t("已删除 Hook"))) setSelectedId(null);
   };
 
   return (
@@ -214,11 +240,13 @@ export function HooksPage({ query }: { query: string }) {
         icon={<Webhook />}
         title="Hooks"
         en="Lifecycle"
-        description="在工具调用前后、提交消息、会话开始和回合结束时运行你的命令：格式化代码、拦截危险操作、注入环境信息。项目和插件里的 Hook 要等工作区受信任后才运行。"
+        description={t(
+          "在工具调用前后、提交消息、会话开始和回合结束时运行你的命令：格式化代码、拦截危险操作、注入环境信息。项目和插件里的 Hook 要等工作区受信任后才运行。",
+        )}
         actions={
           <Button variant="primary" onClick={() => setEditing({ event: "PostToolUse" })}>
             <Plus />
-            添加 Hook
+            {t("添加 Hook")}
           </Button>
         }
       />
@@ -230,38 +258,38 @@ export function HooksPage({ query }: { query: string }) {
           {
             id: "project",
             scope: "project",
-            title: "项目",
+            title: t("项目"),
             path: ".easy-agent/settings.json",
             ...(workspace ? { open: `${workspace.path}/.easy-agent` } : {}),
             count: count("project"),
-            hint: "团队共享，需要信任",
+            hint: t("团队共享，需要信任"),
           },
           {
             id: "local",
             scope: "local",
-            title: "仅本机",
+            title: t("仅本机"),
             path: "settings.local.json",
             ...(workspace ? { open: `${workspace.path}/.easy-agent` } : {}),
             count: count("local"),
-            hint: "不提交到仓库",
+            hint: t("不提交到仓库"),
           },
           {
             id: "user",
             scope: "user",
-            title: "全局",
+            title: t("全局"),
             path: "~/.easy-agent/settings.json",
             open: "~/.easy-agent",
             count: count("user"),
-            hint: "所有项目都运行",
+            hint: t("所有项目都运行"),
           },
           {
             id: "plugin",
             scope: "plugin",
-            title: "插件",
+            title: t("插件"),
             path: "plugins/*/hooks",
             open: "~/.easy-agent/plugins",
             count: count("plugin"),
-            hint: "在插件页管理",
+            hint: t("在插件页管理"),
           },
         ]}
       />
@@ -270,27 +298,29 @@ export function HooksPage({ query }: { query: string }) {
         className={cn("mb-5 flex items-center gap-4 rounded-xl border px-4 py-3", disabled ? "border-warning/35 bg-warning/[0.06]" : "border-line bg-canvas")}
       >
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium text-fg">{disabled ? "所有 Hook 已停用" : `${running} 个 Hook 正在生效`}</div>
+          <div className="text-[13px] font-medium text-fg">{disabled ? t("所有 Hook 已停用") : t("{count} 个 Hook 正在生效", { count: running })}</div>
           <div className="mt-0.5 text-[12px] text-fg-3">
-            Hook 本身不占上下文；PostToolUse、UserPromptSubmit、SessionStart 的标准输出会作为上下文交给模型，每路输出最多 64 KiB。
+            {t("Hook 本身不占上下文；PostToolUse、UserPromptSubmit、SessionStart 的标准输出会作为上下文交给模型，每路输出最多 64 KiB。")}
           </div>
         </div>
-        <span className="text-[12px] text-fg-3">停用全部</span>
+        <span className="text-[12px] text-fg-3">{t("停用全部")}</span>
         <Switch
-          label="停用全部 Hook"
+          label={t("停用全部 Hook")}
           checked={disabled}
           onChange={(v) =>
             void writeSetting(
               writeScope,
               "disableAllHooks",
               v ? true : null,
-              v ? `已在 ${SCOPE_FILE[writeScope]} 中停用所有 Hook，包括插件带来的` : `已在 ${SCOPE_FILE[writeScope]} 中恢复 Hook`,
+              v
+                ? t("已在 {file} 中停用所有 Hook，包括插件带来的", { file: SCOPE_FILE[writeScope] })
+                : t("已在 {file} 中恢复 Hook", { file: SCOPE_FILE[writeScope] }),
             )
           }
         />
       </div>
 
-      {HOOK_EVENTS.map((e) => {
+      {events.map((e) => {
         const items = visible.filter((h) => h.event === e.id);
         if (items.length === 0 && (filter !== "all" || query)) return null;
         return (
@@ -300,12 +330,12 @@ export function HooksPage({ query }: { query: string }) {
             meta={`${e.id} · ${e.hint}`}
             action={
               <button type="button" onClick={() => setEditing({ event: e.id })} className="text-[11.5px] text-fg-3 hover:text-fg">
-                添加
+                {t("添加")}
               </button>
             }
           >
             {items.length === 0 ? (
-              <div className={cn("px-4 py-3 text-[12.5px] text-fg-4", disabled && "opacity-50")}>没有</div>
+              <div className={cn("px-4 py-3 text-[12.5px] text-fg-4", disabled && "opacity-50")}>{t("没有")}</div>
             ) : (
               items.map((h) => (
                 <ItemRow
@@ -324,7 +354,7 @@ export function HooksPage({ query }: { query: string }) {
                           {h.matcher}
                         </span>
                       )}
-                      <span>超时 {h.timeout}s</span>
+                      <span>{t("超时 {seconds}s", { seconds: h.timeout })}</span>
                       {h.shell && <span className="font-mono">{h.shell}</span>}
                       {!h.enabled && h.reason && <span>{reasonText(h.reason)}</span>}
                     </span>
@@ -345,17 +375,19 @@ export function HooksPage({ query }: { query: string }) {
       <DetailDrawer
         open={!!selected}
         onClose={() => setSelectedId(null)}
-        title={selected && HOOK_EVENTS.find((e) => e.id === selected.event)?.label}
-        subtitle={selected && (writable(selected.source) ? SCOPE_FILE[selected.source] : `插件 ${originOf(selected, inventory).plugin ?? ""}`)}
+        title={selected && events.find((e) => e.id === selected.event)?.label}
+        subtitle={
+          selected && (writable(selected.source) ? SCOPE_FILE[selected.source] : t("插件 {name}", { name: originOf(selected, inventory).plugin ?? "" }))
+        }
         footer={
           selected &&
           writable(selected.source) && (
             <>
               <Button variant="secondary" size="sm" onClick={() => setEditing(selected)}>
-                编辑
+                {t("编辑")}
               </Button>
               <Button variant="danger" size="sm" className="ml-auto" onClick={() => void remove(selected)}>
-                删除
+                {t("删除")}
               </Button>
             </>
           )
@@ -371,28 +403,28 @@ export function HooksPage({ query }: { query: string }) {
               <div className="mb-4 rounded-lg border border-line bg-surface px-3 py-2.5 text-[12.5px] text-fg-2">{reasonText(selected.reason)}</div>
             )}
             <div className="mb-4 grid grid-cols-2 gap-2">
-              <Stat label="超时" value={`${selected.timeout} 秒`} sub="超时后整组进程被结束" />
+              <Stat label={t("超时")} value={t("{count} 秒", { count: selected.timeout })} sub={t("超时后整组进程被结束")} />
               <Stat
-                label="上下文"
-                value={HOOK_EVENTS.find((e) => e.id === selected.event)?.context ? "输出进上下文" : "不进上下文"}
-                sub="只有标准输出会被注入"
+                label={t("上下文")}
+                value={events.find((e) => e.id === selected.event)?.context ? t("输出进上下文") : t("不进上下文")}
+                sub={t("只有标准输出会被注入")}
               />
             </div>
             {selected.matcher && (
-              <Field label="匹配">
+              <Field label={t("匹配")}>
                 <Chips items={selected.matcher.split("|")} />
               </Field>
             )}
-            <Field label="命令">
+            <Field label={tc("命令", "one")}>
               <textarea value={selected.command} readOnly className={cn(inputClass, "h-auto resize-none py-2 font-mono text-[12.5px]")} rows={3} />
             </Field>
-            <Field label="怎么返回结果">
+            <Field label={t("怎么返回结果")}>
               <div className="overflow-hidden rounded-lg border border-line text-[12.5px]">
                 {[
-                  ["退出码 0", "成功，继续执行"],
-                  ["退出码 2", "拦截；标准错误会告诉模型原因"],
-                  ["其他非零", "报一个不拦截的错误"],
-                  ["stdout 输出 JSON", "设置 decision、systemMessage、continue、hookSpecificOutput"],
+                  [t("退出码 0"), t("成功，继续执行")],
+                  [t("退出码 2"), t("拦截；标准错误会告诉模型原因")],
+                  [t("其他非零"), t("报一个不拦截的错误")],
+                  [t("stdout 输出 JSON"), t("设置 decision、systemMessage、continue、hookSpecificOutput")],
                 ].map(([k, v]) => (
                   <div key={k} className="flex border-b border-line bg-surface last:border-b-0">
                     <span className="w-[120px] shrink-0 border-r border-line px-3 py-2 font-mono text-[11.5px] text-fg">{k}</span>
@@ -401,7 +433,7 @@ export function HooksPage({ query }: { query: string }) {
                 ))}
               </div>
             </Field>
-            <Field label="配置">
+            <Field label={t("配置")}>
               <CodeBlock code={hookJson(selected)} lang="json" />
             </Field>
           </>

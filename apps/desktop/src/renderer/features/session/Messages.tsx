@@ -17,7 +17,8 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { SessionCheckpoint } from "../../../shared/agent";
-import type { Block } from "../../agent/viewModel";
+import { t } from "../../../shared/i18n";
+import type { Block, NoticeAction } from "../../agent/viewModel";
 import { Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Tooltip } from "../../design/primitives";
 import { duration, shortTime } from "../../lib/format";
 import { forkFrom, loadCheckpoints, regenerate, requestRewind, runCommand } from "../../state/actions";
@@ -26,7 +27,8 @@ import { CopyButton, Markdown } from "./Markdown";
 
 type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
 
-const BUSY = "这一轮结束后再操作";
+/** Why a control is unavailable while the Agent works. */
+const busyReason = () => t("这一轮结束后再操作");
 
 export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; sessionId: string; busy: boolean }) {
   const [menu, setMenu] = useState(false);
@@ -42,13 +44,13 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
   };
 
   const unavailable = busy
-    ? BUSY
+    ? busyReason()
     : checkpoint === undefined
-      ? "正在读取检查点…"
+      ? t("正在读取检查点…")
       : checkpoint === null
         ? block.messageIndex === undefined
-          ? "上下文清空或压缩前的消息不能回退"
-          : "这条消息不能回退"
+          ? t("上下文清空或压缩前的消息不能回退")
+          : t("这条消息不能回退")
         : null;
   const ready = unavailable === null && checkpoint ? checkpoint : null;
 
@@ -82,17 +84,17 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
         {block.at !== undefined && <span className="tabular mr-1 text-[11px] text-fg-3">{shortTime(block.at)}</span>}
         <CopyButton text={block.text} />
         <Menu open={menu} onOpenChange={openMenu}>
-          <Tooltip content="回退">
+          <Tooltip content={t("回退")}>
             <MenuTrigger asChild>
-              <IconButton size="sm" aria-label="回退" active={menu}>
+              <IconButton size="sm" aria-label={t("回退")} active={menu}>
                 <RotateCcw />
               </IconButton>
             </MenuTrigger>
           </Tooltip>
           <MenuContent align="end" className="w-[264px]">
             <MenuItem icon={<GitFork />} className="h-auto items-start py-2" disabled={!ready} onSelect={() => ready && void forkFrom(sessionId, ready)}>
-              <span className="block font-medium">从这里分叉</span>
-              <span className="block whitespace-normal text-[12px] text-fg-3">{unavailable ?? "新开一个会话，从这条消息之前继续；代码不动"}</span>
+              <span className="block font-medium">{t("从这里分叉")}</span>
+              <span className="block whitespace-normal text-[12px] text-fg-3">{unavailable ?? t("新开一个会话，从这条消息之前继续；代码不动")}</span>
             </MenuItem>
             <MenuItem
               icon={<FileCode2 />}
@@ -100,9 +102,9 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
               disabled={!ready?.files}
               onSelect={() => ready && requestRewind(sessionId, ready, "files")}
             >
-              <span className="block font-medium">只回退代码</span>
+              <span className="block font-medium">{t("只回退代码")}</span>
               <span className="block whitespace-normal text-[12px] text-fg-3">
-                {unavailable ?? (ready?.files ? "文件恢复到这条消息之前，对话保留" : "这条消息之前没有文件检查点")}
+                {unavailable ?? (ready?.files ? t("文件恢复到这条消息之前，对话保留") : t("这条消息之前没有文件检查点"))}
               </span>
             </MenuItem>
             <MenuItem
@@ -111,9 +113,9 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
               disabled={!ready}
               onSelect={() => ready && requestRewind(sessionId, ready, ready.files ? "both" : "conversation", "edit")}
             >
-              <span className="block font-medium">回退对话和代码</span>
+              <span className="block font-medium">{t("回退对话和代码")}</span>
               <span className="block whitespace-normal text-[12px] text-fg-3">
-                {unavailable ?? (ready?.files ? "两者都回到这条消息之前，消息放回输入框" : "没有文件检查点，只回退对话，消息放回输入框")}
+                {unavailable ?? (ready?.files ? t("两者都回到这条消息之前，消息放回输入框") : t("没有文件检查点，只回退对话，消息放回输入框"))}
               </span>
             </MenuItem>
           </MenuContent>
@@ -130,9 +132,9 @@ export function AssistantMessage({ block, last, sessionId, busy }: { block: Of<"
       {last && !block.streaming && block.text.length > 120 && (
         <div className="mt-1.5 flex h-7 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100">
           <CopyButton text={block.text} />
-          <Tooltip content={busy ? `重新生成：${BUSY}` : "重新生成"}>
+          <Tooltip content={busy ? t("重新生成：{reason}", { reason: busyReason() }) : t("重新生成")}>
             <span>
-              <IconButton size="sm" aria-label="重新生成" disabled={busy} onClick={() => void regenerate(sessionId)}>
+              <IconButton size="sm" aria-label={t("重新生成")} disabled={busy} onClick={() => void regenerate(sessionId)}>
                 <Repeat2 />
               </IconButton>
             </span>
@@ -155,9 +157,9 @@ export function ThinkingBlock({ block, showThinking = true }: { block: Of<"think
       >
         <Lightbulb className={cn("size-[14px]", block.streaming ? "text-accent" : "text-fg-3")} />
         {block.streaming ? (
-          <span className="text-shimmer font-medium">思考中</span>
+          <span className="text-shimmer font-medium">{t("思考中")}</span>
         ) : (
-          <span className="text-fg-2">{block.durationMs !== undefined ? `思考了 ${duration(block.durationMs)}` : "思考过程"}</span>
+          <span className="text-fg-2">{block.durationMs !== undefined ? t("思考了 {duration}", { duration: duration(block.durationMs) }) : t("思考过程")}</span>
         )}
         <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform group-hover/row:text-fg-3", expanded && "rotate-90")} />
       </button>
@@ -190,7 +192,9 @@ const NOTICE_ICONS = {
   model: FileImage,
 } as const;
 
-const NOTICE_ACTIONS = { compact: "压缩上下文", clear: "清空上下文" } as const;
+function noticeActionLabel(action: NoticeAction): string {
+  return { compact: t("压缩上下文"), clear: t("清空上下文") }[action];
+}
 
 export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy?: boolean }) {
   const Icon = NOTICE_ICONS[block.icon];
@@ -215,10 +219,10 @@ export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy
             size="sm"
             variant={i === 0 ? "outline" : "ghost"}
             disabled={busy}
-            title={busy ? BUSY : undefined}
+            title={busy ? busyReason() : undefined}
             onClick={() => void runCommand(action)}
           >
-            {NOTICE_ACTIONS[action]}
+            {noticeActionLabel(action)}
           </Button>
         ))}
       </div>

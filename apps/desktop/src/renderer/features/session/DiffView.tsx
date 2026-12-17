@@ -1,5 +1,6 @@
 import { ChevronsUpDown } from "lucide-react";
 import { useState } from "react";
+import { t } from "../../../shared/i18n";
 import type { DiffLine } from "../../agent/viewModel";
 import { cn } from "../../design/primitives";
 
@@ -57,7 +58,7 @@ export function DiffView({ lines, collapseAfter = 14, className }: { lines: Diff
             className="flex h-8 w-full items-center justify-center gap-1.5 border-t border-line font-sans text-[12px] font-medium text-fg-3 transition-colors hover:text-fg"
           >
             <ChevronsUpDown className="size-3.5" />
-            {expanded ? "收起" : `展开剩余 ${lines.length - collapseAfter} 行`}
+            {expanded ? t("收起") : t("展开剩余 {count} 行", { count: lines.length - collapseAfter })}
           </button>
         </div>
       )}

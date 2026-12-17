@@ -3,6 +3,7 @@
  * like the rest of the projector.
  */
 
+import { getLocale, t } from "../../../shared/i18n";
 import type { Block, DiffLine, FileChange } from "../viewModel";
 import { blocksOf, type SessionView } from "./session";
 
@@ -45,7 +46,7 @@ function fence(text: string, lang = ""): string {
 function blockMarkdown(block: Block): string | null {
   switch (block.kind) {
     case "user":
-      return `## 你\n\n${block.text}`;
+      return `## ${t("你")}\n\n${block.text}`;
     case "assistant":
       return `## Easy Agent\n\n${block.text}`;
     case "thinking":
@@ -61,13 +62,19 @@ function blockMarkdown(block: Block): string | null {
     case "request":
       return null;
     case "notice":
-      return `*${block.text}${block.detail ? `：${block.detail}` : ""}*`;
+      return `*${block.detail ? t("{text}：{detail}", { text: block.text, detail: block.detail }) : block.text}*`;
   }
 }
 
 /** The visible conversation as Markdown: what was said, tool calls, and notices; thinking is left out. */
 export function exportMarkdown(view: SessionView, title: string, now = new Date()): string {
-  const header = [`# ${title}`, "", `- 工作区：\`${view.cwd}\``, `- 模型：${view.model}`, `- 导出时间：${now.toLocaleString("zh-CN")}`];
+  const header = [
+    `# ${title}`,
+    "",
+    `- ${t("工作区：{path}", { path: `\`${view.cwd}\`` })}`,
+    `- ${t("模型：{model}", { model: view.model })}`,
+    `- ${t("导出时间：{time}", { time: now.toLocaleString(getLocale()) })}`,
+  ];
   const body = blocksOf(view)
     .map(blockMarkdown)
     .filter((part): part is string => part !== null);

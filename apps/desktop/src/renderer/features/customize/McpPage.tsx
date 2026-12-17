@@ -1,10 +1,12 @@
 import { Plug, Plus, RefreshCw, ShieldQuestion, TriangleAlert, Zap } from "lucide-react";
 import { useState } from "react";
 import type { McpServerInventoryItem, McpServerStatus } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import { describeError } from "../../agent/client";
 import { Button, cn, Segmented, Spinner } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
 import { tokens } from "../../lib/format";
+import { tx } from "../../lib/i18n";
 import { SCOPE_FILE, type WriteScope } from "../../lib/scopes";
 import {
   approveMcpServer,
@@ -41,22 +43,33 @@ import {
 
 // TODO(config): `alwaysLoad` needs a settings key in the Agent.
 
-const STATUS: Record<McpServerStatus, [string, string]> = {
-  connected: ["bg-success", "已连接"],
-  failed: ["bg-danger", "连接失败"],
-  pending: ["bg-info animate-pulse", "连接中"],
-  awaiting_approval: ["bg-warning", "等待批准"],
-  rejected: ["bg-fg-4", "已拒绝"],
-  ignored: ["bg-fg-4", "工作区未信任"],
-  disabled: ["bg-fg-4", "已关闭"],
+const STATUS_DOT: Record<McpServerStatus, string> = {
+  connected: "bg-success",
+  failed: "bg-danger",
+  pending: "bg-info animate-pulse",
+  awaiting_approval: "bg-warning",
+  rejected: "bg-fg-4",
+  ignored: "bg-fg-4",
+  disabled: "bg-fg-4",
 };
 
+function statusLabel(status: McpServerStatus): string {
+  return {
+    connected: t("已连接"),
+    failed: t("连接失败"),
+    pending: t("连接中"),
+    awaiting_approval: t("等待批准"),
+    rejected: t("已拒绝"),
+    ignored: t("工作区未信任"),
+    disabled: t("已关闭"),
+  }[status];
+}
+
 function StatusDot({ server }: { server: McpServerInventoryItem }) {
-  const [dot, label] = STATUS[server.status];
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] text-fg-3">
-      <span className={cn("size-1.5 rounded-full", dot)} />
-      {label}
+      <span className={cn("size-1.5 rounded-full", STATUS_DOT[server.status])} />
+      {statusLabel(server.status)}
     </span>
   );
 }
@@ -112,11 +125,12 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
     try {
       if (scope === "project") {
         await desktop.customize.setMcpJsonServer(workspace.id, id, real);
-        toast(`已写入 .mcp.json，批准后 ${id} 才会启动`);
+        toast(t("已写入 .mcp.json，批准后 {name} 才会启动", { name: id }));
         await loadInventory(workspace.id);
       } else {
         const current = (sourceValues(config, scope).mcpServers ?? {}) as Record<string, unknown>;
-        if (!(await writeSetting(scope, "mcpServers", { ...current, [id]: real }, `已写入 ${fileOf(scope)}，正在连接 ${id}`))) return;
+        if (!(await writeSetting(scope, "mcpServers", { ...current, [id]: real }, t("已写入 {file}，正在连接 {name}", { file: fileOf(scope), name: id }))))
+          return;
         await restartForMcp(workspace.id);
       }
       onOpenChange(false);
@@ -137,24 +151,29 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
       open={open}
       onOpenChange={onOpenChange}
       width={640}
-      title="添加 MCP 服务器"
-      description="服务器提供的工具默认延迟加载：平时只占一个名字，模型用到时再取完整定义。"
+      title={t("添加 MCP 服务器")}
+      description={t("服务器提供的工具默认延迟加载：平时只占一个名字，模型用到时再取完整定义。")}
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!valid || busy} onClick={() => void add()}>
-            添加并连接
+            {t("添加并连接")}
           </Button>
         </>
       }
     >
       <div className="grid grid-cols-[1fr_auto] gap-3">
-        <Field label="名称" hint={taken ? "已经有同名的服务器" : undefined}>
-          <input value={name} onChange={(e) => setName(e.target.value.replace(/\s/g, "-"))} placeholder="例如 github" className={cn(inputClass, "font-mono")} />
+        <Field label={t("名称")} hint={taken ? t("已经有同名的服务器") : undefined}>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value.replace(/\s/g, "-"))}
+            placeholder={t("例如 github")}
+            className={cn(inputClass, "font-mono")}
+          />
         </Field>
-        <Field label="传输方式">
+        <Field label={t("传输方式")}>
           <Segmented
             value={transport}
             onChange={setTransport}
@@ -167,7 +186,7 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
         </Field>
       </div>
       {transport === "stdio" ? (
-        <Field label="启动命令" hint="Easy Agent 会以子进程启动它，通过标准输入输出通信。">
+        <Field label={t("启动命令")} hint={t("Easy Agent 会以子进程启动它，通过标准输入输出通信。")}>
           <input
             value={command}
             onChange={(e) => setCommand(e.target.value)}
@@ -176,7 +195,7 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
           />
         </Field>
       ) : (
-        <Field label="地址" hint="需要登录的服务器会在第一次连接时打开浏览器完成 OAuth。">
+        <Field label={t("地址")} hint={t("需要登录的服务器会在第一次连接时打开浏览器完成 OAuth。")}>
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -187,12 +206,10 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
       )}
       {transport === "stdio" && (
         <Field
-          label="环境变量"
-          hint={
-            <>
-              每行一个 <code className="font-mono">KEY=$&#123;VAR&#125;</code>，引用你环境里的变量，密钥不要直接写在配置里。
-            </>
-          }
+          label={t("环境变量")}
+          hint={tx("每行一个 {example}，引用你环境里的变量，密钥不要直接写在配置里。", {
+            example: <code className="font-mono">KEY=$&#123;VAR&#125;</code>,
+          })}
         >
           <textarea
             value={env}
@@ -203,18 +220,18 @@ function AddServerDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpe
           />
         </Field>
       )}
-      <Field label="保存到">
+      <Field label={t("保存到")}>
         <ScopeChoice
           value={scope}
           onChange={setScope}
           options={[
-            { id: "user", scope: "user", title: "全局", path: "~/.easy-agent/settings.json", hint: "所有项目都会连接" },
-            { id: "project", scope: "project", title: "项目共享", path: ".mcp.json", hint: "提交到仓库；队友第一次打开时需要批准" },
-            { id: "local", scope: "local", title: "仅本机", path: ".easy-agent/settings.local.json", hint: "只在这个项目、这台机器上" },
+            { id: "user", scope: "user", title: t("全局"), path: "~/.easy-agent/settings.json", hint: t("所有项目都会连接") },
+            { id: "project", scope: "project", title: t("项目共享"), path: ".mcp.json", hint: t("提交到仓库；队友第一次打开时需要批准") },
+            { id: "local", scope: "local", title: t("仅本机"), path: ".easy-agent/settings.local.json", hint: t("只在这个项目、这台机器上") },
           ]}
         />
       </Field>
-      <Field label={`写入 ${fileOf(scope)} 的内容`}>
+      <Field label={t("写入 {file} 的内容", { file: fileOf(scope) })}>
         <CodeBlock code={configJson(name || "my-server", entry)} lang="json" live />
       </Field>
     </Modal>
@@ -249,11 +266,19 @@ export function McpPage({ query }: { query: string }) {
     try {
       if (server.path?.endsWith(".mcp.json")) {
         await desktop.customize.setMcpJsonServer(workspace.id, server.name, null);
-        toast(`已从 .mcp.json 删除 ${server.name}`);
+        toast(t("已从 {file} 删除 {name}", { file: ".mcp.json", name: server.name }));
       } else {
         const scope = server.source as WriteScope;
         const { [server.name]: _, ...rest } = (sourceValues(config, scope).mcpServers ?? {}) as Record<string, unknown>;
-        if (!(await writeSetting(scope, "mcpServers", Object.keys(rest).length ? rest : null, `已从 ${SCOPE_FILE[scope]} 删除 ${server.name}`))) return;
+        if (
+          !(await writeSetting(
+            scope,
+            "mcpServers",
+            Object.keys(rest).length ? rest : null,
+            t("已从 {file} 删除 {name}", { file: SCOPE_FILE[scope], name: server.name }),
+          ))
+        )
+          return;
       }
       setSelectedId(null);
       await restartForMcp(workspace.id);
@@ -290,9 +315,11 @@ export function McpPage({ query }: { query: string }) {
         right={
           <>
             <span className="text-right">
-              <TokenTag value={now} per="/轮" />
+              <TokenTag value={now} per={t("/轮")} />
               <span className="block text-[10.5px] text-fg-3">
-                {server.tools.length} 个工具{deferred && server.status === "connected" ? " · 延迟" : ""}
+                {deferred && server.status === "connected"
+                  ? t("{count} 个工具 · 延迟", { count: server.tools.length })
+                  : t("{count} 个工具", { count: server.tools.length })}
               </span>
             </span>
             <AgentSwitch kind="mcpServers" name={server.name} />
@@ -303,26 +330,28 @@ export function McpPage({ query }: { query: string }) {
   };
 
   const groups = [
-    { kind: "project", title: `项目 · ${workspace?.name ?? ""}`, meta: ".mcp.json · .easy-agent/settings.json" },
-    { kind: "local", title: "仅本机", meta: ".easy-agent/settings.local.json" },
-    { kind: "user", title: "全局", meta: "~/.easy-agent/settings.json" },
-    { kind: "plugin", title: "来自插件", meta: "随插件启用和停用" },
+    { kind: "project", title: t("项目 · {name}", { name: workspace?.name ?? "" }), meta: ".mcp.json · .easy-agent/settings.json" },
+    { kind: "local", title: t("仅本机"), meta: ".easy-agent/settings.local.json" },
+    { kind: "user", title: t("全局"), meta: "~/.easy-agent/settings.json" },
+    { kind: "plugin", title: t("来自插件"), meta: t("随插件启用和停用") },
   ];
 
   return (
     <>
       <PageHeader
         icon={<Plug />}
-        title="MCP 服务器"
+        title={t("MCP 服务器")}
         en="MCP"
-        description="通过 Model Context Protocol 接入外部工具和数据。全局服务器写在 settings.json 的 mcpServers 里；项目的 .mcp.json 跟着仓库走，第一次需要你批准才会启动。"
+        description={t(
+          "通过 Model Context Protocol 接入外部工具和数据。全局服务器写在 settings.json 的 mcpServers 里；项目的 .mcp.json 跟着仓库走，第一次需要你批准才会启动。",
+        )}
         actions={
           <>
             <AgentTarget tab="mcp" />
             <WriteScopePicker what="ToolSearch " />
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Plus />
-              添加服务器
+              {t("添加服务器")}
             </Button>
           </>
         }
@@ -333,8 +362,9 @@ export function McpPage({ query }: { query: string }) {
           <div className="flex items-start gap-2.5 px-4 pt-3.5">
             <ShieldQuestion className="mt-0.5 size-4 shrink-0 text-warning" />
             <div className="text-[12.5px] leading-[1.55] text-fg-2">
-              <span className="font-medium text-fg">项目的 .mcp.json 声明了 {pending.length} 个服务器，还没有启动。</span>
-              它们会以你的身份运行命令和访问网络，确认来源可信后再批准。
+              {tx("{summary}它们会以你的身份运行命令和访问网络，确认来源可信后再批准。", {
+                summary: <span className="font-medium text-fg">{t("项目的 .mcp.json 声明了 {count} 个服务器，还没有启动。", { count: pending.length })}</span>,
+              })}
             </div>
           </div>
           {pending.map((m) => (
@@ -345,10 +375,10 @@ export function McpPage({ query }: { query: string }) {
                 <div className="truncate font-mono text-[11.5px] text-fg-3">{m.command ?? m.url}</div>
               </div>
               <Button size="sm" variant="ghost" onClick={() => void approveMcpServer(m.name, false)}>
-                拒绝
+                {t("拒绝")}
               </Button>
               <Button size="sm" variant="primary" onClick={() => void approveMcpServer(m.name, true)}>
-                批准
+                {t("批准")}
               </Button>
             </div>
           ))}
@@ -360,19 +390,23 @@ export function McpPage({ query }: { query: string }) {
           <Zap className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-medium text-fg">工具加载方式</div>
+          <div className="text-[13px] font-medium text-fg">{t("工具加载方式")}</div>
           <div className="mt-0.5 text-[12px] text-fg-3">
-            现在每轮 <span className="tabular text-fg-2">{tokens(perTurn)}</span> tokens；全部加载需要{" "}
-            <span className="tabular text-fg-2">{tokens(allLoaded)}</span>
+            {tx("现在每轮 {now} tokens；全部加载需要 {all}", {
+              now: <span className="tabular text-fg-2">{tokens(perTurn)}</span>,
+              all: <span className="tabular text-fg-2">{tokens(allLoaded)}</span>,
+            })}
           </div>
         </div>
         <Segmented
           value={toolSearch}
-          onChange={(v) => void writeSetting(writeScope, "toolSearch", v, `已在 ${SCOPE_FILE[writeScope]} 中设置 toolSearch: "${v}"`)}
+          onChange={(v) =>
+            void writeSetting(writeScope, "toolSearch", v, t('已在 {file} 中设置 toolSearch: "{value}"', { file: SCOPE_FILE[writeScope], value: v }))
+          }
           options={[
-            { value: "on", label: "延迟加载" },
-            { value: "auto", label: "自动" },
-            { value: "off", label: "全部加载" },
+            { value: "on", label: t("延迟加载") },
+            { value: "auto", label: t("自动") },
+            { value: "off", label: t("全部加载") },
           ]}
         />
       </div>
@@ -384,38 +418,38 @@ export function McpPage({ query }: { query: string }) {
           {
             id: "project",
             scope: "project",
-            title: "项目",
+            title: t("项目"),
             path: ".mcp.json",
             ...(workspace ? { open: workspace.path } : {}),
             count: count("project"),
-            hint: "团队共享，需要批准",
+            hint: t("团队共享，需要批准"),
           },
           {
             id: "local",
             scope: "local",
-            title: "仅本机",
+            title: t("仅本机"),
             path: "settings.local.json",
             ...(workspace ? { open: `${workspace.path}/.easy-agent` } : {}),
             count: count("local"),
-            hint: "不提交到仓库",
+            hint: t("不提交到仓库"),
           },
           {
             id: "user",
             scope: "user",
-            title: "全局",
+            title: t("全局"),
             path: "~/.easy-agent/settings.json",
             open: "~/.easy-agent",
             count: count("user"),
-            hint: "所有项目都连接",
+            hint: t("所有项目都连接"),
           },
           {
             id: "plugin",
             scope: "plugin",
-            title: "插件",
+            title: t("插件"),
             path: "plugins/*/.mcp.json",
             open: "~/.easy-agent/plugins",
             count: count("plugin"),
-            hint: "在插件页管理",
+            hint: t("在插件页管理"),
           },
         ]}
       />
@@ -431,7 +465,7 @@ export function McpPage({ query }: { query: string }) {
       })}
       {visible.length === 0 && pending.length === 0 && (
         <div className="py-16 text-center text-[13px] text-fg-3">
-          {servers.length === 0 ? "还没有 MCP 服务器，点「添加服务器」接入一个" : "没有匹配的服务器"}
+          {servers.length === 0 ? t("还没有 MCP 服务器，点「添加服务器」接入一个") : t("没有匹配的服务器")}
         </div>
       )}
 
@@ -444,7 +478,7 @@ export function McpPage({ query }: { query: string }) {
           (selected.path && workspace
             ? displayPath(selected.path, workspace.path)
             : selected.source === "plugin"
-              ? "插件"
+              ? tc("插件", "one")
               : SCOPE_FILE[selected.source as WriteScope])
         }
         footer={
@@ -458,7 +492,7 @@ export function McpPage({ query }: { query: string }) {
                   void desktop.app.openPath(selected.path ?? (selected.source === "user" ? "~/.easy-agent/settings.json" : `${workspace?.path}/.easy-agent`))
                 }
               >
-                编辑配置
+                {t("编辑配置")}
               </Button>
               {!["awaiting_approval", "rejected", "ignored"].includes(selected.status) && (
                 <Button
@@ -471,12 +505,12 @@ export function McpPage({ query }: { query: string }) {
                   }}
                 >
                   <RefreshCw />
-                  重新连接
+                  {t("重新连接")}
                 </Button>
               )}
               {selected.source !== "plugin" && (
                 <Button variant="danger" size="sm" className="ml-auto" onClick={() => void remove(selected)}>
-                  删除
+                  {t("删除")}
                 </Button>
               )}
             </>
@@ -500,27 +534,42 @@ export function McpPage({ query }: { query: string }) {
               <div className="mb-4 rounded-lg border border-line bg-surface px-3 py-2.5 text-[12.5px] text-fg-2">{reasonText(selected.reason)}</div>
             )}
             <div className="mb-4 grid grid-cols-2 gap-2">
-              <Stat label="现在每轮" value={`${tokens(mcpTokens(selected).now)} tokens`} sub={mcpTokens(selected).deferred ? "只发工具名" : "完整定义"} />
-              <Stat label="全部加载" value={`${tokens(mcpTokens(selected).all)} tokens`} sub={`${selected.tools.length} 个工具`} />
+              <Stat
+                label={t("现在每轮")}
+                value={`${tokens(mcpTokens(selected).now)} tokens`}
+                sub={mcpTokens(selected).deferred ? t("只发工具名") : t("完整定义")}
+              />
+              <Stat
+                label={tc("全部加载", "stat")}
+                value={`${tokens(mcpTokens(selected).all)} tokens`}
+                sub={t("{count} 个工具", { count: selected.tools.length })}
+              />
             </div>
-            <Field label="始终加载" hint="打开后这个服务器的工具不再延迟，每轮都发送完整定义。只给最常用的服务器打开。">
+            <Field label={t("始终加载")} hint={t("打开后这个服务器的工具不再延迟，每轮都发送完整定义。只给最常用的服务器打开。")}>
               <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2">
                 <span className="text-[12.5px] text-fg-2">alwaysLoad</span>
-                <PendingSwitch checked={false} reason="alwaysLoad 要等 Agent 提供对应的配置项" />
+                <PendingSwitch checked={false} reason={t("alwaysLoad 要等 Agent 提供对应的配置项")} />
               </div>
             </Field>
-            <Field label={`工具（${selected.tools.length}）`}>
+            <Field label={t("工具（{count}）", { count: selected.tools.length })}>
               <div className="scroll-thin max-h-[240px] overflow-y-auto rounded-lg border border-line">
-                {selected.tools.map((t) => (
-                  <div key={t.name} className="flex h-8 items-center gap-2 border-b border-line bg-surface px-3 last:border-b-0">
-                    <span className="flex-1 truncate font-mono text-[12px] text-fg-2">{t.name}</span>
-                    <TokenTag value={t.schema.value} />
+                {selected.tools.map((tool) => (
+                  <div key={tool.name} className="flex h-8 items-center gap-2 border-b border-line bg-surface px-3 last:border-b-0">
+                    <span className="flex-1 truncate font-mono text-[12px] text-fg-2">{tool.name}</span>
+                    <TokenTag value={tool.schema.value} />
                   </div>
                 ))}
               </div>
             </Field>
             <Field
-              label={`配置 · ${selected.path && workspace ? displayPath(selected.path, workspace.path) : selected.source === "plugin" ? "插件" : SCOPE_FILE[selected.source as WriteScope]}`}
+              label={t("配置 · {source}", {
+                source:
+                  selected.path && workspace
+                    ? displayPath(selected.path, workspace.path)
+                    : selected.source === "plugin"
+                      ? tc("插件", "one")
+                      : SCOPE_FILE[selected.source as WriteScope],
+              })}
             >
               <CodeBlock code={configJson(selected.name, serverEntry(selected.transport, selected.command ?? "", selected.url ?? "", {}))} lang="json" />
             </Field>

@@ -2,6 +2,7 @@ import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/rea
 import { ArrowDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { getLocale, t } from "../../../shared/i18n";
 import { blocksOf, type SessionView } from "../../agent/projector/session";
 import type { Block, ToolCall } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
@@ -110,7 +111,7 @@ function Working({ busy, blocks, input }: { busy: boolean; blocks: Block[]; inpu
           className="mt-3 flex h-7 items-center gap-2 text-[13px]"
         >
           <Spinner className="text-accent" />
-          <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? "正在压缩上下文" : "正在处理"}</span>
+          <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? t("正在压缩上下文") : t("正在处理")}</span>
         </motion.div>
       )}
     </AnimatePresence>
@@ -283,7 +284,7 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
     useUi.setState({ reveal: null });
     const index = items.findIndex((item) => (item.kind === "block" ? item.block.id === reveal.blockId : item.tools.some((tool) => tool.id === reveal.blockId)));
     if (index < 0) {
-      useUi.getState().toast("这一项已不在对话里");
+      useUi.getState().toast(t("这一项已不在对话里"));
       return;
     }
     const item = items[index]!;
@@ -319,9 +320,7 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
       >
         <div ref={content} className="mx-auto w-full max-w-[796px] px-8 pb-10 pt-8">
           <div className="mb-8 flex items-center justify-center gap-2 text-[11.5px] text-fg-3">
-            <span>
-              {started.getMonth() + 1}月{started.getDate()}日 {String(started.getHours()).padStart(2, "0")}:{String(started.getMinutes()).padStart(2, "0")}
-            </span>
+            <span>{started.toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>
             <span className="size-[3px] rounded-full bg-fg-4" />
             <span>{workspaceName}</span>
             <span className="size-[3px] rounded-full bg-fg-4" />
@@ -382,7 +381,7 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
               className="pointer-events-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3 text-[12px] font-medium text-fg-2 shadow-pop transition-colors hover:text-fg"
             >
               <ArrowDown className="size-3.5" />
-              回到最新
+              {t("回到最新")}
             </motion.button>
           )}
         </AnimatePresence>

@@ -1,6 +1,6 @@
 import { Bot, ChevronDown, FolderOpen, Globe, HardDrive, Package, Settings2, Shield } from "lucide-react";
 import type { ReactNode } from "react";
-import { t } from "../../../shared/i18n";
+import { getLocale, t } from "../../../shared/i18n";
 import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
 import { tokens as fmt } from "../../lib/format";
@@ -75,7 +75,8 @@ export function PageHeader({
       <div className="min-w-0 flex-1">
         <h2 className="flex items-baseline gap-2 text-[20px] font-semibold tracking-[-0.02em] text-fg">
           {title}
-          <span className="text-[13px] font-normal tracking-normal text-fg-3">{en}</span>
+          {/* The English name next to the Chinese title, unless the English title already says it. */}
+          {(getLocale() !== "en" || en !== title) && <span className="text-[13px] font-normal tracking-normal text-fg-3">{en}</span>}
         </h2>
         <p className="mt-1 max-w-[620px] text-[13px] leading-[1.6] text-fg-2">{description}</p>
       </div>

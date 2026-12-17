@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useRef } from "react";
+import { t } from "../../shared/i18n";
 import { IconButton } from "./primitives";
 
 /** Details of the selected item, sliding in from the right edge of the view. */
@@ -35,7 +36,7 @@ export function DetailDrawer({
               <div className="truncate text-[14px] font-semibold text-fg">{title}</div>
               {subtitle && <div className="truncate text-[11.5px] text-fg-3">{subtitle}</div>}
             </div>
-            <IconButton onClick={onClose} aria-label="关闭">
+            <IconButton onClick={onClose} aria-label={t("关闭")}>
               <X />
             </IconButton>
           </div>
@@ -92,7 +93,7 @@ export function Modal({
               {description && <Dialog.Description className="mt-1 text-[12.5px] leading-[1.55] text-fg-3">{description}</Dialog.Description>}
             </div>
             <Dialog.Close asChild>
-              <IconButton aria-label="关闭">
+              <IconButton aria-label={t("关闭")}>
                 <X />
               </IconButton>
             </Dialog.Close>

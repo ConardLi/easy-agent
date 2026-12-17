@@ -14,9 +14,11 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { InteractionResolution, InteractionResponse, PermissionInteraction, PlanApprovalInteraction, QuestionInteraction } from "../../../shared/agent";
+import { t } from "../../../shared/i18n";
 import { toolCall } from "../../agent/tools";
 import type { Block } from "../../agent/viewModel";
 import { Button, cn, Kbd } from "../../design/primitives";
+import { tx } from "../../lib/i18n";
 import { interrupt, respond } from "../../state/actions";
 import { useExpanded } from "../../state/expanded";
 import { useSessions } from "../../state/sessions";
@@ -138,34 +140,45 @@ function outcomeOf(resolution: InteractionResolution, response: InteractionRespo
 /* Permission                                                          */
 /* ------------------------------------------------------------------ */
 
-const RISK: Record<string, string> = {
-  "High risk: destructive shell command detected": "高风险：可能删除或覆盖数据的命令",
-  "Low risk: read-only shell command": "低风险：只读命令",
-  "Medium risk: shell command may change files or git state": "中等风险：命令可能修改文件或 git 状态",
-  "Low risk: read-only tool": "低风险：只读工具",
-  "Medium risk: writes files in the workspace": "中等风险：会写入工作区里的文件",
-  "Medium risk: operation may change local state": "中等风险：可能改变本地状态",
-};
+/** The Agent's risk assessments it is known to send, in the interface language. */
+function riskText(risk: string): string | undefined {
+  const known: Record<string, string> = {
+    "High risk: destructive shell command detected": t("高风险：可能删除或覆盖数据的命令"),
+    "Low risk: read-only shell command": t("低风险：只读命令"),
+    "Medium risk: shell command may change files or git state": t("中等风险：命令可能修改文件或 git 状态"),
+    "Low risk: read-only tool": t("低风险：只读工具"),
+    "Medium risk: writes files in the workspace": t("中等风险：会写入工作区里的文件"),
+    "Medium risk: operation may change local state": t("中等风险：可能改变本地状态"),
+  };
+  return known[risk];
+}
+
+/** The question a permission card asks; file tools name the file. */
+function permissionTitle(card: ReturnType<typeof toolCall>, toolName: string): ReactNode {
+  const file = <span className="ml-1.5 font-mono text-[13px] font-medium text-fg-2">{card.target.split("/").pop()}</span>;
+  switch (card.name) {
+    case "Bash":
+      return t("允许 Easy Agent 运行命令？");
+    case "Write":
+      return tx("允许 Easy Agent 创建文件{file}？", { file });
+    case "Edit":
+      return tx("允许 Easy Agent 编辑文件{file}？", { file });
+    case "WebFetch":
+      return t("允许 Easy Agent 访问网页？");
+    default:
+      return t("允许 Easy Agent 使用 {tool}？", { tool: card.label ?? toolName });
+  }
+}
 
 function permissionView(request: PermissionInteraction, cwd: string) {
   const card = toolCall({ id: request.id, name: request.toolName, render: request.render, input: request.input, running: false, cwd });
-  const verb =
-    card.name === "Bash"
-      ? "运行命令"
-      : card.name === "Write"
-        ? "创建文件"
-        : card.name === "Edit"
-          ? "编辑文件"
-          : card.name === "WebFetch"
-            ? "访问网页"
-            : `使用 ${card.label ?? request.toolName}`;
   const preview =
     card.name === "Bash" && card.target
       ? ({ kind: "command", text: card.target } as const)
       : card.diff && card.diff.length > 0
         ? ({ kind: "diff", lines: card.diff, added: card.added ?? 0, removed: card.removed ?? 0 } as const)
         : undefined;
-  return { card, verb, preview, reason: RISK[request.risk] ?? request.risk ?? request.summary };
+  return { card, title: permissionTitle(card, request.toolName), preview, reason: riskText(request.risk) ?? request.risk ?? request.summary };
 }
 
 function PermissionPreview({ view }: { view: ReturnType<typeof permissionView> }) {
@@ -208,14 +221,14 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
     if (decision === "deny" || outcome.by !== "user") {
       return (
         <ResolvedRow icon={<ShieldX />} tone="danger" detail={<PermissionPreview view={view} />}>
-          <span>{outcome.by === "interrupt" ? "中断时已拒绝" : outcome.by === "other" ? "请求已结束" : "已拒绝"}</span>
+          <span>{outcome.by === "interrupt" ? t("中断时已拒绝") : outcome.by === "other" ? t("请求已结束") : t("已拒绝")}</span>
           <span className="truncate font-mono text-[12.5px] text-fg-3">{view.card.target}</span>
         </ResolvedRow>
       );
     }
     return (
       <ResolvedRow icon={<ShieldCheck />} tone="success" detail={<PermissionPreview view={view} />}>
-        <span>{decision === "allow_always" ? "已总是允许" : "已允许一次"}</span>
+        <span>{decision === "allow_always" ? t("已总是允许") : t("已允许一次")}</span>
         {decision === "allow_always" ? (
           <span className="rounded-md border border-line bg-surface px-1.5 py-px font-mono text-[11.5px] text-fg-2">{request.ruleHint}</span>
         ) : (
@@ -225,37 +238,35 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
     );
   }
 
-  const showName = view.card.name === "Write" || view.card.name === "Edit";
   return (
     <PendingShell
       icon={<ShieldQuestion className="size-[17px]" />}
-      title={
-        <>
-          允许 Easy Agent {view.verb}
-          {showName && <span className="ml-1.5 font-mono text-[13px] font-medium text-fg-2">{view.card.target.split("/").pop()}</span>}？
-        </>
-      }
+      title={view.title}
       subtitle={view.reason}
       footer={
         <>
           <Button variant="primary" onClick={() => decide("allow_once")}>
-            允许一次
+            {t("允许一次")}
             <CornerDownLeft className="!size-3.5 opacity-70" />
           </Button>
           <Button variant="outline" onClick={() => decide("allow_always")} className="max-w-[60%]">
-            <span className="shrink-0">总是允许</span>
+            <span className="shrink-0">{t("总是允许")}</span>
             <span className="truncate font-mono text-[11.5px] text-fg-3">{request.ruleHint}</span>
           </Button>
           <Button variant="ghost" onClick={() => decide("deny")}>
-            拒绝
+            {t("拒绝")}
           </Button>
           <span className="ml-auto hidden items-center gap-1.5 text-[11.5px] text-fg-3 md:flex">
-            <Kbd>1</Kbd>
-            <Kbd>2</Kbd>
-            <Kbd>3</Kbd>
-            <span>或</span>
-            <Kbd>Esc</Kbd>
-            <span>拒绝</span>
+            {tx("{keys}或{esc}拒绝", {
+              keys: (
+                <>
+                  <Kbd>1</Kbd>
+                  <Kbd>2</Kbd>
+                  <Kbd>3</Kbd>
+                </>
+              ),
+              esc: <Kbd>Esc</Kbd>,
+            })}
           </span>
         </>
       }
@@ -316,9 +327,9 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
     if (r && "decision" in r && r.decision === "approve") {
       return (
         <ResolvedRow icon={<Check />} tone="success" detail={planBox}>
-          <span>已批准计划</span>
+          <span>{t("已批准计划")}</span>
           <span className="text-fg-3">
-            {[r.clearContext && "清空上下文后执行", r.acceptEdits && "自动接受编辑"].filter(Boolean).join(" · ") || "保留上下文"}
+            {[r.clearContext && t("清空上下文后执行"), r.acceptEdits && t("自动接受编辑")].filter(Boolean).join(" · ") || t("保留上下文")}
           </span>
         </ResolvedRow>
       );
@@ -327,8 +338,8 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
     const stopped = outcome.by !== "user";
     return (
       <ResolvedRow icon={stopped ? <Ban /> : <MessageSquareText />} tone={stopped ? "warning" : "default"} detail={planBox}>
-        <span>{stopped ? "计划未批准" : "要求修改计划"}</span>
-        {fb && <span className="truncate text-fg-3">「{fb}」</span>}
+        <span>{stopped ? t("计划未批准") : t("要求修改计划")}</span>
+        {fb && <span className="truncate text-fg-3">{t("「{text}」", { text: fb })}</span>}
       </ResolvedRow>
     );
   }
@@ -336,8 +347,8 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
   return (
     <PendingShell
       icon={<ClipboardList className="size-[17px]" />}
-      title="计划已就绪，等你确认"
-      subtitle="批准后退出计划模式，按计划开始修改代码"
+      title={t("计划已就绪，等你确认")}
+      subtitle={t("批准后退出计划模式，按计划开始修改代码")}
       footer={
         revising ? (
           <div className="flex w-full flex-col gap-2">
@@ -345,41 +356,41 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
               // biome-ignore lint/a11y/noAutofocus: opening the feedback box is an explicit request to type
               autoFocus
               value={feedback}
-              aria-label="修改意见"
+              aria-label={t("修改意见")}
               onChange={(e) => setFeedback(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) reject();
                 if (e.key === "Escape") setRevising(false);
               }}
-              placeholder="说说哪里要改，比如：先不动配置文件，只改界面"
+              placeholder={t("说说哪里要改，比如：先不动配置文件，只改界面")}
               rows={2}
               className="w-full resize-none rounded-xl border border-line bg-canvas px-3 py-2 text-[13px] text-fg outline-none placeholder:text-fg-3 focus:border-accent-line"
             />
             <div className="flex items-center gap-2">
               <Button variant="primary" onClick={reject}>
-                提交修改意见
+                {t("提交修改意见")}
                 <ArrowRight />
               </Button>
               <Button variant="ghost" onClick={() => setRevising(false)}>
-                返回
+                {t("返回")}
               </Button>
             </div>
           </div>
         ) : (
           <>
             <Button variant="primary" onClick={approve}>
-              批准并执行
+              {t("批准并执行")}
               <CornerDownLeft className="!size-3.5 opacity-70" />
             </Button>
             <Button variant="outline" onClick={() => setRevising(true)}>
-              修改计划
+              {t("修改计划")}
             </Button>
             <div className="ml-auto flex flex-wrap items-center gap-4">
-              <Toggle checked={clearContext} onChange={setClearContext} hint="丢掉规划阶段的对话，只带着计划开始实现">
-                清空上下文
+              <Toggle checked={clearContext} onChange={setClearContext} hint={t("丢掉规划阶段的对话，只带着计划开始实现")}>
+                {t("清空上下文")}
               </Toggle>
-              <Toggle checked={acceptEdits} onChange={setAcceptEdits} hint="执行期间编辑文件不再逐个确认">
-                自动接受编辑
+              <Toggle checked={acceptEdits} onChange={setAcceptEdits} hint={t("执行期间编辑文件不再逐个确认")}>
+                {t("自动接受编辑")}
               </Toggle>
             </div>
           </>
@@ -445,14 +456,14 @@ function QuestionCard({ sessionId, request, resolution, latest }: CardProps<Ques
             </div>
           }
         >
-          <span>已回答 {Object.keys(given).length} 个问题</span>
+          <span>{t("已回答 {count} 个问题", { count: Object.keys(given).length })}</span>
           <span className="truncate text-fg-3">{Object.values(given).join(" · ")}</span>
         </ResolvedRow>
       );
     }
     return (
       <ResolvedRow icon={<Ban />} tone="warning">
-        <span>{outcome.by === "interrupt" ? "中断时已取消提问" : "已跳过提问"}</span>
+        <span>{outcome.by === "interrupt" ? t("中断时已取消提问") : t("已跳过提问")}</span>
       </ResolvedRow>
     );
   }
@@ -460,16 +471,16 @@ function QuestionCard({ sessionId, request, resolution, latest }: CardProps<Ques
   return (
     <PendingShell
       icon={<CircleHelp className="size-[17px]" />}
-      title="需要你做个选择"
-      subtitle={`${request.questions.length} 个问题，按数字键快速选择`}
+      title={t("需要你做个选择")}
+      subtitle={t("{count} 个问题，按数字键快速选择", { count: request.questions.length })}
       footer={
         <>
           <Button variant="primary" disabled={!complete} onClick={submit}>
-            提交
+            {t("提交")}
             <CornerDownLeft className="!size-3.5 opacity-70" />
           </Button>
           <Button variant="ghost" onClick={skip}>
-            跳过，让 Agent 决定
+            {t("跳过，让 Agent 决定")}
           </Button>
         </>
       }

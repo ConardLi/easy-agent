@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
+import { t, tc } from "../../../shared/i18n";
 import { useExpanded } from "../../state/expanded";
 import { basename, dirname, duration, tokens } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
@@ -41,20 +42,39 @@ const ICONS: Record<ToolName, typeof FileText> = {
   other: Wrench,
 };
 
-const VERBS: Record<ToolName, [running: string, done: string]> = {
-  Read: ["正在读取", "读取"],
-  Write: ["正在创建", "创建"],
-  Edit: ["正在编辑", "编辑"],
-  Bash: ["正在运行", "运行"],
-  Grep: ["正在搜索", "搜索"],
-  Glob: ["正在查找", "查找"],
-  WebFetch: ["正在抓取", "抓取"],
-  WebSearch: ["正在搜索网页", "搜索网页"],
-  Task: ["子 Agent 工作中", "子 Agent"],
-  TodoWrite: ["正在更新", "更新"],
-  mcp: ["正在调用", "调用"],
-  other: ["正在调用", "调用"],
-};
+/** What a compact row says the call is doing, or did. */
+function verbOf(name: ToolName, running: boolean): string {
+  if (running) {
+    return {
+      Read: t("正在读取"),
+      Write: t("正在创建"),
+      Edit: t("正在编辑"),
+      Bash: t("正在运行"),
+      Grep: t("正在搜索"),
+      Glob: t("正在查找"),
+      WebFetch: t("正在抓取"),
+      WebSearch: t("正在搜索网页"),
+      Task: t("子 Agent 工作中"),
+      TodoWrite: t("正在更新"),
+      mcp: t("正在调用"),
+      other: t("正在调用"),
+    }[name];
+  }
+  return {
+    Read: tc("读取", "done"),
+    Write: tc("创建", "done"),
+    Edit: tc("编辑", "done"),
+    Bash: tc("运行", "done"),
+    Grep: tc("搜索", "done"),
+    Glob: tc("查找", "done"),
+    WebFetch: tc("抓取", "done"),
+    WebSearch: tc("搜索网页", "done"),
+    Task: t("子 Agent"),
+    TodoWrite: tc("更新", "done"),
+    mcp: tc("调用", "done"),
+    other: tc("调用", "done"),
+  }[name];
+}
 
 export const isExploreTool = (name: ToolName): boolean => ["Read", "Grep", "Glob", "WebFetch", "WebSearch"].includes(name);
 
@@ -78,14 +98,14 @@ export function StatusMark({ status }: { status: ToolCall["status"] }) {
       return (
         <span className="flex items-center gap-1 text-[11.5px] text-danger">
           <Ban className="size-3.5" />
-          已拒绝
+          {t("已拒绝")}
         </span>
       );
     case "interrupted":
       return (
         <span className="flex items-center gap-1 text-[11.5px] text-warning">
           <CircleSlash className="size-3.5" />
-          已中断
+          {t("已中断")}
         </span>
       );
   }
@@ -126,7 +146,7 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) {
   const [open, setOpen] = useExpanded(`row:${tool.id}`, false);
   const Icon = ICONS[tool.name];
-  const verb = VERBS[tool.name][tool.status === "running" ? 0 : 1];
+  const verb = verbOf(tool.name, tool.status === "running");
   const expandable = !!tool.output;
   const isPath = tool.name === "Read";
 
@@ -162,12 +182,18 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
 }
 
 export function ExploreGroup({ tools }: { tools: ToolCall[] }) {
-  const running = tools.some((t) => t.status === "running");
+  const running = tools.some((tool) => tool.status === "running");
   const [open, setOpen] = useExpanded("group", false);
-  const files = tools.filter((t) => t.name === "Read").length;
-  const searches = tools.filter((t) => t.name === "Grep" || t.name === "Glob").length;
-  const web = tools.filter((t) => t.name === "WebFetch" || t.name === "WebSearch").length;
-  const parts = [files && `${files} 个文件`, searches && `${searches} 次搜索`, web && `${web} 个网页`].filter(Boolean).join("，");
+  const files = tools.filter((tool) => tool.name === "Read").length;
+  const searches = tools.filter((tool) => tool.name === "Grep" || tool.name === "Glob").length;
+  const web = tools.filter((tool) => tool.name === "WebFetch" || tool.name === "WebSearch").length;
+  const parts = [
+    files && t("{count} 个文件", { count: files }),
+    searches && t("{count} 次搜索", { count: searches }),
+    web && t("{count} 个网页", { count: web }),
+  ]
+    .filter(Boolean)
+    .join(t("，"));
   const expanded = open || running;
 
   return (
@@ -178,15 +204,15 @@ export function ExploreGroup({ tools }: { tools: ToolCall[] }) {
         className="group/row -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-2/70"
       >
         <Search className="size-[14px] text-fg-3" />
-        <span className={running ? "text-shimmer font-medium" : "text-fg-2"}>{running ? "正在探索代码" : "已探索"}</span>
+        <span className={running ? "text-shimmer font-medium" : "text-fg-2"}>{running ? t("正在探索代码") : t("已探索")}</span>
         <span className="text-fg-3">{parts}</span>
         <span className="flex-1" />
         <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform group-hover/row:text-fg-3", expanded && "rotate-90")} />
       </button>
       <Collapse open={expanded}>
         <div className="ml-[7px] mt-0.5 border-l border-line pl-2.5">
-          {tools.map((t) => (
-            <ToolRow key={t.id} tool={t} nested />
+          {tools.map((tool) => (
+            <ToolRow key={tool.id} tool={tool} nested />
           ))}
         </div>
       </Collapse>
@@ -211,7 +237,7 @@ export function EditCard({ tool }: { tool: ToolCall }) {
   const lines = tool.diff ?? [];
   const [open, setOpen] = useExpanded(`edit:${tool.id}`, true);
   const Icon = ICONS[tool.name];
-  const verb = tool.name === "Write" ? "新建" : "编辑";
+  const verb = tool.name === "Write" ? tc("新建", "file") : t("编辑");
   return (
     <CardShell
       header={
@@ -273,7 +299,7 @@ export function BashCard({ tool }: { tool: ToolCall }) {
           <Elapsed tool={tool} />
           {tool.summary && tool.status === "success" && <span className="text-[11.5px] text-fg-3">{tool.summary}</span>}
           <StatusMark status={tool.status} />
-          <CopyButton text={tool.target} label="复制命令" className="opacity-0 focus-visible:opacity-100 group-hover/bash:opacity-100" />
+          <CopyButton text={tool.target} label={t("复制命令")} className="opacity-0 focus-visible:opacity-100 group-hover/bash:opacity-100" />
         </div>
       }
     >
@@ -314,7 +340,7 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-fg-3">
-              子 Agent
+              {t("子 Agent")}
               <span className="rounded bg-surface-3 px-1 py-px font-mono text-[10.5px] text-fg-2">{agent.type}</span>
               {agent.tokens && tool.status === "success" && <span className="tabular">· {tokens(agent.tokens)} tokens</span>}
             </span>
@@ -328,7 +354,8 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
             // The Agent reports a count of tool calls rather than a step list.
             agent.toolUses !== undefined && (
               <span className="tabular text-[11.5px] text-fg-3">
-                {agent.toolUses} 次工具调用{running && agent.lastTool ? ` · ${agent.lastTool}` : ""}
+                {t("{count} 次工具调用", { count: agent.toolUses })}
+                {running && agent.lastTool ? ` · ${agent.lastTool}` : ""}
               </span>
             )
           ) : (
@@ -365,7 +392,7 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
           </ol>
           {agent.result && tool.status === "success" && (
             <div className="mt-3 rounded-lg border border-line bg-canvas px-3 py-2.5">
-              <div className="mb-1 text-[11px] font-medium text-fg-3">结论</div>
+              <div className="mb-1 text-[11px] font-medium text-fg-3">{t("结论")}</div>
               <Markdown text={agent.result} className="text-[13px] [--chat-size:13px] [--chat-leading:1.65]" />
             </div>
           )}

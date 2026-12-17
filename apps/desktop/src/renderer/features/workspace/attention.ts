@@ -5,6 +5,7 @@
  */
 
 import type { ConfigSnapshot, RuntimeInventory } from "../../../shared/agent";
+import { t } from "../../../shared/i18n";
 
 export interface ModelProblem {
   title: string;
@@ -23,16 +24,17 @@ export function modelProblem(config: ConfigSnapshot | undefined, model: string |
   const { profiles, defaultModel, warnings } = config.models;
   if (Object.keys(profiles).length === 0) {
     const warning = warnings.find((w) => /^models\./.test(w));
-    return { title: "还没有可用的模型。添加模型和 API Key 后才能开始对话。", ...(warning ? { detail: warning } : {}) };
+    return { title: t("还没有可用的模型。添加模型和 API Key 后才能开始对话。"), ...(warning ? { detail: warning } : {}) };
   }
   const id = model || defaultModel;
   if (!id) return null;
   const profile = profiles[id];
   if (!profile) {
     const warning = warnings.find((w) => w.startsWith(`models.${id}`));
-    return warning ? { title: `模型「${id}」的连接配置读不出来。`, detail: warning } : null;
+    return warning ? { title: t("模型「{model}」的连接配置读不出来。", { model: id }), detail: warning } : null;
   }
-  if (!profile.hasApiKey && profile.authentication.type !== "none") return { title: `模型「${id}」还没有 API Key，发送消息前先在模型设置里填写。` };
+  if (!profile.hasApiKey && profile.authentication.type !== "none")
+    return { title: t("模型「{model}」还没有 API Key，发送消息前先在模型设置里填写。", { model: id }) };
   return null;
 }
 
