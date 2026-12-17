@@ -34,6 +34,14 @@ test("an Agent process that cannot start says why, leads to its settings, and st
   }
 });
 
+test("the app quits while its Agent process could not start", async () => {
+  const { app, page } = await openWithoutWaiting(world, { theme: "dark", ...missingAgent(world) });
+  await expect(page.getByRole("alert").filter({ hasText: "Agent 进程没能启动。" })).toBeVisible({ timeout: 20_000 });
+  const exited = new Promise<number | null>((resolve) => app.process().once("exit", (code) => resolve(code)));
+  await app.close();
+  expect(await exited).toBe(0);
+});
+
 test("a profile without an API Key is reported before sending and the turn fails without reaching the model", async () => {
   removeApiKey(world);
   const { app, page } = await openProject(world);
