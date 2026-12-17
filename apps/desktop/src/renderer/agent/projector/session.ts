@@ -11,7 +11,7 @@
  */
 
 import type { BackgroundAgentInfo, InteractionRequest, MessageParam, SessionEvent, SessionState, SessionUsage, Task, TodoItem } from "../../../shared/agent";
-import { getLocale, type LaterText, type Locale, shown, type Text, tLater } from "../../../shared/i18n";
+import { getLocale, type LaterText, type Locale, shown, tLater, type Wording } from "../../../shared/i18n";
 import { partialInput } from "../../lib/partialJson";
 import { toolCall } from "../tools";
 import type { Block, Effort, NoticeAction, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
@@ -21,7 +21,7 @@ type Notice = Extract<Block, { kind: "notice" }>;
 type NoticeTone = Notice["tone"];
 
 /** A notice as a view keeps it: its text is worded when the conversation is shown, in the language of that moment. */
-type StoredNotice = Omit<Notice, "text" | "detail"> & { text: Text; detail?: Text };
+type StoredNotice = Omit<Notice, "text" | "detail"> & { text: Wording; detail?: Wording };
 
 export interface StreamState {
   text: string;
@@ -99,8 +99,8 @@ export function effortOf(state: Pick<SessionState, "thinking" | "effort">): Effo
 
 /** Pending requests show as cards at the end of the conversation, once each. */
 function withRequestBlocks(view: SessionView): SessionView {
-  const shown = new Set(view.extras.map((e) => e.block.id));
-  const missing = view.pendingRequests.filter((r) => !shown.has(r.id));
+  const present = new Set(view.extras.map((e) => e.block.id));
+  const missing = view.pendingRequests.filter((r) => !present.has(r.id));
   if (missing.length === 0) return view;
   const blocks = missing.map((request): Extra => ({ anchor: view.messages.length, block: { kind: "request", id: request.id, request } }));
   return { ...view, extras: [...view.extras, ...blocks] };
@@ -145,8 +145,8 @@ function notice(
   view: SessionView,
   tone: NoticeTone,
   icon: NoticeIcon,
-  text: Text,
-  detail?: Text,
+  text: Wording,
+  detail?: Wording,
   { actions, retry }: { actions?: NoticeAction[]; retry?: boolean } = {},
 ): SessionView {
   const counter = view.counter + 1;
@@ -270,7 +270,7 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
 /** Everything the conversation shows, top to bottom. */
 export function blocksOf(view: SessionView): Block[] {
   const blocks = [...view.archived.flatMap(archivedBlocks), ...committedBlocks(view, view.busy)];
-  const shown = new Set(blocks.map((b) => b.id));
+  const present = new Set(blocks.map((b) => b.id));
   const { stream } = view;
   if (stream.thinking !== null && stream.thinking.length > 0) {
     blocks.push({
@@ -284,7 +284,7 @@ export function blocksOf(view: SessionView): Block[] {
   if (stream.text) blocks.push({ kind: "assistant", id: "live-text", text: stream.text, streaming: view.busy });
   for (const id of stream.tools) {
     const live = view.tools[id];
-    if (!live || shown.has(id) || CARDLESS_TOOLS.has(live.name)) continue;
+    if (!live || present.has(id) || CARDLESS_TOOLS.has(live.name)) continue;
     const input = live.input ?? partialInput(live.inputJson);
     blocks.push({
       kind: "tool",

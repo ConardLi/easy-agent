@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getLocale, localeFromSystem, resolveLocale, setLocale, t, tc, tParts } from "../../src/shared/i18n";
+import { getLocale, localeFromSystem, resolveLocale, setLocale, shown, t, tc, tLater, tParts } from "../../src/shared/i18n";
 import { en } from "../../src/shared/locales/en";
 
 test.afterEach(() => setLocale("zh-CN"));
@@ -16,6 +16,18 @@ test("English comes from the catalog", () => {
   expect(t("新建会话")).toBe("New session");
   expect(t("{file} 不是 JSON 文件", { file: "a.txt" })).toBe("a.txt isn't a JSON file");
   expect(t("Agent 进程意外退出（{detail}）", { detail: "exit code 1" })).toBe("The Agent process exited unexpectedly (exit code 1)");
+});
+
+test("text worded later follows the locale it is shown in, its values too", () => {
+  const crash = tLater("{line}（{detail}）", { line: "boom", detail: tLater("退出码 {code}", { code: "1" }) });
+  expect(shown(crash)).toBe("boom（退出码 1）");
+  expect(shown("as written")).toBe("as written");
+  // Plain data, so it reaches the renderer from the main process unchanged.
+  expect(structuredClone(crash)).toEqual(crash);
+  setLocale("en");
+  expect(shown(crash)).toBe("boom (exit code 1)");
+  expect(shown(tLater("新建会话"))).toBe("New session");
+  expect(shown("as written")).toBe("as written");
 });
 
 test("function entries pick English plurals", () => {

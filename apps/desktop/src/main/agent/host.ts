@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState, TraceEvent } from "../../shared/agent";
 import { RPC_PROTOCOL_VERSION } from "../../shared/agent";
-import { type LaterText, t, tLater } from "../../shared/i18n";
+import { type LaterText, shown, t, tLater, type Wording } from "../../shared/i18n";
 import { RpcClient, RpcError } from "./rpc";
 
 /** How to start the Agent process; read again for every launch, so preference changes apply on restart. */
@@ -35,6 +35,13 @@ const SHUTDOWN_TIMEOUT_MS = 3000;
 /** How long an exited process's remaining output may take to arrive before the exit is reported. */
 const OUTPUT_DRAIN_MS = 1000;
 
+/** Why a process could not be used, kept unworded so the status follows a change of language. */
+class InitFailure extends Error {
+  constructor(readonly wording: LaterText) {
+    super(shown(wording));
+  }
+}
+
 /**
  * One `eagent --rpc` process serving one workspace with one Agent. It
  * initializes the process with the trust mode the user chose and the Agent,
@@ -50,7 +57,7 @@ export class AgentHost {
   #trust: Trust = "persisted";
   #stopping = false;
   /** Why `initialize` failed; the process is stopped and the host reports it as crashed, without restarting. */
-  #initFailure: string | null = null;
+  #initFailure: Wording | null = null;
   #crashes: number[] = [];
   /** Whether the current process finished initializing. */
   #reachedReady = false;
@@ -191,7 +198,7 @@ export class AgentHost {
       });
       const { name, hash } = await rpc.request<{ name: string; hash: string }>("runtime/harness", {}).catch((error: unknown) => {
         // An `eagent` older than Agents runs only its default; it cannot run another one.
-        if (this.#options.harness) throw new Error(t("这个版本的 eagent 不能按 Agent 启动（{error}）", { error: (error as Error).message }));
+        if (this.#options.harness) throw new InitFailure(tLater("这个版本的 eagent 不能按 Agent 启动（{error}）", { error: (error as Error).message }));
         return { name: "default", hash: "" };
       });
       // Reopen before reporting ready, straight on the connection: `call()` waits for this very promise.
@@ -210,7 +217,7 @@ export class AgentHost {
     ready.catch((error: unknown) => {
       // A process that did not initialize (an Agent that does not resolve) is no use; stop it and say why.
       if (child !== this.#child) return;
-      this.#initFailure = error instanceof Error ? error.message : String(error);
+      this.#initFailure = error instanceof InitFailure ? error.wording : error instanceof Error ? error.message : String(error);
       this.#stopping = true;
       child.kill();
     });

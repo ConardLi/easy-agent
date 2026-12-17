@@ -35,7 +35,7 @@ import type {
   TurnResult,
   WorkspaceReport,
 } from "eagent/sdk";
-import type { Text } from "./i18n";
+import type { Wording } from "./i18n";
 import type {
   HarnessChange,
   HarnessDefinition,
@@ -320,7 +320,7 @@ export type HostStatus =
    * `sessions`: the sessions open in the process when it exited; a turn running in one ended with it.
    * `message` is worded when shown, so it follows a change of language.
    */
-  | { state: "crashed"; message: Text; restarting: boolean; beforeReady?: boolean; sessions?: string[] }
+  | { state: "crashed"; message: Wording; restarting: boolean; beforeReady?: boolean; sessions?: string[] }
   | { state: "stopped" };
 
 /** A session open in one of a workspace's Agent processes. */

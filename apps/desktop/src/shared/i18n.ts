@@ -77,7 +77,7 @@ export interface LaterText {
 }
 
 /** Text from outside the app, shown as written, or the app's own text worded when shown. */
-export type Text = string | LaterText;
+export type Wording = string | LaterText;
 
 /** `t`, worded later: for text a view keeps, such as a notice in a conversation. Show it with `shown`. */
 export function tLater(source: string, vars?: LaterText["vars"]): LaterText {
@@ -85,7 +85,7 @@ export function tLater(source: string, vars?: LaterText["vars"]): LaterText {
 }
 
 /** `text` in the current locale. */
-export function shown(text: Text): string {
+export function shown(text: Wording): string {
   if (typeof text === "string") return text;
   if (!text.vars) return t(text.source);
   const vars: Vars = {};
