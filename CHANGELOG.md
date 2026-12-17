@@ -13,6 +13,10 @@ All notable changes to Easy Agent are documented in this file.
 - Desktop: installers for macOS (dmg and zip, arm64 and x64), Windows (NSIS), and Linux (AppImage and deb). Each carries its own copy of eagent and a pinned ripgrep, and is released from `desktop-v*` tags as a draft GitHub release; npm releases (`v*` tags) are unaffected. See [apps/desktop/README.md](apps/desktop/README.md).
 - Desktop: automatic updates from GitHub releases, with a setting to turn off automatic checks, a check on the About page, and a notice to restart into a downloaded update.
 - Desktop: the app ships `THIRD_PARTY_LICENSES.txt`; `npm run licenses:check` keeps it current.
+- Desktop: long sessions stay smooth. Only the rows near the viewport are rendered; with 1,000 messages a scroll from top to bottom keeps median frames under 10 ms. A timeline decision about a tool call jumps to it in the conversation, even when that row is scrolled out of view.
+- Desktop: error states with a way forward. These cover an Agent process that cannot start, a slow start, no model or a profile without an API Key (reported before the first message), an MCP server that failed to connect (with reconnect), retries that say when the provider throttles or is overloaded, and a turn stopped at the context limit (with compaction or clearing).
+- Desktop: accessibility. Text and status colours meet WCAG AA in both themes, every control has a name, hover-only actions appear on keyboard focus, modals keep focus inside, and the system reduce-motion setting turns off animations. The main screens are scanned with axe in the tests.
+- Desktop: Windows and Linux use Ctrl and Shift labels, the window buttons of the title bar overlay, and their platform's CJK fonts. The sandbox page says why the sandbox is off and what the platform would use. The end-to-end tests run on macOS, Windows, and Linux.
 
 ### Changed
 
@@ -20,6 +24,11 @@ All notable changes to Easy Agent are documented in this file.
 - `trust: "session"`, `flagSettings`, `additionalDirectories`, and `cleanupPeriodDays: 0` apply to the runtime that sets them, not to the whole process. Trust granted before a runtime starts (`--trust-project-config`) still applies to it.
 - ACP no longer changes the process working directory.
 - Grep and Glob look for `rg` on the runtime's `PATH` instead of through a login shell.
+
+### Fixed
+
+- Desktop: a turn running when its Agent process exits now ends with a notice. Before, the conversation stayed busy after the restart. A process that ends before it finishes starting is no longer restarted in a loop, and the app quits when its Agent never started.
+- Desktop: paths on Windows accept both separators and compare case-insensitively, and the MCP command field keeps quoted paths with spaces together.
 
 ## [0.2.0] - 2026-12-15
 
