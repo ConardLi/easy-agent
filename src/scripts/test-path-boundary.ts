@@ -150,6 +150,12 @@ async function main(): Promise<void> {
       "Glob still discovers ordinary workspace files",
       toolResultText(normalGlob.content),
     );
+    const noGlobMatch = await call(globTool, { path: workspace, pattern: "**/*.no-such-extension" }, workspace);
+    check(
+      noGlobMatch.isError !== true && toolResultText(noGlobMatch.content) === "No files matched **/*.no-such-extension",
+      "Glob reports no matches as a result, not an error",
+      toolResultText(noGlobMatch.content),
+    );
 
     const outsideFile = path.join(outside, "secret.txt");
     const escapeFile = path.join(workspace, "escape.txt");

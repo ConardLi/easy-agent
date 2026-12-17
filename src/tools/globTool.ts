@@ -82,6 +82,10 @@ export const globTool: Tool = {
             cwd: basePath,
             env: childProcessEnvironment(),
             maxBuffer: 1024 * 1024,
+          }).catch((error: unknown) => {
+            // rg exits with 1 when no file matches.
+            if ((error as { code?: unknown })?.code === 1) return { stdout: "" };
+            throw error;
           });
           const output = stdout.trim();
           return {
