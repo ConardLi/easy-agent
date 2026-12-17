@@ -157,11 +157,16 @@ test("a crashed Agent process restarts and reopens its sessions", async () => {
 });
 
 test("a turn running when the Agent process dies ends with it, and the composer takes input after the restart", async () => {
-  world.fixture.script([{ kind: "text", text: "不会说完的回答。", delayMs: 30_000 }]);
+  world.fixture.script([
+    { kind: "text", text: "不会说完的回答。", delayMs: 30_000 },
+    { kind: "text", text: "重启后接着回答。" },
+  ]);
   const { app, page } = await openProject();
   try {
     await send(page, "第一句");
     await expect(page.getByRole("button", { name: "中断" })).toBeVisible({ timeout: 20_000 });
+    // Kill while the model is answering: the request is out and its reply is held back.
+    await expect.poll(() => world.fixture.requests.length, { timeout: 20_000 }).toBe(1);
     const children = rpcChildren(app.process().pid ?? 0);
     expect(children.length).toBeGreaterThan(0);
     for (const pid of children) killProcess(pid);
@@ -169,6 +174,12 @@ test("a turn running when the Agent process dies ends with it, and the composer 
     await expect(page.getByRole("button", { name: "中断" })).toHaveCount(0);
     await expect(page.getByPlaceholder("继续对话")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("textbox", { name: "消息" })).toBeEditable();
+    // The restarted process runs the next turn: the request reaches the model and the answer shows.
+    await send(page, "第二句");
+    await expect(page.getByText("重启后接着回答。")).toBeVisible({ timeout: 20_000 });
+    expect(world.fixture.requests.length).toBe(2);
+    // The resumed session still has the prompt of the turn the crash cut off.
+    expect(JSON.stringify(world.fixture.requests[1]?.messages)).toContain("第一句");
   } finally {
     await app.close();
   }
