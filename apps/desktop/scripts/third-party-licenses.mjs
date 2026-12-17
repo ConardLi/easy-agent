@@ -26,13 +26,15 @@ const allowed = (expression) =>
     .some((id) => ALLOWED.has(id.trim()));
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+// Git may check text files out with CRLF on Windows; the output always uses LF.
+const readText = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 const LICENSE_FILE = /^(?:licen[cs]e|copying|unlicense)(?:[-.].*)?$/i;
 
 function licenseTexts(dir) {
   return readdirSync(dir)
     .filter((name) => LICENSE_FILE.test(name))
     .sort()
-    .map((name) => readFileSync(join(dir, name), "utf8").replace(/\r\n/g, "\n").trim());
+    .map((name) => readText(join(dir, name)).trim());
 }
 
 const repositoryOf = (manifest) => {
@@ -97,7 +99,7 @@ components.set(`${eagent.name}@${eagent.version}`, {
   source: repositoryOf(eagent),
   author: "",
   texts: [
-    readFileSync(join(REPO_DIR, "LICENSE"), "utf8").trim(),
+    readText(join(REPO_DIR, "LICENSE")).trim(),
     "The packages eagent inlines into its bundle are listed, with their licenses, in eagent/dist/THIRD_PARTY_LICENSES.txt in the app's resources.",
   ],
   usedIn: new Set(["resources/eagent"]),
@@ -127,7 +129,7 @@ components.set(`electron@${electron.version}`, {
   source: repositoryOf(electron),
   author: "",
   texts: [
-    readFileSync(join(APP_DIR, "node_modules", "electron", "LICENSE"), "utf8").trim(),
+    readText(join(APP_DIR, "node_modules", "electron", "LICENSE")).trim(),
     "Electron includes Chromium and other components; their notices are in LICENSES.chromium.html, shipped next to the executable (Windows, Linux) or in Contents/Resources (macOS), together with Electron's license as LICENSE.electron.txt.",
   ],
   usedIn: new Set(["application runtime"]),
@@ -164,7 +166,7 @@ const text = `${[
 if (process.argv.includes("--check")) {
   let committed = "";
   try {
-    committed = readFileSync(OUTPUT, "utf8");
+    committed = readText(OUTPUT);
   } catch {}
   if (committed !== text) {
     console.error("THIRD_PARTY_LICENSES.txt is out of date; run `npm run licenses` and commit the result.");

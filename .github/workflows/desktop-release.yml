@@ -45,8 +45,8 @@ jobs:
         run: npm ci && npm run build
       - run: npm ci
       - run: npm run build
-      - if: runner.os == 'Linux'
-        run: npm run licenses:check
+      # On every platform, as the tag build runs it: Windows checks the files out with CRLF.
+      - run: npm run licenses:check
       - if: runner.os == 'Linux'
         name: Let Electron's sandbox use user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
