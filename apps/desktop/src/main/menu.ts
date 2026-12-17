@@ -1,6 +1,6 @@
 import { Menu, type MenuItemConstructorOptions, shell } from "electron";
 import { ACCENTS, type MenuCommand, type Prefs, THEMES } from "../shared/contract";
-import { t } from "../shared/i18n";
+import { t, tc } from "../shared/i18n";
 import { accentLabel, themeLabel } from "../shared/labels";
 
 export interface MenuOptions {
@@ -41,7 +41,7 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
         ]
       : []),
     {
-      label: t("文件"),
+      label: tc("文件", "menu"),
       submenu: [
         command(t("新建会话"), "CmdOrCtrl+N", "new-session"),
         command(t("打开文件夹…"), "CmdOrCtrl+O", "open-folder"),
@@ -53,7 +53,7 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
       ],
     },
     {
-      label: t("编辑"),
+      label: tc("编辑", "menu"),
       submenu: [
         { role: "undo", label: t("撤销") },
         { role: "redo", label: t("重做") },
@@ -65,7 +65,7 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
       ],
     },
     {
-      label: t("显示"),
+      label: tc("显示", "menu"),
       submenu: [
         command(t("切换侧边栏"), "CmdOrCtrl+B", "toggle-sidebar"),
         { type: "separator" },

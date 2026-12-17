@@ -5,6 +5,8 @@
  * written while the locale is `zh-CN`, and its entry in `locales/en.ts` while
  * it is `en`. Placeholders look like `{name}`; `${NAME}` is left as written,
  * because settings text shows environment variable references that way.
+ * Where the same Chinese needs different English (关闭 is both "Close" and
+ * "Off"), `tc` adds a context: its entry is keyed `关闭#off`.
  * `npm run check:i18n` keeps the calls and the English catalog in step.
  */
 
@@ -47,19 +49,27 @@ export const resolveLocale = (language: Language, system: Locale): Locale => (la
 /** `{name}`, but not `${NAME}`. The check script matches placeholders the same way. */
 const PLACEHOLDER = /(?<!\$)\{([A-Za-z_]\w*)\}/g;
 
-function message(source: string): Message {
-  return (current === "en" ? en[source] : undefined) ?? source;
+function message(source: string, context?: string): Message {
+  return (current === "en" ? en[context ? `${source}#${context}` : source] : undefined) ?? source;
 }
 
 function fill(text: string, vars: Vars): string {
   return text.replace(PLACEHOLDER, (match, name: string) => (name in vars ? String(vars[name]) : match));
 }
 
-/** The text for `source` in the current locale; untranslated text falls back to the source. */
-export function t(source: string, vars?: Vars): string {
-  const entry = message(source);
+function translate(entry: Message, vars: Vars | undefined): string {
   if (typeof entry === "function") return entry(vars ?? {});
   return vars ? fill(entry, vars) : entry;
+}
+
+/** The text for `source` in the current locale; untranslated text falls back to the source. */
+export function t(source: string, vars?: Vars): string {
+  return translate(message(source), vars);
+}
+
+/** `t` for Chinese text whose English depends on where it is used; `context` is a short English word such as "off". */
+export function tc(source: string, context: string, vars?: Vars): string {
+  return translate(message(source, context), vars);
 }
 
 /**

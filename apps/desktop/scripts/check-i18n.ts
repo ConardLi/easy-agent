@@ -1,6 +1,6 @@
 /**
  * Keeps the interface translatable. Fails when
- *  - text with Chinese (CJK) characters in src/ is not the message of a `t()` or `tx()` call;
+ *  - text with Chinese (CJK) characters in src/ is not the message of a `t()`, `tc()`, or `tx()` call;
  *  - a message is not a plain string literal, or a call runs at module scope (before the locale is known);
  *  - a message has no English entry, or an English entry has no call;
  *  - the placeholders of a message, its English entry, and the call's values differ.
@@ -16,8 +16,8 @@ const APP_DIR = resolve(import.meta.dirname, "..");
 const SRC = join(APP_DIR, "src");
 const CATALOG = "src/shared/locales/en.ts";
 
-/** Functions whose first argument is a message, when imported from an `i18n` module. */
-const TRANSLATORS = new Set(["t", "tx"]);
+/** Functions whose first argument is a message, when imported from an `i18n` module; `tc` takes a context second. */
+const TRANSLATORS = new Set(["t", "tc", "tx"]);
 
 /** CJK text that stays as written in every language: language names, shown in their own language. */
 const ALLOWED: Record<string, string[]> = {
@@ -72,16 +72,17 @@ function parse(path: string): ts.SourceFile {
 const isPlainString = (node: ts.Node | undefined): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
   !!node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
 
-/** Local names of `t` and `tx` imported from an i18n module. */
-function translatorsOf(source: ts.SourceFile): Set<string> {
-  const names = new Set<string>();
+/** The translation functions a file imports from an i18n module: local name to exported name. */
+function translatorsOf(source: ts.SourceFile): Map<string, string> {
+  const names = new Map<string, string>();
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
     if (!/(?:^|\/)i18n$/.test(statement.moduleSpecifier.text)) continue;
     const bindings = statement.importClause?.namedBindings;
     if (!bindings || !ts.isNamedImports(bindings)) continue;
     for (const element of bindings.elements) {
-      if (TRANSLATORS.has((element.propertyName ?? element.name).text)) names.add(element.name.text);
+      const imported = (element.propertyName ?? element.name).text;
+      if (TRANSLATORS.has(imported)) names.set(element.name.text, imported);
     }
   }
   return names;
@@ -96,16 +97,23 @@ function insideFunction(node: ts.Node): boolean {
   return false;
 }
 
-function checkCall(file: string, source: ts.SourceFile, call: ts.CallExpression, allowed: Set<ts.Node>): void {
-  const [first, values] = call.arguments;
+function checkCall(file: string, source: ts.SourceFile, call: ts.CallExpression, translator: string, allowed: Set<ts.Node>): void {
+  const [first, ...rest] = call.arguments;
+  const context = translator === "tc" ? rest.shift() : undefined;
+  const values = rest[0];
   const name = call.expression.getText(source);
   if (!isPlainString(first)) {
     report(file, source, first ?? call, `${name}() needs a string literal as its message, so the message can be found and translated`);
     return;
   }
+  if (translator === "tc" && !(isPlainString(context) && /^[a-z][a-z-]*$/.test(context.text))) {
+    report(file, source, context ?? call, `${name}() needs a short lowercase English context literal as its second argument`);
+    return;
+  }
   allowed.add(first);
   const { line, character } = source.getLineAndCharacterOfPosition(first.getStart(source));
-  uses.push({ key: first.text, file, line: line + 1, column: character + 1 });
+  const key = isPlainString(context) ? `${first.text}#${context.text}` : first.text;
+  uses.push({ key, file, line: line + 1, column: character + 1 });
   if (!insideFunction(call)) report(file, source, call, `${name}() runs at module scope, before the locale is set; call it where the text is used`);
 
   const expected = placeholders(first.text);
@@ -136,7 +144,8 @@ function checkFile(path: string): void {
   const permitted = new Set(ALLOWED[file] ?? []);
 
   const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && translators.has(node.expression.text)) checkCall(file, source, node, allowed);
+    const translator = ts.isCallExpression(node) && ts.isIdentifier(node.expression) ? translators.get(node.expression.text) : undefined;
+    if (translator) checkCall(file, source, node as ts.CallExpression, translator, allowed);
     const text = textOf(node);
     if (text !== null && CJK.test(text) && !allowed.has(node) && !permitted.has(text)) {
       const shown = text.length > 60 ? `${text.slice(0, 60)}…` : text;

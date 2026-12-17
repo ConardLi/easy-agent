@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { getLocale, localeFromSystem, resolveLocale, setLocale, t, tParts } from "../../src/shared/i18n";
+import { getLocale, localeFromSystem, resolveLocale, setLocale, t, tc, tParts } from "../../src/shared/i18n";
 import { en } from "../../src/shared/locales/en";
 
 test.afterEach(() => setLocale("zh-CN"));
@@ -23,6 +23,14 @@ test("function entries pick English plurals", () => {
   expect(t("{count} 小时前", { count: 1 })).toBe("1 hour ago");
   expect(t("{count} 小时前", { count: 5 })).toBe("5 hours ago");
   expect(t("{count} 天前", { count: 2 })).toBe("2 days ago");
+});
+
+test("a context picks different English for the same Chinese", () => {
+  expect(tc("关闭", "off")).toBe("关闭");
+  setLocale("en");
+  expect(t("关闭")).toBe("Close");
+  expect(tc("关闭", "off")).toBe("Off");
+  expect(tc("没有英文的文字", "off")).toBe("没有英文的文字");
 });
 
 test("text without an English entry falls back to the source", () => {
