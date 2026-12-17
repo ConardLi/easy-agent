@@ -277,6 +277,7 @@ export function HooksPage({ query }: { query: string }) {
         </div>
         <span className="text-[12px] text-fg-3">停用全部</span>
         <Switch
+          label="停用全部 Hook"
           checked={disabled}
           onChange={(v) =>
             void writeSetting(

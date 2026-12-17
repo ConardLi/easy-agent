@@ -1,6 +1,6 @@
 import { Lock, Plus, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { cn, IconButton, Tooltip } from "../../design/primitives";
+import { useId, useState, type ReactNode } from "react";
+import { cn, IconButton, LabelledBy, Tooltip } from "../../design/primitives";
 import { SCOPE_FILE, SCOPE_ICON, SCOPE_LABEL, type SettingLayer } from "../../lib/scopes";
 import { useSettings } from "../../state/settings";
 import { type SettingKey, TODO_SETTINGS } from "./agentSettings";
@@ -85,11 +85,14 @@ export function Row({
   const userOnly = useSettings((s) => s.config?.userOnlyKeys);
   const locked = !!k && !!userOnly?.includes(k) && writeScope !== "user";
   const todo = k ? TODO_SETTINGS[k] : undefined;
+  const titleId = useId();
   return (
     <div className={cn("group/row border-b border-line py-3.5 last:border-b-0", stack ? "flex flex-col gap-2.5" : "flex items-center justify-between gap-6")}>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-medium text-fg">{title}</span>
+          <span id={titleId} className="text-[13.5px] font-medium text-fg">
+            {title}
+          </span>
           {k && !todo && <ScopeTag scope={sources[k as SettingKey]} />}
           {todo && (
             <Tooltip content={`settings.json 里还没有这一项，现在通过 ${todo} 设置`}>
@@ -109,7 +112,7 @@ export function Row({
       ) : (
         // Settings that only exist as environment variables cannot be saved from here yet.
         <div className={cn(stack ? "w-full" : "shrink-0", todo && "pointer-events-none opacity-45")} aria-disabled={todo ? true : undefined}>
-          {children}
+          <LabelledBy.Provider value={titleId}>{children}</LabelledBy.Provider>
         </div>
       )}
     </div>

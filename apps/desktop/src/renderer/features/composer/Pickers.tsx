@@ -114,7 +114,8 @@ export function ModelPicker({
       }}
     >
       <Popover.Trigger asChild>
-        <button type="button" className={pill} aria-label="选择模型">
+        {/* The name keeps the visible model so speech input can target the button by what it shows. */}
+        <button type="button" className={pill} aria-label={`选择模型：${model ?? "默认模型"}`}>
           <Cpu />
           {model ?? "默认模型"}
           <ChevronDown className="!size-3 text-fg-3" />
@@ -207,7 +208,7 @@ export function EffortPicker({
     <Menu {...(open !== undefined ? { open } : {})} {...(onOpenChange ? { onOpenChange } : {})}>
       <Tooltip content={`思考强度：${current.label}`} side="top">
         <MenuTrigger asChild>
-          <button type="button" className={cn(pill, effort === "off" && "text-fg-3")}>
+          <button type="button" aria-label={`思考强度：${current.label}`} className={cn(pill, effort === "off" && "text-fg-3")}>
             <Lightbulb className={cn(effort !== "off" && effort !== "low" && "text-accent")} />
             <span className="flex h-3 items-end gap-[2px]">
               {[1, 2, 3, 4].map((n) => (

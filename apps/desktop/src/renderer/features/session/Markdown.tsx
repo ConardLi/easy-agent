@@ -95,7 +95,7 @@ export function CodeBlock({ code, lang, live }: { code: string; lang: string; li
     <div className="group/code overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex h-8 items-center justify-between border-b border-line pl-3.5 pr-1.5">
         <span className="text-[11.5px] font-medium text-fg-3">{LANG_LABEL[lang] ?? lang}</span>
-        <CopyButton text={code} className="opacity-0 transition-opacity group-hover/code:opacity-100" />
+        <CopyButton text={code} className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/code:opacity-100" />
       </div>
       <div className="scroll-thin overflow-x-auto px-3.5 py-3">
         {html && !live ? (

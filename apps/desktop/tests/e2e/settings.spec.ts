@@ -74,7 +74,7 @@ test("a provider is configured, checked, and offered in the composer", async () 
     await expect(page.getByText(/连接正常 · \d+ms/)).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole("button", { name: "返回对话" }).click();
-    const selector = page.getByRole("button", { name: "选择模型", exact: true });
+    const selector = page.getByRole("button", { name: /^选择模型：/ });
     const priorSelection = await selector.textContent();
     await selector.click();
     await expect(page.getByRole("button", { name: /Claude Opus 4\.1/ })).toBeVisible();

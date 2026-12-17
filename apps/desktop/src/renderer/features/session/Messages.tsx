@@ -73,7 +73,12 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
           {block.text}
         </div>
       )}
-      <div className={cn("mt-1 flex h-7 items-center gap-0.5 opacity-0 transition-opacity group-hover/user:opacity-100", menu && "opacity-100")}>
+      <div
+        className={cn(
+          "mt-1 flex h-7 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/user:opacity-100",
+          menu && "opacity-100",
+        )}
+      >
         {block.at !== undefined && <span className="tabular mr-1 text-[11px] text-fg-3">{shortTime(block.at)}</span>}
         <CopyButton text={block.text} />
         <Menu open={menu} onOpenChange={openMenu}>
@@ -123,7 +128,7 @@ export function AssistantMessage({ block, last, sessionId, busy }: { block: Of<"
     <div className="group/msg">
       <Markdown text={block.text} streaming={block.streaming} />
       {last && !block.streaming && block.text.length > 120 && (
-        <div className="mt-1.5 flex h-7 items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:opacity-100">
+        <div className="mt-1.5 flex h-7 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100">
           <CopyButton text={block.text} />
           <Tooltip content={busy ? `重新生成：${BUSY}` : "重新生成"}>
             <span>

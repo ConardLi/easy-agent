@@ -483,7 +483,7 @@ export function PermissionsPage() {
               <ScopeTag scope={r.scope} />
               <IconButton
                 size="sm"
-                className="opacity-0 group-hover:opacity-100"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 onClick={() => set(["rules"], (a) => ({ ...a, rules: a.rules.filter((x) => x !== r) }))}
                 aria-label="删除规则"
               >
@@ -521,7 +521,7 @@ export function PermissionsPage() {
                 <ScopeTag scope={d.scope} />
                 <IconButton
                   size="sm"
-                  className="opacity-0 group-hover:opacity-100"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   onClick={() => set(["additionalDirectories"], (a) => ({ ...a, additionalDirectories: a.additionalDirectories.filter((x) => x !== d) }))}
                   aria-label="移除"
                 >
@@ -675,7 +675,7 @@ export function EnvPage() {
               <ScopeTag scope={e.scope} />
               <IconButton
                 size="sm"
-                className="opacity-0 group-hover:opacity-100"
+                className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 onClick={() => set(["env"], (a) => ({ ...a, env: a.env.filter((x) => x !== e) }))}
                 aria-label="删除"
               >

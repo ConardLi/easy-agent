@@ -119,23 +119,28 @@ export function RulesPage({ query }: { query: string }) {
         </span>
         {!last && <span className="-mb-4 w-px flex-1 bg-line" />}
       </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: the card holds a switch */}
+      {/* A click anywhere on the card opens it; the title button is the same control for the keyboard. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the title button handles the keyboard */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
       <div
-        role="button"
-        tabIndex={0}
         onClick={() => setSelectedId(rule.id)}
-        onKeyDown={(e) => e.key === "Enter" && setSelectedId(rule.id)}
         className={cn(
-          "mb-3 flex min-w-0 flex-1 cursor-default items-center gap-3 rounded-xl border px-4 py-3 transition-colors",
+          "relative mb-3 flex min-w-0 flex-1 cursor-default items-center gap-3 rounded-xl border px-4 py-3 transition-colors",
           selectedId === rule.id ? "border-accent-line bg-accent-softer" : "border-line bg-canvas hover:border-line-strong",
         )}
       >
         <FileText className={cn("size-4 shrink-0", rule.excluded ? "text-fg-4" : "text-fg-3")} />
         <div className={cn("min-w-0 flex-1", rule.excluded && "opacity-55")}>
           <div className="flex items-center gap-2">
-            <span className="min-w-0 truncate font-mono text-[13px] font-medium text-fg" title={rule.path}>
+            <button
+              type="button"
+              aria-current={selectedId === rule.id || undefined}
+              aria-label={`${label(rule)} ${KIND_LABEL[rule.scope]}${rule.excluded ? " 已排除" : ""}`}
+              className="min-w-0 truncate text-left font-mono text-[13px] font-medium text-fg outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-accent"
+              title={rule.path}
+            >
               {label(rule)}
-            </span>
+            </button>
             <span className="shrink-0 rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] leading-[18px] text-fg-2">{KIND_LABEL[rule.scope]}</span>
             {rule.excluded && <span className="shrink-0 rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] leading-[18px] text-fg-3">已排除</span>}
           </div>
@@ -147,7 +152,11 @@ export function RulesPage({ query }: { query: string }) {
         <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
           <TokenTag value={rule.excluded ? 0 : rule.tokens.value} per="/轮" />
           <ResourceUsage kind="rules" name={rule.scope === "memory" ? "memory" : (rule.path ?? rule.id)} />
-          {rule.scope === "memory" ? <span className="w-[34px]" /> : <Switch checked={!rule.excluded} onChange={(v) => void setExcluded(rule, !v)} />}
+          {rule.scope === "memory" ? (
+            <span className="w-[34px]" />
+          ) : (
+            <Switch checked={!rule.excluded} onChange={(v) => void setExcluded(rule, !v)} label={`加载 ${label(rule)}`} />
+          )}
         </div>
       </div>
     </div>
@@ -267,7 +276,7 @@ export function RulesPage({ query }: { query: string }) {
               >
                 <div className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2">
                   <span className="text-[12.5px] text-fg-2">{selected.excluded ? "已排除，不加载" : "正在加载"}</span>
-                  <Switch checked={!selected.excluded} onChange={(v) => void setExcluded(selected, !v)} />
+                  <Switch checked={!selected.excluded} onChange={(v) => void setExcluded(selected, !v)} label={`加载 ${label(selected)}`} />
                 </div>
               </Field>
             )}

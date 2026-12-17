@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { Loader } from "lucide-react";
 import { DropdownMenu, Tooltip as RTooltip } from "radix-ui";
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useContext, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export const cn = (...v: ClassValue[]): string => clsx(v);
 
@@ -239,12 +239,18 @@ export function MenuSeparator() {
 
 /* ------------------------------------------------------------------ */
 
-export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+/** Setting rows put the id of their title here, so the control inside is named after it. */
+export const LabelledBy = createContext<string | undefined>(undefined);
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  const labelledBy = useContext(LabelledBy);
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      aria-labelledby={label ? undefined : labelledBy}
       onClick={() => onChange(!checked)}
       className={cn("relative h-5 w-[34px] shrink-0 rounded-full transition-colors", checked ? "bg-accent" : "bg-surface-3")}
     >

@@ -791,6 +791,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
       {custom && (
         <Tooltip content="删除服务商">
           <IconButton
+            aria-label={`删除 ${p.name}`}
             onClick={() => {
               void updateProviders((list) => list.filter((x) => x.id !== p.id));
               toast(`已删除 ${p.name}`);
@@ -800,7 +801,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
           </IconButton>
         </Tooltip>
       )}
-      {!t.unsupported && <Switch checked={p.enabled} onChange={(enabled) => void save((x) => ({ ...x, enabled }))} />}
+      {!t.unsupported && <Switch checked={p.enabled} onChange={(enabled) => void save((x) => ({ ...x, enabled }))} label={`启用 ${p.name}`} />}
     </div>
   );
 
@@ -1028,21 +1029,29 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                         {m.contextWindowSource === "estimate" ? "约 " : ""}
                         {tokens(m.contextWindow)}
                       </span>
-                      <div className="hidden items-center gap-0.5 group-hover:flex">
+                      <div className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
                         {!isDefault && (
                           <Tooltip content="设为默认模型">
-                            <IconButton size="sm" onClick={() => updateAgent((a) => ({ ...a, defaultModel: m.handle }), ["defaultModel"])}>
+                            <IconButton
+                              size="sm"
+                              aria-label={`把 ${m.name} 设为默认模型`}
+                              onClick={() => updateAgent((a) => ({ ...a, defaultModel: m.handle }), ["defaultModel"])}
+                            >
                               <Star />
                             </IconButton>
                           </Tooltip>
                         )}
                         <Tooltip content="编辑">
-                          <IconButton size="sm" onClick={() => setEditing(m)}>
+                          <IconButton size="sm" aria-label={`编辑 ${m.name}`} onClick={() => setEditing(m)}>
                             <Settings2 />
                           </IconButton>
                         </Tooltip>
                         <Tooltip content="移除">
-                          <IconButton size="sm" onClick={() => void save((x) => ({ ...x, models: x.models.filter((y) => y.handle !== m.handle) }))}>
+                          <IconButton
+                            size="sm"
+                            aria-label={`移除 ${m.name}`}
+                            onClick={() => void save((x) => ({ ...x, models: x.models.filter((y) => y.handle !== m.handle) }))}
+                          >
                             <Minus />
                           </IconButton>
                         </Tooltip>
@@ -1113,6 +1122,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                   <div className="mt-0.5 text-[12px] text-fg-3">让同一会话的请求命中同一份缓存，接口支持才打开</div>
                 </div>
                 <Switch
+                  label="发送 prompt_cache_key"
                   checked={p.promptCacheKey ?? p.baseURL.includes("api.openai.com")}
                   onChange={(promptCacheKey) => void save((x) => ({ ...x, promptCacheKey }))}
                 />

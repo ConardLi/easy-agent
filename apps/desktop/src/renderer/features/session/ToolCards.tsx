@@ -273,7 +273,7 @@ export function BashCard({ tool }: { tool: ToolCall }) {
           <Elapsed tool={tool} />
           {tool.summary && tool.status === "success" && <span className="text-[11.5px] text-fg-3">{tool.summary}</span>}
           <StatusMark status={tool.status} />
-          <CopyButton text={tool.target} label="复制命令" className="opacity-0 group-hover/bash:opacity-100" />
+          <CopyButton text={tool.target} label="复制命令" className="opacity-0 focus-visible:opacity-100 group-hover/bash:opacity-100" />
         </div>
       }
     >

@@ -16,9 +16,22 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { HarnessSummary, ResolvedHarnessValue } from "../../../shared/agent";
-import { Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Segmented, Switch, Tooltip } from "../../design/primitives";
+import {
+  Button,
+  cn,
+  IconButton,
+  LabelledBy,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Segmented,
+  Switch,
+  Tooltip,
+} from "../../design/primitives";
 import { newSession } from "../../state/actions";
 import { type AgentData, exportAgent, restartStaleAgents, setProjectDefault, useAgents, writeSpec } from "../../state/agents";
 import { useSessions } from "../../state/sessions";
@@ -95,6 +108,7 @@ function Row({
   dimmed?: boolean;
   testId?: string;
 }) {
+  const titleId = useId();
   return (
     <div
       data-row={testId}
@@ -103,7 +117,9 @@ function Row({
     >
       <div className={cn("min-w-0", dimmed && "opacity-60")}>
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-medium text-fg">{title}</span>
+          <span id={titleId} className="text-[13.5px] font-medium text-fg">
+            {title}
+          </span>
           {name && <span className="font-mono text-[11px] text-fg-3">{name}</span>}
           {tag}
         </div>
@@ -118,7 +134,7 @@ function Row({
       </div>
       {children && (
         <div className={cn("shrink-0", locked && "pointer-events-none opacity-45")} aria-disabled={locked ? true : undefined}>
-          {children}
+          <LabelledBy.Provider value={titleId}>{children}</LabelledBy.Provider>
         </div>
       )}
     </div>
@@ -544,7 +560,11 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                           <PenLine />
                         </IconButton>
                       </Tooltip>
-                      <Switch checked={setting !== false} onChange={(on) => write("prompt.sections", toggleSection(resolved, section.name, on))} />
+                      <Switch
+                        checked={setting !== false}
+                        onChange={(on) => write("prompt.sections", toggleSection(resolved, section.name, on))}
+                        label={`启用 ${section.name}`}
+                      />
                     </div>
                   </Row>
                 );

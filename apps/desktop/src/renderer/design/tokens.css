@@ -19,13 +19,15 @@
   --line-strong: rgb(24 24 27 / 0.14);
   --fg: #17171a;
   --fg-2: #55555e;
-  --fg-3: #8b8b94;
-  --fg-4: #b4b4bb;
+  /* fg-3 and fg-4 are text colours too: at least 4.5:1 on canvas, surface and bg (WCAG AA). */
+  --fg-3: #63636a;
+  --fg-4: #6b6b73;
 
-  --success: #16a36a;
-  --warning: #c98a0c;
-  --danger: #e5484d;
-  --info: #2f7ae5;
+  /* Dark enough to read as text on canvas, bg and their own 10–12% tints. */
+  --success: #0c7a4d;
+  --warning: #8f5f00;
+  --danger: #c62f35;
+  --info: #1f5fc0;
 
   --diff-add: rgb(22 163 106 / 0.1);
   --diff-add-strong: rgb(22 163 106 / 0.22);
@@ -51,8 +53,8 @@
   --line-strong: rgb(255 255 255 / 0.11);
   --fg: #ececee;
   --fg-2: #a3a3ac;
-  --fg-3: #6e6e78;
-  --fg-4: #48484f;
+  --fg-3: #8f8f9a;
+  --fg-4: #80808a;
 
   --success: #3dd68c;
   --warning: #f5b544;
@@ -70,28 +72,28 @@
 }
 
 [data-accent="iris"] {
-  --accent: #6e74f7;
-  --accent-hover: #5c62ec;
+  --accent: #5c62ec;
+  --accent-hover: #4f55dc;
   --accent-fg: #ffffff;
 }
 [data-accent="ember"] {
-  --accent: #f2703c;
-  --accent-hover: #e3602c;
+  --accent: #c4511c;
+  --accent-hover: #b04616;
   --accent-fg: #ffffff;
 }
 [data-accent="jade"] {
-  --accent: #14a874;
-  --accent-hover: #0f9465;
+  --accent: #0d8259;
+  --accent-hover: #0b7350;
   --accent-fg: #ffffff;
 }
 [data-accent="sky"] {
-  --accent: #1d8fe0;
-  --accent-hover: #167ec7;
+  --accent: #1673c0;
+  --accent-hover: #1366ab;
   --accent-fg: #ffffff;
 }
 [data-accent="rose"] {
-  --accent: #e5487a;
-  --accent-hover: #d43a6b;
+  --accent: #cc3366;
+  --accent-hover: #b82d5b;
   --accent-fg: #ffffff;
 }
 [data-accent="graphite"] {
@@ -103,10 +105,12 @@
 .dark[data-accent="iris"] {
   --accent: #8187ff;
   --accent-hover: #9196ff;
+  --accent-fg: #14163d;
 }
 .dark[data-accent="ember"] {
   --accent: #ff8a57;
   --accent-hover: #ff9b6e;
+  --accent-fg: #2a1005;
 }
 .dark[data-accent="jade"] {
   --accent: #34d399;
@@ -121,6 +125,7 @@
 .dark[data-accent="rose"] {
   --accent: #ff6b9a;
   --accent-hover: #ff82aa;
+  --accent-fg: #3a0a1c;
 }
 .dark[data-accent="graphite"] {
   --accent: #ececee;
@@ -251,8 +256,9 @@
   button {
     cursor: default;
   }
+  /* Full accent, so the focus ring keeps 3:1 against every surface. */
   :focus-visible {
-    outline: 2px solid var(--accent-line);
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
   code,
@@ -376,4 +382,20 @@
 .dialog-in[data-state="open"] {
   animation: pop-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
   --pop-y: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion                                                      */
+/* ------------------------------------------------------------------ */
+
+/* With 「减少动态效果」 on in the system, nothing slides, scales, pulses or loops. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
