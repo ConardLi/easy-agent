@@ -32,6 +32,8 @@ const CRASH_LIMIT = 3;
 const CRASH_WINDOW_MS = 60_000;
 const RESTART_DELAY_MS = 1000;
 const SHUTDOWN_TIMEOUT_MS = 3000;
+/** How long an exited process's remaining output may take to arrive before the exit is reported. */
+const OUTPUT_DRAIN_MS = 1000;
 
 /**
  * One `eagent --rpc` process serving one workspace with one Agent. It
@@ -162,7 +164,18 @@ export class AgentHost {
       exited = true;
       this.#onExit(child, detail, stderr);
     };
-    child.once("exit", (code, signal) => onExit(signal ? t("信号 {signal}", { signal }) : t("退出码 {code}", { code: String(code) })));
+    child.once("exit", (code, signal) => {
+      const detail = signal ? t("信号 {signal}", { signal }) : t("退出码 {code}", { code: String(code) });
+      if (this.#stopping) return onExit(detail);
+      // The process can exit before its last lines are read; deliver those events first, so the
+      // exit ends a turn after them. A process of its own holding the pipe open must not delay the restart.
+      const drained = new Promise<void>((resolve) => {
+        if (child.stdout.readableEnded) resolve();
+        else child.stdout.once("close", () => resolve());
+      });
+      const timeout = new Promise<void>((resolve) => setTimeout(resolve, OUTPUT_DRAIN_MS));
+      void Promise.race([drained, timeout]).then(() => onExit(detail));
+    });
     child.once("error", (error) => onExit(error.message));
 
     const ready = (async () => {
@@ -240,7 +253,7 @@ export class AgentHost {
         : t("Agent 进程没能启动（{detail}）", { detail });
     // A process that never finished starting would fail the same way again; the person retries once the cause is fixed.
     const restarting = ready && this.#options.autoRestart() && this.#crashes.length < CRASH_LIMIT;
-    this.#setStatus({ state: "crashed", message, restarting, ...(ready ? {} : { beforeReady: true }) });
+    this.#setStatus({ state: "crashed", message, restarting, sessions: reopen, ...(ready ? {} : { beforeReady: true }) });
     if (restarting) setTimeout(() => void this.#launch(reopen).catch(() => {}), RESTART_DELAY_MS);
   }
 }

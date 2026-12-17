@@ -34,12 +34,16 @@ function enqueue(workspaceId: string, event: SessionEvent): void {
   if (event.type === "turn_completed") scheduleRefresh(workspaceId);
   if (event.type === "turn_completed" || event.type === "request_opened") void notify(event.sessionId, event.type);
   if (frame) return;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
-    const batch = pending;
-    pending = [];
-    useSessions.getState().applyEvents(batch);
-  });
+  frame = requestAnimationFrame(flushEvents);
+}
+
+/** Apply the events waiting for the next frame now. */
+function flushEvents(): void {
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+  const batch = pending;
+  pending = [];
+  if (batch.length > 0) useSessions.getState().applyEvents(batch);
 }
 
 function scheduleRefresh(workspaceId: string): void {
@@ -69,7 +73,7 @@ export async function bootstrap(): Promise<void> {
   desktop.agent.onEvent(({ workspaceId, event }) => enqueue(workspaceId, event));
   void import("./timeline").then((m) => m.followTrace());
   desktop.agent.onStatus((workspaceId, status, agentName) => {
-    if (status.state === "crashed") endTurnsOf(workspaceId, agentName);
+    if (status.state === "crashed") endTurnsOf(status.sessions ?? []);
     if (agentName !== null) {
       const { agentHosts = {} } = useWorkspaces.getState().runtime[workspaceId] ?? {};
       useWorkspaces.getState().patchRuntime(workspaceId, { agentHosts: { ...agentHosts, [agentName]: status } });
@@ -95,17 +99,19 @@ export async function bootstrap(): Promise<void> {
   if (state.activeId && usePrefs.getState().reopenLastWorkspace) await showWorkspace(state.activeId, { reopenLast: true });
 }
 
-/** Turns that were running in a process that exited: no event will end them, so end them here. */
-function endTurnsOf(workspaceId: string, agentName: string | null): void {
-  // Sessions of the workspace's default process are the ones no other Agent's process runs.
-  const others = Object.keys(useWorkspaces.getState().runtime[workspaceId]?.agentHosts ?? {});
+/**
+ * Turns that were running in a process that exited: no event will end them,
+ * so end them here. `sessionIds` are the sessions that process had open; what
+ * it sent before exiting is applied first.
+ */
+function endTurnsOf(sessionIds: readonly string[]): void {
+  if (sessionIds.length === 0) return;
+  flushEvents();
   useSessions.setState((s) => {
     let views = s.views;
-    for (const view of Object.values(s.views)) {
-      if (view.workspaceId !== workspaceId || !view.busy) continue;
-      const owner = s.agentOf[view.id];
-      if (agentName === null ? owner !== undefined && others.includes(owner) : owner !== agentName) continue;
-      views = { ...views, [view.id]: endedByExit(view) };
+    for (const id of sessionIds) {
+      const view = views[id];
+      if (view?.busy) views = { ...views, [id]: endedByExit(view) };
     }
     return views === s.views ? s : { views };
   });
