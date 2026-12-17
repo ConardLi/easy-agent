@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type AgentWorld, createAgentWorld, send } from "../helpers/agent";
-import { type SeedMessage, seedTranscript } from "../helpers/transcript";
+import { longConversation, seedTranscript } from "../helpers/transcript";
 
 let world: AgentWorld;
 test.beforeEach(async () => {
@@ -10,29 +10,6 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await world.fixture.close();
 });
-
-/** `turns` rounds of a prompt, a reply with a shell command, its result, and a closing reply: four messages each. */
-function longConversation(turns: number): SeedMessage[] {
-  const messages: SeedMessage[] = [];
-  for (let i = 1; i <= turns; i++) {
-    const id = `toolu_seed_${i}`;
-    messages.push({ role: "user", content: `第 ${i} 个问题：检查模块 ${i}` });
-    messages.push({
-      role: "assistant",
-      content: [
-        { type: "text", text: `先看一下模块 ${i} 的文件。` },
-        { type: "tool_use", id, name: "Bash", input: { command: `ls src/module-${i}`, description: "列出文件" } },
-      ],
-    });
-    messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: `index.ts\nutil.ts\nmodule-${i}.test.ts` }] });
-    const reply =
-      i % 5 === 0
-        ? `模块 ${i} 有一处可以简化：\n\n\`\`\`ts\nexport function load${i}(path: string) {\n  return readFile(path, "utf8");\n}\n\`\`\`\n\n- 去掉重复的读取\n- 补一个测试\n\n改完以后行为不变。`
-        : `模块 ${i} 看完了，没有问题。`;
-    messages.push({ role: "assistant", content: reply });
-  }
-  return messages;
-}
 
 const scroller = (page: Page) => page.locator("[data-conversation-scroller]");
 const distanceToBottom = (page: Page) => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);

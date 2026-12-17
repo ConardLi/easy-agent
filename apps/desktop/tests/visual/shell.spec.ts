@@ -8,6 +8,7 @@ import { seedSessionRecovery } from "../helpers/sessionRecovery";
 import { COMPARISON_FIXTURE, CONTEXT_FIXTURE } from "./requestFixtures";
 import { prepareRequestView } from "./requestSteps";
 import { MASK_SELECTOR, SCENARIOS } from "./scenarios";
+import { openState } from "./stateSteps";
 
 /** Check the live layout; optionally capture evidence in the ignored test output directory. */
 async function checkLayout(page: Page, target: Locator, info: TestInfo, name = "ui.png") {
@@ -67,6 +68,23 @@ for (const scenario of SCENARIOS) {
         expect(world.fixture.requests).toHaveLength(0);
       } finally {
         await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
+    if (scenario.state) {
+      // MCP connection failures, retries and a 1,000-message session take longer than the default.
+      test.setTimeout(90_000);
+      const world = await createAgentWorld();
+      try {
+        const { launched, target } = await openState(world, scenario.state, scenario.prefs);
+        try {
+          await expect(launched.page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+          await checkLayout(launched.page, target, info);
+        } finally {
+          await launched.app.close();
+        }
+      } finally {
         await world.fixture.close();
       }
       return;
