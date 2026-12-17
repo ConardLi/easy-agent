@@ -11,6 +11,8 @@ export interface Scenario {
   timeline?: boolean;
   /** An error or edge state set up through real configuration (see `stateSteps.ts`). */
   state?: StateName;
+  /** The English interface: a permission request in a conversation, then the General settings. */
+  english?: boolean;
 }
 
 const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
@@ -20,6 +22,8 @@ export const SCENARIOS: Scenario[] = [
   { name: "first-run-light", prefs: { theme: "light" } },
   { name: "first-run-light-ember", prefs: { theme: "light", accent: "ember" } },
   { name: "first-run-sidebar-off-dark", prefs: { theme: "dark", sidebarOpen: false } },
+  { name: "first-run-english-light", prefs: { theme: "light", language: "en" } },
+  { name: "conversation-english-dark", prefs: { theme: "dark", language: "en" }, english: true },
   ...(["dark", "light"] as const).flatMap((theme) => [
     { name: `request-context-${theme}`, prefs: { theme }, requestView: "context" as const },
     { name: `request-comparison-${theme}`, prefs: { theme }, requestView: "compare" as const },

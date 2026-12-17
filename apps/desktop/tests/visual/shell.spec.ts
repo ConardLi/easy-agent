@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { createAgentWorld, openProject, send } from "../helpers/agent";
 import { launchApp } from "../helpers/app";
+import { expectEnglish, openProjectInEnglish, sendInEnglish, waitForTurnEnd } from "../helpers/english";
 import { replayRequests } from "../helpers/requestReplay";
 import { seedSessionRecovery } from "../helpers/sessionRecovery";
 import { COMPARISON_FIXTURE, CONTEXT_FIXTURE } from "./requestFixtures";
@@ -129,6 +130,37 @@ for (const scenario of SCENARIOS) {
       }
       return;
     }
+    if (scenario.english) {
+      const world = await createAgentWorld();
+      world.fixture.script([
+        { kind: "tool", name: "Write", input: { file_path: join(world.project, "notes.md"), content: "one\ntwo\n" } },
+        { kind: "text", text: "Wrote the notes." },
+      ]);
+      const { app, page } = await openProjectInEnglish(world, { prefs: scenario.prefs });
+      try {
+        await sendInEnglish(page, "Write some notes.");
+        const card = page.getByText("Allow Easy Agent to create");
+        await expect(card).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole("button", { name: /^Allow once/ })).toBeEnabled();
+        await expect(page.getByRole("button", { name: "Deny", exact: true })).toBeEnabled();
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await expect(page.locator("html")).toHaveAttribute("lang", "en");
+        await expectEnglish(page, "the permission request");
+        await checkLayout(page, page.locator("main"), info);
+        await page.getByRole("button", { name: /^Allow once/ }).click();
+        await expect(page.getByText("Wrote the notes.")).toBeVisible({ timeout: 20_000 });
+        await waitForTurnEnd(page);
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "English", exact: true })).toBeVisible();
+        await expectEnglish(page, "the General settings");
+        await checkLayout(page, page.locator("main"), info, "ui-settings.png");
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
     if (scenario.requestView) {
       const world = await createAgentWorld();
       const file = join(world.home, ".easy-agent", "settings.json");
@@ -170,8 +202,10 @@ for (const scenario of SCENARIOS) {
     }
     const { app, page } = await launchApp({ prefs: scenario.prefs });
     try {
-      await expect(page.getByRole("heading", { name: "欢迎使用 Easy Agent" })).toBeVisible();
-      await expect(page.getByRole("button", { name: /^打开文件夹/ })).toBeVisible();
+      const english = scenario.prefs.language === "en";
+      await expect(page.getByRole("heading", { name: english ? "Welcome to Easy Agent" : "欢迎使用 Easy Agent" })).toBeVisible();
+      await expect(page.getByRole("button", { name: english ? /^Open folder/ : /^打开文件夹/ })).toBeVisible();
+      if (english) await expectEnglish(page, "the first-run screen");
       await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
       if (scenario.prefs.accent) await expect(page.locator("html")).toHaveAttribute("data-accent", scenario.prefs.accent);
       if (scenario.prefs.sidebarOpen === false) await expect(page.locator("aside")).toHaveCount(0);
