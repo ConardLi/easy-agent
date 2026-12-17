@@ -17,6 +17,29 @@ Configure MCP servers under `mcpServers` in user or trusted project settings. Ea
 
 `headersEnv` names an environment variable whose value becomes the complete header value, such as `Bearer <token>`. The variable is read for each request, but changing it in another shell does not change a running process's environment; restart Easy Agent after rotating it. `headers` remains available for static values. For rotation without restarting, `headersHelper` runs a configured executable for each request; it must print a JSON object of string headers and finish within five seconds. Helper output is not included in connection errors. Project settings and `.mcp.json` servers remain subject to project trust and approval.
 
+### Example: Floo
+
+Floo - build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP. Its MCP server is remote at `https://api.getfloo.com/mcp` (Streamable HTTP). Add it under `mcpServers` in `~/.easy-agent/settings.json`, as in `examples/floo-mcp-settings.json` in this repository:
+
+```bash
+export FLOO_KEY="your-floo-api-key"
+export FLOO_AUTH_HEADER="Bearer $FLOO_KEY"
+```
+
+```json
+{
+  "mcpServers": {
+    "floo": {
+      "type": "http",
+      "url": "https://api.getfloo.com/mcp",
+      "headersEnv": { "Authorization": "FLOO_AUTH_HEADER" }
+    }
+  }
+}
+```
+
+`headersEnv` is used because the variable must hold the complete header value, `Bearer <key>`, not the key alone. Restart Easy Agent after setting it, then run `/mcp` to confirm Floo is connected and ask the agent to call `list_apps`. Floo also supports OAuth: replace the `headersEnv` entry with `"oauth": true` and sign in when prompted. OAuth cannot be combined with a custom Authorization header.
+
 For OAuth authorization code, set `"oauth": true` on an HTTP or SSE server. When authorization is required, Easy Agent prints a URL and shows it in `/mcp`; open it in a browser. The local callback receives the code, stores credentials in `~/.easy-agent/mcp/oauth/` with private file permissions, and reconnects the server. A dynamically registered client uses a stable loopback callback port derived from the server URL. If your provider requires a pre-registered client, configure its client ID and callback port:
 
 ```json
