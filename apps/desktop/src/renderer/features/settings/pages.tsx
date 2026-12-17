@@ -1,6 +1,8 @@
 import { Check, FolderOpen, Globe, HardDrive, Monitor, Moon, Plus, Shield, ShieldAlert, ShieldCheck, Sun, X } from "lucide-react";
 import { useState } from "react";
 import { ACCENTS, type Theme } from "../../../shared/contract";
+import { LANGUAGE_NAMES, LOCALES, t } from "../../../shared/i18n";
+import { accentLabel, themeLabel } from "../../../shared/labels";
 import { Button, cn, IconButton, Kbd, MOD, Segmented, Switch } from "../../design/primitives";
 import { platform, SHIFT } from "../../lib/platform";
 import { desktop } from "../../lib/desktop";
@@ -47,8 +49,12 @@ export function GeneralPage() {
     <>
       <PageTitle title="通用" description="桌面端自己的偏好，保存在本机的应用数据里，和 Agent 的 settings.json 无关。" />
       <Group>
-        <Row title="界面语言" hint="TODO：英文界面放在 M6">
-          <Segmented value="zh" onChange={() => {}} options={[{ value: "zh", label: "简体中文" }]} />
+        <Row title={t("界面语言")} hint={t("「跟随系统」按系统的首选语言显示")}>
+          <Segmented
+            value={prefs.language}
+            onChange={(language) => setPrefs({ language })}
+            options={[{ value: "system", label: t("跟随系统") }, ...LOCALES.map((locale) => ({ value: locale, label: LANGUAGE_NAMES[locale] }))]}
+          />
         </Row>
         <Row title="发送消息" hint="另一种组合用来换行">
           <Segmented
@@ -335,7 +341,7 @@ export function RuntimePage() {
 /* ------------------------------------------------------------------ */
 
 function ThemeTile({ theme, active, onClick }: { theme: Theme; active: boolean; onClick: () => void }) {
-  const label = { light: "浅色", dark: "深色", system: "跟随系统" }[theme];
+  const label = themeLabel(theme);
   const Icon = { light: Sun, dark: Moon, system: Monitor }[theme];
   const pane = (dark: boolean) => (
     <div className={cn("flex h-full flex-1 gap-1.5 p-1.5", dark ? "bg-[#0c0c0e]" : "bg-[#f4f4f2]")}>
@@ -383,8 +389,8 @@ export function AppearancePage() {
     <>
       <PageTitle title="外观" />
       <div className="mb-7 flex gap-3">
-        {(["light", "dark", "system"] as const).map((t) => (
-          <ThemeTile key={t} theme={t} active={prefs.theme === t} onClick={() => setPrefs({ theme: t })} />
+        {(["light", "dark", "system"] as const).map((theme) => (
+          <ThemeTile key={theme} theme={theme} active={prefs.theme === theme} onClick={() => setPrefs({ theme })} />
         ))}
       </div>
       <Group>
@@ -394,7 +400,7 @@ export function AppearancePage() {
               <button
                 key={a.id}
                 type="button"
-                title={a.label}
+                title={accentLabel(a.id)}
                 onClick={() => setPrefs({ accent: a.id })}
                 className={cn(
                   "flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110",

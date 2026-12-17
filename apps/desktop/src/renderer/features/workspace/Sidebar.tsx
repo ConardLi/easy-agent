@@ -2,7 +2,7 @@ import { Bot, Download, Ellipsis, GitFork, PanelLeftClose, Pencil, Pin, PinOff, 
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Spinner, Tooltip } from "../../design/primitives";
-import { type DayBucket, dayBucket, shortTime } from "../../lib/format";
+import { type DayBucket, dayBucket, dayBucketLabel, shortTime } from "../../lib/format";
 import { deleteSession, exportSession, forkSession, newSession, openSession, renameSession, togglePin } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
 import { useSessions } from "../../state/sessions";
@@ -145,13 +145,13 @@ export function Sidebar() {
   const items = useSessionList(workspace?.id);
 
   const groups = useMemo(() => {
-    const order: DayBucket[] = ["置顶", "今天", "昨天", "过去 7 天", "更早"];
+    const order: DayBucket[] = ["pinned", "today", "yesterday", "week", "earlier"];
     const map = new Map<DayBucket, SessionListItem[]>();
     for (const item of items) {
-      const bucket = item.pinned ? "置顶" : dayBucket(item.updatedAt);
+      const bucket = item.pinned ? "pinned" : dayBucket(item.updatedAt);
       map.set(bucket, [...(map.get(bucket) ?? []), item]);
     }
-    return order.filter((k) => map.has(k)).map((k) => ({ label: k, items: map.get(k) ?? [] }));
+    return order.filter((k) => map.has(k)).map((k) => ({ label: dayBucketLabel(k), items: map.get(k) ?? [] }));
   }, [items]);
 
   return (

@@ -10,6 +10,13 @@ export const WINDOW = { width: 1280, height: 800 };
 /** Screenshots are taken at 1x so they do not depend on the display. */
 export const ELECTRON_FLAGS = ["--force-device-scale-factor=1"];
 
+/**
+ * The tests read the Chinese interface, and CI machines run English systems,
+ * so the app is started with the system language pinned: `--lang` takes the
+ * place of the system's preferred languages (src/main/locale.ts).
+ */
+export const langFlag = (lang = "zh-CN") => `--lang=${lang}`;
+
 const APP_DIR = resolve(import.meta.dirname, "../..");
 
 export interface LaunchedApp {
@@ -36,12 +43,18 @@ export async function fitWindow(app: ElectronApplication, page: Page): Promise<v
   await page.evaluate(() => document.fonts.ready);
 }
 
-/** Start the built app (`npm run build`) with its own data directory and the given preferences. */
-export async function launchApp(options: { prefs?: Partial<Prefs>; userData?: string; env?: Record<string, string> } = {}): Promise<LaunchedApp> {
+/**
+ * Start the built app (`npm run build`) with its own data directory and the given preferences.
+ * `lang` stands in for the system language (Chinese by default); null leaves the system's.
+ */
+export async function launchApp(
+  options: { prefs?: Partial<Prefs>; userData?: string; env?: Record<string, string>; lang?: string | null } = {},
+): Promise<LaunchedApp> {
   const userData = options.userData ?? mkdtempSync(join(tmpdir(), "easy-agent-desktop-"));
   if (options.prefs) writeFileSync(join(userData, "preferences.json"), JSON.stringify(options.prefs));
+  const lang = options.lang === null ? [] : [langFlag(options.lang)];
   const app = await electron.launch({
-    args: [...ELECTRON_FLAGS, APP_DIR],
+    args: [...ELECTRON_FLAGS, ...lang, APP_DIR],
     // The window opens without taking focus, so a test run does not interrupt the developer.
     env: electronEnv({ EASY_AGENT_DESKTOP_USER_DATA: userData, EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1", ...options.env }),
   });

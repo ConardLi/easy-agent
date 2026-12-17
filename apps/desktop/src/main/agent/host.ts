@@ -1,6 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState, TraceEvent } from "../../shared/agent";
 import { RPC_PROTOCOL_VERSION } from "../../shared/agent";
+import { t } from "../../shared/i18n";
 import { RpcClient, RpcError } from "./rpc";
 
 /** How to start the Agent process; read again for every launch, so preference changes apply on restart. */
@@ -117,9 +118,9 @@ export class AgentHost {
   }
 
   async #connection(): Promise<RpcClient> {
-    if (!this.#ready) throw new RpcError({ code: 0, message: "Agent 进程没有启动" });
+    if (!this.#ready) throw new RpcError({ code: 0, message: t("Agent 进程没有启动") });
     await this.#ready;
-    if (!this.#rpc) throw new RpcError({ code: 0, message: "Agent 进程已经退出" });
+    if (!this.#rpc) throw new RpcError({ code: 0, message: t("Agent 进程已经退出") });
     return this.#rpc;
   }
 
@@ -161,7 +162,7 @@ export class AgentHost {
       exited = true;
       this.#onExit(child, detail, stderr);
     };
-    child.once("exit", (code, signal) => onExit(signal ? `信号 ${signal}` : `退出码 ${code}`));
+    child.once("exit", (code, signal) => onExit(signal ? t("信号 {signal}", { signal }) : t("退出码 {code}", { code: String(code) })));
     child.once("error", (error) => onExit(error.message));
 
     const ready = (async () => {
@@ -177,7 +178,7 @@ export class AgentHost {
       });
       const { name, hash } = await rpc.request<{ name: string; hash: string }>("runtime/harness", {}).catch((error: unknown) => {
         // An `eagent` older than Agents runs only its default; it cannot run another one.
-        if (this.#options.harness) throw new Error(`这个版本的 eagent 不能按 Agent 启动（${(error as Error).message}）`);
+        if (this.#options.harness) throw new Error(t("这个版本的 eagent 不能按 Agent 启动（{error}）", { error: (error as Error).message }));
         return { name: "default", hash: "" };
       });
       // Reopen before reporting ready, straight on the connection: `call()` waits for this very promise.
@@ -186,7 +187,7 @@ export class AgentHost {
           await rpc.request("session/resume", { sessionId });
           this.#open.add(sessionId);
         } catch (error) {
-          this.#options.onLog("warn", `会话 ${sessionId} 没能恢复：${(error as Error).message}`);
+          this.#options.onLog("warn", t("会话 {session} 没能恢复：{error}", { session: sessionId, error: (error as Error).message }));
         }
       }
       this.#reachedReady = true;
@@ -220,7 +221,7 @@ export class AgentHost {
 
   #onExit(child: ChildProcessWithoutNullStreams, detail: string, stderr: string): void {
     if (child !== this.#child) return;
-    this.#rpc?.close("Agent 进程已经退出");
+    this.#rpc?.close(t("Agent 进程已经退出"));
     this.#child = null;
     this.#rpc = null;
     if (this.#stopping) {
@@ -232,7 +233,11 @@ export class AgentHost {
     this.#crashes = [...this.#crashes.filter((at) => now - at < CRASH_WINDOW_MS), now];
     const lastLine = stderr.trim().split("\n").filter(Boolean).pop();
     const ready = this.#reachedReady;
-    const message = lastLine ? `${lastLine}（${detail}）` : ready ? `Agent 进程意外退出（${detail}）` : `Agent 进程没能启动（${detail}）`;
+    const message = lastLine
+      ? t("{line}（{detail}）", { line: lastLine, detail })
+      : ready
+        ? t("Agent 进程意外退出（{detail}）", { detail })
+        : t("Agent 进程没能启动（{detail}）", { detail });
     // A process that never finished starting would fail the same way again; the person retries once the cause is fixed.
     const restarting = ready && this.#options.autoRestart() && this.#crashes.length < CRASH_LIMIT;
     this.#setStatus({ state: "crashed", message, restarting, ...(ready ? {} : { beforeReady: true }) });

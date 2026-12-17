@@ -15,7 +15,8 @@ export interface UpdaterLike {
 export interface UpdateServiceOptions {
   /** Null where updates are not supported (development and unpackaged runs); `unsupportedReason` says why. */
   updater: UpdaterLike | null;
-  unsupportedReason?: string;
+  /** A function is called whenever the status is read, so the text follows the interface language. */
+  unsupportedReason?: string | (() => string);
   /** Whether automatic checks are on; read before every scheduled check. */
   automatic(): boolean;
   onStatus(status: UpdateStatus): void;
@@ -45,7 +46,7 @@ export class UpdateService {
 
   constructor(options: UpdateServiceOptions) {
     this.#options = options;
-    this.#status = options.updater ? { state: "idle" } : { state: "unsupported", reason: options.unsupportedReason ?? "" };
+    this.#status = options.updater ? { state: "idle" } : { state: "unsupported", reason: "" };
     const updater = options.updater;
     if (!updater) return;
     updater.on("checking-for-update", () => this.#set({ state: "checking" }));
@@ -62,7 +63,9 @@ export class UpdateService {
   }
 
   get status(): UpdateStatus {
-    return this.#status;
+    if (this.#status.state !== "unsupported") return this.#status;
+    const reason = this.#options.unsupportedReason ?? "";
+    return { state: "unsupported", reason: typeof reason === "function" ? reason() : reason };
   }
 
   /** Schedule automatic checks according to the preference; call again when it changes. */
@@ -78,7 +81,7 @@ export class UpdateService {
   /** Check now. Returns the status once the feed has been read (a found update may still be downloading). */
   check(): Promise<UpdateStatus> {
     const updater = this.#options.updater;
-    if (!updater || this.#status.state === "ready" || this.#status.state === "downloading") return Promise.resolve(this.#status);
+    if (!updater || this.#status.state === "ready" || this.#status.state === "downloading") return Promise.resolve(this.status);
     if (this.#checking) return this.#checking;
     this.#set({ state: "checking" });
     this.#checking = updater
@@ -86,14 +89,14 @@ export class UpdateService {
       .then((result) => {
         // The download reports its failure through the error event.
         result?.downloadPromise?.catch(() => {});
-        if (!result && this.#status.state === "checking") this.#set({ state: "unsupported", reason: this.#options.unsupportedReason ?? "" });
+        if (!result && this.#status.state === "checking") this.#set({ state: "unsupported", reason: "" });
       })
       .catch((error: unknown) => {
         if (this.#status.state === "checking") this.#set({ state: "error", message: shortMessage(error) });
       })
       .then(() => {
         this.#checking = null;
-        return this.#status;
+        return this.status;
       });
     return this.#checking;
   }
@@ -127,7 +130,7 @@ export class UpdateService {
 
   #set(status: UpdateStatus): void {
     this.#status = status;
-    this.#options.onStatus(status);
+    this.#options.onStatus(this.status);
   }
 }
 

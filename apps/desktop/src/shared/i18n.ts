@@ -1,0 +1,85 @@
+/**
+ * The interface language, shared by the main process and the renderer.
+ *
+ * The Chinese source text is the message id: `t("新建会话")` returns it as
+ * written while the locale is `zh-CN`, and its entry in `locales/en.ts` while
+ * it is `en`. Placeholders look like `{name}`; `${NAME}` is left as written,
+ * because settings text shows environment variable references that way.
+ * `npm run check:i18n` keeps the calls and the English catalog in step.
+ */
+
+import { en } from "./locales/en";
+
+export const LOCALES = ["zh-CN", "en"] as const;
+export type Locale = (typeof LOCALES)[number];
+
+/** The language preference: a locale, or whichever the system prefers. */
+export const LANGUAGES = ["system", ...LOCALES] as const;
+export type Language = (typeof LANGUAGES)[number];
+
+/** Each language's name in that language, as the language setting lists it. */
+export const LANGUAGE_NAMES: Record<Locale, string> = { "zh-CN": "中文", en: "English" };
+
+export type Vars = Record<string, string | number>;
+/** An English entry: text with `{placeholders}`, or a function of the values, e.g. for plurals. */
+export type Message = string | ((vars: Vars) => string);
+export type Catalog = Record<string, Message>;
+
+let current: Locale = "zh-CN";
+
+export const getLocale = (): Locale => current;
+
+export function setLocale(locale: Locale): void {
+  current = locale;
+}
+
+/** The first of the system's preferred languages the app has: Chinese for any `zh*`, English otherwise. */
+export function localeFromSystem(languages: readonly string[]): Locale {
+  for (const language of languages) {
+    if (/^zh(?:[-_]|$)/i.test(language)) return "zh-CN";
+    if (/^en(?:[-_]|$)/i.test(language)) return "en";
+  }
+  return "en";
+}
+
+export const resolveLocale = (language: Language, system: Locale): Locale => (language === "system" ? system : language);
+
+/** `{name}`, but not `${NAME}`. The check script matches placeholders the same way. */
+const PLACEHOLDER = /(?<!\$)\{([A-Za-z_]\w*)\}/g;
+
+function message(source: string): Message {
+  return (current === "en" ? en[source] : undefined) ?? source;
+}
+
+function fill(text: string, vars: Vars): string {
+  return text.replace(PLACEHOLDER, (match, name: string) => (name in vars ? String(vars[name]) : match));
+}
+
+/** The text for `source` in the current locale; untranslated text falls back to the source. */
+export function t(source: string, vars?: Vars): string {
+  const entry = message(source);
+  if (typeof entry === "function") return entry(vars ?? {});
+  return vars ? fill(entry, vars) : entry;
+}
+
+/**
+ * `t` for text with other things in it, such as React elements: the
+ * translated text split at its placeholders, each replaced by its value.
+ * Strings and numbers among the values are filled in as `t` would.
+ */
+export function tParts<V>(source: string, values: Record<string, V>): (string | V)[] {
+  const vars: Vars = {};
+  for (const [name, value] of Object.entries(values)) vars[name] = typeof value === "string" || typeof value === "number" ? value : `{${name}}`;
+  const entry = message(source);
+  const text = typeof entry === "function" ? entry(vars) : fill(entry, vars);
+  const parts: (string | V)[] = [];
+  let last = 0;
+  for (const match of text.matchAll(PLACEHOLDER)) {
+    const name = match[1]!;
+    if (!(name in values)) continue;
+    parts.push(text.slice(last, match.index), values[name]!);
+    last = match.index + match[0].length;
+  }
+  parts.push(text.slice(last));
+  return parts.filter((part) => part !== "");
+}

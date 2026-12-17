@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { ACCENTS, type AccentId, DEFAULT_PREFS, FONT_SIZES, type FontSize, type Prefs, THEMES, type Theme } from "../../shared/contract";
+import { LANGUAGES, type Language } from "../../shared/i18n";
 
 export interface PrefsStore {
   get(): Prefs;
@@ -16,6 +17,7 @@ const text = (value: unknown, fallback: string) => (typeof value === "string" &&
 export function sanitizePrefs(raw: unknown, base: Prefs = DEFAULT_PREFS): Prefs {
   const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   return {
+    language: LANGUAGES.includes(v.language as Language) ? (v.language as Language) : base.language,
     theme: THEMES.includes(v.theme as Theme) ? (v.theme as Theme) : base.theme,
     accent: ACCENTS.some((a) => a.id === v.accent) ? (v.accent as AccentId) : base.accent,
     fontSize: FONT_SIZES.includes(v.fontSize as FontSize) ? (v.fontSize as FontSize) : base.fontSize,

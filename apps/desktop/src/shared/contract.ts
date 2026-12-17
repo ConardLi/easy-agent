@@ -16,17 +16,19 @@ import type {
   ResultOf,
   SessionState,
 } from "./agent";
+import type { Language, Locale } from "./i18n";
 
 export const THEMES = ["system", "dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
 
+/** Names are in `accentLabel` (labels.ts), which follows the interface language. */
 export const ACCENTS = [
-  { id: "iris", label: "鸢尾", color: "#7c83ff" },
-  { id: "ember", label: "余烬", color: "#f97a45" },
-  { id: "jade", label: "玉石", color: "#22c38a" },
-  { id: "sky", label: "晴空", color: "#3aa3f0" },
-  { id: "rose", label: "蔷薇", color: "#f0588a" },
-  { id: "graphite", label: "石墨", color: "#71717a" },
+  { id: "iris", color: "#7c83ff" },
+  { id: "ember", color: "#f97a45" },
+  { id: "jade", color: "#22c38a" },
+  { id: "sky", color: "#3aa3f0" },
+  { id: "rose", color: "#f0588a" },
+  { id: "graphite", color: "#71717a" },
 ] as const;
 export type AccentId = (typeof ACCENTS)[number]["id"];
 
@@ -35,6 +37,8 @@ export type FontSize = (typeof FONT_SIZES)[number];
 
 /** Desktop app preferences, stored in the app data directory, never in Easy Agent settings files. */
 export interface Prefs {
+  /** Interface language; "system" follows the system's preferred languages. */
+  language: Language;
   theme: Theme;
   accent: AccentId;
   fontSize: FontSize;
@@ -58,6 +62,7 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
+  language: "system",
   theme: "system",
   accent: "iris",
   fontSize: 15,
@@ -81,6 +86,8 @@ export interface AppInfo {
   versions: { electron: string; chrome: string; node: string };
   /** Login name of the OS user, shown in the sidebar footer. */
   userName: string;
+  /** The interface language the system asks for; the `language` preference "system" resolves to it. */
+  systemLocale: Locale;
 }
 
 /**
