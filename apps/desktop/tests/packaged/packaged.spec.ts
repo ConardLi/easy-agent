@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileS
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { _electron as electron, type ElectronApplication, expect, test } from "@playwright/test";
-import { type AgentWorld, createAgentWorld, send } from "../helpers/agent";
+import { type AgentWorld, createAgentWorld, rpcProcesses, send } from "../helpers/agent";
 import { answerFolderDialog, ELECTRON_FLAGS, electronEnv } from "../helpers/app";
 
 const APP_DIR = resolve(import.meta.dirname, "../..");
@@ -31,19 +31,6 @@ function packagedApp(): { executable: string; resources: string } {
   }
   const dir = join(release, "linux-unpacked");
   return { executable: join(dir, "easy-agent-desktop"), resources: join(dir, "resources") };
-}
-
-/** Command lines of the processes `parent` started. */
-function childCommandLines(parent: number): string[] {
-  if (process.platform === "win32") {
-    const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent}" | ForEach-Object { $_.CommandLine }`;
-    return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
-  }
-  return execFileSync("ps", ["-A", "-ww", "-o", "ppid=,command="], { encoding: "utf8" })
-    .split("\n")
-    .map((line) => /^\s*(\d+)\s+(.*)$/.exec(line))
-    .filter((match): match is RegExpExecArray => match !== null && Number(match[1]) === parent)
-    .map((match) => match[2]!);
 }
 
 /** The text of every tool result in a request the fixture received. */
@@ -135,7 +122,7 @@ test("the packaged app completes a turn with its bundled Agent and ripgrep", asy
 
     // The Agent process is the app's own copy of eagent.
     const agentScript = join(resources, "eagent", "dist", "eagent.js");
-    const commands = childCommandLines(app.process().pid!);
+    const commands = rpcProcesses(app.process().pid!).map((entry) => entry.command);
     // Windows paths compare case-insensitively (the drive letter's case can differ).
     const comparable = (text: string) => (process.platform === "win32" ? text.toLowerCase() : text);
     expect(

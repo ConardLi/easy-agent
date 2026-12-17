@@ -72,22 +72,53 @@ export function trustKey(path: string): string {
   return resolve(path).split(sep).join("/");
 }
 
-/** Process ids of the `eagent --rpc` children of `parent`, on POSIX and Windows. */
-export function rpcChildren(parent: number): number[] {
+interface ProcessRow {
+  pid: number;
+  ppid: number;
+  command: string;
+}
+
+/** Every process on the machine with its parent and command line. */
+function processTable(): ProcessRow[] {
   if (process.platform === "win32") {
-    const script = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent}" | Where-Object { $_.CommandLine -match '--rpc' } | ForEach-Object { $_.ProcessId }`;
-    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8" });
-    return out.split(/\s+/).filter(Boolean).map(Number);
+    const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    type Row = { ProcessId: number; ParentProcessId: number; CommandLine: string | null };
+    const rows = JSON.parse(out) as Row | Row[];
+    return [rows].flat().map((row) => ({ pid: row.ProcessId, ppid: row.ParentProcessId, command: row.CommandLine ?? "" }));
   }
-  try {
-    return execFileSync("pgrep", ["-P", String(parent), "-f", "--", "--rpc"], { encoding: "utf8" })
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(Number);
-  } catch {
-    // pgrep exits 1 when nothing matches.
-    return [];
+  return execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,command="], { encoding: "utf8" })
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }));
+}
+
+/**
+ * The `eagent --rpc` processes the app started, with their command lines.
+ * `root` is `app.process().pid`. On Windows Playwright starts Electron
+ * through a shell, so `root` is that shell and the Agent processes are its
+ * grandchildren; elsewhere they are its children. Either way they are below it.
+ */
+export function rpcProcesses(root: number): { pid: number; command: string }[] {
+  const rows = processTable();
+  const below = new Set([root]);
+  // A child can be listed before its parent; repeat until no process joins.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of rows) {
+      if (below.has(row.ppid) && !below.has(row.pid)) {
+        below.add(row.pid);
+        grew = true;
+      }
+    }
   }
+  return rows.filter((row) => row.pid !== root && below.has(row.pid) && /(^|\s)--rpc(\s|$)/.test(row.command)).map(({ pid, command }) => ({ pid, command }));
+}
+
+/** Process ids of the `eagent --rpc` processes the app started; see `rpcProcesses`. */
+export function rpcChildren(root: number): number[] {
+  return rpcProcesses(root).map((entry) => entry.pid);
 }
 
 /** Kill a process the way a crash would end it, without letting it clean up. */
