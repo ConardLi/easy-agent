@@ -258,6 +258,17 @@ function settleStream(view: SessionView): SessionView {
   return { ...view, counter, stream: EMPTY_STREAM, extras: [...view.extras, { anchor: view.messages.length, block }] };
 }
 
+export const ENDED_BY_EXIT = "Agent 进程退出了，这一轮停下了";
+
+/**
+ * The process running the session exited. A turn in progress ended with it
+ * and no event will say so; the restarted process reopens the session idle.
+ */
+export function endedByExit(view: SessionView): SessionView {
+  if (!view.busy) return view;
+  return notice(settleStream({ ...view, busy: false, turn: null }), "warning", "interrupt", ENDED_BY_EXIT);
+}
+
 export function applyEvent(view: SessionView, event: SessionEvent, now = Date.now()): SessionView {
   if (event.type === "state_snapshot") return viewFromState(view.workspaceId, event.state, event.seq, view);
   // Events are numbered per session; anything not newer than the view is already in it.

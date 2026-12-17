@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
-import { applyEvent, blocksOf, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
+import { applyEvent, blocksOf, ENDED_BY_EXIT, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
 
 const SESSION = "s1";
@@ -89,6 +89,25 @@ test("a streamed reply shows live and is replaced by the committed message", () 
   expect(blocks[1]).toMatchObject({ kind: "assistant", text: "Hello" });
   expect(blocks[1]).not.toHaveProperty("streaming");
   expect(view.busy).toBe(false);
+});
+
+test("a turn running when its process exits ends with what had streamed kept", () => {
+  const running = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "messages_changed", messages: [user("hi")] },
+    { type: "text_delta", text: "Half a rep" },
+  ]);
+  const ended = endedByExit(running);
+  expect(ended.busy).toBe(false);
+  expect(ended.turn).toBeNull();
+  expect(blocksOf(ended).map((b) => [b.kind, "text" in b ? b.text : ""])).toEqual([
+    ["user", "hi"],
+    ["assistant", "Half a rep"],
+    ["notice", ENDED_BY_EXIT],
+  ]);
+  // An idle conversation has nothing to end.
+  const idle = start();
+  expect(endedByExit(idle)).toBe(idle);
 });
 
 test("duplicate and stale events are ignored", () => {

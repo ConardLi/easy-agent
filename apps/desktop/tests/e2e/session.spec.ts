@@ -136,6 +136,8 @@ test("a crashed Agent process restarts and reopens its sessions", async () => {
   try {
     await send(page, "第一句");
     await expect(page.getByText("崩溃前的回答。")).toBeVisible({ timeout: 20_000 });
+    // Between turns: a turn cut off by the crash is covered by the next test.
+    await expect(page.getByRole("button", { name: "中断" })).toHaveCount(0, { timeout: 20_000 });
 
     // Kill the workspace's `eagent --rpc` child of the app.
     const children = rpcChildren(app.process().pid ?? 0);
@@ -149,6 +151,24 @@ test("a crashed Agent process restarts and reopens its sessions", async () => {
     await expect(page.getByText("崩溃前的回答。")).toBeVisible();
     await send(page, "第二句");
     await expect(page.getByText("重启后的回答。")).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await app.close();
+  }
+});
+
+test("a turn running when the Agent process dies ends with it, and the composer takes input after the restart", async () => {
+  world.fixture.script([{ kind: "text", text: "不会说完的回答。", delayMs: 30_000 }]);
+  const { app, page } = await openProject();
+  try {
+    await send(page, "第一句");
+    await expect(page.getByRole("button", { name: "中断" })).toBeVisible({ timeout: 20_000 });
+    const children = rpcChildren(app.process().pid ?? 0);
+    expect(children.length).toBeGreaterThan(0);
+    for (const pid of children) killProcess(pid);
+    await expect(page.getByText("Agent 进程退出了，这一轮停下了")).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "中断" })).toHaveCount(0);
+    await expect(page.getByPlaceholder("继续对话")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("textbox", { name: "消息" })).toBeEditable();
   } finally {
     await app.close();
   }
