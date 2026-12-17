@@ -88,6 +88,24 @@ function readIgnoringCaseOnWindows(env: Readonly<NodeJS.ProcessEnv>): Readonly<N
   });
 }
 
+/**
+ * An environment for a library that puts inherited variables under upper-case
+ * names before the ones it is given; the MCP SDK adds `PATH`, `SYSTEMROOT`,
+ * and others from `process.env`. A Windows child keeps one of the names that
+ * differ only in case (the first in sorted order), so on Windows every name is
+ * written in upper case and the runtime's value replaces the library's.
+ * Windows ignores the case of variable names, so nothing else changes.
+ */
+export function upperCaseNamesOnWindows(
+  env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  if (platform !== "win32") return { ...env };
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) result[name.toUpperCase()] = value;
+  return result;
+}
+
 /** Model configuration reads this immutable runtime snapshot, never ambient mutations. */
 export function installConfigurationEnvironment(env: Readonly<NodeJS.ProcessEnv>): Readonly<NodeJS.ProcessEnv> {
   state().snapshot = readIgnoringCaseOnWindows(Object.freeze({ ...env }));

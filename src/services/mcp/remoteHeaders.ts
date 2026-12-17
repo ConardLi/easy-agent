@@ -3,6 +3,7 @@ import type { McpHTTPServerConfig, McpSSEServerConfig } from "../../types/mcp.js
 import { USER_AGENT } from "../../version.js";
 import { childProcessEnvironment, environmentValue } from "../../config/environment.js";
 import { bindRuntimeScope } from "../../state/runtimeScope.js";
+import { runtimeWorkspace } from "../../state/workspace.js";
 
 type RemoteConfig = McpHTTPServerConfig | McpSSEServerConfig;
 
@@ -31,6 +32,7 @@ export async function resolveMcpHeaders(
     const result = await runControlledProcess({
       executable: config.headersHelper.command,
       args: config.headersHelper.args ?? [],
+      cwd: runtimeWorkspace(),
       env: { ...env },
       timeoutMs: 5_000,
       maxOutputBytes: 16 * 1024,
