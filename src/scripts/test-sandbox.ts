@@ -203,6 +203,9 @@ async function main(): Promise<void> {
   assert(!hasSandboxViolationTag(removeSandboxViolationTags(annotated)), "UI removal strips the tag");
 
   section("[6] sandbox library lease");
+  // A wait that never ends must fail the test: an unsettled promise alone would let the process exit quietly.
+  const within = <T>(promise: Promise<T>) =>
+    Promise.race([promise, new Promise<"timed out">((resolve) => setTimeout(() => resolve("timed out"), 2_000))]);
   const holder = await acquireRuntimeLease();
   const cancelled = new AbortController();
   const cancelledWait = acquireRuntimeLease(cancelled.signal);
@@ -212,9 +215,11 @@ async function main(): Promise<void> {
     return release;
   });
   cancelled.abort();
-  const cancelledError = await cancelledWait.then(
-    () => null,
-    (error: unknown) => error,
+  const cancelledError = await within(
+    cancelledWait.then(
+      () => null,
+      (error: unknown) => error,
+    ),
   );
   assert(
     cancelledError instanceof SandboxInitializationError,
@@ -223,21 +228,20 @@ async function main(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert(!nextAcquired, "the waiter behind it still waits for the holder");
   holder();
-  const releaseNext = await next;
+  const releaseNext = await within(next);
   assert(nextAcquired, "the aborted place passes the library on once the holder is done");
-  releaseNext();
+  if (typeof releaseNext === "function") releaseNext();
   const alreadyAborted = AbortSignal.abort();
-  const earlyError = await acquireRuntimeLease(alreadyAborted).then(
-    () => null,
-    (error: unknown) => error,
+  const earlyError = await within(
+    acquireRuntimeLease(alreadyAborted).then(
+      () => null,
+      (error: unknown) => error,
+    ),
   );
   assert(earlyError instanceof SandboxInitializationError, "an already aborted command does not wait");
-  const free = await Promise.race([
-    acquireRuntimeLease(new AbortController().signal),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_000)),
-  ]);
-  assert(free !== null, "the library is free again afterwards");
-  free?.();
+  const free = await within(acquireRuntimeLease(new AbortController().signal));
+  assert(typeof free === "function", "the library is free again afterwards");
+  if (typeof free === "function") free();
 
   console.log("");
   if (failures.length > 0) {
@@ -247,4 +251,19 @@ async function main(): Promise<void> {
   console.log("All sandbox tests passed.");
 }
 
-void main();
+let finished = false;
+main().then(
+  () => {
+    finished = true;
+  },
+  (error: unknown) => {
+    finished = true;
+    console.error(error);
+    process.exitCode = 1;
+  },
+);
+process.on("exit", () => {
+  if (finished) return;
+  console.error("The sandbox tests stopped before they finished.");
+  process.exitCode = 1;
+});
