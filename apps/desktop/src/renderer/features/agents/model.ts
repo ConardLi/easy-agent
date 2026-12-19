@@ -12,21 +12,44 @@
 import type { HarnessLayerSource, ResolvedHarness, ResolvedHarnessValue } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
 
-export type HarnessTab = "prompt" | "context" | "tools" | "skills" | "agents" | "mcp" | "resources" | "compaction" | "features" | "other";
+export type HarnessTab = "prompt" | "tools" | "agents" | "extensions" | "context" | "features";
 
 export function harnessTabs(): { id: HarnessTab; label: string }[] {
   return [
     { id: "prompt", label: t("提示词") },
-    { id: "context", label: t("上下文") },
-    { id: "tools", label: t("工具") },
-    { id: "skills", label: t("技能") },
+    { id: "tools", label: t("工具与技能") },
     { id: "agents", label: tc("子 Agent", "plural") },
-    { id: "mcp", label: "MCP" },
-    { id: "resources", label: t("插件与规则") },
-    { id: "compaction", label: t("压缩") },
+    { id: "extensions", label: t("扩展") },
+    { id: "context", label: t("上下文与压缩") },
     { id: "features", label: t("功能") },
-    { id: "other", label: t("其他") },
   ];
+}
+
+/** The Agent page tab that lists a kind of resource. */
+export function tabOfKind(kind: SelectionKind): HarnessTab {
+  switch (kind) {
+    case "tools":
+    case "skills":
+      return "tools";
+    case "agents":
+      return "agents";
+    case "rules":
+      return "context";
+    default:
+      return "extensions";
+  }
+}
+
+/** The Agent page tab that shows a setting of the Agent definition, by its key. */
+export function tabOfKey(path: string): HarnessTab {
+  const [head] = path.split(".");
+  if (head === "prompt" && path !== "prompt.language") return "prompt";
+  if (head === "tools" && path !== "tools.respectGitignore") return "tools";
+  if (head === "context" || head === "compaction" || head === "rules") return "context";
+  if (head === "hooks" || head === "mcpServers" || head === "plugins") return "extensions";
+  if (head === "skills") return "tools";
+  if (head === "agents") return "agents";
+  return "features";
 }
 
 export const SETTINGS_FILE = "~/.easy-agent/settings.json";

@@ -72,6 +72,8 @@ interface UseAgentSessionOptions {
    * `editor_requested` event with the resolved path. Returns whether the editor ran.
    */
   openEditor?: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Title the session after its first turn (see `AgentSessionOptions.autoTitle`). */
+  autoTitle?: boolean;
 }
 
 interface SubmitResult {
@@ -133,6 +135,7 @@ export function useAgentSession({
   shouldResume,
   resumeSessionId,
   openEditor,
+  autoTitle,
 }: UseAgentSessionOptions) {
   const [messages, setMessages] = useState<MessageParam[]>([]);
   const [toolDisplay, setToolDisplay] = useState<Record<string, ToolRenderMetadata>>({});
@@ -591,6 +594,7 @@ export function useAgentSession({
       model,
       defaultMaxTurns: INTERACTIVE_DEFAULT_MAX_TURNS,
       ...(permissionMode ? { permissionMode } : {}),
+      ...(autoTitle ? { autoTitle } : {}),
     };
 
     void (async () => {
@@ -635,7 +639,7 @@ export function useAgentSession({
       if (current && opened) void current.close();
       sessionRef.current = null;
     };
-  }, [runtime, model, permissionMode, resumeSessionId, shouldResume, handleEvent]);
+  }, [runtime, model, permissionMode, resumeSessionId, shouldResume, handleEvent, autoTitle]);
 
   // ─── Actions ────────────────────────────────────────────────────────────
 
@@ -805,6 +809,27 @@ export function useAgentSession({
     [onExit, runShell],
   );
 
+  /**
+   * Add a message to the running turn: the model sees it before its next
+   * request. When the turn makes no further request the session sends it as
+   * the next turn, ahead of the input queued here.
+   */
+  const insert = useCallback(async (text: string): Promise<void> => {
+    const trimmed = text.trim();
+    const session = sessionRef.current;
+    if (!trimmed || !session) return;
+    try {
+      await session.insert(trimmed);
+    } catch (error) {
+      if (isAgentSdkError(error, "closed")) return;
+      setSystemNotice({
+        tone: "error",
+        title: "Could not add the message",
+        body: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }, []);
+
   return {
     state: {
       messages,
@@ -837,6 +862,7 @@ export function useAgentSession({
     },
     actions: {
       submit,
+      insert,
       interrupt,
       resolvePermission,
       resolveQuestion,

@@ -1,6 +1,6 @@
 import { Check, FolderOpen, Globe, HardDrive, Monitor, Moon, Plus, Shield, ShieldAlert, ShieldCheck, Sun, X } from "lucide-react";
-import { useState } from "react";
-import { ACCENTS, type Theme } from "../../../shared/contract";
+import { useEffect, useState } from "react";
+import { ACCENTS, type EditorInfo, type Theme } from "../../../shared/contract";
 import { LANGUAGE_NAMES, LOCALES, t, tc } from "../../../shared/i18n";
 import { accentLabel, themeLabel } from "../../../shared/labels";
 import { Button, cn, IconButton, Kbd, MOD, Segmented, Switch } from "../../design/primitives";
@@ -67,6 +67,7 @@ export function GeneralPage() {
             ]}
           />
         </Row>
+        <EditorRow />
         <Row title={t("完成时通知")} hint={t("后台会话跑完或需要你确认时发系统通知")}>
           <Switch checked={prefs.notifyOnFinish} onChange={(notifyOnFinish) => setPrefs({ notifyOnFinish })} />
         </Row>
@@ -81,6 +82,45 @@ export function GeneralPage() {
   );
 }
 
+/** The editor「在编辑器中打开」uses: found on this machine, or an application the user picks. */
+function EditorRow() {
+  const editor = usePrefs((s) => s.editor);
+  const update = usePrefs((s) => s.update);
+  const [found, setFound] = useState<{ installed: EditorInfo[]; current: EditorInfo | null } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void desktop.app.editors().then((result) => current && setFound(result));
+    return () => {
+      current = false;
+    };
+  }, [editor]);
+  const installed = found?.installed ?? [];
+  const custom = editor && !installed.some((e) => e.id === editor) ? found?.current : null;
+  const first = installed[0];
+  const options = [
+    { value: "", label: first ? t("自动（{name}）", { name: first.name }) : t("自动") },
+    ...installed.map((e) => ({ value: e.id, label: e.name })),
+    ...(custom ? [{ value: editor, label: custom.name }] : []),
+  ];
+  const pick = async () => {
+    const picked = await desktop.app.pickEditor();
+    if (picked) update({ editor: picked.path });
+  };
+  return (
+    <Row title={t("编辑器")} hint={found && !found.current ? t("没有找到已安装的编辑器，选一个应用来打开工作区") : t("顶栏「在编辑器中打开」用它打开工作区")}>
+      <div data-row="editor" className="flex items-center gap-2">
+        {installed.length > 0 || custom ? (
+          <Select label={t("编辑器")} value={editor} onChange={(value) => update({ editor: value })} options={options} width={200} />
+        ) : null}
+        <Button size="sm" onClick={() => void pick()}>
+          <FolderOpen />
+          {t("选择应用…")}
+        </Button>
+      </div>
+    </Row>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 
 export function BehaviorPage() {
@@ -90,10 +130,7 @@ export function BehaviorPage() {
   const todo = { mcpConnectTimeout: 30 };
   return (
     <>
-      <PageTitle
-        title={t("行为")}
-        description={t("Agent 怎么回复、一次最多做多少事、怎么处理工具。标 TODO 的几项 settings.json 里还没有，现在只能用环境变量或启动参数设置。")}
-      />
+      <PageTitle title={t("行为")} description={t("Agent 怎么回复、一次最多做多少事、怎么处理工具。标着「只能用环境变量」的几项暂不支持在这里设置。")} />
       <Group title={t("回复")}>
         <Row title={t("回复语言")} hint={t("写进系统提示词，代码和标识符保持原样")} k="language">
           <Select

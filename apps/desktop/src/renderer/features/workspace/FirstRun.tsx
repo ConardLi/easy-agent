@@ -4,13 +4,13 @@ import { t } from "../../../shared/i18n";
 import { AppMark } from "../../design/AppMark";
 import { MOD, Shortcut } from "../../design/primitives";
 import { openFolder } from "../../state/actions";
-import { notYet } from "../../state/ui";
+import { useUi } from "../../state/ui";
 
 /** First launch: no workspace is open, so there is no Agent process yet. */
 export function FirstRun() {
   const actions = [
     { icon: FolderOpen, title: t("打开文件夹"), hint: t("选择本地的项目目录"), keys: [MOD, "O"], onClick: () => void openFolder() },
-    { icon: FolderGit2, title: t("克隆仓库"), hint: t("从 Git 地址克隆到本地"), onClick: () => notYet(t("克隆仓库")) },
+    { icon: FolderGit2, title: t("克隆仓库"), hint: t("从 Git 地址克隆到本地"), onClick: () => useUi.getState().setCloning(true) },
   ];
 
   return (

@@ -15,7 +15,7 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { classifyUserInput } from "../../commands/inputClassification.js";
 import { getPlanFilePath, readPlan } from "../../context/plans.js";
 import { addPastedImage, imageRefToken } from "../../core/pastedImages.js";
-import { QueryEngine, type QueryEngineEvent } from "../../core/queryEngine.js";
+import { type PendingInsertion, QueryEngine, type QueryEngineEvent } from "../../core/queryEngine.js";
 import type {
   PermissionDecision,
   PermissionMode,
@@ -38,8 +38,13 @@ import {
   type FileHistorySnapshotRecord,
   getTracePath,
   isSessionPersistenceEnabled,
+  readSessionTitle,
   toolUseIdsOf,
+  writeGeneratedSessionTitle,
 } from "../../session/storage.js";
+import { generateSessionTitle, titleSourceOf } from "../../session/autoTitle.js";
+import { harnessSettingFor } from "../../harness/active.js";
+import { debugLog } from "../../utils/log.js";
 import { getAsyncAgentsForScope, killAsyncAgent, subscribeAsyncAgents } from "../../state/asyncAgentStore.js";
 import { clearAllBashProgress, subscribeBashProgress } from "../../state/bashProgressStore.js";
 import { clearAllMcpProgress, subscribeMcpProgress } from "../../state/mcpProgressStore.js";
@@ -83,6 +88,7 @@ import type {
   AgentSessionOptions,
   BackgroundAgentInfo,
   ImageInput,
+  InsertResult,
   InteractionKind,
   InteractionRequest,
   InterruptOutcome,
@@ -140,6 +146,8 @@ export interface SessionControllerInit {
   /** Called after `/resume` switched the conversation to `newSessionId`. */
   onSessionReplaced(previousSessionId: string, newSessionId: string): void;
   onClosed(sessionId: string): void;
+  /** Called after the session got a generated title. */
+  onTitled?(sessionId: string): void;
 }
 
 type PendingContinuation = { kind: "plan_followup" } | { kind: "feedback_followup"; feedback: string };
@@ -169,9 +177,16 @@ export class SessionController {
   #reverted: Set<string>;
   #busy = false;
   readonly #idleWaiters: Array<() => void> = [];
+  /** Callers waiting on input they gave `insert()`, by the message the engine holds. */
+  readonly #inserting = new Map<
+    PendingInsertion,
+    { resolve: (result: InsertResult) => void; reject: (error: unknown) => void }
+  >();
   #turnId: string | null = null;
   #continuation: PendingContinuation | null = null;
   #closed = false;
+  /** The title request after the first turn, once started; at most one per conversation. */
+  #titling: { abort: AbortController; done: Promise<void> } | null = null;
 
   private constructor(init: SessionControllerInit) {
     this.#init = init;
@@ -343,7 +358,58 @@ export class SessionController {
 
   async send(input: string, options: SendOptions = {}): Promise<TurnResult> {
     this.#assertOpen();
-    const text = [input.trim(), ...this.#attachImages(options.images ?? [])].filter(Boolean).join("\n");
+    return this.#sendText(this.#inputText(input, options));
+  }
+
+  #inputText(input: string, options: SendOptions): string {
+    return [input.trim(), ...this.#attachImages(options.images ?? [])].filter(Boolean).join("\n");
+  }
+
+  /**
+   * Add input to the running turn before its next model request. Input that
+   * no request takes, commands, and input given while nothing runs go out
+   * as the next turn.
+   */
+  async insert(input: string, options: SendOptions = {}): Promise<InsertResult> {
+    this.#assertOpen();
+    const text = this.#inputText(input, options);
+    if (!text) throw new AgentSdkError("invalid_argument", "There is no input to insert.");
+    if (!this.#busy || text.startsWith("/")) {
+      const result = await this.#queueText(text);
+      return { outcome: "queued", turnId: result.turnId, result };
+    }
+    return new Promise<InsertResult>((resolve, reject) => {
+      const insertion: PendingInsertion = {
+        text,
+        settle: (outcome) => {
+          this.#inserting.delete(insertion);
+          resolve(
+            outcome.inserted
+              ? { outcome: "inserted", turnId: this.#turnId }
+              : { outcome: "blocked", turnId: this.#turnId, reason: outcome.blocked },
+          );
+        },
+      };
+      this.#inserting.set(insertion, { resolve, reject });
+      this.#engine.insertMessage(insertion);
+    });
+  }
+
+  /** Send `text` once no turn is running. */
+  async #queueText(text: string): Promise<TurnResult> {
+    for (;;) {
+      await this.waitForIdle();
+      this.#assertOpen();
+      try {
+        return await this.#sendText(text);
+      } catch (error) {
+        // Lost a race with a turn the session started on its own; wait again.
+        if (!(error instanceof AgentSdkError && error.code === "busy")) throw error;
+      }
+    }
+  }
+
+  async #sendText(text: string): Promise<TurnResult> {
     if (!text && !this.#inScope(() => this.#hasQueuedBackgroundInput())) {
       return { turnId: null, handled: false, followUps: [] };
     }
@@ -359,10 +425,30 @@ export class SessionController {
   }
 
   #release(): void {
+    // Inserted input no request took runs next, before anything else waiting.
+    const leftover = this.#closed ? undefined : this.#engine.takeLeftoverInsertion();
+    if (leftover) {
+      void this.#runLeftover(leftover);
+      return;
+    }
     this.#busy = false;
     this.#engine.clearPendingInterrupt();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
     this.#wake?.poke();
+  }
+
+  /** Run inserted input that no request took as a turn of its own; the session stays busy until it ends. */
+  async #runLeftover(insertion: PendingInsertion): Promise<void> {
+    const waiter = this.#inserting.get(insertion);
+    this.#inserting.delete(insertion);
+    try {
+      const result = await this.#inScope(() => this.#runTurn(insertion.text, "user"));
+      waiter?.resolve({ outcome: "queued", turnId: result.turnId, result });
+    } catch (error) {
+      waiter?.reject(error);
+    } finally {
+      this.#release();
+    }
   }
 
   // ─── Checkpoints ────────────────────────────────────────────────────────
@@ -383,6 +469,14 @@ export class SessionController {
     if (!REWIND_SCOPES.includes(options.scope)) {
       throw new AgentSdkError("invalid_argument", 'The rewind scope must be "files", "conversation", or "both".');
     }
+    if (options.paths !== undefined) {
+      if (options.scope !== "files") {
+        throw new AgentSdkError("invalid_argument", 'Only a "files" rewind can be limited to some paths.');
+      }
+      if (options.paths.length === 0 || options.paths.some((file) => typeof file !== "string" || file.length === 0)) {
+        throw new AgentSdkError("invalid_argument", "List at least one file path to rewind.");
+      }
+    }
     if (this.#busy) throw new AgentSdkError("busy", "Wait for the running turn to end before rewinding.");
     if (options.dryRun) return this.#inScope(() => this.#rewind(options));
     this.#busy = true;
@@ -393,7 +487,7 @@ export class SessionController {
     }
   }
 
-  async #rewind({ to, scope, dryRun = false }: RewindOptions): Promise<RewindResult> {
+  async #rewind({ to, scope, paths, dryRun = false }: RewindOptions): Promise<RewindResult> {
     const position = to === undefined ? null : this.#positions().find((candidate) => candidate.id === to);
     if (position === undefined) throw new AgentSdkError("not_found", `No checkpoint ${to} in this conversation.`);
     const withFiles = scope !== "conversation";
@@ -409,8 +503,9 @@ export class SessionController {
       );
     }
 
+    const only = paths ? new Set(paths.map((file) => path.resolve(this.cwd, file))) : undefined;
     const stats = withFiles
-      ? await fileHistoryGetDiffStats(snapshotId!)
+      ? await fileHistoryGetDiffStats(snapshotId!, only)
       : { filesChanged: [], insertions: 0, deletions: 0 };
     const messages = this.#engine.getState().messages;
     const result: RewindResult = {
@@ -426,8 +521,9 @@ export class SessionController {
     };
     if (dryRun) return result;
 
-    const restored = withFiles ? (await fileHistoryRewind(snapshotId!)).map((file) => this.#relative(file)) : [];
+    const restored = withFiles ? (await fileHistoryRewind(snapshotId!, only)).map((file) => this.#relative(file)) : [];
     let kept = messages;
+    let undone: string[] = [];
     if (withConversation && position) {
       kept = this.#engine.rewindConversation(position.start);
       this.#turns.rebase(kept);
@@ -437,7 +533,7 @@ export class SessionController {
       await this.#recorder?.rewound(kept);
       this.#usage = { ...this.#usage, context: this.#contextUsage(null) };
     } else {
-      const undone = this.#editsSince(messages, position?.start ?? 0);
+      undone = this.#editsSince(messages, position?.start ?? 0, only);
       for (const id of undone) this.#reverted.add(id);
       await this.#recorder?.filesRewound(undone);
       if (restored.length > 0) this.#engine.addContextNote(filesRestoredNote(restored));
@@ -449,6 +545,8 @@ export class SessionController {
       messageIndex: position?.index ?? null,
       messages: [...kept],
       files: restored,
+      ...(paths ? { paths: paths.map((file) => this.#relative(path.resolve(this.cwd, file))) } : {}),
+      revertedToolUses: undone,
     });
     if (withConversation) {
       this.#emit({ type: "messages_changed", messages: [...kept] });
@@ -471,14 +569,24 @@ export class SessionController {
     };
   }
 
-  /** Successful calls of the file-history tools from message `start` on. */
-  #editsSince(messages: readonly MessageParam[], start: number): string[] {
+  /** Successful calls of the file-history tools from message `start` on, on the absolute paths in `only` when given. */
+  #editsSince(messages: readonly MessageParam[], start: number, only?: ReadonlySet<string>): string[] {
     const tail = messages.slice(start);
     const failed = failedToolUses(tail);
+    const within = (input: unknown): boolean => {
+      if (!only) return true;
+      const file = (input as { file_path?: unknown } | null)?.file_path;
+      return typeof file === "string" && file.length > 0 && only.has(path.resolve(this.cwd, file));
+    };
     return tail.flatMap((message) =>
       message.role === "assistant" && typeof message.content !== "string"
         ? message.content.flatMap((block) =>
-            block.type === "tool_use" && FILE_HISTORY_TOOLS.has(block.name) && !failed.has(block.id) ? [block.id] : [],
+            block.type === "tool_use" &&
+            FILE_HISTORY_TOOLS.has(block.name) &&
+            !failed.has(block.id) &&
+            within(block.input)
+              ? [block.id]
+              : [],
           )
         : [],
     );
@@ -625,12 +733,18 @@ export class SessionController {
     this.#closed = true;
     this.#wake?.dispose();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
+    for (let left = this.#engine.takeLeftoverInsertion(); left; left = this.#engine.takeLeftoverInsertion()) {
+      this.#inserting.get(left)?.reject(new AgentSdkError("closed", "The session closed before the input was sent."));
+      this.#inserting.delete(left);
+    }
     this.#broker.dismissAll("closed");
     this.#engine.interrupt();
+    this.#titling?.abort.abort();
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.hub.close();
     this.#init.onClosed(this.#sessionId);
     this.#inScope(() => emitLifecycleEvent("session.end", () => ({})));
+    await this.#titling?.done;
     await flushRequestTraces();
   }
 
@@ -691,9 +805,36 @@ export class SessionController {
       ...(toolTurns !== undefined ? { toolTurns } : {}),
       followUps: [],
     };
+    if (outcome.reason === "completed") this.#startTitle();
     const followUp = await this.#runContinuation(continuation);
     if (followUp) result.followUps.push(followUp);
     return result;
+  }
+
+  /**
+   * After the first turn that reached the model, have the background model
+   * name the session, when the session asked for it, keeps a transcript, has
+   * no title yet, and the Agent's `session.autoTitle` is on. It runs beside
+   * the next turns; a failure leaves the session untitled.
+   */
+  #startTitle(): void {
+    if (this.#titling || this.#closed || this.#init.options.autoTitle !== true || !this.#persist) return;
+    if (!titleSourceOf(this.#messages)) return;
+    const sessionId = this.#sessionId;
+    const messages = [...this.#messages];
+    const abort = new AbortController();
+    const run = async (): Promise<void> => {
+      if (!isSessionPersistenceEnabled()) return;
+      if (!(await harnessSettingFor<boolean>(this.cwd, "session.autoTitle", { current: true }))) return;
+      if (await readSessionTitle(this.cwd, sessionId)) return;
+      const title = await generateSessionTitle({ messages, model: this.#model, cwd: this.cwd, signal: abort.signal });
+      if (!title || abort.signal.aborted || sessionId !== this.#sessionId) return;
+      if (await writeGeneratedSessionTitle(this.cwd, sessionId, title)) this.#init.onTitled?.(sessionId);
+    };
+    const done = this.#inScope(run).catch((error: unknown) => {
+      debugLog("session", "title-failed", { message: error instanceof Error ? error.message : String(error) });
+    });
+    this.#titling = { abort, done };
   }
 
   /** Settle the turn's leftover requests. */
@@ -932,6 +1073,9 @@ export class SessionController {
       }
     }
     this.#init.onSessionReplaced(previous, sessionId);
+    // The conversation it switched to gets its own chance at a title.
+    this.#titling?.abort.abort();
+    this.#titling = null;
     this.#emit({ type: "session_replaced", sessionId, messages: [...messages], totalUsage: { ...totalUsage } });
     this.#emit({ type: "todos_changed", todos: getTodos(sessionId) });
     void this.#refreshTasks();

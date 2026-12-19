@@ -35,7 +35,7 @@ export interface TimelineFilter {
 
 export const PAGE_SIZE = 100;
 
-export const PURPOSES: readonly RequestPurpose[] = ["main", "subagent", "classifier", "webFetch", "webSearch", "compaction"];
+export const PURPOSES: readonly RequestPurpose[] = ["main", "subagent", "classifier", "webFetch", "webSearch", "compaction", "title"];
 
 /** A request purpose's name; one the client doesn't know is shown as sent. */
 export function purposeLabel(purpose: string): string {
@@ -46,6 +46,7 @@ export function purposeLabel(purpose: string): string {
     webFetch: t("网页读取"),
     webSearch: t("网页搜索"),
     compaction: t("压缩摘要"),
+    title: t("会话标题"),
   };
   return labels[purpose as RequestPurpose] ?? purpose;
 }
@@ -125,19 +126,26 @@ export function mergeNotes(notes: PageNotes, page: TracePage): PageNotes {
   };
 }
 
+/** A note that names a setting says where it is changed: `trace.level` on the Agent page, `cleanupPeriodDays` in Settings. */
+export type NoteFix = "trace" | "cleanup";
+
+export interface NoteLine {
+  tone: "warn" | "info";
+  text: string;
+  fix?: NoteFix[];
+}
+
 /** Sentences for the notes, in the order they matter. */
-export function noteLines(notes: PageNotes, empty: boolean): { tone: "warn" | "info"; text: string }[] {
-  const lines: { tone: "warn" | "info"; text: string }[] = [];
+export function noteLines(notes: PageNotes, empty: boolean): NoteLine[] {
+  const lines: NoteLine[] = [];
   if (notes.missing) {
-    lines.push({
-      tone: "info",
-      text:
-        notes.level === "off"
-          ? t("这个会话的 trace.level 是 off，不写记录文件。")
-          : notes.level
-            ? t("还没有记录文件：这个会话还没发出请求，也没有做出决定。")
-            : t("没有记录文件：可能当时 trace.level 是 off，或者文件已按 cleanupPeriodDays 清理。"),
-    });
+    lines.push(
+      notes.level === "off"
+        ? { tone: "info", text: t("这个会话的 trace.level 是 off，不写记录文件。"), fix: ["trace"] }
+        : notes.level
+          ? { tone: "info", text: t("还没有记录文件：这个会话还没发出请求，也没有做出决定。") }
+          : { tone: "info", text: t("没有记录文件：可能当时 trace.level 是 off，或者文件已按 cleanupPeriodDays 清理。"), fix: ["trace", "cleanup"] },
+    );
   }
   if (notes.source === "memory") lines.push({ tone: "info", text: t("这个会话不保存记录文件，这里只有内存中最近的记录。") });
   if (notes.missed > 0) lines.push({ tone: "warn", text: t("{count} 条记录在读取前已被挤出内存。", { count: notes.missed }) });
@@ -197,6 +205,60 @@ export function requestSummary(request: TraceRequestSummary): string {
   return parts.join(" · ");
 }
 
+/** Why the model stopped, in words; a reason the client doesn't know is shown as sent. */
+export function stopReasonLabel(reason: string): string {
+  const labels: Record<string, string> = {
+    end_turn: t("回复完成"),
+    tool_use: t("要调用工具"),
+    max_tokens: t("达到输出上限"),
+    stop_sequence: t("遇到停止序列"),
+    pause_turn: t("暂停，稍后继续"),
+    refusal: t("模型拒绝回答"),
+  };
+  return labels[reason] ?? reason;
+}
+
+/** A decision's outcome or a check's verdict, in words; the raw value stays in the details. */
+export function outcomeLabel(outcome: string): string {
+  const labels: Record<string, string> = {
+    allow: t("允许"),
+    ask: t("询问"),
+    deny: t("拒绝"),
+    success: t("成功"),
+    completed: t("完成"),
+    timeout: t("超时"),
+    failed: t("失败"),
+    cancelled: t("已取消"),
+    blocking: t("阻止继续"),
+    non_blocking_error: t("出错，未阻止"),
+    compacted: t("已压缩"),
+    selected: t("已选定"),
+    loaded: t("已加载"),
+    none: t("没有匹配"),
+    rejected: t("被拒绝"),
+    activated: t("已激活"),
+    started: t("已启动"),
+  };
+  return labels[outcome] ?? outcome;
+}
+
+/** A permission mode as the composer names it. */
+export function modeLabel(mode: string): string {
+  const labels: Record<string, string> = {
+    default: t("询问"),
+    plan: t("计划"),
+    auto: t("自动"),
+    acceptEdits: t("自动接受编辑"),
+    bypassPermissions: t("跳过权限检查"),
+  };
+  return labels[mode] ?? mode;
+}
+
+/** What started a compaction. */
+function triggerLabel(trigger: string): string {
+  return ({ auto: t("自动"), manual: t("手动"), reactive: t("请求超长后") } as Record<string, string>)[trigger] ?? trigger;
+}
+
 /** A request's state in one word: failed, stopped early, retried, or finished. */
 export function requestOutcome(request: TraceRequestSummary): { tone: "ok" | "warn" | "danger" | "muted"; text: string } {
   const result = request.result;
@@ -204,20 +266,21 @@ export function requestOutcome(request: TraceRequestSummary): { tone: "ok" | "wa
   if (result.error) return { tone: "danger", text: t("失败 · {error}", { error: result.error }) };
   if (result.retries.length > 0) return { tone: "warn", text: t("重试 {count} 次", { count: result.retries.length }) };
   if (result.stopReason === "max_tokens") return { tone: "warn", text: t("达到输出上限") };
-  return { tone: "ok", text: result.stopReason };
+  return { tone: "ok", text: stopReasonLabel(result.stopReason) };
 }
 
 export function decisionSummary(decision: DecisionRecord): string {
   switch (decision.kind) {
     case "permission": {
-      const { tool, checked, mode, step } = decision.detail;
+      const { tool, step } = decision.detail;
+      const values = { tool, outcome: outcomeLabel(decision.outcome), checked: outcomeLabel(decision.detail.checked), mode: modeLabel(decision.detail.mode) };
       return step
-        ? t("{tool} · {outcome}（检查结果 {checked}，模式 {mode}，{step}）", { tool, outcome: decision.outcome, checked, mode, step })
-        : t("{tool} · {outcome}（检查结果 {checked}，模式 {mode}）", { tool, outcome: decision.outcome, checked, mode });
+        ? t("{tool} · {outcome}（规则判定：{checked}，{mode}模式，{step}）", { ...values, step })
+        : t("{tool} · {outcome}（规则判定：{checked}，{mode}模式）", values);
     }
     case "hook": {
       const { detail } = decision;
-      const summary = `${detail.event}${detail.matcher ? `[${detail.matcher}]` : ""} · ${detail.hook} · ${decision.outcome}`;
+      const summary = `${detail.event}${detail.matcher ? `[${detail.matcher}]` : ""} · ${detail.hook} · ${outcomeLabel(decision.outcome)}`;
       return detail.exitCode !== undefined ? t("{summary}，退出码 {code}", { summary, code: detail.exitCode }) : summary;
     }
     case "compaction": {
@@ -226,12 +289,12 @@ export function decisionSummary(decision: DecisionRecord): string {
         detail.messagesAfter !== undefined
           ? t("{before} → {after} 条消息", { before: detail.messagesBefore, after: detail.messagesAfter })
           : t("{count} 条消息", { count: detail.messagesBefore });
-      return `${detail.trigger} · ${decision.outcome} · ${messages}`;
+      return `${triggerLabel(detail.trigger)} · ${outcomeLabel(decision.outcome)} · ${messages}`;
     }
     case "model_route": {
       const { detail } = decision;
       const from = detail.model ? t("来自 {source}（{model}）", { source: detail.chosen, model: detail.model }) : t("来自 {source}", { source: detail.chosen });
-      return `${detail.role} · ${decision.outcome} · ${from}`;
+      return `${detail.role} · ${outcomeLabel(decision.outcome)} · ${from}`;
     }
     case "tool_search": {
       const { detail } = decision;
@@ -257,19 +320,19 @@ export function decisionSummary(decision: DecisionRecord): string {
 export function decisionTarget(decision: DecisionRecord): ConfigureTarget | undefined {
   switch (decision.kind) {
     case "permission":
-      return { tab: "other", row: "permissions.mode" };
+      return { tab: "features", row: "permissions.mode" };
     case "hook":
-      return { tab: "resources", row: "hooks.enabled" };
+      return { tab: "extensions", row: "hooks.enabled" };
     case "compaction":
-      return { tab: "compaction", row: "compaction.auto" };
+      return { tab: "context", row: "compaction.auto" };
     case "model_route": {
       const role = decision.detail.role;
-      return { tab: "other", row: role === "background" || role === "think" || role === "classifier" ? `model.roles.${role}` : "model.main" };
+      return { tab: "features", row: role === "background" || role === "think" || role === "classifier" ? `model.roles.${role}` : "model.main" };
     }
     case "tool_search":
       return { tab: "features", row: "features.toolSearch" };
     case "skill":
-      return { tab: "skills", row: `skills:${decision.detail.skill}` };
+      return { tab: "tools", row: `skills:${decision.detail.skill}` };
     case "subagent":
       return { tab: "agents", row: `agents:${decision.detail.name}` };
   }
@@ -281,16 +344,70 @@ export function requestTarget(request: TraceRequestSummary): ConfigureTarget | u
     case "subagent":
       return request.agent ? { tab: "agents", row: `agents:${request.agent.type}` } : { tab: "agents" };
     case "classifier":
-      return { tab: "other", row: "model.roles.classifier" };
+      return { tab: "features", row: "model.roles.classifier" };
     case "webFetch":
       return { tab: "tools", row: "tools:WebFetch" };
     case "webSearch":
       return { tab: "tools", row: "tools:WebSearch" };
     case "compaction":
-      return { tab: "compaction", row: "compaction.auto" };
+      return { tab: "context", row: "compaction.auto" };
+    case "title":
+      return { tab: "features", row: "model.roles.background" };
     default:
       return undefined;
   }
+}
+
+/** The turn a row belongs to: the user message that started it, by the turn id requests and decisions carry. */
+export interface TimelineTurn {
+  /** Turn id, or "" for records made outside a turn. */
+  id: string;
+  rows: TimelineRow[];
+  requests: number;
+  /** From the first record to the end of the last request, when both are known. */
+  durationMs?: number;
+}
+
+const turnOf = (entry: TraceEntry, turns: Map<string, string>): string => {
+  if (entry.kind === "request") return entry.request.turnId ?? "";
+  if (entry.kind === "decision") return entry.decision.turnId ?? "";
+  return turns.get(entry.requestId) ?? "";
+};
+
+/** Consecutive rows of one turn, in order; a record without a turn id stays with the turn before it. */
+export function timelineTurns(rows: readonly TimelineRow[]): TimelineTurn[] {
+  const requestTurns = new Map<string, string>();
+  for (const { entry } of rows) if (entry.kind === "request" && entry.request.turnId) requestTurns.set(entry.request.requestId, entry.request.turnId);
+  const turns: TimelineTurn[] = [];
+  for (const row of rows) {
+    const id = turnOf(row.entry, requestTurns);
+    let turn = turns.at(-1);
+    if (!turn || (id && id !== turn.id)) {
+      turn = { id, rows: [], requests: 0 };
+      turns.push(turn);
+    } else if (id && !turn.id) turn.id = id;
+    turn.rows.push(row);
+    if (row.entry.kind === "request") turn.requests++;
+  }
+  for (const turn of turns) {
+    let start = Number.POSITIVE_INFINITY;
+    let end = 0;
+    for (const { entry } of turn.rows) {
+      if (entry.kind === "request") {
+        const at = Date.parse(entry.request.startedAt);
+        if (Number.isNaN(at)) continue;
+        start = Math.min(start, at);
+        end = Math.max(end, at + (entry.request.result?.durationMs ?? 0));
+      } else if (entry.kind === "decision") {
+        const at = Date.parse(entry.decision.time);
+        if (Number.isNaN(at)) continue;
+        start = Math.min(start, at);
+        end = Math.max(end, at + (entry.decision.durationMs ?? 0));
+      }
+    }
+    if (end > start) turn.durationMs = end - start;
+  }
+  return turns;
 }
 
 export interface TimelineRow {

@@ -75,9 +75,15 @@ export interface SessionSummary {
   totalUsage: Usage;
   /** The first user prompt, used as a human-readable label (may be empty). */
   firstPrompt: string;
-  /** A title the user gave the session, if any. */
+  /** The session's title, if it has one. */
   title?: string;
+  /** Who gave the title: the user, or the model after the first turn. */
+  titleSource?: TitleSource;
+  /** Set aside: left out of session lists unless they ask for archived sessions. */
+  archived?: boolean;
 }
+
+export type TitleSource = "user" | "generated";
 
 /**
  * Serialized file-history snapshot persisted to the transcript so
@@ -793,7 +799,21 @@ export async function applySessionRetentionPolicy(cwd: string): Promise<{ period
   return { periodDays, enabled };
 }
 
-export async function listProjectSessions(cwd: string, limit = MAX_SESSIONS): Promise<SessionSummary[]> {
+export interface ListSessionsOptions {
+  limit?: number;
+  /** Also list archived sessions. */
+  includeArchived?: boolean;
+}
+
+/**
+ * Saved sessions of a project, most recent first. Archived sessions are left
+ * out unless `includeArchived` asks for them.
+ */
+export async function listProjectSessions(
+  cwd: string,
+  options: number | ListSessionsOptions = {},
+): Promise<SessionSummary[]> {
+  const { limit = MAX_SESSIONS, includeArchived = false } = typeof options === "number" ? { limit: options } : options;
   const projectDir = (await getSessionPaths(cwd, "placeholder")).projectDir;
   let entries: Dirent[];
 
@@ -837,26 +857,42 @@ export async function listProjectSessions(cwd: string, limit = MAX_SESSIONS): Pr
   );
 
   return sessions
-    .filter((session): session is SessionSummary => session !== null)
+    .filter((session): session is SessionSummary => session !== null && (includeArchived || !session.archived))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, limit);
 }
 
-// ─── Titles and deletion ─────────────────────────────────────────────────
+// ─── Titles, archiving, and deletion ─────────────────────────────────────
 //
-// A title lives next to the transcript in `<session-id>.title.json`, outside
-// the JSONL, so earlier versions that reject unknown transcript records still
-// read every session. They also ignore the extra file when listing.
+// A session's title and archive flag live next to the transcript in
+// `<session-id>.title.json`, outside the JSONL, so earlier versions that
+// reject unknown transcript records still read every session. They also
+// ignore the extra file when listing. A title without `generated` was given
+// by the user.
 
 const TITLE_SUFFIX = ".title.json";
 const MAX_TITLE_LENGTH = 200;
 
-async function readTitleAt(titlePath: string): Promise<{ title?: string }> {
+interface SessionLabel {
+  title?: string;
+  titleSource?: TitleSource;
+  archived?: boolean;
+}
+
+async function readTitleAt(titlePath: string): Promise<SessionLabel> {
   try {
-    const parsed = JSON.parse(await fs.readFile(titlePath, "utf-8")) as { title?: unknown };
-    return typeof parsed.title === "string" && parsed.title.trim() ? { title: parsed.title } : {};
+    const parsed = JSON.parse(await fs.readFile(titlePath, "utf-8")) as {
+      title?: unknown;
+      generated?: unknown;
+      archived?: unknown;
+    };
+    const title = typeof parsed.title === "string" && parsed.title.trim() ? parsed.title : undefined;
+    return {
+      ...(title ? { title, titleSource: parsed.generated === true ? "generated" : "user" } : {}),
+      ...(parsed.archived === true ? { archived: true } : {}),
+    };
   } catch {
-    // Missing or unreadable: the session simply has no title.
+    // Missing or unreadable: the session has no title and is not archived.
     return {};
   }
 }
@@ -871,18 +907,60 @@ export async function readSessionTitle(cwd: string, sessionId: string): Promise<
   return (await readTitleAt(await getTitlePath(cwd, sessionId))).title;
 }
 
-/** Set or, with an empty title, clear the title of a saved session. */
-export async function writeSessionTitle(cwd: string, sessionId: string, title: string): Promise<void> {
+/**
+ * Change a saved session's label under a lock: `change` gets the current one
+ * and returns the next, or `null` to leave the file as it is.
+ */
+async function updateSessionLabel(
+  cwd: string,
+  sessionId: string,
+  change: (label: SessionLabel) => SessionLabel | null,
+): Promise<boolean> {
   const titlePath = await getTitlePath(cwd, sessionId);
   const { transcriptPath, projectDir } = await getSessionPaths(cwd, sessionId);
   await fs.access(transcriptPath);
+  return withFileLock(titlePath, async () => {
+    const next = change(await readTitleAt(titlePath));
+    if (!next) return false;
+    const record = {
+      ...(next.title ? { title: next.title } : {}),
+      ...(next.title && next.titleSource === "generated" ? { generated: true } : {}),
+      ...(next.archived ? { archived: true } : {}),
+    };
+    if (Object.keys(record).length === 0) await fs.rm(titlePath, { force: true });
+    else {
+      await ensurePrivateDirectory(projectDir);
+      await writePrivateFile(titlePath, `${JSON.stringify(record)}\n`);
+    }
+    return true;
+  });
+}
+
+/** Set or, with an empty title, clear the title of a saved session. */
+export async function writeSessionTitle(cwd: string, sessionId: string, title: string): Promise<void> {
   const trimmed = title.trim().slice(0, MAX_TITLE_LENGTH);
-  if (!trimmed) {
-    await fs.rm(titlePath, { force: true });
-    return;
-  }
-  await ensurePrivateDirectory(projectDir);
-  await writePrivateFile(titlePath, `${JSON.stringify({ title: trimmed })}\n`);
+  await updateSessionLabel(cwd, sessionId, (label) => ({
+    ...label,
+    title: trimmed || undefined,
+    titleSource: trimmed ? "user" : undefined,
+  }));
+}
+
+/**
+ * Give a saved session a title the model generated, unless it has a title
+ * already. Returns whether it was written.
+ */
+export async function writeGeneratedSessionTitle(cwd: string, sessionId: string, title: string): Promise<boolean> {
+  const trimmed = title.trim().slice(0, MAX_TITLE_LENGTH);
+  if (!trimmed) return false;
+  return updateSessionLabel(cwd, sessionId, (label) =>
+    label.title ? null : { ...label, title: trimmed, titleSource: "generated" },
+  );
+}
+
+/** Archive a saved session, or bring it back. */
+export async function writeSessionArchived(cwd: string, sessionId: string, archived: boolean): Promise<void> {
+  await updateSessionLabel(cwd, sessionId, (label) => ({ ...label, archived }));
 }
 
 /**

@@ -1511,6 +1511,9 @@
                     "auto"
                   ]
                 },
+                "autoTitle": {
+                  "type": "boolean"
+                },
                 "persist": {
                   "type": "boolean"
                 }
@@ -1561,6 +1564,9 @@
                     "plan",
                     "auto"
                   ]
+                },
+                "autoTitle": {
+                  "type": "boolean"
                 }
               }
             }
@@ -1598,6 +1604,9 @@
                   "type": "integer",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991
+                },
+                "includeArchived": {
+                  "type": "boolean"
                 }
               }
             }
@@ -1747,6 +1756,49 @@
             },
             "method": {
               "type": "string",
+              "const": "session/archive"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "archived": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sessionId",
+                "archived"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "session/fork"
             },
             "params": {
@@ -1807,6 +1859,67 @@
                 },
                 "queue": {
                   "type": "boolean"
+                },
+                "images": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "data": {
+                        "type": "string"
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "data",
+                      "mimeType"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "sessionId",
+                "input"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/insert"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "input": {
+                  "type": "string"
                 },
                 "images": {
                   "type": "array",
@@ -2547,7 +2660,8 @@
                       "classifier",
                       "webFetch",
                       "webSearch",
-                      "compaction"
+                      "compaction",
+                      "title"
                     ]
                   }
                 },
@@ -2655,6 +2769,14 @@
                     "conversation",
                     "both"
                   ]
+                },
+                "paths": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
                 },
                 "dryRun": {
                   "type": "boolean"
@@ -3166,6 +3288,115 @@
             },
             "method": {
               "type": "string",
+              "const": "session/updated"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "object",
+                  "properties": {
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "cwd": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "harness": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "hash": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    },
+                    "messageCount": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "totalUsage": {
+                      "type": "object",
+                      "properties": {
+                        "input_tokens": {
+                          "type": "number"
+                        },
+                        "output_tokens": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "input_tokens",
+                        "output_tokens"
+                      ],
+                      "additionalProperties": {}
+                    },
+                    "firstPrompt": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "titleSource": {
+                      "type": "string",
+                      "enum": [
+                        "user",
+                        "generated"
+                      ]
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "cwd",
+                    "startedAt",
+                    "updatedAt",
+                    "model",
+                    "harness",
+                    "messageCount",
+                    "totalUsage",
+                    "firstPrompt"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "required": [
+                "session"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method",
+            "params"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "method": {
+              "type": "string",
               "const": "session/traceEvent"
             },
             "params": {
@@ -3194,7 +3425,8 @@
                             "classifier",
                             "webFetch",
                             "webSearch",
-                            "compaction"
+                            "compaction",
+                            "title"
                           ]
                         },
                         "parentRequestId": {
@@ -3270,7 +3502,8 @@
                             "classifier",
                             "webFetch",
                             "webSearch",
-                            "compaction"
+                            "compaction",
+                            "title"
                           ]
                         },
                         "parentRequestId": {
@@ -9662,6 +9895,16 @@
                   },
                   "title": {
                     "type": "string"
+                  },
+                  "titleSource": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "generated"
+                    ]
+                  },
+                  "archived": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -9744,6 +9987,16 @@
                 },
                 "title": {
                   "type": "string"
+                },
+                "titleSource": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "generated"
+                  ]
+                },
+                "archived": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -9830,6 +10083,16 @@
                 },
                 "title": {
                   "type": "string"
+                },
+                "titleSource": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "generated"
+                  ]
+                },
+                "archived": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -9853,6 +10116,97 @@
         "session/delete": {
           "type": "object",
           "properties": {}
+        },
+        "session/archive": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string"
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "harness": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "hash": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "messageCount": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "totalUsage": {
+                  "type": "object",
+                  "properties": {
+                    "input_tokens": {
+                      "type": "number"
+                    },
+                    "output_tokens": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "input_tokens",
+                    "output_tokens"
+                  ],
+                  "additionalProperties": {}
+                },
+                "firstPrompt": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "titleSource": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "generated"
+                  ]
+                },
+                "archived": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "sessionId",
+                "cwd",
+                "startedAt",
+                "updatedAt",
+                "model",
+                "harness",
+                "messageCount",
+                "totalUsage",
+                "firstPrompt"
+              ],
+              "additionalProperties": {}
+            }
+          },
+          "required": [
+            "session"
+          ]
         },
         "session/fork": {
           "type": "object",
@@ -9915,6 +10269,16 @@
                 },
                 "title": {
                   "type": "string"
+                },
+                "titleSource": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "generated"
+                  ]
+                },
+                "archived": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -9937,6 +10301,39 @@
         },
         "session/send": {
           "$ref": "#/$defs/__schema0"
+        },
+        "session/insert": {
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "inserted",
+                "queued",
+                "blocked"
+              ]
+            },
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "result": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "turnId"
+          ]
         },
         "session/command": {
           "$ref": "#/$defs/__schema0"
@@ -10795,7 +11192,8 @@
                               "classifier",
                               "webFetch",
                               "webSearch",
-                              "compaction"
+                              "compaction",
+                              "title"
                             ]
                           },
                           "parentRequestId": {
@@ -11486,8 +11884,10 @@
         "session/read",
         "session/rename",
         "session/delete",
+        "session/archive",
         "session/fork",
         "session/send",
+        "session/insert",
         "session/command",
         "session/respond",
         "session/interrupt",

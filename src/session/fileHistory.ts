@@ -403,29 +403,37 @@ export async function copyFileHistory(
 
 /**
  * Restore the filesystem to a target snapshot. Returns the list of files that
- * were actually changed on disk (expanded absolute paths).
+ * were actually changed on disk (expanded absolute paths). With `only`, a set
+ * of absolute paths, the other tracked files stay as they are.
  */
-export async function fileHistoryRewind(messageId: string): Promise<string[]> {
+export async function fileHistoryRewind(messageId: string, only?: ReadonlySet<string>): Promise<string[]> {
   if (!binding().enabled) return [];
   const target = getSnapshotById(messageId);
   if (!target) {
     throw new Error("The selected snapshot was not found");
   }
-  return applySnapshot(target);
+  return applySnapshot(target, only);
+}
+
+/** Tracked files, as stored, limited to the absolute paths in `only` when given. */
+function trackedFilesWithin(only?: ReadonlySet<string>): string[] {
+  const tracked = Array.from(binding().state.trackedFiles);
+  return only ? tracked.filter((trackingPath) => only.has(maybeExpandFilePath(trackingPath))) : tracked;
 }
 
 /**
  * Compute the diff stats (files changed + inserted/deleted lines) that
  * rewinding to `messageId` would produce — used for the `/rewind` preview.
+ * `only` limits it to those absolute paths, as for {@link fileHistoryRewind}.
  */
-export async function fileHistoryGetDiffStats(messageId: string): Promise<DiffStats> {
+export async function fileHistoryGetDiffStats(messageId: string, only?: ReadonlySet<string>): Promise<DiffStats> {
   const empty: DiffStats = { filesChanged: [], insertions: 0, deletions: 0 };
   if (!binding().enabled) return empty;
   const target = getSnapshotById(messageId);
   if (!target) return empty;
 
   const results = await Promise.all(
-    Array.from(binding().state.trackedFiles, async (trackingPath) => {
+    trackedFilesWithin(only).map(async (trackingPath) => {
       try {
         const filePath = maybeExpandFilePath(trackingPath);
         const targetBackup = target.trackedFileBackups[trackingPath];
@@ -455,9 +463,9 @@ export async function fileHistoryGetDiffStats(messageId: string): Promise<DiffSt
   return out;
 }
 
-async function applySnapshot(target: FileHistorySnapshot): Promise<string[]> {
+async function applySnapshot(target: FileHistorySnapshot, only?: ReadonlySet<string>): Promise<string[]> {
   const filesChanged: string[] = [];
-  for (const trackingPath of binding().state.trackedFiles) {
+  for (const trackingPath of trackedFilesWithin(only)) {
     try {
       const filePath = maybeExpandFilePath(trackingPath);
       const targetBackup = target.trackedFileBackups[trackingPath];

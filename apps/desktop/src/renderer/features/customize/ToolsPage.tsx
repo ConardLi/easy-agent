@@ -206,7 +206,7 @@ export function ToolsPage({ query }: { query: string }) {
               <Stat
                 label={t("默认权限")}
                 value={tool.item.readOnly ? t("免确认") : t("需要确认")}
-                sub={tool.item.readOnly ? t("只读操作直接执行") : t("默认模式下先问你")}
+                sub={tool.item.readOnly ? t("只读操作直接执行") : t("询问模式下先问你")}
               />
             </div>
             {tool.unavailable && (

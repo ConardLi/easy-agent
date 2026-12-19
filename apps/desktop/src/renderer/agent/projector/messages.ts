@@ -156,8 +156,10 @@ export function projectMessages(messages: readonly MessageParam[], { tools, busy
         out.push({ at: mi, block: { kind: "thinking", id: `m${mi}.${bi}`, text, ...(durationMs !== undefined ? { durationMs } : {}) } });
       } else if (block.type === "text" && String(block.text ?? "").trim()) {
         out.push({ at: mi, block: { kind: "assistant", id: `m${mi}.${bi}`, text: String(block.text) } });
-      } else if (block.type === "tool_use" && !CARDLESS_TOOLS.has(String(block.name))) {
+      } else if (block.type === "tool_use") {
         const id = String(block.id);
+        // A call that failed before raising its card (bad input, wrong mode) would otherwise leave no trace.
+        if (CARDLESS_TOOLS.has(String(block.name)) && !(results.get(id) ?? tools[id]?.result)?.isError) continue;
         const live = tools[id];
         const facts: ToolFacts = {
           id,

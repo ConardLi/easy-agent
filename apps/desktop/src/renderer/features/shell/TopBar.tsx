@@ -15,11 +15,12 @@ import {
 import { t } from "../../../shared/i18n";
 import { ContextRing } from "../../design/ContextRing";
 import { cn, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
+import { SHIFT } from "../../lib/platform";
 import { tokens } from "../../lib/format";
-import { copyLastReply, exportSession, forkSession, newSession, runCommand } from "../../state/actions";
+import { copyLastReply, exportSession, forkSession, newSession, openInEditor, runCommand } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
 import { useActiveView } from "../../state/sessions";
-import { notYet, useUi } from "../../state/ui";
+import { useUi } from "../../state/ui";
 import { useActiveWorkspace, useRuntime } from "../../state/workspaces";
 import { useSessionList } from "../workspace/sessionList";
 import { WindowControls } from "./WindowControls";
@@ -41,7 +42,7 @@ export function TopBar() {
 
   // The window buttons of Windows and Linux sit over the rightmost header: this one, or the details panel when it is open.
   return (
-    <header className={cn("drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3", !(rightPanel && view) && "titlebar-end")}>
+    <header className={cn("drag flex h-[52px] shrink-0 select-none items-center gap-3 border-b border-line px-3", !(rightPanel && view) && "titlebar-end")}>
       {!sidebarOpen && (
         <div className="flex items-center gap-2 pl-1.5">
           <WindowControls />
@@ -52,12 +53,12 @@ export function TopBar() {
               </IconButton>
             </Tooltip>
             <Tooltip content={t("新建会话")} keys={[MOD, "N"]}>
-              <IconButton onClick={() => (workspace ? newSession() : notYet(t("新建会话")))} aria-label={t("新建会话")}>
+              <IconButton onClick={() => (workspace ? newSession() : useUi.getState().toast(t("先打开一个工作区")))} aria-label={t("新建会话")}>
                 <SquarePen />
               </IconButton>
             </Tooltip>
             <Tooltip content={t("搜索会话和命令")} keys={[MOD, "K"]}>
-              <IconButton onClick={() => notYet(t("搜索"))} aria-label={t("搜索")}>
+              <IconButton onClick={() => useUi.getState().setPalette(true)} aria-label={t("搜索")}>
                 <Search />
               </IconButton>
             </Tooltip>
@@ -83,6 +84,7 @@ export function TopBar() {
                 <span>
                   {t("上下文 {used} / {window}（{percent}%）", { used: tokens(context.tokens), window: tokens(context.window), percent: context.percent })}
                 </span>
+                {!view.usage?.lastCall && <span className="text-white/60">{t("估算，还没有请求回报用量")}</span>}
                 {view.usage && (
                   <span className="text-white/60">
                     {t("本会话输入 {input} · 输出 {output}", { input: tokens(view.usage.total.input_tokens), output: tokens(view.usage.total.output_tokens) })}
@@ -102,8 +104,8 @@ export function TopBar() {
           </Tooltip>
         )}
         {workspace && (
-          <Tooltip content={t("在编辑器中打开")}>
-            <IconButton onClick={() => notYet(t("在编辑器中打开"))} aria-label={t("在编辑器中打开")}>
+          <Tooltip content={t("在编辑器中打开")} keys={[MOD, SHIFT, "O"]}>
+            <IconButton onClick={() => void openInEditor(workspace.id)} aria-label={t("在编辑器中打开")}>
               <SquareArrowOutUpRight />
             </IconButton>
           </Tooltip>

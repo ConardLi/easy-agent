@@ -75,7 +75,7 @@ test("permission requests are answered from the card, and the change shows in th
   try {
     await send(page, "写两个文件");
     await expect(page.getByText("允许 Easy Agent 创建文件")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("textbox", { name: "消息" })).toHaveAttribute("placeholder", "先处理上面的请求，或按 Esc 中断");
+    await expect(page.getByRole("textbox", { name: "消息" })).toHaveAttribute("placeholder", "先处理上面的请求；现在发送会排在后面");
     await page.getByRole("button", { name: /^允许一次/ }).click();
     await expect(page.getByText("已允许一次")).toBeVisible();
 
@@ -103,7 +103,7 @@ test("a plan is approved from its card and the implementation turn follows", asy
   ]);
   const { app, page } = await openProject();
   try {
-    await page.getByRole("button", { name: "默认", exact: true }).click();
+    await page.getByRole("button", { name: "询问", exact: true }).click();
     await page.getByRole("menuitem", { name: /计划/ }).click();
     await send(page, "先出计划");
     await expect(page.getByText("计划已就绪，等你确认")).toBeVisible({ timeout: 20_000 });
@@ -148,7 +148,7 @@ test("the permission mode switches while a turn runs", async () => {
   try {
     await send(page, "开始");
     await expect(page.getByRole("button", { name: "中断" })).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "默认", exact: true }).click();
+    await page.getByRole("button", { name: "询问", exact: true }).click();
     await page.getByRole("menuitem", { name: /自动/ }).click();
     await expect(page.getByText("已切换到自动模式")).toBeVisible({ timeout: 5000 });
     await expect(page.getByRole("button", { name: "中断" })).toBeVisible();
@@ -166,7 +166,9 @@ test("slash offers skills and Agent commands, and UI aliases open their control"
     const menu = page.getByRole("listbox", { name: "技能与命令" });
     await expect(menu.getByRole("option", { name: /\/compact/ })).toBeVisible();
     await expect(menu.getByRole("option", { name: /\/init/ })).toBeVisible();
-    await expect(menu.getByText("切换模型")).toHaveCount(0);
+    // Window actions follow the skills and Agent commands.
+    const names = await menu.getByRole("option").allInnerTexts();
+    expect(names.findIndex((name) => name.includes("/compact"))).toBeLessThan(names.findIndex((name) => name.includes("切换模型")));
 
     await input.fill("/mo");
     await expect(menu.getByRole("option", { name: /切换模型/ })).toBeVisible();

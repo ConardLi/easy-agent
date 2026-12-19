@@ -39,6 +39,7 @@ import {
   restoreSession,
   type RestoredSession,
   toolUseIdsOf,
+  writeSessionArchived,
   writeSessionTitle,
 } from "../session/storage.js";
 import { getTaskListId, getTasksDir } from "../state/taskStore.js";
@@ -104,6 +105,8 @@ import type {
   StartServicesOptions,
   StoredSession,
   StoredSessionSummary,
+  ListSessionsOptions,
+  SessionListEvent,
 } from "./types.js";
 
 /** Tool-turn default interactive frontends use; scripts keep the loop's lower default. */
@@ -137,6 +140,7 @@ export class AgentRuntime {
   readonly #options: AgentRuntimeOptions;
   readonly #logger: RuntimeLogger;
   readonly #sessions = new Map<string, AgentSession>();
+  readonly #sessionListeners = new Set<(event: SessionListEvent) => void>();
   #disposed = false;
   #disposal?: Promise<void>;
   readonly #scope = currentRuntimeScope();
@@ -172,6 +176,7 @@ export class AgentRuntime {
     this.mutatePlugin = bindRuntimeScope(this.mutatePlugin.bind(this));
     this.getCapabilities = bindRuntimeScope(this.getCapabilities.bind(this));
     this.readTrace = bindRuntimeScope(this.readTrace.bind(this));
+    this.archiveSession = bindRuntimeScope(this.archiveSession.bind(this));
     this.dispose = bindRuntimeScope(this.dispose.bind(this));
   }
 
@@ -312,9 +317,22 @@ export class AgentRuntime {
     return [...this.#sessions.values()];
   }
 
-  /** Saved sessions of this workspace, most recent first. */
-  listSessions(limit?: number): Promise<StoredSessionSummary[]> {
-    return listProjectSessions(this.cwd, limit);
+  /**
+   * Saved sessions of this workspace, most recent first. Archived sessions
+   * are left out unless `includeArchived` asks for them. A number is the limit.
+   */
+  listSessions(options?: number | ListSessionsOptions): Promise<StoredSessionSummary[]> {
+    return listProjectSessions(this.cwd, typeof options === "number" ? { limit: options } : (options ?? {}));
+  }
+
+  /**
+   * Listen for changes to the workspace's saved sessions made through this
+   * runtime: a rename, archiving, or a title written after the first turn.
+   * Returns the function that stops listening.
+   */
+  subscribeSessions(listener: (event: SessionListEvent) => void): () => void {
+    this.#sessionListeners.add(listener);
+    return () => this.#sessionListeners.delete(listener);
   }
 
   /** Read a saved session without opening it. */
@@ -346,7 +364,36 @@ export class AgentRuntime {
     } catch (error) {
       throw toStorageError(error, sessionId);
     }
-    return (await this.readSession(sessionId)).summary;
+    return this.#announce(sessionId);
+  }
+
+  /**
+   * Archive a saved session, or with `archived: false` bring it back. An
+   * archived session keeps its transcript and can still be read, resumed,
+   * and opened; only `listSessions()` leaves it out by default.
+   */
+  async archiveSession(sessionId: string, archived = true): Promise<StoredSessionSummary> {
+    this.#assertActive();
+    this.#assertSessionId(sessionId);
+    try {
+      await writeSessionArchived(this.cwd, sessionId, archived);
+    } catch (error) {
+      throw toStorageError(error, sessionId);
+    }
+    return this.#announce(sessionId);
+  }
+
+  /** The session's summary, after telling the listeners it changed. */
+  async #announce(sessionId: string): Promise<StoredSessionSummary> {
+    const { summary } = await this.readSession(sessionId);
+    for (const listener of [...this.#sessionListeners]) {
+      try {
+        listener({ type: "session_updated", session: summary });
+      } catch (error) {
+        this.#logger.warn(`A session listener failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return summary;
   }
 
   /**
@@ -719,6 +766,9 @@ export class AgentRuntime {
       },
       onClosed: (sessionId) => {
         this.#sessions.delete(sessionId);
+      },
+      onTitled: (sessionId) => {
+        if (!this.#disposed) void this.#announce(sessionId).catch(() => {});
       },
     });
     if (this.#disposed) {

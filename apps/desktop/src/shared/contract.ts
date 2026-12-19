@@ -7,6 +7,7 @@
 import type {
   AgentEventMessage,
   AgentLogMessage,
+  AgentSessionUpdatedMessage,
   AgentMethod,
   AgentTraceMessage,
   CallOutcome,
@@ -59,6 +60,8 @@ export interface Prefs {
   debugLogging: boolean;
   /** Check for new versions of the app in the background (packaged builds only). */
   checkForUpdates: boolean;
+  /** Editor for「在编辑器中打开」: a known editor's id, a path the user picked, or "" for the first one installed. */
+  editor: string;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -77,6 +80,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoRestart: true,
   debugLogging: false,
   checkForUpdates: true,
+  editor: "",
 };
 
 export interface AppInfo {
@@ -88,6 +92,21 @@ export interface AppInfo {
   userName: string;
   /** The interface language the system asks for; the `language` preference "system" resolves to it. */
   systemLocale: Locale;
+  /** Home directory, so paths under it can be shown as `~/…`. */
+  home: string;
+}
+
+/** An editor installed on this machine, or one the user picked. */
+export interface EditorInfo {
+  id: string;
+  name: string;
+  /** App bundle on macOS, the command elsewhere. */
+  path: string;
+}
+
+/** Progress of a running `git clone`, one line of git's output at a time. */
+export interface CloneProgress {
+  line: string;
 }
 
 /**
@@ -105,7 +124,17 @@ export type UpdateStatus =
   | { state: "error"; message: string };
 
 /** Application menu items the renderer acts on. */
-export type MenuCommand = "toggle-sidebar" | "new-session" | "open-folder" | "open-settings" | "open-customize";
+export type MenuCommand =
+  | "toggle-sidebar"
+  | "toggle-details"
+  | "new-session"
+  | "open-folder"
+  | "clone-repository"
+  | "open-in-editor"
+  | "open-settings"
+  | "open-customize"
+  | "command-palette"
+  | "cycle-mode";
 
 /** A folder the user opened; it gets its own Agent processes. */
 export interface WorkspaceInfo {
@@ -153,6 +182,13 @@ export const IPC = {
   appSaveText: "app:save-text",
   appOpenPath: "app:open-path",
   appOpenExternal: "app:open-external",
+  appEditors: "app:editors",
+  appPickEditor: "app:pick-editor",
+  appOpenInEditor: "app:open-in-editor",
+  workspacesPickParent: "workspaces:pick-parent",
+  workspacesClone: "workspaces:clone",
+  workspacesCloneCancel: "workspaces:clone-cancel",
+  workspacesCloneProgress: "workspaces:clone-progress",
   secretsList: "secrets:list",
   secretsSet: "secrets:set",
   workspacesChanged: "workspaces:changed",
@@ -167,6 +203,8 @@ export const IPC = {
   agentEvent: "agent:event",
   agentTraceEvent: "agent:trace-event",
   agentLog: "agent:log",
+  agentSessionUpdated: "agent:session-updated",
+  appSetBadge: "app:set-badge",
   customizeRead: "customize:read",
   customizeWrite: "customize:write",
   customizeList: "customize:list",
@@ -201,6 +239,14 @@ export interface DesktopApi {
     openPath(path: string): Promise<void>;
     /** Open an https link in the default browser. */
     openExternal(url: string): Promise<void>;
+    /** Editors installed on this machine, and the one the `editor` preference resolves to (null when there is none). */
+    editors(): Promise<{ installed: EditorInfo[]; current: EditorInfo | null }>;
+    /** Choose an editor application with the system dialog; null when cancelled. */
+    pickEditor(): Promise<EditorInfo | null>;
+    /** Open a workspace in the preferred editor; false when no editor is installed or picked. */
+    openInEditor(workspaceId: string): Promise<boolean>;
+    /** Show how many sessions wait for the user on the Dock or taskbar icon; 0 clears it. */
+    setBadge(count: number): Promise<void>;
   };
   /** API keys kept in the OS keychain; the Agent gets each as `${EASY_AGENT_KEY_<NAME>}`. */
   secrets: {
@@ -231,6 +277,13 @@ export interface DesktopApi {
     get(): Promise<WorkspacesState>;
     /** Pick a folder with the system dialog and add it; null when cancelled. */
     openFolder(): Promise<WorkspaceInfo | null>;
+    /** Pick the folder a repository is cloned into; null when cancelled. */
+    pickParent(): Promise<string | null>;
+    /** Clone a repository into `parent` and add it as a workspace; rejects with git's output. */
+    clone(url: string, parent: string): Promise<WorkspaceInfo>;
+    /** Stop the running clone. */
+    cancelClone(): Promise<void>;
+    onCloneProgress(listener: (progress: CloneProgress) => void): () => void;
     activate(id: string): Promise<void>;
     remove(id: string): Promise<void>;
     update(id: string, patch: WorkspacePatch): Promise<void>;
@@ -265,6 +318,8 @@ export interface DesktopApi {
     /** Requests and decisions as they are recorded, for the timeline; never part of the conversation. */
     onTraceEvent(listener: (message: AgentTraceMessage) => void): () => void;
     onLog(listener: (message: AgentLogMessage) => void): () => void;
+    /** A saved session was renamed, archived, brought back, or titled after its first turn. */
+    onSessionUpdated(listener: (message: AgentSessionUpdatedMessage) => void): () => void;
   };
   /**
    * Files behind the customize pages. Paths must be inside the workspace or

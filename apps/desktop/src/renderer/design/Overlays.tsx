@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Dialog } from "radix-ui";
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { t } from "../../shared/i18n";
 import { IconButton } from "./primitives";
 
@@ -21,10 +21,12 @@ export function DetailDrawer({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const titleId = useId();
   return (
     <AnimatePresence>
       {open && (
         <motion.aside
+          aria-labelledby={titleId}
           initial={{ x: 24, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 24, opacity: 0 }}
@@ -33,7 +35,9 @@ export function DetailDrawer({
         >
           <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line pl-5 pr-3">
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[14px] font-semibold text-fg">{title}</div>
+              <div id={titleId} className="truncate text-[14px] font-semibold text-fg">
+                {title}
+              </div>
               {subtitle && <div className="truncate text-[11.5px] text-fg-3">{subtitle}</div>}
             </div>
             <IconButton onClick={onClose} aria-label={t("关闭")}>

@@ -182,8 +182,13 @@ function permissionView(request: PermissionInteraction, cwd: string) {
   return { card, title: permissionTitle(card, request.toolName), preview, reason: riskText(request.risk) ?? request.risk ?? request.summary };
 }
 
-function PermissionPreview({ view }: { view: ReturnType<typeof permissionView> }) {
+/**
+ * What the request would run or change. A waiting edit already shows its diff
+ * in the tool card right above, so `folded` keeps the diff behind a toggle.
+ */
+function PermissionPreview({ view, folded = false }: { view: ReturnType<typeof permissionView>; folded?: boolean }) {
   const { preview, card } = view;
+  const [open, setOpen] = useState(!folded);
   if (!preview) return card.target ? <div className="font-mono text-[12.5px] text-fg-2">{card.target}</div> : null;
   if (preview.kind === "command") {
     return (
@@ -195,11 +200,21 @@ function PermissionPreview({ view }: { view: ReturnType<typeof permissionView> }
   }
   return (
     <div className="overflow-hidden rounded-xl border border-line bg-surface">
-      <div className="flex h-8 items-center gap-2 border-b border-line px-3 font-mono text-[12px] text-fg-2">
-        {card.target}
+      <div className={cn("flex h-8 items-center gap-2 px-3 font-mono text-[12px] text-fg-2", open && "border-b border-line")}>
+        <span className="min-w-0 truncate">{card.target}</span>
         <DiffStat added={preview.added} removed={preview.removed} />
+        {folded && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            className="ml-auto flex items-center gap-1 font-sans text-[11.5px] text-fg-3 transition-colors hover:text-fg"
+          >
+            {open ? t("收起改动") : t("展开改动")}
+            <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
+          </button>
+        )}
       </div>
-      <DiffView lines={preview.lines} collapseAfter={12} className="py-1" />
+      {open && <DiffView lines={preview.lines} collapseAfter={12} className="py-1" />}
     </div>
   );
 }
@@ -272,7 +287,7 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
         </>
       }
     >
-      <PermissionPreview view={view} />
+      <PermissionPreview view={view} folded />
     </PendingShell>
   );
 }

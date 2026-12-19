@@ -12,7 +12,10 @@ import { systemLocale } from "./locale";
 import { captureScreenRegion } from "./services/capture";
 import { installSkill, listFiles, previewSkill, readText, setMcpJsonServer, skillFolderToRemove, writeText } from "./services/customize";
 import { searchFiles } from "./services/files";
+import { type CloneJob, cloneRepository } from "./services/clone";
+import { customEditor, findEditors, openInEditor, resolveEditor } from "./services/editors";
 import { currentBranch } from "./services/git";
+import { setWaitingBadge } from "./services/badge";
 import type { PrefsStore } from "./services/prefs";
 import type { SecretStore } from "./services/secrets";
 import type { UpdateService } from "./services/updates";
@@ -30,6 +33,7 @@ function appInfo(): AppInfo {
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     userName,
     systemLocale: systemLocale(),
+    home: homedir(),
   };
 }
 
@@ -69,6 +73,35 @@ export function registerIpc({
     const link = asString(url);
     if (/^https:\/\/[^\s]+$/.test(link)) await shell.openExternal(link);
   });
+  ipcMain.handle(IPC.appEditors, () => {
+    const installed = findEditors();
+    return { installed, current: resolveEditor(prefs.get().editor, installed) };
+  });
+  ipcMain.handle(IPC.appPickEditor, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const mac = process.platform === "darwin";
+    const options = {
+      title: t("选择编辑器"),
+      defaultPath: mac ? "/Applications" : undefined,
+      properties: ["openFile"] as "openFile"[],
+      ...(mac ? { filters: [{ name: t("应用"), extensions: ["app"] }] } : {}),
+    };
+    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const path = picked.filePaths[0];
+    return picked.canceled || !path ? null : customEditor(path);
+  });
+  ipcMain.handle(IPC.appOpenInEditor, async (_event, id: unknown) => {
+    const workspace = workspaces.find(asString(id));
+    if (!workspace) throw new Error(t("没有这个工作区"));
+    const editor = resolveEditor(prefs.get().editor, findEditors());
+    if (!editor) return false;
+    await openInEditor(editor, workspace.path);
+    return true;
+  });
+  ipcMain.handle(IPC.appSetBadge, (event, count: unknown) => {
+    const value = typeof count === "number" && Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+    setWaitingBadge(BrowserWindow.fromWebContents(event.sender), value);
+  });
   ipcMain.handle(IPC.updatesStatus, () => updates.status);
   ipcMain.handle(IPC.updatesCheck, () => updates.check());
   ipcMain.handle(IPC.updatesInstall, () => updates.install());
@@ -90,6 +123,30 @@ export function registerIpc({
     const path = picked.filePaths[0];
     return picked.canceled || !path ? null : workspaces.add(path);
   });
+  ipcMain.handle(IPC.workspacesPickParent, async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const options = { title: t("克隆到哪个文件夹"), properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
+    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const path = picked.filePaths[0];
+    return picked.canceled || !path ? null : path;
+  });
+  // One clone at a time; the dialog that starts it stays open until it ends.
+  let clone: CloneJob | null = null;
+  ipcMain.handle(IPC.workspacesClone, async (event, url: unknown, parent: unknown) => {
+    const folder = asString(parent);
+    if (!isAbsolute(folder)) throw new Error(t("选一个保存的位置"));
+    if (clone) throw new Error(t("已经有一个仓库在克隆"));
+    const job = cloneRepository(asString(url), folder, (line) => {
+      if (!event.sender.isDestroyed()) event.sender.send(IPC.workspacesCloneProgress, { line });
+    });
+    clone = job;
+    try {
+      return await workspaces.add(await job.done);
+    } finally {
+      if (clone === job) clone = null;
+    }
+  });
+  ipcMain.handle(IPC.workspacesCloneCancel, () => clone?.cancel());
   ipcMain.handle(IPC.workspacesActivate, (_event, id: unknown) => workspaces.activate(asString(id)));
   ipcMain.handle(IPC.workspacesRemove, async (_event, id: unknown) => {
     await hosts.stop(asString(id));

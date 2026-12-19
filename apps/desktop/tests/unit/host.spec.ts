@@ -45,6 +45,7 @@ test("a process that dies delivers its last events before its exit, which names 
     onEvent: (event) => order.push(`event:${event.type}`),
     onTraceEvent: () => {},
     onLog: () => {},
+    onSessionUpdated: () => {},
   });
   try {
     await host.start("session");

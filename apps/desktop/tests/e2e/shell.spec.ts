@@ -55,7 +55,9 @@ test("the first-run shell offers to open a folder", async () => {
     await page.getByRole("button", { name: /^打开文件夹/ }).click();
     await expect(page.getByRole("heading", { name: "欢迎使用 Easy Agent" })).toBeVisible();
     await page.getByRole("button", { name: /^克隆仓库/ }).click();
-    await expect(page.getByText("克隆仓库还没接入")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "克隆仓库" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "克隆仓库" })).toHaveCount(0);
   } finally {
     await app.close();
   }

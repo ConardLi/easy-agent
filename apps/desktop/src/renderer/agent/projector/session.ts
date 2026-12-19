@@ -86,7 +86,7 @@ export interface SessionView {
 const EMPTY_STREAM: StreamState = { text: "", thinking: null, tools: [] };
 
 function modeLabel(mode: PermissionMode): LaterText {
-  return { default: tLater("默认"), plan: tLater("计划"), auto: tLater("自动") }[mode];
+  return { default: tLater("询问"), plan: tLater("计划"), auto: tLater("自动") }[mode];
 }
 
 /** Commands the composer's pickers run; their text output is replaced by a notice of the change. */
@@ -199,7 +199,10 @@ function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
   const out: Block[] = [];
   let next = 0;
   const extras = [...part.extras].sort((a, b) => a.anchor - b.anchor);
+  // A question or plan the user answered failed on purpose (declined, rejected); its request card says so.
+  const answered = new Set(extras.flatMap(({ block }) => (block.kind === "request" && "toolUseId" in block.request ? [block.request.toolUseId] : [])));
   for (const { at, block } of projected) {
+    if (block.kind === "tool" && CARDLESS_TOOLS.has(block.tool.name) && answered.has(block.id)) continue;
     while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block));
     out.push(block);
   }
@@ -242,6 +245,30 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
     next = { ...next, messages: event.messages, extras: next.extras.filter((e) => e.anchor <= event.messages.length), stream: EMPTY_STREAM };
   }
   if (event.scope === "conversation") return next;
+  if (event.paths) {
+    // One file went back: only its edits leave the Changes panel, also those from before a clear or compaction.
+    const paths = new Set(event.paths);
+    const earlier =
+      event.messageIndex === null
+        ? next.archived
+            .flatMap(archivedBlocks)
+            .filter((b) => b.kind === "tool" && paths.has(b.tool.target))
+            .map((b) => b.id)
+        : [];
+    next = { ...next, reverted: [...new Set([...next.reverted, ...event.revertedToolUses, ...earlier])] };
+    const [file] = event.paths;
+    return notice(
+      next,
+      "info",
+      "clear",
+      event.files.length === 0
+        ? tLater("{file} 不用恢复，内容没有变化", { file: file ?? "" })
+        : event.messageIndex === null
+          ? tLater("已把 {file} 恢复到这个会话改它之前", { file: file ?? "" })
+          : tLater("已把 {file} 恢复到这一轮之前", { file: file ?? "" }),
+      event.files.length > 0 ? tLater("其他文件和对话保持不变，Agent 会知道这个文件被回退了") : undefined,
+    );
+  }
   const undone =
     event.messageIndex === null
       ? [

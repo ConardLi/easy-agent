@@ -567,13 +567,15 @@ try {
   });
 
   await check("every message source was seen", () => {
-    // Sources only the requests of other purposes carry; test:request-trace covers them.
+    // Sources only the requests of other purposes carry; test:request-trace covers them, and
+    // test:sdk covers the title request's.
     const otherPurposes: MessageSource[] = [
       "subagent_prompt",
       "classifier_input",
       "web_page",
       "compaction_input",
       "search_query",
+      "title_input",
     ];
     const main = (Object.keys(MESSAGE_ITEMS) as MessageSource[]).filter((source) => !otherPurposes.includes(source));
     const missing = main.filter((source) => !seenSources.has(source));

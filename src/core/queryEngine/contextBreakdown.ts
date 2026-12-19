@@ -411,6 +411,7 @@ export const MESSAGE_ITEMS: Readonly<Record<MessageSource, { id: string; label: 
   classifier_input: { id: "classifier_input", label: "Classifier input" },
   web_page: { id: "web_page", label: "Web page" },
   compaction_input: { id: "compaction_input", label: "Conversation to summarize" },
+  title_input: { id: "title_input", label: "Conversation to title" },
   search_query: { id: "search_query", label: "Search query" },
 };
 

@@ -297,8 +297,30 @@ export interface StoredSessionSummary {
   totalUsage: Usage;
   /** First prompt the user typed; context the engine adds is skipped. */
   firstPrompt: string;
-  /** Title set with `renameSession()`. */
+  /** Title set with `renameSession()`, or written by the model after the first turn. */
   title?: string;
+  /** `user` for a title set with `renameSession()`, `generated` for one the model wrote. */
+  titleSource?: "user" | "generated";
+  /** Set with `archiveSession()`; `listSessions()` leaves archived sessions out unless asked. */
+  archived?: boolean;
+}
+
+/** Options of `runtime.listSessions()`. */
+export interface ListSessionsOptions {
+  /** At most this many, most recent first. */
+  limit?: number;
+  /** Also list archived sessions. Default false. */
+  includeArchived?: boolean;
+}
+
+/**
+ * A saved session of the workspace changed: renamed, archived or brought
+ * back, or titled after its first turn. From `runtime.subscribeSessions()`.
+ */
+export interface SessionListEvent {
+  type: "session_updated";
+  /** The session as `listSessions()` now reports it. */
+  session: StoredSessionSummary;
 }
 
 /** A saved session read without opening it. */
@@ -657,6 +679,13 @@ export interface AgentSessionOptions {
   autoWake?: boolean;
   /** Write the session transcript and file-history checkpoints. Default true. */
   persist?: boolean;
+  /**
+   * After the first turn, have the background model (`modelRoles.background`,
+   * else the session's model) write a short title for a session that has
+   * none; `runtime.subscribeSessions()` reports it. The Agent's
+   * `session.autoTitle: false` turns it off. Default false.
+   */
+  autoTitle?: boolean;
 }
 
 // ─── Interactions ─────────────────────────────────────────────────────────
@@ -812,6 +841,11 @@ export interface RewindOptions {
    */
   to?: string;
   scope: RewindScope;
+  /**
+   * Limit a `files` rewind to these files, relative to the session's working
+   * directory or absolute; the other tracked files stay as they are.
+   */
+  paths?: string[];
   /** Report what would change without changing anything. */
   dryRun?: boolean;
 }
@@ -867,6 +901,24 @@ export interface TurnResult {
   followUps: TurnResult[];
 }
 
+/** What became of input given to `insert()`. */
+export interface InsertResult {
+  /**
+   * `inserted`: it joined the running turn before the turn's next model
+   * request. `queued`: the turn made no further request (it ended, was
+   * interrupted, or ran a local command), or no turn was running, so the
+   * input ran as a turn of its own. `blocked`: a UserPromptSubmit hook
+   * stopped it and nothing was added.
+   */
+  outcome: "inserted" | "queued" | "blocked";
+  /** The turn it joined or ran as. */
+  turnId: string | null;
+  /** For `queued`: the result of the turn it ran as. */
+  result?: TurnResult;
+  /** For `blocked`: the hook's reason. */
+  reason?: string;
+}
+
 export type InterruptOutcome = "permission_denied" | "question_cancelled" | "turn_aborted" | "idle";
 
 /** Extended thinking for the session: adaptive or budgeted (`"on"`), off, or a token budget. */
@@ -912,6 +964,9 @@ export type SessionEventBody =
    * `rewind()` restored the files, the conversation, or both. `messages` is the
    * conversation afterwards; `messageIndex` is where the checkpoint's prompt
    * was, null for a files rewind to the start; `files` are the restored paths.
+   * `paths` is set when the rewind was limited to some files.
+   * `revertedToolUses` are the Write, Edit, and MultiEdit calls whose edits a
+   * files rewind undid while the conversation kept them.
    * A conversation rewind is followed by `messages_changed`.
    */
   | {
@@ -921,6 +976,8 @@ export type SessionEventBody =
       messageIndex: number | null;
       messages: MessageParam[];
       files: string[];
+      paths?: string[];
+      revertedToolUses: string[];
     }
   | { type: "notice"; tone: "info" | "error"; title: string; body: string }
   // Turns

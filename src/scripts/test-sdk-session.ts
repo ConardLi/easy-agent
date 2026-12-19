@@ -32,7 +32,11 @@ process.env.USERPROFILE = home;
 process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.chdir(cwd);
 // A user-level deny rule the SDK must never let a handler override.
-await writeFile(path.join(home, ".easy-agent", "settings.json"), JSON.stringify({ deny: ["WebFetch"] }));
+// Sessions that ask for a title get one; the fixture turns titles off otherwise.
+await writeFile(
+  path.join(home, ".easy-agent", "settings.json"),
+  JSON.stringify({ deny: ["WebFetch"], autoTitle: true }),
+);
 // Project config that only applies once the workspace is trusted.
 await writeFile(path.join(cwd, ".easy-agent", "settings.json"), JSON.stringify({ allow: ["Write"] }));
 
@@ -389,6 +393,159 @@ try {
     await session.close();
   });
 
+  const lastUserText = (request: { messages: unknown[] }) => JSON.stringify(request.messages.at(-1));
+
+  await check("inserted input joins the turn after the tool results, before the next request", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL });
+    const events = record(session);
+    fixture.script([
+      { kind: "tool", name: "Glob", input: { pattern: "**/*.md", path: "." }, delayMs: 300 },
+      { kind: "text", text: "Adjusted." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("List the docs.");
+    await until("model request", () => fixture.requests.length > requests);
+    const inserted = await session.insert("Skip the vendor folder.");
+    assert.equal(inserted.outcome, "inserted");
+    const started = events.find((event) => event.type === "turn_started");
+    assert.equal(
+      inserted.turnId,
+      started?.type === "turn_started" ? started.turnId : undefined,
+      "it joined the running turn",
+    );
+    assert.equal((await done).reason, "completed");
+    assert.equal(fixture.requests.length, requests + 2);
+    assert.ok(!JSON.stringify(fixture.requests[requests]!.messages).includes("Skip the vendor folder."));
+    const sent = JSON.stringify(fixture.requests[requests + 1]!.messages);
+    assert.ok(sent.indexOf("tool_result") < sent.indexOf("Skip the vendor folder."), "after the tool results");
+    assert.equal(types(events, "turn_started").length, 1, "no turn of its own");
+    const kept = session.getState().messages.filter((message) => message.role === "user");
+    assert.match(JSON.stringify(kept.at(-1)), /Skip the vendor folder\./, "the conversation keeps it");
+    const { transcriptPath } = await getSessionPaths(cwd, session.id);
+    assert.match(await readFile(transcriptPath, "utf8"), /Skip the vendor folder\./, "the transcript records it");
+    await session.close();
+  });
+
+  await check("input inserted as the model finishes gets one more request in the same turn", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    const events = record(session);
+    fixture.script([
+      { kind: "text", text: "Done.", delayMs: 300 },
+      { kind: "text", text: "Also handled the follow-up." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("Do it.");
+    await until("model request", () => fixture.requests.length > requests);
+    assert.equal((await session.insert("And the follow-up.")).outcome, "inserted");
+    assert.equal((await done).reason, "completed");
+    assert.equal(fixture.requests.length, requests + 2);
+    assert.match(lastUserText(fixture.requests.at(-1)!), /And the follow-up\./);
+    assert.equal(types(events, "turn_started").length, 1);
+    await session.close();
+  });
+
+  await check("input inserted while no request will follow runs as the next turn", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    const events = record(session);
+    fixture.script([{ kind: "text", text: "Ran on its own." }]);
+    const command = session.send("/help");
+    const first = session.insert("Then summarize.");
+    const second = session.insert("Briefly.");
+    await command;
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(a.outcome, "queued");
+    assert.equal(a.result?.reason, "completed");
+    assert.equal(b.outcome, "inserted", "the next one joins the turn the first started");
+    assert.equal(b.turnId, a.turnId);
+    const sent = JSON.stringify(fixture.requests.at(-1)!.messages);
+    assert.ok(sent.indexOf("Then summarize.") < sent.indexOf("Briefly."));
+    assert.deepEqual(
+      events.flatMap((event) => (event.type === "turn_started" ? [event.input] : [])),
+      ["/help", "Then summarize."],
+    );
+    // Nothing running: it is sent right away.
+    fixture.script([{ kind: "text", text: "Sent now." }]);
+    const idle = await session.insert("One more thing.");
+    assert.equal(idle.outcome, "queued");
+    assert.equal(idle.result?.reason, "completed");
+    await assert.rejects(session.insert("  "), (error: unknown) => sdk.isAgentSdkError(error, "invalid_argument"));
+    await session.close();
+  });
+
+  await check("input inserted right before an interrupt is not lost: it runs next", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    fixture.script([
+      { kind: "text", text: "Too late.", delayMs: 3_000 },
+      { kind: "text", text: "Got it." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("Take your time.");
+    await until("model request", () => fixture.requests.length > requests);
+    const inserting = session.insert("Do this instead.");
+    assert.equal(session.interrupt(), "turn_aborted");
+    assert.equal((await done).reason, "aborted");
+    const result = await inserting;
+    assert.equal(result.outcome, "queued");
+    assert.equal(result.result?.reason, "completed");
+    assert.match(lastUserText(fixture.requests.at(-1)!), /Do this instead\./);
+    assert.equal(session.getState().busy, false);
+    await session.close();
+  });
+
+  await check("UserPromptSubmit hooks see inserted input and can block it", async () => {
+    const saved = await readFile(initialSettingsFile, "utf8");
+    const hook =
+      "node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const p=JSON.parse(d).prompt;" +
+      "if(p.includes('BLOCK')){console.error('not this');process.exit(2)}console.log('hook saw: '+p)})\"";
+    await writeFile(
+      initialSettingsFile,
+      JSON.stringify({
+        ...JSON.parse(saved),
+        hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: hook }] }] },
+      }),
+    );
+    // This file turns hooks off for its other checks; this runtime takes its environment with them on.
+    const disabled = process.env.EASY_AGENT_DISABLE_HOOKS;
+    delete process.env.EASY_AGENT_DISABLE_HOOKS;
+    const hooked = await sdk.createAgentRuntime({ cwd, services: false, logger: { warn() {}, error() {} } });
+    let session: AgentSession | undefined;
+    try {
+      session = await hooked.createSession({ model: FIXTURE_MODEL, persist: false });
+      const events = record(session);
+      fixture.script([
+        { kind: "tool", name: "Glob", input: { pattern: "**/*.md", path: "." }, delayMs: 300 },
+        { kind: "text", text: "Fine." },
+      ]);
+      const requests = fixture.requests.length;
+      const done = session.send("Start.");
+      await until("model request", () => fixture.requests.length > requests);
+      const blocked = session.insert("BLOCK this one.");
+      const allowed = session.insert("Keep going.");
+      assert.deepEqual((await blocked).outcome, "blocked");
+      assert.equal((await blocked).reason, "not this");
+      assert.equal((await allowed).outcome, "inserted");
+      await done;
+      const sent = JSON.stringify(fixture.requests.at(-1)!.messages);
+      assert.match(sent, /hook saw: Keep going\./, "the hook's context comes with the inserted input");
+      assert.ok(!sent.includes("BLOCK this one."));
+      assert.ok(
+        events.some(
+          (event) => event.type === "command_output" && event.kind === "error" && event.message.includes("not this"),
+        ),
+      );
+    } finally {
+      // A failed check must not leave the turn running into a disposed runtime.
+      if (session) {
+        session.interrupt();
+        await session.waitForIdle();
+        await session.close();
+      }
+      await hooked.dispose();
+      process.env.EASY_AGENT_DISABLE_HOOKS = disabled;
+      await writeFile(initialSettingsFile, saved);
+    }
+  });
+
   await check("model, thinking, effort, and mode switch right away, also during a turn", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL });
     const events = record(session);
@@ -460,6 +617,27 @@ try {
     assert.equal(last.length, 1);
     assert.match(JSON.stringify(last[0]!.content), /Implement the following plan/);
     assert.equal(session.getState().permissionMode, "default");
+    await session.close();
+  });
+
+  await check("leaving plan mode by hand goes to the mode asked for; approval goes back", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, permissionMode: "auto" });
+    session.setPermissionMode("plan");
+    session.setPermissionMode("default");
+    assert.equal(session.getState().permissionMode, "default", "a switch out of plan mode is not overridden");
+    session.setPermissionMode("auto");
+    session.setPermissionMode("plan");
+    const events = record(session);
+    await runInScopeOf(session, () => writePlan("1. Ship it.\n"));
+    fixture.script([
+      { kind: "tool", name: "ExitPlanMode", input: { summary: "Ship it" } },
+      { kind: "text", text: "Implementing." },
+    ]);
+    const done = session.send("Plan it.");
+    await until("plan approval", () => opened(events).length === 1);
+    session.respond(opened(events)[0]!.id, { decision: "approve" });
+    await done;
+    assert.equal(session.getState().permissionMode, "auto", "approval returns to the mode before plan mode");
     await session.close();
   });
 
@@ -750,6 +928,171 @@ try {
     );
   });
 
+  /** Session-list events of the runtime, until `stop()`. */
+  const sessionEvents = () => {
+    const seen: import("../sdk/index.js").SessionListEvent[] = [];
+    const stop = runtime.subscribeSessions((event) => seen.push(event));
+    return { seen, stop };
+  };
+  const summaryOf = async (id: string) =>
+    (await runtime.listSessions({ includeArchived: true })).find((entry) => entry.sessionId === id);
+  const titleRequests = async (session: AgentSession) =>
+    (await session.getTrace({ kinds: ["request"], purposes: ["title"] })).entries.flatMap((entry) =>
+      entry.kind === "request" ? [entry.request] : [],
+    );
+
+  await check(
+    "a session asked to title itself gets a title from the background model after its first turn",
+    async () => {
+      const events = sessionEvents();
+      const session = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+      fixture.script([
+        { kind: "text", text: "The login page now redirects home." },
+        { kind: "text", text: ' "Fix the login redirect."\nBecause it was broken.' },
+      ]);
+      const requests = fixture.requests.length;
+      await session.send("The login page sends people to a 404 after signing in. Fix it.");
+      await until("title written", () => events.seen.length > 0);
+      events.stop();
+      assert.equal(fixture.requests.length, requests + 2, "one request for the title");
+      const sent = fixture.requests[requests + 1]!;
+      assert.match(JSON.stringify(sent.messages), /sends people to a 404/, "it reads the first prompt");
+      assert.match(JSON.stringify(sent.messages), /redirects home/, "and the answer");
+      assert.equal(sent.body.tools, undefined, "it offers no tools");
+      const [event] = events.seen;
+      assert.equal(event?.session.sessionId, session.id);
+      assert.equal(event?.session.title, "Fix the login redirect", "one line, without quotes or end punctuation");
+      assert.equal(event?.session.titleSource, "generated");
+      const [traced] = await titleRequests(session);
+      assert.equal(traced?.purpose, "title", "the trace records the request and what it was for");
+      assert.deepEqual(traced?.role, { name: "background", source: "session" });
+      assert.deepEqual(
+        Object.keys(traced?.messages.bySource ?? {}),
+        ["title_input"],
+        "the conversation is its one message source",
+      );
+
+      fixture.script([{ kind: "text", text: "Also checked logout." }]);
+      await session.send("Check logout too.");
+      assert.equal(fixture.requests.length, requests + 3, "only the first turn is titled");
+      await session.close();
+      assert.equal((await summaryOf(session.id))?.title, "Fix the login redirect");
+    },
+  );
+
+  await check("a failed title request, a title the user set, and autoTitle: false leave the title alone", async () => {
+    // The request fails: the session stays untitled and listed by its first prompt.
+    const events = sessionEvents();
+    const failing = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    fixture.script([
+      { kind: "text", text: "Done." },
+      { kind: "error", status: 400, message: "title request rejected" },
+    ]);
+    let requests = fixture.requests.length;
+    await failing.send("Rename the config loader.");
+    await until("title request sent", () => fixture.requests.length === requests + 2);
+    await failing.close();
+    const failed = await summaryOf(failing.id);
+    assert.equal(failed?.title, undefined);
+    assert.equal(failed?.firstPrompt, "Rename the config loader.");
+
+    // The user renames it while the title request runs: the user's title stays.
+    const renamed = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    fixture.script([
+      { kind: "text", text: "Done." },
+      { kind: "text", text: "Generated title", delayMs: 300 },
+    ]);
+    requests = fixture.requests.length;
+    await renamed.send("Tidy the imports.");
+    await until("title request sent", () => fixture.requests.length === requests + 2);
+    await runtime.renameSession(renamed.id, "My imports");
+    await sleep(400);
+    const kept = await summaryOf(renamed.id);
+    assert.equal(kept?.title, "My imports");
+    assert.equal(kept?.titleSource, "user");
+    await renamed.close();
+
+    // A title set before the first turn ends means no request at all.
+    const titled = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    await runtime.renameSession(titled.id, "Named up front");
+    fixture.script([{ kind: "text", text: "Done." }]);
+    requests = fixture.requests.length;
+    await titled.send("Bump the version.");
+    await sleep(100);
+    await titled.close();
+    assert.equal(fixture.requests.length, requests + 1, "no title request");
+
+    // Without autoTitle, or with the Agent's session.autoTitle off, nothing is requested.
+    const plain = await runtime.createSession({ model: FIXTURE_MODEL });
+    fixture.script([{ kind: "text", text: "Done." }]);
+    requests = fixture.requests.length;
+    await plain.send("Update the changelog.");
+    await sleep(100);
+    await plain.close();
+    assert.equal(fixture.requests.length, requests + 1);
+    const saved = await readFile(initialSettingsFile, "utf8");
+    try {
+      await writeFile(initialSettingsFile, JSON.stringify({ ...JSON.parse(saved), autoTitle: false }));
+      const off = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+      fixture.script([{ kind: "text", text: "Done." }]);
+      requests = fixture.requests.length;
+      await off.send("Update the readme.");
+      await sleep(150);
+      await off.close();
+      assert.equal(fixture.requests.length, requests + 1, "session.autoTitle: false turns it off");
+      assert.equal((await summaryOf(off.id))?.title, undefined);
+    } finally {
+      await writeFile(initialSettingsFile, saved);
+    }
+    events.stop();
+    assert.deepEqual(
+      events.seen.map((event) => [event.session.title, event.session.titleSource]),
+      [
+        ["My imports", "user"],
+        ["Named up front", "user"],
+      ],
+      "renames are reported; no generated title was",
+    );
+  });
+
+  await check("archived sessions leave the list until asked for, and come back", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL });
+    fixture.script([{ kind: "text", text: "Done." }]);
+    await session.send("Archive me later.");
+    await session.close();
+    const id = session.id;
+    await runtime.renameSession(id, "Old work");
+    const events = sessionEvents();
+    const archived = await runtime.archiveSession(id);
+    assert.equal(archived.archived, true);
+    assert.equal(archived.title, "Old work", "archiving keeps the title");
+    assert.ok(!(await runtime.listSessions()).some((entry) => entry.sessionId === id), "left out by default");
+    assert.ok(!(await runtime.listSessions(50)).some((entry) => entry.sessionId === id), "also with a limit");
+    assert.equal((await summaryOf(id))?.archived, true, "listed with includeArchived");
+    assert.equal((await runtime.readSession(id)).summary.archived, true, "still readable");
+    await runtime.renameSession(id, "Older work");
+    assert.equal((await summaryOf(id))?.archived, true, "renaming keeps it archived");
+    const back = await runtime.archiveSession(id, false);
+    assert.equal(back.archived, undefined);
+    assert.equal(back.title, "Older work");
+    assert.ok(
+      (await runtime.listSessions()).some((entry) => entry.sessionId === id),
+      "back in the list",
+    );
+    events.stop();
+    assert.deepEqual(
+      events.seen.map((event) => [event.session.sessionId, event.session.archived ?? false]),
+      [
+        [id, true],
+        [id, true],
+        [id, false],
+      ],
+    );
+    await assert.rejects(runtime.archiveSession("not-a-session"), (error: unknown) =>
+      sdk.isAgentSdkError(error, "not_found"),
+    );
+  });
+
   await check("checkpoints, file and conversation rewinds, and forks from a message", async () => {
     const allow = { permission: () => ({ decision: "allow_once" as const }) };
     const file = (name: string) => path.join(cwd, name);
@@ -874,6 +1217,95 @@ try {
     await copy.rewind({ to: copy.listCheckpoints()[0]!.id, scope: "files", dryRun: true });
     await copy.close();
     await Promise.all(["rewind-a.txt", "rewind-b.txt"].map((name) => rm(file(name), { force: true })));
+  });
+
+  await check("a files rewind limited to some paths restores only those files", async () => {
+    const allow = { permission: () => ({ decision: "allow_once" as const }) };
+    const file = (name: string) => path.join(cwd, name);
+    const read = (name: string) => readFile(file(name), "utf8").catch(() => null);
+    const writeOf = (name: string, content: string) => {
+      const found = session
+        .getState()
+        .messages.flatMap((message) =>
+          message.role === "assistant" && Array.isArray(message.content) ? message.content : [],
+        )
+        .find(
+          (block) =>
+            block.type === "tool_use" &&
+            (block.input as { file_path?: string }).file_path === name &&
+            (block.input as { content?: string }).content === content,
+        );
+      assert.ok(found?.type === "tool_use", `a Write of ${name}`);
+      return found.id;
+    };
+    await writeFile(file("only-a.txt"), "a0\n");
+    await writeFile(file("only-b.txt"), "b0\n");
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, handlers: allow });
+    const events = record(session);
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "only-a.txt", content: "a1\n" } },
+      { kind: "tool", name: "Write", input: { file_path: "only-b.txt", content: "b1\n" } },
+      { kind: "text", text: "Changed both." },
+    ]);
+    await session.send("Change both files.");
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "only-a.txt", content: "a2\n" } },
+      { kind: "text", text: "Changed a again." },
+    ]);
+    await session.send("Change a again.");
+    const second = session.listCheckpoints()[1]!;
+
+    const preview = await session.rewind({ scope: "files", paths: ["only-b.txt"], dryRun: true });
+    assert.deepEqual(preview.files.paths, ["only-b.txt"]);
+    assert.equal(await read("only-b.txt"), "b1\n", "a dry run changes nothing");
+
+    const onlyB = await session.rewind({ scope: "files", paths: [file("only-b.txt")] });
+    assert.deepEqual(onlyB.files.paths, ["only-b.txt"], "an absolute path works too");
+    assert.equal(await read("only-b.txt"), "b0\n");
+    assert.equal(await read("only-a.txt"), "a2\n", "the other file stays");
+    const lastRewound = () => {
+      const found = events.filter((item) => item.type === "session_rewound").at(-1);
+      assert.ok(found?.type === "session_rewound");
+      return found;
+    };
+    assert.deepEqual(lastRewound().paths, ["only-b.txt"]);
+    assert.deepEqual(
+      lastRewound().revertedToolUses,
+      [writeOf("only-b.txt", "b1\n")],
+      "only that file's edit is undone",
+    );
+    assert.deepEqual(session.getState().revertedToolUses, [writeOf("only-b.txt", "b1\n")]);
+
+    const toSecond = await session.rewind({ to: second.id, scope: "files", paths: ["only-a.txt"] });
+    assert.deepEqual(toSecond.files.paths, ["only-a.txt"]);
+    assert.equal(await read("only-a.txt"), "a1\n", "the file goes back to before that prompt");
+    assert.deepEqual(
+      lastRewound().revertedToolUses,
+      [writeOf("only-a.txt", "a2\n")],
+      "edits before the checkpoint stay",
+    );
+
+    const untouched = await session.rewind({ scope: "files", paths: ["never-written.txt"], dryRun: true });
+    assert.deepEqual(untouched.files.paths, []);
+    await assert.rejects(session.rewind({ to: second.id, scope: "both", paths: ["only-a.txt"] }), (error: unknown) =>
+      sdk.isAgentSdkError(error, "invalid_argument"),
+    );
+    await assert.rejects(session.rewind({ scope: "files", paths: [] }), (error: unknown) =>
+      sdk.isAgentSdkError(error, "invalid_argument"),
+    );
+
+    fixture.script([{ kind: "text", text: "Noted." }]);
+    await session.send("What changed?");
+    const lastRequest = JSON.stringify(fixture.requests.at(-1)?.messages ?? []);
+    assert.match(lastRequest, /restored these files[^"]*only-b\.txt/, "the model hears about the restored file");
+
+    const id = session.id;
+    const reverted = session.getState().revertedToolUses;
+    await session.close();
+    const resumed = await runtime.resumeSession(id, { model: FIXTURE_MODEL, handlers: allow });
+    assert.deepEqual(resumed.getState().revertedToolUses.sort(), [...reverted].sort(), "the marks survive a resume");
+    await resumed.close();
+    await Promise.all(["only-a.txt", "only-b.txt"].map((name) => rm(file(name), { force: true })));
   });
 
   await check("a files rewind marks the edits it undid, also after resume and in forks", async () => {

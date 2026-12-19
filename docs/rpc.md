@@ -79,14 +79,16 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `workspace/trust` | `trusted` | `trusted`; saved trust applies when the next process starts |
 | `models/check` | `model` (profile id or model name) | `ok`, `protocol`, `model`, `latencyMs`, and `error` without credentials |
 | `models/list` | `model` | `models`: ids from the provider's model list |
-| `session/create` | `model?`, `permissionMode?`, `persist?` | `sessionId`, `state` |
-| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
-| `session/list` | `limit?` | `sessions`: saved sessions, most recent first; each has `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
+| `session/create` | `model?`, `permissionMode?`, `persist?`, `autoTitle?` | `sessionId`, `state` |
+| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?`, `autoTitle?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
+| `session/list` | `limit?`, `includeArchived?` | `sessions`: saved sessions, most recent first, archived ones only with `includeArchived: true`; each has `title?` with `titleSource?` (`user` or `generated`), `archived?`, and `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
 | `session/read` | `sessionId` | `summary`, `messages` of a saved session, without opening it |
 | `session/rename` | `sessionId`, `title` (empty clears it) | `session`: the updated summary |
 | `session/fork` | `sessionId`, `title?`, `fromMessage?` (a checkpoint id: the copy ends just before that prompt) | `session`: summary of the copy, which keeps the file checkpoints of its turns |
+| `session/archive` | `sessionId`, `archived` (`false` brings it back) | `session`: the updated summary; an archived session can still be read, resumed, and opened |
 | `session/delete` | `sessionId` | `{}`; the session must not be open |
 | `session/send` | `sessionId`, `input`, `queue?`, `images?` | `TurnResult`, once the turn and its follow-up turns end |
+| `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook's `reason`) |
 | `session/command` | `sessionId`, `name`, `args?` | `TurnResult` of a local command such as `mode` or `compact` |
 | `session/respond` | `sessionId`, `requestId`, `response` | `outcome`: `resolved` or `stale` |
 | `session/interrupt` | `sessionId` | `outcome`: `permission_denied`, `question_cancelled`, `turn_aborted`, or `idle` |
@@ -100,7 +102,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/context` | `sessionId` | context window, `used`, `free`, and `categories` (system, tools, mcp, skills, plugins, rules, messages) with items; the totals match `/context`. After the first request it is read from the latest request (`basis: "request"`) and adds `components`, every part of the request body with its bytes, and `request` with the provider's usage, cache reads and writes, and the input tokens by part (counted by the provider when it can, `estimated: false`); before, an estimate (`basis: "estimate"`). See the [SDK context breakdown](./sdk.md#context-breakdown) |
 | `session/trace` | `sessionId`, `cursor?`, `limit?`, `maxBytes?`, `kinds?`, `decisionKinds?`, `purposes?`, `requestId?`, `turnId?`, `agentId?`, `content?` | Experimental. A page of the session's request and decision records, oldest first: `entries`, `cursor` to read on, `hasMore`, and what could not be read (`skippedLines`, `incompleteTail`, `dropped`, `writeErrors`, `missing`). Works for a session open in this process and for a saved session of the workspace. See [Records](#records) |
 | `session/checkpoints` | `sessionId` | `checkpoints`: the prompts the conversation can go back to, oldest first, each with `id`, `messageIndex` in `SessionState.messages`, `prompt`, and `files` (whether the files can be restored) |
-| `session/rewind` | `sessionId`, `toMessage?` (checkpoint id), `scope` (`files`, `conversation`, `both`), `dryRun?` | `scope`, `dryRun`, `checkpoint`, `messagesRemoved`, `files` (`paths`, `insertions`, `deletions`); restores to just before the checkpoint's prompt and emits `session_rewound`. Without `toMessage`, a `files` rewind undoes every edit the session tracked. Fails with data code `busy` while a turn runs, `not_found` for an unknown checkpoint or one without file checkpoints. See the [SDK rewind](./sdk.md#checkpoints-and-rewind) |
+| `session/rewind` | `sessionId`, `toMessage?` (checkpoint id), `scope` (`files`, `conversation`, `both`), `paths?` (limits a `files` rewind to these files), `dryRun?` | `scope`, `dryRun`, `checkpoint`, `messagesRemoved`, `files` (`paths`, `insertions`, `deletions`); restores to just before the checkpoint's prompt and emits `session_rewound`. Without `toMessage`, a `files` rewind undoes every edit the session tracked. Fails with data code `busy` while a turn runs, `not_found` for an unknown checkpoint or one without file checkpoints. See the [SDK rewind](./sdk.md#checkpoints-and-rewind) |
 | `session/close` | `sessionId` | `{}` |
 | `shutdown` | | `{}`, then the process exits |
 
@@ -115,6 +117,8 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 
 `session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, a send while the session is busy fails with error data code `busy`.
 
+`session/insert` adds input to the running turn instead: the turn's next model request carries it, after the results of the tools running now. When the turn makes no further request (it ended, was interrupted, or ran a local command), the input runs as the next turn, ahead of `queue: true` sends. Commands, and input sent while nothing runs, are sent like `queue: true`. The response comes once the input joined the turn, or when the turn it ran as ended. See [Input during a turn](./sdk.md#input-during-a-turn).
+
 `/resume <id>` sent as input switches the session to another saved conversation: a `session_replaced` event carries the new id, which addresses the session from then on. The old id answers every call with data code `replaced` and `data.replacedBy`.
 
 Sessions opened on a connection run in this process. Tool-turn budgets follow the terminal: 200 by default, or the `maxTurns` setting.
@@ -122,6 +126,8 @@ Sessions opened on a connection run in this process. Tool-turn budgets follow th
 ## Events
 
 The server sends `session/event` notifications; `params` is one session event exactly as the SDK produces it, with `type`, `sessionId`, and a per-session sequence number `seq`. Each session's events start with a `state_snapshot`, sent before the response that opened the session. The event types and their fields are listed in the [SDK documentation](./sdk.md#events).
+
+`session/updated` notifications carry `{ session }`, a saved session's summary as `session/list` reports it, after it was renamed, archived, brought back, or titled. A session opened with `autoTitle: true` gets a title from the background model after its first turn (see [`session.autoTitle`](./configuration.md)), unless it has one; the request is recorded with the purpose `title`.
 
 `runtime/log` notifications carry startup warnings and errors: `{ level: "warn" | "error", message }`. They are also written to stderr.
 

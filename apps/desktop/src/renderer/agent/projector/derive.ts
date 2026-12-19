@@ -7,18 +7,72 @@ import { getLocale, t } from "../../../shared/i18n";
 import type { Block, DiffLine, FileChange } from "../viewModel";
 import { blocksOf, type SessionView } from "./session";
 
+type ToolBlock = Extract<Block, { kind: "tool" }>;
+type PromptBlock = Extract<Block, { kind: "user" }>;
+
+/** A turn of the session that changed files, named by the prompt that started it. */
+export interface ChangeTurn {
+  /** The prompt block's id. */
+  id: string;
+  /** Position among the session's prompts, from 1. */
+  number: number;
+  prompt: string;
+  /** The prompt's place in the conversation the Agent holds; absent once cleared or compacted away. */
+  messageIndex?: number;
+  /** Files the turn changed and no files rewind undid. */
+  files: number;
+}
+
+/** Successful Write and Edit calls no files rewind undid, each with the prompt whose turn made it. */
+function editsOf(view: SessionView): { turn: PromptBlock | null; number: number; block: ToolBlock }[] {
+  const reverted = new Set(view.reverted);
+  const out: { turn: PromptBlock | null; number: number; block: ToolBlock }[] = [];
+  let turn: PromptBlock | null = null;
+  let number = 0;
+  for (const block of blocksOf(view)) {
+    if (block.kind === "user") {
+      turn = block;
+      number += 1;
+      continue;
+    }
+    if (block.kind !== "tool" || block.tool.status !== "success" || reverted.has(block.id)) continue;
+    if (block.tool.name !== "Write" && block.tool.name !== "Edit") continue;
+    out.push({ turn, number, block });
+  }
+  return out;
+}
+
+/** Turns that changed files, oldest first. */
+export function changeTurnsOf(view: SessionView): ChangeTurn[] {
+  const byTurn = new Map<string, ChangeTurn & { paths: Set<string> }>();
+  for (const { turn, number, block } of editsOf(view)) {
+    if (!turn) continue;
+    const current = byTurn.get(turn.id) ?? {
+      id: turn.id,
+      number,
+      prompt: turn.text,
+      ...(turn.messageIndex !== undefined ? { messageIndex: turn.messageIndex } : {}),
+      files: 0,
+      paths: new Set<string>(),
+    };
+    current.paths.add(block.tool.target);
+    current.files = current.paths.size;
+    byTurn.set(turn.id, current);
+  }
+  return [...byTurn.values()].map(({ paths: _, ...turn }) => turn);
+}
+
 /**
  * Files this session changed, from its successful Write, Edit, and MultiEdit
- * calls, in the order they were first touched. Changes made by shell
- * commands are not visible here, and changes a files rewind undid are left out.
+ * calls, in the order they were first touched; with `turnId`, only the
+ * changes of the turn that prompt started. Changes made by shell commands
+ * are not visible here, and changes a files rewind undid are left out.
  */
-export function changesOf(view: SessionView): FileChange[] {
+export function changesOf(view: SessionView, turnId?: string): FileChange[] {
   const byPath = new Map<string, FileChange>();
-  const reverted = new Set(view.reverted);
-  for (const block of blocksOf(view)) {
-    if (block.kind !== "tool" || block.tool.status !== "success" || reverted.has(block.id)) continue;
+  for (const { turn, block } of editsOf(view)) {
+    if (turnId !== undefined && turn?.id !== turnId) continue;
     const { tool } = block;
-    if (tool.name !== "Write" && tool.name !== "Edit") continue;
     const path = tool.target;
     const created = tool.created === true;
     const diff: DiffLine[] = tool.diff ?? [];

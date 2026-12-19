@@ -20,6 +20,7 @@ export function ContextTab({ view }: { view: SessionView }) {
     <ContextDetails
       key={view.id}
       data={data}
+      usage={view.usage?.context ? { ...view.usage.context, estimated: !view.usage.lastCall } : null}
       error={error}
       busy={view.busy}
       onRetry={() => void loadContext(view.workspaceId, view.id)}

@@ -1,5 +1,5 @@
 import { Plug, Plus, RefreshCw, ShieldQuestion, TriangleAlert, Zap } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { McpServerInventoryItem, McpServerStatus } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
 import { describeError } from "../../agent/client";
@@ -259,6 +259,14 @@ export function McpPage({ query }: { query: string }) {
   const perTurn = servers.reduce((n, m) => n + mcpTokens(m).now, 0);
   const allLoaded = servers.filter((m) => m.status === "connected").reduce((n, m) => n + mcpTokens(m).all, 0);
   const selected = servers.find((m) => m.id === selectedId);
+  // A link from the Agent page names a server: open its details once the inventory has it.
+  const focus = useCustomize((s) => s.focus);
+  useEffect(() => {
+    const target = focus ? servers.find((m) => m.name === focus) : undefined;
+    if (!target) return;
+    setSelectedId(target.id);
+    useCustomize.getState().clearFocus();
+  }, [focus, servers]);
   const toolSearch = (config?.effective.toolSearch?.value as "on" | "auto" | "off" | undefined) ?? "on";
 
   const remove = async (server: McpServerInventoryItem) => {
@@ -347,7 +355,7 @@ export function McpPage({ query }: { query: string }) {
         )}
         actions={
           <>
-            <AgentTarget tab="mcp" />
+            <AgentTarget tab="extensions" />
             <WriteScopePicker what="ToolSearch " />
             <Button variant="primary" onClick={() => setAdding(true)}>
               <Plus />

@@ -298,7 +298,12 @@ test("resource assignment and settings write the explicitly selected Agent", asy
     await glob.click();
     await expect(glob).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
     expect(harnesses().default).toEqual({ tools: { exclude: ["Glob"] } });
-    await page.keyboard.press("Escape");
+    // The same menu leads to the row on the Agent page.
+    await page.getByRole("menuitem", { name: "打开 default" }).click();
+    await expect(page.locator('[data-harness="default"]')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("tab", { name: /^工具与技能/ })).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-row="tools:Glob"]')).toBeFocused();
+    await expect(rowSwitch(page, "tools:Glob")).toHaveAttribute("aria-checked", "false");
 
     await page.getByRole("button", { name: "返回对话" }).click();
     await send(page, "没有 Glob");
@@ -313,7 +318,12 @@ test("resource assignment and settings write the explicitly selected Agent", asy
     await expect(caching).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
     expect(harnesses().default).toEqual({ tools: { exclude: ["Glob"] }, features: { promptCaching: false } });
     // Search and reasoning now use the canonical Harness contract; only the MCP timeout is environment-only.
-    await expect(page.getByText("TODO", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("只能用环境变量", { exact: true })).toHaveCount(1);
+    // The Agent badge on a setting opens the same row on the Agent page.
+    await page.getByRole("button", { name: "在 Agent 页打开 default 的 features.promptCaching" }).click();
+    await expect(page.getByRole("tab", { name: /^功能/ })).toHaveAttribute("aria-selected", "true", { timeout: 20_000 });
+    await expect(page.locator('[data-row="features.promptCaching"]')).toBeFocused();
+    await expect(rowSwitch(page, "features.promptCaching")).toHaveAttribute("aria-checked", "false");
   } finally {
     await app.close();
   }
@@ -363,7 +373,14 @@ test("turning an MCP server off marks the processes that started it, and restart
     expect(toolNames(requestFor("第一次"))).toContain("mcp__echo__echo");
 
     await openAgentPage(page, "default");
-    await tab(page, "MCP");
+    await tab(page, "扩展");
+    // The status beside the row leads to the server in the Library, where its log is.
+    await page.getByRole("button", { name: "在资源库查看 echo 的连接：已连接" }).click();
+    const drawer = page.getByRole("complementary", { name: "echo" });
+    await expect(drawer).toBeVisible({ timeout: 20_000 });
+    await drawer.getByRole("button", { name: "关闭" }).click();
+    await openAgentPage(page, "default");
+    await expect(page.getByRole("tab", { name: /^扩展/ })).toHaveAttribute("aria-selected", "true");
     await rowSwitch(page, "mcpServers:echo").click();
     await expect(rowSwitch(page, "mcpServers:echo")).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
     expect(harnesses().default).toEqual({ mcpServers: { exclude: ["echo"] } });

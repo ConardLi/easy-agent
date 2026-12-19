@@ -10,6 +10,7 @@ import type {
   EffortLevel,
   HarnessDiff,
   ImageInput,
+  InsertResult,
   McpApprovalResult,
   McpReconnectResult,
   ModelCheckResult,
@@ -155,6 +156,8 @@ export interface InitializeResult {
 interface OpenSession {
   model?: string;
   permissionMode?: PermissionMode;
+  /** Title the session after its first turn; `session/updated` reports it. */
+  autoTitle?: boolean;
   /**
    * The Agent whose process opens the session; unset means the workspace's
    * default Agent. Read by the main process to pick the process, never sent
@@ -205,14 +208,16 @@ export interface AgentMethods {
     /** `harness` compares the Agent the session last ran with and the one it continues with. */
     result: { sessionId: string; state: SessionState; harness?: SessionHarnessCheck };
   };
-  "session/list": { params: { limit?: number }; result: { sessions: StoredSessionSummary[] } };
+  "session/list": { params: { limit?: number; includeArchived?: boolean }; result: { sessions: StoredSessionSummary[] } };
   "session/read": { params: { sessionId: string }; result: StoredSession };
   "session/rename": { params: { sessionId: string; title: string }; result: { session: StoredSessionSummary } };
   "session/fork": { params: { sessionId: string; title?: string; fromMessage?: string }; result: { session: StoredSessionSummary } };
   "session/checkpoints": { params: { sessionId: string }; result: { checkpoints: SessionCheckpoint[] } };
-  "session/rewind": { params: { sessionId: string; toMessage?: string; scope: RewindScope; dryRun?: boolean }; result: RewindResult };
+  "session/rewind": { params: { sessionId: string; toMessage?: string; scope: RewindScope; paths?: string[]; dryRun?: boolean }; result: RewindResult };
   "session/delete": { params: { sessionId: string }; result: Record<string, never> };
+  "session/archive": { params: { sessionId: string; archived: boolean }; result: { session: StoredSessionSummary } };
   "session/send": { params: { sessionId: string; input: string; queue?: boolean; images?: ImageInput[] }; result: TurnResult };
+  "session/insert": { params: { sessionId: string; input: string; images?: ImageInput[] }; result: InsertResult };
   "session/command": { params: { sessionId: string; name: string; args?: string[] }; result: TurnResult };
   "session/respond": { params: { sessionId: string; requestId: string; response: InteractionResponse }; result: { outcome: RespondOutcome } };
   "session/interrupt": { params: { sessionId: string }; result: { outcome: InterruptOutcome } };
@@ -278,7 +283,9 @@ export const AGENT_METHODS = [
   "session/checkpoints",
   "session/rewind",
   "session/delete",
+  "session/archive",
   "session/send",
+  "session/insert",
   "session/command",
   "session/respond",
   "session/interrupt",
@@ -333,6 +340,12 @@ export interface OpenSessionInfo {
 export interface AgentEventMessage {
   workspaceId: string;
   event: SessionEvent;
+}
+
+/** A saved session of the workspace was renamed, archived, brought back, or titled. */
+export interface AgentSessionUpdatedMessage {
+  workspaceId: string;
+  session: StoredSessionSummary;
 }
 
 export type RequestPurpose = TraceRequestSummary["purpose"];

@@ -97,8 +97,9 @@ export const exitPlanModeTool: Tool = {
       context.addSessionAllowRules?.(rules);
     }
 
-    // Restore to pre-plan mode
-    context.setPermissionMode?.("default");
+    // Back to the mode plan mode was entered from.
+    if (context.exitPlanMode) context.exitPlanMode();
+    else context.setPermissionMode?.("default");
 
     // Build structured tool result
     const lines = [

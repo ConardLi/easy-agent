@@ -139,6 +139,7 @@ const TESTS: TestDefinition[] = [
   { id: "status-line", group: "ui", file: "src/scripts/smoke-statusline.tsx" },
   { id: "command", group: "ui", file: "src/scripts/smoke-command.tsx" },
   { id: "plugin-manager", group: "ui", file: "src/scripts/test-stage35-ui.tsx" },
+  { id: "tui-insert", group: "ui", file: "src/scripts/test-tui-insert.tsx" },
 
   { id: "sandbox-host", group: "platform", file: "src/scripts/smoke-sandbox.ts", platforms: ["darwin", "linux"] },
   {

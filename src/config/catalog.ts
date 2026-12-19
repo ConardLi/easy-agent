@@ -18,6 +18,7 @@ export const SETTING_RELOAD: Record<string, string> = {
   language: "next turn",
   maxTurns: "next turn",
   checkpointingEnabled: "next session",
+  autoTitle: "next turn",
   respectGitignore: "next request",
   allow: "config command",
   deny: "config command",
@@ -42,6 +43,7 @@ export const SETTING_DEFAULTS: Record<string, unknown> = {
   additionalDirectories: [],
   disableAllHooks: false,
   checkpointingEnabled: true,
+  autoTitle: true,
   respectGitignore: true,
   syntaxHighlightingDisabled: false,
   prefersReducedMotion: false,
@@ -177,6 +179,12 @@ export const SETTING_CATALOG: Record<string, SettingCatalogEntry> = {
     security: false,
     scope: "trusted",
     summary: "File checkpoints before Write, Edit, and MultiEdit.",
+  },
+  autoTitle: {
+    category: "agent",
+    security: false,
+    scope: "trusted",
+    summary: "After a session's first turn, the background model writes it a short title, unless it has one.",
   },
   respectGitignore: {
     category: "agent",

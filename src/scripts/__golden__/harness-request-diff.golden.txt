@@ -47,11 +47,11 @@ Tools
 {
   "a": {
     "name": "default",
-    "hash": "4361140b71cabe12"
+    "hash": "3576fdc76e7c21ac"
   },
   "b": {
     "name": "reviewer",
-    "hash": "8f03ed43fc1616b8"
+    "hash": "b6c45c46f30aa6ef"
   },
   "differences": [
     {
@@ -119,7 +119,7 @@ Tools
     "a": {
       "harness": {
         "name": "default",
-        "hash": "4361140b71cabe12"
+        "hash": "3576fdc76e7c21ac"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",
@@ -148,7 +148,7 @@ Tools
     "b": {
       "harness": {
         "name": "reviewer",
-        "hash": "8f03ed43fc1616b8"
+        "hash": "b6c45c46f30aa6ef"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",

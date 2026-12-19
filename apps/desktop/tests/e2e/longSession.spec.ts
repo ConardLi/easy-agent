@@ -143,7 +143,7 @@ test("a 1,000-message session keeps a bounded number of rows, scrolls smoothly, 
     await page.getByRole("button", { name: "详情面板", exact: true }).click();
     await page.getByRole("tab", { name: "时间线", exact: true }).click();
     const panel = page.getByRole("complementary", { name: "详情面板" });
-    const decision = panel.getByRole("listbox", { name: "记录" }).locator('[data-entry^="decision:"]').filter({ hasText: "Read" });
+    const decision = panel.getByRole("tree", { name: "记录" }).locator('[data-entry^="decision:"]').filter({ hasText: "Read" });
     await expect(decision).toHaveCount(1, { timeout: 20_000 });
     await decision.click();
     await panel.getByRole("button", { name: "在对话中查看" }).click();

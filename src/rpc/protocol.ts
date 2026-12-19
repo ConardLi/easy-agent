@@ -120,6 +120,13 @@ const TurnResultSchema: z.ZodType = z.lazy(() =>
   }),
 );
 
+const InsertResultSchema = z.object({
+  outcome: z.enum(["inserted", "queued", "blocked"]),
+  turnId: z.string().nullable(),
+  result: TurnResultSchema.optional(),
+  reason: z.string().optional(),
+});
+
 const StoredSessionSummarySchema = z
   .object({
     sessionId: z.string(),
@@ -133,6 +140,8 @@ const StoredSessionSummarySchema = z
     totalUsage: z.object({ input_tokens: z.number(), output_tokens: z.number() }).loose(),
     firstPrompt: z.string(),
     title: z.string().optional(),
+    titleSource: z.enum(["user", "generated"]).optional(),
+    archived: z.boolean().optional(),
   })
   .loose();
 
@@ -741,6 +750,8 @@ const OpenSessionOptions = {
   /** Model name or profile id; defaults to the workspace model setting. */
   model: z.string().min(1).optional(),
   permissionMode: PermissionMode.optional(),
+  /** Title the session after its first turn; `session/updated` reports it. Default false. */
+  autoTitle: z.boolean().optional(),
 };
 
 /** Params of every method, keyed by method name. */
@@ -861,10 +872,13 @@ export const MethodParams = {
   "models/list": z.object({ model: z.string().min(1) }),
   "session/create": z.object({ ...OpenSessionOptions, persist: z.boolean().optional() }),
   "session/resume": z.object({ sessionId: SessionId.optional(), ...OpenSessionOptions }),
-  "session/list": z.object({ limit: z.number().int().positive().optional() }),
+  /** Archived sessions are left out unless `includeArchived` is true. */
+  "session/list": z.object({ limit: z.number().int().positive().optional(), includeArchived: z.boolean().optional() }),
   "session/read": z.object({ sessionId: SessionId }),
   "session/rename": z.object({ sessionId: SessionId, title: z.string() }),
   "session/delete": z.object({ sessionId: SessionId }),
+  /** `archived: false` brings an archived session back. */
+  "session/archive": z.object({ sessionId: SessionId, archived: z.boolean() }),
   /** With `fromMessage`, a checkpoint id from `session/checkpoints`, the copy ends just before that prompt. */
   "session/fork": z.object({
     sessionId: SessionId,
@@ -877,6 +891,15 @@ export const MethodParams = {
     /** Wait for a running turn to finish instead of failing with `busy`. */
     queue: z.boolean().optional(),
     /** Base64 images the model sees with the input. */
+    images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
+  }),
+  /**
+   * Add input to the running turn before its next model request. Input no
+   * request takes, commands, and input while nothing runs go out as the next turn.
+   */
+  "session/insert": z.object({
+    sessionId: SessionId,
+    input: z.string(),
     images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
   }),
   "session/command": z.object({ sessionId: SessionId, name: z.string().min(1), args: z.array(z.string()).optional() }),
@@ -923,12 +946,14 @@ export const MethodParams = {
   /**
    * Restores to just before the prompt of checkpoint `toMessage`. Without
    * `toMessage`, a `files` rewind goes back to before the session's first
-   * tracked edit. `dryRun` reports the result without changing anything.
+   * tracked edit. `paths` limits a `files` rewind to those files. `dryRun`
+   * reports the result without changing anything.
    */
   "session/rewind": z.object({
     sessionId: SessionId,
     toMessage: z.string().min(1).optional(),
     scope: RewindScopeSchema,
+    paths: z.array(z.string().min(1)).min(1).optional(),
     dryRun: z.boolean().optional(),
   }),
   shutdown: z.object({}),
@@ -1124,8 +1149,10 @@ export const MethodResults = {
   "session/read": z.object({ summary: StoredSessionSummarySchema, messages: z.array(z.unknown()) }),
   "session/rename": z.object({ session: StoredSessionSummarySchema }),
   "session/delete": z.object({}),
+  "session/archive": z.object({ session: StoredSessionSummarySchema }),
   "session/fork": z.object({ session: StoredSessionSummarySchema }),
   "session/send": TurnResultSchema,
+  "session/insert": InsertResultSchema,
   "session/command": TurnResultSchema,
   "session/respond": z.object({ outcome: z.enum(["resolved", "stale"]) }),
   "session/interrupt": z.object({
@@ -1170,6 +1197,8 @@ export const SessionEventSchema = z
 
 export const NotificationParams = {
   "session/event": SessionEventSchema,
+  /** A saved session was renamed, archived, brought back, or titled after its first turn. */
+  "session/updated": z.object({ session: StoredSessionSummarySchema }),
   "runtime/log": z.object({ level: z.enum(["warn", "error"]), message: z.string() }),
   /** Experimental; sent only to a client that passed `traceEvents: true` to `initialize`. */
   "session/traceEvent": TraceEventSchema,
@@ -1215,6 +1244,11 @@ export const ServerMessageSchema = z.union([
     params: NotificationParams["session/event"],
   }),
   z.object({ jsonrpc: z.literal("2.0"), method: z.literal("runtime/log"), params: NotificationParams["runtime/log"] }),
+  z.object({
+    jsonrpc: z.literal("2.0"),
+    method: z.literal("session/updated"),
+    params: NotificationParams["session/updated"],
+  }),
   z.object({
     jsonrpc: z.literal("2.0"),
     method: z.literal("session/traceEvent"),

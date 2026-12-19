@@ -7,6 +7,8 @@ import {
   setKey,
   sourceText,
   specSections,
+  tabOfKey,
+  tabOfKind,
   toggleSection,
   toggleSelection,
 } from "../../src/renderer/features/agents/model";
@@ -86,4 +88,23 @@ test("sources read as this Agent, inherited, or the layer above that locks the v
   expect(offByAgent("tools", 'Left out by tools.exclude (Agent "a").')).toBe(true);
   expect(offByAgent("tools", "Turned off by its feature setting or not available on this platform.")).toBe(false);
   expect(offByAgent("mcpServers", 'Not in mcpServers.include (Agent "a").')).toBe(true);
+});
+
+test("links land on the merged tab that shows the row", () => {
+  expect(tabOfKind("tools")).toBe("tools");
+  expect(tabOfKind("skills")).toBe("tools");
+  expect(tabOfKind("agents")).toBe("agents");
+  expect(tabOfKind("mcpServers")).toBe("extensions");
+  expect(tabOfKind("plugins")).toBe("extensions");
+  expect(tabOfKind("hooks")).toBe("extensions");
+  expect(tabOfKind("rules")).toBe("context");
+  expect(tabOfKey("prompt.identity")).toBe("prompt");
+  expect(tabOfKey("tools.webSearchBackend")).toBe("tools");
+  expect(tabOfKey("compaction.auto")).toBe("context");
+  expect(tabOfKey("hooks.enabled")).toBe("extensions");
+  expect(tabOfKey("features.promptCaching")).toBe("features");
+  // Read-only values the features tab lists last.
+  expect(tabOfKey("prompt.language")).toBe("features");
+  expect(tabOfKey("tools.respectGitignore")).toBe("features");
+  expect(tabOfKey("permissions.mode")).toBe("features");
 });

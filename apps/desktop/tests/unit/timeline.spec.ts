@@ -9,8 +9,11 @@ import {
   providerInputTokens,
   queryOf,
   requestBytes,
+  outcomeLabel,
+  requestOutcome,
   requestTarget,
   timelineRows,
+  timelineTurns,
 } from "../../src/renderer/features/timeline/model";
 
 function request(id: string, extra: Partial<TraceRequestSummary> = {}): TraceRequestSummary {
@@ -120,9 +123,9 @@ test("page notes add up and say why records are missing", () => {
 
 test("decisions and requests jump to the setting that controls them", () => {
   const of = (entry: TraceEntry) => (entry.kind === "decision" ? entry.decision : (undefined as never));
-  expect(decisionTarget(of(decision("d")))).toEqual({ tab: "other", row: "permissions.mode" });
+  expect(decisionTarget(of(decision("d")))).toEqual({ tab: "features", row: "permissions.mode" });
   const route = { ...of(decision("d")), kind: "model_route", detail: { role: "classifier", candidates: [], chosen: "roles" } } as DecisionRecord;
-  expect(decisionTarget(route)).toEqual({ tab: "other", row: "model.roles.classifier" });
+  expect(decisionTarget(route)).toEqual({ tab: "features", row: "model.roles.classifier" });
   const sub = { ...of(decision("d")), kind: "subagent", detail: { name: "reviewer" } } as DecisionRecord;
   expect(decisionTarget(sub)).toEqual({ tab: "agents", row: "agents:reviewer" });
   expect(requestTarget(request("r"))).toBeUndefined();
@@ -135,4 +138,39 @@ test("long bodies are cut for display", () => {
   const long = bodyText({ text: "x".repeat(50) }, 20);
   expect(long.cut).toBe(true);
   expect(long.text).toHaveLength(20);
+});
+
+test("records group by the turn they belong to, in order, with request counts and time spent", () => {
+  const inTurn = (id: string, turnId: string, startedAt: string, durationMs?: number) =>
+    requestEntry(
+      request(id, {
+        turnId,
+        startedAt,
+        ...(durationMs !== undefined
+          ? { result: { stopReason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, durationMs, attempts: 1, retries: [] } }
+          : {}),
+      } as Partial<TraceRequestSummary>),
+    );
+  const entries: TraceEntry[] = [
+    inTurn("r1", "t1", "2026-01-01T00:00:00.000Z", 1000),
+    decision("d1", "r1"),
+    { kind: "token_count", cursor: "c-t2", requestId: "r2", tokenCount: { status: "failed" } },
+    inTurn("r2", "t1", "2026-01-01T00:00:02.000Z", 3000),
+    inTurn("r3", "t2", "2026-01-01T00:01:00.000Z", 500),
+  ];
+  const turns = timelineTurns(timelineRows(entries).rows);
+  expect(turns.map((turn) => [turn.id, turn.requests, turn.rows.map((r) => r.id), turn.durationMs])).toEqual([
+    ["t1", 2, ["request:r1", "decision:d1", "request:r2"], 5000],
+    ["t2", 1, ["request:r3"], 500],
+  ]);
+});
+
+test("outcomes read as words, unknown values as sent", () => {
+  expect(outcomeLabel("allow")).toBe("允许");
+  expect(outcomeLabel("non_blocking_error")).toBe("出错，未阻止");
+  expect(outcomeLabel("something_new")).toBe("something_new");
+  const done = request("r", {
+    result: { stopReason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 }, durationMs: 1, attempts: 1, retries: [] },
+  } as Partial<TraceRequestSummary>);
+  expect(requestOutcome(done)).toEqual({ tone: "ok", text: "要调用工具" });
 });

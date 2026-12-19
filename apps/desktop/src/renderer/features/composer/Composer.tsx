@@ -1,4 +1,23 @@
-import { ArrowUp, ArrowUpRight, AtSign, Bot, Camera, FileCode2, ImagePlus, Paperclip, Slash, Sparkles, Square, SquareSlash, X } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  AtSign,
+  Bot,
+  Camera,
+  Clock3,
+  CornerDownLeft,
+  FileCode2,
+  ImagePlus,
+  LoaderCircle,
+  MessageSquarePlus,
+  Paperclip,
+  Pencil,
+  Slash,
+  Sparkles,
+  Square,
+  SquareSlash,
+  X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImageInput } from "../../../shared/agent";
@@ -11,11 +30,12 @@ import { aliasFor, groupLabel, listSlash, matchSlash, type SlashEntry, type Slas
 import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
-import { interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
+import { cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
+import { insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
-import { AgentPicker, EffortPicker, ModelPicker, ModePicker, modes } from "./Pickers";
+import { AgentPicker, EffortPicker, ModelPicker, ModePicker } from "./Pickers";
 
 type Suggest = { kind: "slash"; query: string } | { kind: "mention"; query: string; start: number } | null;
 
@@ -64,6 +84,8 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
 
   const fallbackAgent = defaultAgentOf(runtime);
   const sessionAgent = useSessions((s) => (view ? s.agentOf[view.id] : s.draft.agent));
@@ -72,6 +94,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const ready = status.state === "ready";
   const running = view?.busy ?? false;
   const waiting = (view?.pendingRequests.length ?? 0) > 0;
+  const queued = useQueued(view?.id);
   const settings = view ? { model: view.model, mode: view.permissionMode, effort: view.effort } : draft;
 
   // Keep the box sized to its content.
@@ -93,20 +116,24 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   useEffect(() => {
     if (!inject) return;
     useUi.setState({ composerInject: null });
-    setText(inject.text);
-    setAttachments(
-      inject.images.map((image, i) => ({
+    const typed = inject.append ? (input.current?.value ?? "").trim() : "";
+    const next = typed ? `${inject.text}\n\n${typed}` : inject.text;
+    setText(next);
+    const kept = inject.append ? attachmentsRef.current : [];
+    setAttachments([
+      ...kept,
+      ...inject.images.map((image, i) => ({
         id: uid("att"),
-        kind: "image",
+        kind: "image" as const,
         name: t("图片 {index}", { index: i + 1 }),
         preview: `center / cover no-repeat url(data:${image.mimeType};base64,${image.data})`,
         image,
       })),
-    );
+    ]);
     requestAnimationFrame(() => {
       const el = input.current;
       el?.focus();
-      el?.setSelectionRange(inject.text.length, inject.text.length);
+      el?.setSelectionRange(next.length, next.length);
     });
   }, [inject]);
 
@@ -183,10 +210,17 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const submit = async () => {
     const value = text.trim();
     if ((!value && attachments.length === 0) || sending || !ready) return;
-    if (running) return toast(waiting ? t("先处理上面的请求，或按 Esc 中断") : t("Agent 正在工作，按 Esc 中断后再发送"));
     const slash = /^\/([\w:-]+)\s*$/.exec(value);
     const alias = slash && !entries.some((e) => e.name === slash[1]) ? aliasFor(slash[1]!) : undefined;
     if (alias) return runAction(alias);
+    // While the Agent works, the message waits its turn; it goes out once this turn ends.
+    if ((running || queued.length > 0) && view) {
+      useQueue.getState().add(view.id, { text: value, images: attachments.map((a) => a.image) });
+      setText("");
+      setAttachments([]);
+      setSuggest(null);
+      return;
+    }
     setSending(true);
     const sent = await sendMessage(
       value,
@@ -199,9 +233,10 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
     setSuggest(null);
   };
 
-  const cycleMode = () => {
-    const order = modes().map((m) => m.id);
-    void setMode(order[(order.indexOf(settings.mode) + 1) % order.length]!);
+  /** Take a queued message back into the box to change it; what is typed stays after it. */
+  const editQueued = (sessionId: string, message: QueuedMessage) => {
+    useQueue.getState().remove(sessionId, message.id);
+    useUi.getState().injectComposer(message.text, message.images, { append: true });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -290,15 +325,15 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   };
 
   const hero = variant === "hero";
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !running && !sending && ready;
+  const canSend = (text.trim().length > 0 || attachments.length > 0) && !sending && ready;
   const placeholder = !ready
     ? status.state === "crashed"
       ? t("Agent 进程已停止")
       : t("Agent 正在启动…")
     : waiting
-      ? t("先处理上面的请求，或按 Esc 中断")
+      ? t("先处理上面的请求；现在发送会排在后面")
       : running
-        ? t("Agent 正在工作…")
+        ? t("Agent 正在工作，现在发送会排队，这一轮结束后发出")
         : hero
           ? t("在 {name} 里想做点什么？", { name: workspace?.name ?? tc("工作区", "this") })
           : t("继续对话，/ 使用技能，@ 引用文件");
@@ -426,6 +461,8 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
             {t("松开即可添加附件")}
           </div>
         )}
+
+        {view && queued.length > 0 && <QueuedList sessionId={view.id} busy={view.busy} items={queued} onEdit={(m) => editQueued(view.id, m)} />}
 
         <AnimatePresence initial={false}>
           {attachments.length > 0 && (
@@ -571,6 +608,18 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
 
           <span className="flex-1" />
 
+          {running && canSend && (
+            <Tooltip content={t("排队，这一轮结束后发送")} keys={sendWith === "enter" ? ["↵"] : [MOD, "↵"]} side="top">
+              <button
+                type="button"
+                onClick={() => void submit()}
+                className="mr-1.5 flex size-8 items-center justify-center rounded-full bg-accent text-accent-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.2)] transition-all hover:bg-accent-hover active:scale-95"
+                aria-label={t("排队发送")}
+              >
+                <ArrowUp className="size-4" strokeWidth={2.4} />
+              </button>
+            </Tooltip>
+          )}
           {running ? (
             <Tooltip content={t("中断")} keys={["Esc"]} side="top">
               <button
@@ -602,11 +651,93 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
         </div>
       </div>
 
-      {!hero && (
-        <div className="mt-2 flex items-center justify-center gap-3 text-[11px] text-fg-4">
+      {hero && (
+        <div className="mt-3 flex items-center justify-center gap-3 text-[11px] text-fg-4">
           <span>{t("Easy Agent 可能会出错，重要改动请复核")}</span>
         </div>
       )}
     </div>
+  );
+}
+
+/** Messages waiting for the current turn to end, first one next. */
+function QueuedList({
+  sessionId,
+  busy,
+  items,
+  onEdit,
+}: {
+  sessionId: string;
+  busy: boolean;
+  items: QueuedMessage[];
+  onEdit: (message: QueuedMessage) => void;
+}) {
+  const { remove, promote } = useQueue.getState();
+  let waiting = 0;
+  return (
+    <ul aria-label={t("排队的消息")} className="flex flex-col gap-1 border-b border-line px-3 py-2">
+      {items.map((m) => {
+        const place = m.inserting ? 0 : ++waiting;
+        return (
+          <li key={m.id} className="group/q flex h-7 items-center gap-2 rounded-lg px-1.5 text-[12.5px] text-fg-2 hover:bg-surface-2/70">
+            {m.inserting ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" /> : <Clock3 className="size-3.5 shrink-0 text-fg-3" />}
+            <span className={cn("shrink-0 text-[11px]", m.inserting ? "text-accent" : "text-fg-3")}>
+              {m.inserting ? t("下一步前加入") : place === 1 ? t("下一条") : t("第 {n} 条", { n: place })}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-fg">{m.text || t("{count} 张图片", { count: m.images.length })}</span>
+            {m.text && m.images.length > 0 && <span className="shrink-0 text-[11px] text-fg-3">{t("{count} 张图片", { count: m.images.length })}</span>}
+            {!m.inserting && (
+              <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/q:opacity-100">
+                {busy && m.text.trim() && !m.text.trim().startsWith("/") && (
+                  <Tooltip content={t("不打断这一轮，Agent 做完当前一步就读到这条")} side="top">
+                    <button
+                      type="button"
+                      aria-label={t("现在插入")}
+                      onClick={() => void insertQueued(sessionId, m.id)}
+                      className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                    >
+                      <MessageSquarePlus className="size-3.5" />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip content={t("中断当前这一轮，马上发送这条")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("立即发送")}
+                    onClick={() => {
+                      promote(sessionId, m.id);
+                      void interrupt({ sendQueued: true });
+                    }}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <CornerDownLeft className="size-3.5" />
+                  </button>
+                </Tooltip>
+                <Tooltip content={t("改一下再发")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("编辑")}
+                    onClick={() => onEdit(m)}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                </Tooltip>
+                <Tooltip content={t("不发了")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("移除")}
+                    onClick={() => remove(sessionId, m.id)}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </Tooltip>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

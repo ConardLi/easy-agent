@@ -21,6 +21,8 @@ export interface DiffLine {
   text: string;
   oldNo?: number;
   newNo?: number;
+  /** The numbers count from the start of an edited snippet, not from the top of the file. */
+  local?: boolean;
 }
 
 export interface AgentStep {

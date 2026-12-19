@@ -12,9 +12,11 @@ import { SettingsView } from "./features/settings/SettingsView";
 import { Conversation } from "./features/session/Conversation";
 import { RewindDialog } from "./features/session/RewindDialog";
 import { ResumeModelDialog } from "./features/session/ResumeModelDialog";
+import { CommandPalette } from "./features/shell/CommandPalette";
 import { Toasts } from "./features/shell/Toasts";
 import { TopBar } from "./features/shell/TopBar";
 import { UpdateNotice } from "./features/shell/UpdateNotice";
+import { CloneDialog } from "./features/workspace/CloneDialog";
 import { FirstRun } from "./features/workspace/FirstRun";
 import { AgentNotice } from "./features/composer/AgentNotice";
 import { HostBanner } from "./features/workspace/HostBanner";
@@ -22,7 +24,7 @@ import { Sidebar } from "./features/workspace/Sidebar";
 import { useSessionList } from "./features/workspace/sessionList";
 import { Welcome } from "./features/workspace/Welcome";
 import { desktop } from "./lib/desktop";
-import { newSession, openFolder } from "./state/actions";
+import { runAppCommand } from "./state/commands";
 import { useAgents } from "./state/agents";
 import { useCustomize } from "./state/customize";
 import { usePrefs } from "./state/prefs";
@@ -57,22 +59,6 @@ function useAppearance() {
   }, [theme, accent, fontSize]);
 }
 
-const MENU_ACTIONS: Record<MenuCommand, () => void> = {
-  "toggle-sidebar": () => usePrefs.getState().toggleSidebar(),
-  "new-session": () => newSession(),
-  "open-folder": () => void openFolder(),
-  "open-settings": () => {
-    const settings = useSettings.getState();
-    if (settings.open) settings.closeSettings();
-    else settings.openSettings();
-  },
-  "open-customize": () => {
-    const customize = useCustomize.getState();
-    if (customize.open) customize.closeCustomize();
-    else customize.openCustomize();
-  },
-};
-
 function Main() {
   const workspace = useActiveWorkspace();
   const view = useActiveView();
@@ -92,24 +78,36 @@ function Main() {
   );
 }
 
-/** ⌘J toggles the details panel; the other shortcuts are application menu items. */
+/** Shortcuts the page handles itself, so they work with focus in a text box; the menu shows them too. */
+const PAGE_KEYS: Record<string, MenuCommand> = { k: "command-palette", ".": "cycle-mode", j: "toggle-details" };
+
+/**
+ * The menu items carry the accelerators so they show in the menu bar. The page
+ * handles the same keys first and stops them, so the menu does not run them
+ * again; if a platform delivers one press both ways, the copy that follows at once is dropped.
+ */
 function useShortcuts() {
   useEffect(() => {
+    // The menu shows these keys without registering them, so each press arrives here once.
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "j") return;
-      const ui = useUi.getState();
-      ui.setRightPanel(!ui.rightPanel);
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.isComposing) return;
+      const id = PAGE_KEYS[e.key.toLowerCase()];
+      if (!id) return;
       e.preventDefault();
+      runAppCommand(id);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const off = desktop.menu.onCommand(runAppCommand);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      off();
+    };
   }, []);
 }
 
 export function App() {
   useAppearance();
   useShortcuts();
-  useEffect(() => desktop.menu.onCommand((command) => MENU_ACTIONS[command]()), []);
   const sidebarOpen = usePrefs((s) => s.sidebarOpen);
   const rightPanel = useUi((s) => s.rightPanel);
   const hasSession = !!useActiveView();
@@ -173,6 +171,8 @@ export function App() {
       <RewindDialog />
       <ResumeModelDialog />
       <ComparisonDialog />
+      <CommandPalette />
+      <CloneDialog />
     </Tooltip.Provider>
   );
 }

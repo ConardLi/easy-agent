@@ -42,6 +42,8 @@ export type MessageSource =
   | "web_page"
   /** The conversation a compaction request summarizes. */
   | "compaction_input"
+  /** The first prompt and answer a session title request names. */
+  | "title_input"
   /** The query a server-side web search runs. */
   | "search_query";
 

@@ -18,6 +18,15 @@ All notable changes to Easy Agent are documented in this file.
 - Desktop: accessibility. Text and status colours meet WCAG AA in both themes, every control has a name, hover-only actions appear on keyboard focus, modals keep focus inside, and the system reduce-motion setting turns off animations. The main screens are scanned with axe in the tests.
 - Desktop: an English interface. **Settings → General → Language** follows the system language or picks Chinese or English, and a change applies at once to the window, the menu, dialogs, date formats, and the notices and earlier conversation already on screen. `npm run check:i18n`, part of the app's `lint`, fails on any interface text without an English entry.
 - Desktop: Windows and Linux use Ctrl and Shift labels, the window buttons of the title bar overlay, and their platform's CJK fonts. The sandbox page says why the sandbox is off and what the platform would use. The end-to-end tests run on macOS, Windows, and Linux.
+- A message can join a running turn. `session.insert()` (RPC `session/insert`) hands it to the Agent after the current step's tool results and before its next model request; when no further request comes, it runs as the next turn. `UserPromptSubmit` hooks see it and can block it. In the terminal, Ctrl+T adds the typed line or the queued messages to the turn; ACP keeps queueing.
+- Session titles: a session opened with `autoTitle: true` asks the background model for a short title after its first turn, traced with the request purpose `title`. A title the user set is never replaced, and the Agent setting `session.autoTitle` (settings key `autoTitle`) turns it off.
+- Sessions can be archived with `archiveSession()` (RPC `session/archive`). `subscribeSessions()` and the `session/updated` notification report renames, archiving, and generated titles.
+- `rewind({ scope: "files", paths })` (RPC `session/rewind` with `paths`) restores only the listed files. The `session_rewound` event carries `paths` and `revertedToolUses`, so a frontend can leave exactly those edits out of its changes view.
+- Desktop: a command palette (Cmd/Ctrl+K) finds sessions, window commands, permission modes, models, Agents, workspaces, and settings pages. Cmd/Ctrl+. steps through the permission modes and Cmd/Ctrl+J toggles the details panel.
+- Desktop: messages sent while the Agent works wait in a queue above the composer, where they can be edited, removed, sent as the next turn, or added to the running turn.
+- Desktop: Open in editor and Clone repository work. The editor is detected or picked in General settings; a clone shows git's progress and can be stopped.
+- Desktop: sessions are titled after their first turn and can be archived from the sidebar. The workspace switcher marks other workspaces with a session waiting for an approval or answer, and the Dock icon (a taskbar overlay on Windows) shows how many are waiting.
+- Desktop: the Changes panel shows one turn or all of them, reverts a single file, and takes comments on diff lines. The comments go to the Agent as one message with each file, line, and the code around it, queued if a turn is running.
 
 ### Changed
 
@@ -25,6 +34,9 @@ All notable changes to Easy Agent are documented in this file.
 - `trust: "session"`, `flagSettings`, `additionalDirectories`, and `cleanupPeriodDays: 0` apply to the runtime that sets them, not to the whole process. Trust granted before a runtime starts (`--trust-project-config`) still applies to it.
 - ACP no longer changes the process working directory. MCP stdio servers and `headersHelper` commands start in the runtime's workspace instead of the process directory.
 - Grep and Glob look for `rg` on the runtime's `PATH` instead of through a login shell.
+- `listSessions()` and RPC `session/list` leave archived sessions out unless `includeArchived` is set. `/resume <id>` still finds them.
+- Desktop: the Agent page has six tabs instead of ten: Prompt, Tools & Skills, Subagents, Extensions (MCP, plugins, hooks), Context & Compaction, and Features. The Library installs things and shows whether they connect, the Agent page chooses which ones an Agent uses, and each links to the same row in the other; the Agent badge on a setting opens it on the Agent page. The Background tab sums MCP connections up in one line.
+- Desktop: the timeline groups records under each turn's prompt as a tree, with the request count and time spent.
 
 ### Fixed
 
@@ -33,6 +45,7 @@ All notable changes to Easy Agent are documented in this file.
 - Glob reports "No files matched" when ripgrep finds nothing, instead of an error.
 - A sandboxed command cancelled while it waits for another command's sandbox stops waiting at once.
 - On Windows, MCP stdio servers get the runtime's `PATH` and other variables when settings change them, not the parent process's.
+- Switching out of plan mode with an explicit mode change goes to the mode asked for. Approving a plan still returns to the mode used before plan mode.
 
 ## [0.2.0] - 2026-12-15
 

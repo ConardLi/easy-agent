@@ -205,7 +205,12 @@ test("a .mcp.json server is approved, connects, and shows in the details panel",
     await expect(page.getByText("好的。")).toBeVisible({ timeout: 20_000 });
     await page.keyboard.press("ControlOrMeta+j");
     await page.getByRole("tab", { name: "后台" }).click();
-    await expect(page.getByLabel("详情面板").getByText("1 个工具")).toBeVisible();
+    // The details panel sums the connections up; the server's tools are in the Library.
+    const mcp = page.getByLabel("详情面板").getByRole("region", { name: "MCP 服务器" });
+    await expect(mcp.getByText("1 个已连接")).toBeVisible();
+    await mcp.getByRole("button", { name: "在资源库查看" }).click();
+    await expect(page.getByRole("heading", { name: "资源库", exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("heading", { name: /^MCP 服务器/ })).toBeVisible();
   } finally {
     await app.close();
   }
@@ -321,7 +326,8 @@ test("the context panel shows recorded sources and links rules to the session Ag
     await rule.getByRole("button", { name: /AGENTS.md/ }).click();
     await expect(rule).toContainText("来源：");
     await rule.getByRole("button", { name: "在 Harness 中配置" }).click();
-    await expect(page.locator('[data-harness="default"] [data-row]').filter({ hasText: "AGENTS.md" })).toBeFocused();
+    // Rule files share the context tab with the setting that loads them; the link lands on the file.
+    await expect(page.locator('[data-harness="default"] [data-row^="rules:"]').filter({ hasText: "AGENTS.md" })).toBeFocused();
   } finally {
     await app.close();
   }

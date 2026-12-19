@@ -215,6 +215,19 @@ export type QueryEngineEvent =
       revertedToolUses: string[];
     };
 
+/**
+ * A message sent while a turn runs. The turn's next model request takes it,
+ * after the tool results of the response before; see `QueryEngine.insertMessage`.
+ */
+export interface PendingInsertion {
+  /** The input as typed, with the `[Image #N]` tokens of attached images. */
+  readonly text: string;
+  /** Called once when the message joined the conversation, or a UserPromptSubmit hook blocked it. */
+  settle(outcome: InsertionOutcome): void;
+}
+
+export type InsertionOutcome = { inserted: true } | { inserted: false; blocked: string };
+
 export interface QueryEngineOptions {
   model: string;
   toolContext: ToolContext;

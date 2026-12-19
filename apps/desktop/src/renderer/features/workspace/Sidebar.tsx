@@ -1,16 +1,33 @@
-import { Bot, Download, Ellipsis, GitFork, PanelLeftClose, Pencil, Pin, PinOff, Search, Settings, SlidersHorizontal, SquarePen, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  Bot,
+  ChevronRight,
+  Download,
+  Ellipsis,
+  GitFork,
+  PanelLeftClose,
+  Pencil,
+  Pin,
+  PinOff,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { t, tc } from "../../../shared/i18n";
 import { cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Spinner, Tooltip } from "../../design/primitives";
 import { type DayBucket, dayBucket, dayBucketLabel, shortTime } from "../../lib/format";
-import { deleteSession, exportSession, forkSession, newSession, openSession, renameSession, togglePin } from "../../state/actions";
+import { archiveSession, deleteSession, exportSession, forkSession, newSession, openSession, renameSession, togglePin } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
 import { useSessions } from "../../state/sessions";
 import { useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { useSettings } from "../../state/settings";
-import { notYet, useUi } from "../../state/ui";
+import { useUi } from "../../state/ui";
 import { useActiveWorkspace, useRuntime } from "../../state/workspaces";
 import { WindowControls } from "../shell/WindowControls";
 import { type SessionListItem, useSessionList } from "./sessionList";
@@ -111,9 +128,11 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
             <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
               {t("重命名")}
             </MenuItem>
-            <MenuItem icon={item.pinned ? <PinOff /> : <Pin />} onSelect={() => void togglePin(workspaceId, item.id)}>
-              {item.pinned ? t("取消置顶") : tc("置顶", "action")}
-            </MenuItem>
+            {!item.archived && (
+              <MenuItem icon={item.pinned ? <PinOff /> : <Pin />} onSelect={() => void togglePin(workspaceId, item.id)}>
+                {item.pinned ? t("取消置顶") : tc("置顶", "action")}
+              </MenuItem>
+            )}
             <MenuItem icon={<GitFork />} onSelect={() => void forkSession(workspaceId, item.id, item.title)}>
               {t("分叉")}
             </MenuItem>
@@ -121,6 +140,15 @@ function SessionItem({ item, workspaceId }: { item: SessionListItem; workspaceId
               {t("导出为 Markdown")}
             </MenuItem>
             <MenuSeparator />
+            {item.archived ? (
+              <MenuItem icon={<ArchiveRestore />} onSelect={() => void archiveSession(workspaceId, item.id, false)}>
+                {t("恢复到列表")}
+              </MenuItem>
+            ) : (
+              <MenuItem icon={<Archive />} onSelect={() => void archiveSession(workspaceId, item.id, true)}>
+                {t("归档")}
+              </MenuItem>
+            )}
             <MenuItem icon={<Trash2 />} danger onSelect={() => void deleteSession(workspaceId, item.id)}>
               {t("删除")}
             </MenuItem>
@@ -150,7 +178,9 @@ export function Sidebar() {
   const toggleSidebar = usePrefs((s) => s.toggleSidebar);
   const workspace = useActiveWorkspace();
   const activeId = useSessions((s) => s.activeId);
-  const items = useSessionList(workspace?.id);
+  const all = useSessionList(workspace?.id);
+  const items = useMemo(() => all.filter((item) => !item.archived), [all]);
+  const archived = useMemo(() => all.filter((item) => item.archived), [all]);
 
   const groups = useMemo(() => {
     const order: DayBucket[] = ["pinned", "today", "yesterday", "week", "earlier"];
@@ -163,12 +193,12 @@ export function Sidebar() {
   }, [items]);
 
   return (
-    <aside className="flex h-full w-[272px] shrink-0 flex-col">
+    <aside className="flex h-full w-[272px] shrink-0 select-none flex-col">
       <div className="drag flex h-[52px] shrink-0 items-center justify-between pl-4 pr-2.5">
         <WindowControls />
         <div className="flex items-center gap-0.5">
           <Tooltip content={t("搜索会话和命令")} keys={[MOD, "K"]}>
-            <IconButton onClick={() => notYet(t("搜索"))} aria-label={t("搜索")}>
+            <IconButton onClick={() => useUi.getState().setPalette(true)} aria-label={t("搜索")}>
               <Search />
             </IconButton>
           </Tooltip>
@@ -219,7 +249,7 @@ export function Sidebar() {
       </div>
 
       <nav className="scroll-thin mt-3 min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
-        {groups.length === 0 && (
+        {groups.length === 0 && archived.length === 0 && (
           <p className="px-2 py-6 text-center text-[12.5px] text-fg-3">{workspace ? t("这个工作区还没有会话") : t("打开文件夹后，会话会显示在这里")}</p>
         )}
         {workspace &&
@@ -233,6 +263,7 @@ export function Sidebar() {
               </div>
             </section>
           ))}
+        {workspace && archived.length > 0 && <ArchivedSessions items={archived} workspaceId={workspace.id} />}
       </nav>
 
       <div className="border-t border-line px-2.5 py-2.5">
@@ -246,6 +277,32 @@ export function Sidebar() {
         </div>
       </div>
     </aside>
+  );
+}
+
+/** Archived sessions, folded under one heading at the end of the list. */
+function ArchivedSessions({ items, workspaceId }: { items: SessionListItem[]; workspaceId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section aria-label={t("已归档")} className="mt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex w-full items-center gap-1 rounded-md px-2 pb-1 pt-1 text-[11.5px] font-medium text-fg-3 hover:text-fg-2"
+      >
+        <ChevronRight className={cn("size-3 transition-transform", open && "rotate-90")} />
+        <span className="flex-1 text-left">{t("已归档")}</span>
+        <span className="tabular font-normal">{items.length}</span>
+      </button>
+      {open && (
+        <div className="flex flex-col gap-px">
+          {items.map((item) => (
+            <SessionItem key={item.id} item={item} workspaceId={workspaceId} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

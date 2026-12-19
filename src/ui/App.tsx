@@ -100,6 +100,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     shouldResume,
     resumeSessionId,
     openEditor,
+    autoTitle: true,
   });
   const isPlanExitActive = Boolean(state.permissionPrompt?.isPlanExit);
   // A permission or question dialog the turn waits on shows over `/trace`.
@@ -175,6 +176,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     fileSuggestions,
     selectedPermissionIndex,
     queued,
+    inserting,
   } = usePromptInput({
     isLoading: state.isLoading,
     hasPermissionPrompt: Boolean(state.permissionPrompt) && !isPlanExitActive,
@@ -188,6 +190,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     onDismissCommandPanel: actions.dismissNotice,
     hasResumePicker: overlayActive,
     onSubmit: actions.submit,
+    onInsert: actions.insert,
     isImmediate: isTraceCommand,
     onExit: exit,
     onInterrupt: actions.interrupt,
@@ -436,16 +439,27 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
           {state.asyncAgents.some((a) => a.status === "running") ? (
             <Text color={theme.muted}>{"  Shift+↑/↓ inspect teammates"}</Text>
           ) : null}
-          {/* Queued messages typed mid-turn — sent FIFO as the turn(s) end. */}
-          {queued.length > 0 ? (
+          {/* Messages typed mid-turn: queued ones go out FIFO as the turn(s) end;
+              Ctrl+T hands them (or the typed line) to the running turn instead. */}
+          {queued.length > 0 || inserting.length > 0 ? (
             <Box flexDirection="column" marginTop={1} paddingX={1}>
+              {inserting.map((q, i) => (
+                <Text key={`i${i}`} color={theme.muted}>
+                  {`${glyph.userCaret} `}
+                  <Text color={theme.brandLight}>{q}</Text>
+                  <Text color={theme.muted}>{"  (adding to this turn)"}</Text>
+                </Text>
+              ))}
               {queued.map((q, i) => (
-                <Text key={i} color={theme.muted}>
+                <Text key={`q${i}`} color={theme.muted}>
                   {`${glyph.userCaret} `}
                   <Text color={theme.brandLight}>{q}</Text>
                   <Text color={theme.muted}>{"  (queued)"}</Text>
                 </Text>
               ))}
+              {queued.length > 0 && state.isLoading ? (
+                <Text color={theme.muted}>{"  ctrl+t add to the running turn"}</Text>
+              ) : null}
             </Box>
           ) : null}
           {/* Input stays visible during a turn so the user can queue messages;

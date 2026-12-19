@@ -65,6 +65,8 @@ interface UsePromptInputOptions {
   /** Working directory used to resolve `@` file-reference typeahead. */
   cwd?: string;
   onSubmit: (text: string) => Promise<unknown> | unknown;
+  /** Ctrl+T while a turn runs: add a message to that turn before its next model request. */
+  onInsert?: (text: string) => Promise<unknown> | unknown;
   /** Input that runs at once instead of waiting for the running turn, such as `/trace`. */
   isImmediate?: (text: string) => boolean;
   onExit: () => void;
@@ -227,6 +229,7 @@ export function usePromptInput({
   extraCommands,
   cwd,
   onSubmit,
+  onInsert,
   isImmediate,
   onExit,
   onInterrupt,
@@ -299,6 +302,24 @@ export function usePromptInput({
     },
     // textInput defined just below; stable identity via useCallback there.
     [onSubmit, isImmediate, expandPastes], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  // Messages handed to the running turn with Ctrl+T, shown until it takes them.
+  const [inserting, setInserting] = useState<string[]>([]);
+  const insertNow = useCallback(
+    (texts: string[]) => {
+      if (!onInsert) return;
+      setInserting((list) => [...list, ...texts]);
+      for (const text of texts) {
+        void Promise.resolve(onInsert(text)).finally(() =>
+          setInserting((list) => {
+            const at = list.indexOf(text);
+            return at === -1 ? list : [...list.slice(0, at), ...list.slice(at + 1)];
+          }),
+        );
+      }
+    },
+    [onInsert],
   );
 
   // Drain the queue when the turn ends. Submitting one message starts a new
@@ -527,6 +548,26 @@ export function usePromptInput({
     // Ctrl+O as input "o" with the ctrl modifier; \x0f is the raw fallback.
     if ((key.ctrl && input === "o") || input === "\x0f") {
       onToggleTranscript();
+      return;
+    }
+
+    // Ctrl+T adds the typed message, or else the queued ones, to the running
+    // turn: the model sees them before its next request. Commands and `!`
+    // shell lines still wait for the turn to end.
+    if (key.ctrl && input === "t" && isLoadingRef.current && onInsert && !hasPermissionPrompt && !hasQuestionPrompt) {
+      const typed = expandPastes(inputValue).trim();
+      if (typed && !/^[/!]/.test(typed)) {
+        pasteMapRef.current.clear();
+        const hist = historyRef.current;
+        if (hist[hist.length - 1] !== typed) hist.push(typed);
+        historyPosRef.current = hist.length;
+        draftRef.current = "";
+        textInput.clear();
+        insertNow([typed]);
+      } else if (!typed && queued.length > 0) {
+        setQueued([]);
+        insertNow(queued.map((text) => text.trim()).filter(Boolean));
+      }
       return;
     }
 
@@ -1024,5 +1065,6 @@ export function usePromptInput({
     fileSuggestions,
     selectedPermissionIndex,
     queued,
+    inserting,
   };
 }

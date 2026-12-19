@@ -1,11 +1,11 @@
-import { Bot, ChevronDown } from "lucide-react";
+import { ArrowUpRight, Bot, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { RuntimeInventory } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
-import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuTrigger } from "../../design/primitives";
+import { Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../../design/primitives";
 import { changeResource, keyOf, loadResourceAgents, useAgents } from "../../state/agents";
 import { useWorkspaces } from "../../state/workspaces";
-import { selectionState, type SelectionKind } from "../agents/model";
+import { selectionState, type SelectionKind, tabOfKind } from "../agents/model";
 
 /** The selector a resource uses in an Agent's include/exclude list. */
 export function resourceKey(kind: SelectionKind, item: RuntimeInventory[SelectionKind][number]): string {
@@ -89,6 +89,13 @@ export function ResourceUsage({ kind, name }: { kind: SelectionKind; name: strin
         <p className="px-2 py-2 text-[11px] leading-relaxed text-fg-3">
           {t("选择写入该 Agent 的配置；继承它的 Agent 也会受影响。全局停用、工作区信任和托管策略继续生效。")}
         </p>
+        <MenuSeparator />
+        <MenuLabel>{t("在 Agent 页查看")}</MenuLabel>
+        {rows.map((row) => (
+          <MenuItem key={row.agent} icon={<ArrowUpRight />} onSelect={() => useAgents.getState().openAgents(row.agent, tabOfKind(kind), `${kind}:${name}`)}>
+            {t("打开 {agent}", { agent: row.agent })}
+          </MenuItem>
+        ))}
       </MenuContent>
     </Menu>
   );

@@ -84,8 +84,10 @@ const runtime = await createAgentRuntime({
 | --- | --- |
 | `createSession(options?)` | Start a new conversation |
 | `resumeSession(sessionId?, options?)` | Reopen a saved conversation; without an id, the most recent one. It runs with this runtime's Agent; `session.harnessCheck` compares that with the Agent it last ran with (see [Sessions and Agents](#sessions-and-agents)) |
-| `listSessions(limit?)` / `readSession(id)` | Saved conversations of the workspace, without opening them. Summaries carry the first prompt the user typed, the title, if set, and the Agent the session last ran with (`harness: { name, hash? }`, experimental) |
-| `renameSession(id, title)` | Set a saved session's title; an empty title clears it |
+| `listSessions(options?)` / `readSession(id)` | Saved conversations of the workspace, without opening them; `options` is `{ limit?, includeArchived? }` or a limit. Archived sessions are listed only with `includeArchived: true`. Summaries carry the first prompt the user typed, the title, if set, with `titleSource` (`user` or `generated`), `archived`, and the Agent the session last ran with (`harness: { name, hash? }`, experimental) |
+| `renameSession(id, title)` | Set a saved session's title; an empty title clears it. A title the user set is never replaced by a generated one |
+| `archiveSession(id, archived?)` | Archive a saved session, or with `false` bring it back. It keeps its transcript and can still be read, resumed, and opened |
+| `subscribeSessions(listener)` | Called with `{ type: "session_updated", session }` after this runtime renamed, archived, brought back, or titled a saved session. Returns the function that stops listening |
 | `forkSession(id, { title?, fromMessage? })` | Copy a saved conversation into a new session. With `fromMessage`, a checkpoint id from `listCheckpoints()`, the copy ends just before that prompt. The copy keeps the file checkpoints of the turns it holds; the files on disk are not touched |
 | `deleteSession(id)` | Delete a saved session's transcript, title, file checkpoints, and task list; close it first |
 | `getSession(id)` / `listOpenSessions()` | Sessions currently open |
@@ -536,6 +538,7 @@ const session = await runtime.createSession({
 | Method | Purpose |
 | --- | --- |
 | `send(input, { images? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Rejects with `busy` while a turn runs |
+| `insert(input, { images? })` | Add input to the running turn; see [Input during a turn](#input-during-a-turn). Resolves with `outcome`: `inserted`, `queued` (with the `result` of the turn it ran as), or `blocked` (with the hook's `reason`) |
 | `waitForIdle()` | Resolves once no turn runs; use it to queue input |
 | `interrupt()` | Stop the running turn. A pending permission request is denied, or a pending question cancelled, so the tool call gets a result; the model is not called again. Returns what it did |
 | `respond(requestId, response)` | Answer a pending request; returns `stale` if it was already settled |
@@ -548,9 +551,25 @@ const session = await runtime.createSession({
 | `getState()` | Snapshot: messages, usage and context size, model, modes, thinking, pending requests, todos, tasks, background agents |
 | `getContext()` | How the latest request filled the context window, component by component, see [Context breakdown](#context-breakdown) |
 | `listCheckpoints()` | Prompts the conversation can go back to, see [Checkpoints and rewind](#checkpoints-and-rewind) |
-| `rewind({ to?, scope, dryRun? })` | Restore the files, the conversation, or both to just before a checkpoint's prompt. Rejects with `busy` while a turn runs |
+| `rewind({ to?, scope, paths?, dryRun? })` | Restore the files, the conversation, or both to just before a checkpoint's prompt; `paths` limits a files rewind to some files. Rejects with `busy` while a turn runs |
 | `subscribe(listener)` / `events(signal?)` | Event stream, as a callback or an async iterator |
 | `close()` | Abort the running turn, settle pending requests, release the session |
+
+### Input during a turn
+
+`send()` rejects with `busy` while a turn runs. Two ways to give input then:
+
+- **Queue.** Wait with `waitForIdle()`, then `send()`. The input starts the next turn.
+- **Insert.** `insert()` adds the input to the running turn. The engine takes it before the turn's next model request: after the results of the tools that are running, or, when the model has just finished its answer, as one more request in the same turn. It goes through the `UserPromptSubmit` hooks like typed input, is written to the transcript as a user message of that turn, and the request that carries it shows it in the request record.
+
+When the turn makes no further request (it ended, was interrupted, or ran a local command), inserted input that no request took runs as the next turn, before anything queued with `waitForIdle()`. Commands (`/...`), and input given while no turn runs, wait for the session to be idle and are sent then. Several inserts that miss a turn run as one: the first starts the turn and the others join it before its first request.
+
+```ts
+const running = session.send("Refactor the parser.");
+const { outcome } = await session.insert("Leave src/legacy alone.");
+// "inserted": the model sees it before its next request in this turn.
+await running;
+```
 
 ### Context breakdown
 
@@ -593,11 +612,11 @@ Every prompt a person typed is a checkpoint. `listCheckpoints()` returns them ol
 | `conversation` | The prompt and everything after it leave the conversation, including hidden context the turn added before the prompt. The files stay |
 | `both` | Both of the above |
 
-Without `to`, a `files` rewind restores the files to before the first edit the session tracked. `dryRun: true` returns the same result without changing anything: the checkpoint, `messagesRemoved`, and `files` with the paths (relative to the workspace when inside it) and the lines added and removed by restoring them. Show it to the user before rewinding.
+Without `to`, a `files` rewind restores the files to before the first edit the session tracked. `paths` limits a `files` rewind to those files, relative to the session's working directory or absolute; the other files stay as they are, and paths the session never edited are skipped. Passing `paths` with another scope fails with `invalid_argument`. `dryRun: true` returns the same result without changing anything: the checkpoint, `messagesRemoved`, and `files` with the paths (relative to the workspace when inside it) and the lines added and removed by restoring them. Show it to the user before rewinding.
 
 Only edits made by the Write, Edit, and MultiEdit tools of the session are tracked. Changes made by shell commands, by sub-agents, or outside the agent are not restored, and a files rewind overwrites later manual edits to the tracked files. The conversation cannot be restored once rewound; `forkSession(id, { fromMessage })` keeps the original and starts a copy instead.
 
-A rewind emits `session_rewound` with the scope, the checkpoint id and `messageIndex`, the remaining `messages`, and the restored `files`; a conversation rewind is followed by `messages_changed` and `usage_changed`. Todos return to the last list in the remaining conversation. A persisted session writes a new transcript segment, so resume continues from the rewound conversation and its checkpoints.
+A rewind emits `session_rewound` with the scope, the checkpoint id and `messageIndex`, the remaining `messages`, the restored `files`, the `paths` it was limited to (when it was), and `revertedToolUses`, the calls a files rewind undid; a conversation rewind is followed by `messages_changed` and `usage_changed`. Todos return to the last list in the remaining conversation. A persisted session writes a new transcript segment, so resume continues from the rewound conversation and its checkpoints.
 
 A `files` rewind leaves the undone Write, Edit, and MultiEdit calls in the conversation. `SessionState.revertedToolUses` lists them, so a frontend that shows the session's changes can leave them out. The list is recorded in the transcript and survives resume and forks; calls that later leave the conversation drop out of it.
 
@@ -692,6 +711,10 @@ A request is answered in one of three ways:
 3. Otherwise the safe default applies at once: permission and plan approval are **denied**, questions are **cancelled**.
 
 Approving a plan with `clearContext` stops the planning turn and starts a fresh turn that implements the plan; it also allows Write, Edit, and npm/npx commands for the rest of the session unless `acceptEdits: false`. Rejecting with `feedback` starts a turn that asks the model to revise the plan.
+
+### Session titles
+
+A session created or resumed with `autoTitle: true` gets a title after its first turn that reached the model: the background model (`modelRoles.background`, else the session's model) reads the first prompt and the answer and writes a few words. The request runs beside the next turn and is recorded with the purpose `title`. A session that already has a title, one that keeps no transcript, and an Agent with `session.autoTitle: false` get none; a failed request leaves the session untitled, listed by its first prompt. `subscribeSessions()` reports the new title.
 
 ### Transcripts
 

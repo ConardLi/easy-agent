@@ -346,6 +346,43 @@ test("undoing every file change also leaves out the edits of the conversation be
   expect(view.reverted.sort()).toEqual(["w1", "w2"]);
 });
 
+test("rewinding one file leaves only its edits out of the changes, also from before a clear", () => {
+  const write = (id: string, file: string) => ({
+    role: "assistant",
+    content: [{ type: "tool_use", id, name: "Write", input: { file_path: `/work/demo/${file}`, content: "x\n" } }],
+  });
+  const done = (id: string) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] });
+  let view = run(start(), [
+    { type: "messages_changed", messages: [user("first"), write("w1", "a.ts"), done("w1")] },
+    { type: "session_cleared" },
+    { type: "messages_changed", messages: [] },
+    { type: "messages_changed", messages: [user("second"), write("w2", "a.ts"), done("w2"), write("w3", "b.ts"), done("w3")] },
+  ]);
+  expect(changesOf(view).map((c) => c.path)).toEqual(["a.ts", "b.ts"]);
+
+  view = run(view, [
+    {
+      type: "session_rewound",
+      scope: "files",
+      checkpointId: null,
+      messageIndex: null,
+      messages: view.messages,
+      files: ["a.ts"],
+      paths: ["a.ts"],
+      revertedToolUses: ["w2"],
+    },
+  ]);
+  expect(changesOf(view).map((c) => c.path)).toEqual(["b.ts"]);
+  expect(view.reverted.sort()).toEqual(["w1", "w2"]);
+  expect(blocksOf(view).at(-1)).toMatchObject({ kind: "notice", text: "已把 a.ts 恢复到这个会话改它之前" });
+
+  view = run(view, [
+    { type: "session_rewound", scope: "files", checkpointId: "t2", messageIndex: 0, messages: view.messages, files: [], paths: ["b.ts"], revertedToolUses: [] },
+  ]);
+  expect(changesOf(view).map((c) => c.path)).toEqual(["b.ts"]);
+  expect(blocksOf(view).at(-1)).toMatchObject({ kind: "notice", text: "b.ts 不用恢复，内容没有变化" });
+});
+
 test("a prompt is sent again without the image markers, with its images", () => {
   const message = {
     role: "user",

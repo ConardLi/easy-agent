@@ -9,11 +9,13 @@ import { t, tc } from "../../shared/i18n";
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
-import { blocksOf, endedByExit, viewFromState } from "../agent/projector/session";
+import { blocksOf, endedByExit, statusOf, viewFromState } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
+import { modes, nextMode } from "../lib/modes";
 import type { UiAction } from "../lib/slash";
 import type { Effort, PermissionMode } from "../agent/viewModel";
 import { desktop } from "../lib/desktop";
+import { startQueue, useQueue } from "./queue";
 import { useSessions } from "./sessions";
 import { type ResumeModelRequest, type RewindRequest, useUi } from "./ui";
 import { defaultAgentOf, primaryAgentOf, useWorkspaces } from "./workspaces";
@@ -71,6 +73,7 @@ async function notify(sessionId: string, kind: "turn_completed" | "request_opene
 
 export async function bootstrap(): Promise<void> {
   desktop.agent.onEvent(({ workspaceId, event }) => enqueue(workspaceId, event));
+  startQueue();
   void import("./timeline").then((m) => m.followTrace());
   desktop.agent.onStatus((workspaceId, status, agentName) => {
     if (status.state === "crashed") endTurnsOf(status.sessions ?? []);
@@ -87,6 +90,9 @@ export async function bootstrap(): Promise<void> {
       if (workspaceId === useWorkspaces.getState().activeId) void import("./settings").then((m) => m.loadConfig());
     }
   });
+  // A rename, archive, or title written after a first turn: list the sessions again.
+  desktop.agent.onSessionUpdated(({ workspaceId }) => scheduleRefresh(workspaceId));
+  followWaiting();
   desktop.agent.onLog(({ level, message }) => {
     if (level === "error") toast(message, "danger");
     else console.warn(message);
@@ -157,9 +163,10 @@ async function adoptOpenSessions(workspaceId: string): Promise<void> {
   }
 }
 
+/** The workspace's saved sessions, archived ones included; the sidebar keeps those apart. */
 export async function refreshSessions(workspaceId: string): Promise<void> {
   try {
-    const { sessions } = await agent.call(workspaceId, "session/list", {});
+    const { sessions } = await agent.call(workspaceId, "session/list", { includeArchived: true });
     useWorkspaces.getState().patchRuntime(workspaceId, { sessions });
   } catch (error) {
     console.warn(describeError(error));
@@ -183,6 +190,12 @@ export async function openFolder(): Promise<void> {
   await showWorkspace(workspace.id);
 }
 
+/** Show a workspace that was just added, e.g. a cloned repository. */
+export async function openAddedWorkspace(id: string): Promise<void> {
+  newSession();
+  await showWorkspace(id);
+}
+
 export async function switchWorkspace(id: string): Promise<void> {
   if (useWorkspaces.getState().activeId === id) return newSession();
   await desktop.workspaces.activate(id);
@@ -191,6 +204,19 @@ export async function switchWorkspace(id: string): Promise<void> {
 }
 
 /** Trust decisions are made when the Agent initializes, so trusting restarts it. */
+/** Open the active workspace in the editor chosen in Settings, or the first one installed. */
+export async function openInEditor(workspaceId = useWorkspaces.getState().activeId): Promise<void> {
+  if (!workspaceId) return toast(t("先打开一个工作区"));
+  try {
+    if (await desktop.app.openInEditor(workspaceId)) return;
+    toast(t("没有找到编辑器，在设置里选一个"));
+    const { useSettings } = await import("./settings");
+    useSettings.getState().openSettings("general");
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export async function trustWorkspace(workspaceId: string): Promise<void> {
   const status = await desktop.agent.restart(workspaceId, "session");
   useWorkspaces.getState().patchRuntime(workspaceId, { status });
@@ -261,6 +287,7 @@ async function openSavedSession(workspaceId: string, sessionId: string, model?: 
     const picked = resumeAgentOf(workspaceId, sessionId);
     const { state, harness } = await agent.call(workspaceId, "session/resume", {
       sessionId,
+      autoTitle: true,
       ...(picked ? { agent: picked } : {}),
       ...(model ? { model } : {}),
     });
@@ -331,6 +358,7 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
       const runsWith = draft.agent ?? defaultAgentOf(runtime);
       const created = await agent.call(workspaceId, "session/create", {
         permissionMode: draft.mode,
+        autoTitle: true,
         ...(draft.model ? { model: draft.model } : {}),
         ...(runsWith !== primaryAgentOf(runtime) ? { agent: runsWith } : {}),
       });
@@ -353,9 +381,23 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
   }
 }
 
-export async function interrupt(): Promise<void> {
+/**
+ * Stop the active session's turn. Messages queued behind it go back into the
+ * composer, since stopping usually means the plan changed; `sendQueued` keeps
+ * them queued so the first goes out right after the stop.
+ */
+export async function interrupt({ sendQueued = false } = {}): Promise<void> {
   const view = useSessions.getState().activeId ? useSessions.getState().views[useSessions.getState().activeId!] : undefined;
   if (!view) return;
+  if (!sendQueued) {
+    const queued = useQueue.getState().take(view.id);
+    if (queued.length > 0)
+      useUi.getState().injectComposer(
+        queued.map((m) => m.text).join("\n\n"),
+        queued.flatMap((m) => m.images),
+        { append: true },
+      );
+  }
   await agent.call(view.workspaceId, "session/interrupt", { sessionId: view.id }).catch(fail);
 }
 
@@ -372,6 +414,14 @@ async function changeActive(
 
 export const setMode = (mode: PermissionMode) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setPermissionMode", { sessionId, mode }), { mode });
+/** Step to the next permission mode, as ⇧Tab in the composer and ⌘. anywhere in the window do. */
+export function cycleMode(): void {
+  const view = activeView();
+  const mode = nextMode(view ? view.permissionMode : useSessions.getState().draft.mode);
+  void setMode(mode);
+  toast(t("权限模式：{mode}", { mode: modes().find((m) => m.id === mode)?.label ?? mode }));
+}
+
 export const setModel = (model: string) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setModel", { sessionId, model }), { model });
 export const setEffort = (effort: Effort) => changeActive((workspaceId, sessionId) => applyEffort(workspaceId, sessionId, effort), { effort });
@@ -417,6 +467,34 @@ export async function renameSession(workspaceId: string, sessionId: string, titl
   }
 }
 
+/**
+ * Archive a session, or bring it back. Archiving the session on screen
+ * leaves it for a new one; it stays open and can be found under 已归档.
+ */
+export async function archiveSession(workspaceId: string, sessionId: string, archived: boolean): Promise<void> {
+  try {
+    await agent.call(workspaceId, "session/archive", { sessionId, archived });
+    await refreshSessions(workspaceId);
+    if (archived && useSessions.getState().activeId === sessionId) newSession();
+    toast(archived ? t("会话已归档") : t("会话已恢复"), "success");
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** Sessions that wait for the user's approval or answer, on the Dock or taskbar icon. */
+function followWaiting(): void {
+  let shown = 0;
+  const update = () => {
+    const count = Object.values(useSessions.getState().views).filter((view) => statusOf(view) === "waiting").length;
+    if (count === shown) return;
+    shown = count;
+    void desktop.app.setBadge(count).catch(() => {});
+  };
+  useSessions.subscribe(update);
+  update();
+}
+
 export async function forkSession(workspaceId: string, sessionId: string, title?: string): Promise<void> {
   try {
     const { session } = await agent.call(workspaceId, "session/fork", { sessionId, ...(title ? { title: t("{title}（分叉）", { title }) } : {}) });
@@ -460,10 +538,30 @@ export function requestRewind(sessionId: string, checkpoint: SessionCheckpoint |
   });
 }
 
+/**
+ * Ask to restore one file: to before the turn whose prompt sits at
+ * `messageIndex`, or to before the session first changed it.
+ */
+export async function requestFileRewind(sessionId: string, path: string, messageIndex: number | null): Promise<void> {
+  const view = useSessions.getState().views[sessionId];
+  if (!view) return;
+  if (view.busy) return toast(t("这一轮结束后再操作"));
+  let to: string | undefined;
+  if (messageIndex !== null) {
+    const checkpoints = await loadCheckpoints(sessionId);
+    if (!checkpoints) return;
+    const checkpoint = checkpoints.find((c) => c.messageIndex === messageIndex);
+    if (!checkpoint?.files) return toast(t("这一轮开始前没有文件检查点，不能单独回退"));
+    to = checkpoint.id;
+  }
+  useUi.getState().setRewind({ workspaceId: view.workspaceId, sessionId, scope: "files", ...(to ? { to } : {}), paths: [path] });
+}
+
 const rewindParams = (request: RewindRequest) => ({
   sessionId: request.sessionId,
   scope: request.scope,
   ...(request.to ? { toMessage: request.to } : {}),
+  ...(request.paths ? { paths: request.paths } : {}),
 });
 
 /** What the rewind would change, without changing anything. */
@@ -554,6 +652,7 @@ export async function deleteSession(workspaceId: string, sessionId: string): Pro
       });
     }
     await agent.call(workspaceId, "session/delete", { sessionId });
+    useQueue.getState().take(sessionId);
     await refreshSessions(workspaceId);
     toast(t("会话已删除"));
   } catch (error) {
