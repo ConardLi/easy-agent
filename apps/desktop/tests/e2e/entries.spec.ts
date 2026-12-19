@@ -133,6 +133,8 @@ test("a queued message can join the running turn: it reaches the model after the
   try {
     await send(page, "列一下文档");
     await expect(page.getByRole("button", { name: "中断" })).toBeVisible({ timeout: 20_000 });
+    // Insert once the first request is out: a message added before it would join that request.
+    await expect.poll(() => world.fixture.requests.length, { timeout: 20_000 }).toBe(1);
     const input = page.getByRole("textbox", { name: "消息" });
     await input.fill("别管 vendor 目录");
     await input.press("Enter");
