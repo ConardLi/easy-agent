@@ -232,23 +232,31 @@ export class QueryEngine {
     this.modeChangeCallback = callback;
   }
 
-  /** Switch the permission mode; restores the pre-plan mode when leaving plan mode. */
+  /**
+   * Switch the permission mode. A switch out of plan mode goes to the mode
+   * asked for; approving a plan goes back to the mode plan mode was entered
+   * from (`exitPlanMode`).
+   */
   setPermissionMode(mode: PermissionMode): void {
     const previous = this.currentPermissionMode;
     if (mode === "plan" && previous !== "plan") {
       this.prePlanMode = previous;
       this.needsPlanModeExitAttachment = false;
     }
-    if (mode !== "plan" && previous === "plan" && this.prePlanMode !== null) {
-      this.currentPermissionMode = this.prePlanMode;
+    if (mode !== "plan" && previous === "plan") {
+      if (this.prePlanMode !== null) this.needsPlanModeExitAttachment = true;
       this.prePlanMode = null;
-      this.needsPlanModeExitAttachment = true;
-    } else {
-      this.currentPermissionMode = mode;
     }
+    this.currentPermissionMode = mode;
     if (this.currentPermissionMode !== previous) {
       this.modeChangeCallback?.(this.currentPermissionMode, previous);
     }
+  }
+
+  /** Leave plan mode for the mode it was entered from, as an approved plan does. */
+  exitPlanMode(): void {
+    if (this.currentPermissionMode !== "plan") return;
+    this.setPermissionMode(this.prePlanMode ?? "default");
   }
 
   private addSessionAllowRules(rules: string[]): void {
@@ -873,6 +881,7 @@ export class QueryEngine {
         ...this.toolContext,
         abortSignal: abortController.signal,
         setPermissionMode: (mode: string) => this.setPermissionMode(mode as PermissionMode),
+        exitPlanMode: () => this.exitPlanMode(),
         getPermissionMode: () => this.currentPermissionMode,
         addSessionAllowRules: (rules: string[]) => this.addSessionAllowRules(rules),
         // Sub-agent spawning support: expose the parent's

@@ -59,6 +59,8 @@ export interface ToolContext {
   abortSignal?: AbortSignal;
   /** Callback to switch permission mode at runtime (set by QueryEngine). */
   setPermissionMode?: (mode: string) => void;
+  /** Leave plan mode for the mode it was entered from. */
+  exitPlanMode?: () => void;
   /** Callback to get the current permission mode. */
   getPermissionMode?: () => string;
   /** Callback to add session-level allow rules (for allowedPrompts on plan exit). */

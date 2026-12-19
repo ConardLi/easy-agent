@@ -463,6 +463,27 @@ try {
     await session.close();
   });
 
+  await check("leaving plan mode by hand goes to the mode asked for; approval goes back", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, permissionMode: "auto" });
+    session.setPermissionMode("plan");
+    session.setPermissionMode("default");
+    assert.equal(session.getState().permissionMode, "default", "a switch out of plan mode is not overridden");
+    session.setPermissionMode("auto");
+    session.setPermissionMode("plan");
+    const events = record(session);
+    await runInScopeOf(session, () => writePlan("1. Ship it.\n"));
+    fixture.script([
+      { kind: "tool", name: "ExitPlanMode", input: { summary: "Ship it" } },
+      { kind: "text", text: "Implementing." },
+    ]);
+    const done = session.send("Plan it.");
+    await until("plan approval", () => opened(events).length === 1);
+    session.respond(opened(events)[0]!.id, { decision: "approve" });
+    await done;
+    assert.equal(session.getState().permissionMode, "auto", "approval returns to the mode before plan mode");
+    await session.close();
+  });
+
   await check("rejecting with feedback runs a revision turn", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL, permissionMode: "plan" });
     const events = record(session);
