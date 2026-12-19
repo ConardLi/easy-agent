@@ -867,6 +867,24 @@ export interface TurnResult {
   followUps: TurnResult[];
 }
 
+/** What became of input given to `insert()`. */
+export interface InsertResult {
+  /**
+   * `inserted`: it joined the running turn before the turn's next model
+   * request. `queued`: the turn made no further request (it ended, was
+   * interrupted, or ran a local command), or no turn was running, so the
+   * input ran as a turn of its own. `blocked`: a UserPromptSubmit hook
+   * stopped it and nothing was added.
+   */
+  outcome: "inserted" | "queued" | "blocked";
+  /** The turn it joined or ran as. */
+  turnId: string | null;
+  /** For `queued`: the result of the turn it ran as. */
+  result?: TurnResult;
+  /** For `blocked`: the hook's reason. */
+  reason?: string;
+}
+
 export type InterruptOutcome = "permission_denied" | "question_cancelled" | "turn_aborted" | "idle";
 
 /** Extended thinking for the session: adaptive or budgeted (`"on"`), off, or a token budget. */

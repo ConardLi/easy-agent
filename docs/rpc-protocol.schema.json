@@ -1857,6 +1857,67 @@
             },
             "method": {
               "type": "string",
+              "const": "session/insert"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "input": {
+                  "type": "string"
+                },
+                "images": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "data": {
+                        "type": "string"
+                      },
+                      "mimeType": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "data",
+                      "mimeType"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "sessionId",
+                "input"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "session/command"
             },
             "params": {
@@ -9938,6 +9999,39 @@
         "session/send": {
           "$ref": "#/$defs/__schema0"
         },
+        "session/insert": {
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "inserted",
+                "queued",
+                "blocked"
+              ]
+            },
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "result": {
+              "$ref": "#/$defs/__schema0"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "turnId"
+          ]
+        },
         "session/command": {
           "$ref": "#/$defs/__schema0"
         },
@@ -11488,6 +11582,7 @@
         "session/delete",
         "session/fork",
         "session/send",
+        "session/insert",
         "session/command",
         "session/respond",
         "session/interrupt",

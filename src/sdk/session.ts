@@ -33,6 +33,7 @@ import type {
   ShellResult,
   ThinkingSetting,
   TurnResult,
+  InsertResult,
 } from "./types.js";
 
 const controllers = new WeakMap<AgentSession, SessionController>();
@@ -97,6 +98,18 @@ export class AgentSession {
    */
   async send(input: string, options?: SendOptions): Promise<TurnResult> {
     return this.#active().send(input, options);
+  }
+
+  /**
+   * Add input to the running turn. It joins the conversation before the
+   * turn's next model request, after the results of the tools running now;
+   * a model that has just finished gets another request in the same turn.
+   * When the turn makes no further request, or none is running, the input
+   * runs as the next turn. Resolves once it joined the turn, or with that
+   * turn's result.
+   */
+  async insert(input: string, options?: SendOptions): Promise<InsertResult> {
+    return this.#active().insert(input, options);
   }
 
   /** Resolves once no turn is running; pair with `send()` to queue input. */

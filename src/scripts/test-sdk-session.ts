@@ -389,6 +389,159 @@ try {
     await session.close();
   });
 
+  const lastUserText = (request: { messages: unknown[] }) => JSON.stringify(request.messages.at(-1));
+
+  await check("inserted input joins the turn after the tool results, before the next request", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL });
+    const events = record(session);
+    fixture.script([
+      { kind: "tool", name: "Glob", input: { pattern: "**/*.md", path: "." }, delayMs: 300 },
+      { kind: "text", text: "Adjusted." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("List the docs.");
+    await until("model request", () => fixture.requests.length > requests);
+    const inserted = await session.insert("Skip the vendor folder.");
+    assert.equal(inserted.outcome, "inserted");
+    const started = events.find((event) => event.type === "turn_started");
+    assert.equal(
+      inserted.turnId,
+      started?.type === "turn_started" ? started.turnId : undefined,
+      "it joined the running turn",
+    );
+    assert.equal((await done).reason, "completed");
+    assert.equal(fixture.requests.length, requests + 2);
+    assert.ok(!JSON.stringify(fixture.requests[requests]!.messages).includes("Skip the vendor folder."));
+    const sent = JSON.stringify(fixture.requests[requests + 1]!.messages);
+    assert.ok(sent.indexOf("tool_result") < sent.indexOf("Skip the vendor folder."), "after the tool results");
+    assert.equal(types(events, "turn_started").length, 1, "no turn of its own");
+    const kept = session.getState().messages.filter((message) => message.role === "user");
+    assert.match(JSON.stringify(kept.at(-1)), /Skip the vendor folder\./, "the conversation keeps it");
+    const { transcriptPath } = await getSessionPaths(cwd, session.id);
+    assert.match(await readFile(transcriptPath, "utf8"), /Skip the vendor folder\./, "the transcript records it");
+    await session.close();
+  });
+
+  await check("input inserted as the model finishes gets one more request in the same turn", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    const events = record(session);
+    fixture.script([
+      { kind: "text", text: "Done.", delayMs: 300 },
+      { kind: "text", text: "Also handled the follow-up." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("Do it.");
+    await until("model request", () => fixture.requests.length > requests);
+    assert.equal((await session.insert("And the follow-up.")).outcome, "inserted");
+    assert.equal((await done).reason, "completed");
+    assert.equal(fixture.requests.length, requests + 2);
+    assert.match(lastUserText(fixture.requests.at(-1)!), /And the follow-up\./);
+    assert.equal(types(events, "turn_started").length, 1);
+    await session.close();
+  });
+
+  await check("input inserted while no request will follow runs as the next turn", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    const events = record(session);
+    fixture.script([{ kind: "text", text: "Ran on its own." }]);
+    const command = session.send("/help");
+    const first = session.insert("Then summarize.");
+    const second = session.insert("Briefly.");
+    await command;
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(a.outcome, "queued");
+    assert.equal(a.result?.reason, "completed");
+    assert.equal(b.outcome, "inserted", "the next one joins the turn the first started");
+    assert.equal(b.turnId, a.turnId);
+    const sent = JSON.stringify(fixture.requests.at(-1)!.messages);
+    assert.ok(sent.indexOf("Then summarize.") < sent.indexOf("Briefly."));
+    assert.deepEqual(
+      events.flatMap((event) => (event.type === "turn_started" ? [event.input] : [])),
+      ["/help", "Then summarize."],
+    );
+    // Nothing running: it is sent right away.
+    fixture.script([{ kind: "text", text: "Sent now." }]);
+    const idle = await session.insert("One more thing.");
+    assert.equal(idle.outcome, "queued");
+    assert.equal(idle.result?.reason, "completed");
+    await assert.rejects(session.insert("  "), (error: unknown) => sdk.isAgentSdkError(error, "invalid_argument"));
+    await session.close();
+  });
+
+  await check("input inserted right before an interrupt is not lost: it runs next", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, persist: false });
+    fixture.script([
+      { kind: "text", text: "Too late.", delayMs: 3_000 },
+      { kind: "text", text: "Got it." },
+    ]);
+    const requests = fixture.requests.length;
+    const done = session.send("Take your time.");
+    await until("model request", () => fixture.requests.length > requests);
+    const inserting = session.insert("Do this instead.");
+    assert.equal(session.interrupt(), "turn_aborted");
+    assert.equal((await done).reason, "aborted");
+    const result = await inserting;
+    assert.equal(result.outcome, "queued");
+    assert.equal(result.result?.reason, "completed");
+    assert.match(lastUserText(fixture.requests.at(-1)!), /Do this instead\./);
+    assert.equal(session.getState().busy, false);
+    await session.close();
+  });
+
+  await check("UserPromptSubmit hooks see inserted input and can block it", async () => {
+    const saved = await readFile(initialSettingsFile, "utf8");
+    const hook =
+      "node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const p=JSON.parse(d).prompt;" +
+      "if(p.includes('BLOCK')){console.error('not this');process.exit(2)}console.log('hook saw: '+p)})\"";
+    await writeFile(
+      initialSettingsFile,
+      JSON.stringify({
+        ...JSON.parse(saved),
+        hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: hook }] }] },
+      }),
+    );
+    // This file turns hooks off for its other checks; this runtime takes its environment with them on.
+    const disabled = process.env.EASY_AGENT_DISABLE_HOOKS;
+    delete process.env.EASY_AGENT_DISABLE_HOOKS;
+    const hooked = await sdk.createAgentRuntime({ cwd, services: false, logger: { warn() {}, error() {} } });
+    let session: AgentSession | undefined;
+    try {
+      session = await hooked.createSession({ model: FIXTURE_MODEL, persist: false });
+      const events = record(session);
+      fixture.script([
+        { kind: "tool", name: "Glob", input: { pattern: "**/*.md", path: "." }, delayMs: 300 },
+        { kind: "text", text: "Fine." },
+      ]);
+      const requests = fixture.requests.length;
+      const done = session.send("Start.");
+      await until("model request", () => fixture.requests.length > requests);
+      const blocked = session.insert("BLOCK this one.");
+      const allowed = session.insert("Keep going.");
+      assert.deepEqual((await blocked).outcome, "blocked");
+      assert.equal((await blocked).reason, "not this");
+      assert.equal((await allowed).outcome, "inserted");
+      await done;
+      const sent = JSON.stringify(fixture.requests.at(-1)!.messages);
+      assert.match(sent, /hook saw: Keep going\./, "the hook's context comes with the inserted input");
+      assert.ok(!sent.includes("BLOCK this one."));
+      assert.ok(
+        events.some(
+          (event) => event.type === "command_output" && event.kind === "error" && event.message.includes("not this"),
+        ),
+      );
+    } finally {
+      // A failed check must not leave the turn running into a disposed runtime.
+      if (session) {
+        session.interrupt();
+        await session.waitForIdle();
+        await session.close();
+      }
+      await hooked.dispose();
+      process.env.EASY_AGENT_DISABLE_HOOKS = disabled;
+      await writeFile(initialSettingsFile, saved);
+    }
+  });
+
   await check("model, thinking, effort, and mode switch right away, also during a turn", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL });
     const events = record(session);

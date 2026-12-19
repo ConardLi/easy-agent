@@ -124,6 +124,38 @@ test("a message sent while the Agent works waits in a queue and goes out when th
   }
 });
 
+test("a queued message can join the running turn: it reaches the model after the tool result, in the same turn", async () => {
+  world.fixture.script([
+    { kind: "tool", name: "Glob", input: { pattern: "*.md", path: world.project }, delayMs: 4000 },
+    { kind: "text", text: "跳过了 vendor。" },
+  ]);
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "列一下文档");
+    await expect(page.getByRole("button", { name: "中断" })).toBeVisible({ timeout: 20_000 });
+    const input = page.getByRole("textbox", { name: "消息" });
+    await input.fill("别管 vendor 目录");
+    await input.press("Enter");
+    const queue = page.getByRole("list", { name: "排队的消息" });
+    const item = queue.getByRole("listitem");
+    await expect(item).toHaveCount(1);
+    await item.getByRole("button", { name: "现在插入" }).click();
+    await expect(item).toContainText("下一步前加入");
+    await expect(item.getByRole("button", { name: "立即发送" })).toHaveCount(0);
+
+    await expect(page.getByText("跳过了 vendor。")).toBeVisible({ timeout: 20_000 });
+    await expect(queue).toHaveCount(0);
+    expect(world.fixture.requests).toHaveLength(2);
+    expect(JSON.stringify(world.fixture.requests[0]?.messages)).not.toContain("别管 vendor 目录");
+    const second = JSON.stringify(world.fixture.requests[1]?.messages);
+    expect(second.indexOf("tool_result")).toBeGreaterThan(-1);
+    expect(second.indexOf("tool_result")).toBeLessThan(second.indexOf("别管 vendor 目录"));
+    await expect(page.getByText("别管 vendor 目录")).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 test("approving an edit shows its diff once, and a failed plan call leaves an error row", async () => {
   world.fixture.script([
     { kind: "tool", name: "Write", input: { file_path: join(world.project, "notes.md"), content: "only-once-marker\n" } },

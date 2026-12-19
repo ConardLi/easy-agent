@@ -536,6 +536,7 @@ const session = await runtime.createSession({
 | Method | Purpose |
 | --- | --- |
 | `send(input, { images? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Rejects with `busy` while a turn runs |
+| `insert(input, { images? })` | Add input to the running turn; see [Input during a turn](#input-during-a-turn). Resolves with `outcome`: `inserted`, `queued` (with the `result` of the turn it ran as), or `blocked` (with the hook's `reason`) |
 | `waitForIdle()` | Resolves once no turn runs; use it to queue input |
 | `interrupt()` | Stop the running turn. A pending permission request is denied, or a pending question cancelled, so the tool call gets a result; the model is not called again. Returns what it did |
 | `respond(requestId, response)` | Answer a pending request; returns `stale` if it was already settled |
@@ -551,6 +552,22 @@ const session = await runtime.createSession({
 | `rewind({ to?, scope, dryRun? })` | Restore the files, the conversation, or both to just before a checkpoint's prompt. Rejects with `busy` while a turn runs |
 | `subscribe(listener)` / `events(signal?)` | Event stream, as a callback or an async iterator |
 | `close()` | Abort the running turn, settle pending requests, release the session |
+
+### Input during a turn
+
+`send()` rejects with `busy` while a turn runs. Two ways to give input then:
+
+- **Queue.** Wait with `waitForIdle()`, then `send()`. The input starts the next turn.
+- **Insert.** `insert()` adds the input to the running turn. The engine takes it before the turn's next model request: after the results of the tools that are running, or, when the model has just finished its answer, as one more request in the same turn. It goes through the `UserPromptSubmit` hooks like typed input, is written to the transcript as a user message of that turn, and the request that carries it shows it in the request record.
+
+When the turn makes no further request (it ended, was interrupted, or ran a local command), inserted input that no request took runs as the next turn, before anything queued with `waitForIdle()`. Commands (`/...`), and input given while no turn runs, wait for the session to be idle and are sent then. Several inserts that miss a turn run as one: the first starts the turn and the others join it before its first request.
+
+```ts
+const running = session.send("Refactor the parser.");
+const { outcome } = await session.insert("Leave src/legacy alone.");
+// "inserted": the model sees it before its next request in this turn.
+await running;
+```
 
 ### Context breakdown
 

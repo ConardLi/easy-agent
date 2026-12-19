@@ -15,7 +15,7 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { classifyUserInput } from "../../commands/inputClassification.js";
 import { getPlanFilePath, readPlan } from "../../context/plans.js";
 import { addPastedImage, imageRefToken } from "../../core/pastedImages.js";
-import { QueryEngine, type QueryEngineEvent } from "../../core/queryEngine.js";
+import { type PendingInsertion, QueryEngine, type QueryEngineEvent } from "../../core/queryEngine.js";
 import type {
   PermissionDecision,
   PermissionMode,
@@ -83,6 +83,7 @@ import type {
   AgentSessionOptions,
   BackgroundAgentInfo,
   ImageInput,
+  InsertResult,
   InteractionKind,
   InteractionRequest,
   InterruptOutcome,
@@ -169,6 +170,11 @@ export class SessionController {
   #reverted: Set<string>;
   #busy = false;
   readonly #idleWaiters: Array<() => void> = [];
+  /** Callers waiting on input they gave `insert()`, by the message the engine holds. */
+  readonly #inserting = new Map<
+    PendingInsertion,
+    { resolve: (result: InsertResult) => void; reject: (error: unknown) => void }
+  >();
   #turnId: string | null = null;
   #continuation: PendingContinuation | null = null;
   #closed = false;
@@ -343,7 +349,58 @@ export class SessionController {
 
   async send(input: string, options: SendOptions = {}): Promise<TurnResult> {
     this.#assertOpen();
-    const text = [input.trim(), ...this.#attachImages(options.images ?? [])].filter(Boolean).join("\n");
+    return this.#sendText(this.#inputText(input, options));
+  }
+
+  #inputText(input: string, options: SendOptions): string {
+    return [input.trim(), ...this.#attachImages(options.images ?? [])].filter(Boolean).join("\n");
+  }
+
+  /**
+   * Add input to the running turn before its next model request. Input that
+   * no request takes, commands, and input given while nothing runs go out
+   * as the next turn.
+   */
+  async insert(input: string, options: SendOptions = {}): Promise<InsertResult> {
+    this.#assertOpen();
+    const text = this.#inputText(input, options);
+    if (!text) throw new AgentSdkError("invalid_argument", "There is no input to insert.");
+    if (!this.#busy || text.startsWith("/")) {
+      const result = await this.#queueText(text);
+      return { outcome: "queued", turnId: result.turnId, result };
+    }
+    return new Promise<InsertResult>((resolve, reject) => {
+      const insertion: PendingInsertion = {
+        text,
+        settle: (outcome) => {
+          this.#inserting.delete(insertion);
+          resolve(
+            outcome.inserted
+              ? { outcome: "inserted", turnId: this.#turnId }
+              : { outcome: "blocked", turnId: this.#turnId, reason: outcome.blocked },
+          );
+        },
+      };
+      this.#inserting.set(insertion, { resolve, reject });
+      this.#engine.insertMessage(insertion);
+    });
+  }
+
+  /** Send `text` once no turn is running. */
+  async #queueText(text: string): Promise<TurnResult> {
+    for (;;) {
+      await this.waitForIdle();
+      this.#assertOpen();
+      try {
+        return await this.#sendText(text);
+      } catch (error) {
+        // Lost a race with a turn the session started on its own; wait again.
+        if (!(error instanceof AgentSdkError && error.code === "busy")) throw error;
+      }
+    }
+  }
+
+  async #sendText(text: string): Promise<TurnResult> {
     if (!text && !this.#inScope(() => this.#hasQueuedBackgroundInput())) {
       return { turnId: null, handled: false, followUps: [] };
     }
@@ -359,10 +416,30 @@ export class SessionController {
   }
 
   #release(): void {
+    // Inserted input no request took runs next, before anything else waiting.
+    const leftover = this.#closed ? undefined : this.#engine.takeLeftoverInsertion();
+    if (leftover) {
+      void this.#runLeftover(leftover);
+      return;
+    }
     this.#busy = false;
     this.#engine.clearPendingInterrupt();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
     this.#wake?.poke();
+  }
+
+  /** Run inserted input that no request took as a turn of its own; the session stays busy until it ends. */
+  async #runLeftover(insertion: PendingInsertion): Promise<void> {
+    const waiter = this.#inserting.get(insertion);
+    this.#inserting.delete(insertion);
+    try {
+      const result = await this.#inScope(() => this.#runTurn(insertion.text, "user"));
+      waiter?.resolve({ outcome: "queued", turnId: result.turnId, result });
+    } catch (error) {
+      waiter?.reject(error);
+    } finally {
+      this.#release();
+    }
   }
 
   // ─── Checkpoints ────────────────────────────────────────────────────────
@@ -625,6 +702,10 @@ export class SessionController {
     this.#closed = true;
     this.#wake?.dispose();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
+    for (let left = this.#engine.takeLeftoverInsertion(); left; left = this.#engine.takeLeftoverInsertion()) {
+      this.#inserting.get(left)?.reject(new AgentSdkError("closed", "The session closed before the input was sent."));
+      this.#inserting.delete(left);
+    }
     this.#broker.dismissAll("closed");
     this.#engine.interrupt();
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();

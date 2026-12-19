@@ -805,6 +805,27 @@ export function useAgentSession({
     [onExit, runShell],
   );
 
+  /**
+   * Add a message to the running turn: the model sees it before its next
+   * request. When the turn makes no further request the session sends it as
+   * the next turn, ahead of the input queued here.
+   */
+  const insert = useCallback(async (text: string): Promise<void> => {
+    const trimmed = text.trim();
+    const session = sessionRef.current;
+    if (!trimmed || !session) return;
+    try {
+      await session.insert(trimmed);
+    } catch (error) {
+      if (isAgentSdkError(error, "closed")) return;
+      setSystemNotice({
+        tone: "error",
+        title: "Could not add the message",
+        body: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }, []);
+
   return {
     state: {
       messages,
@@ -837,6 +858,7 @@ export function useAgentSession({
     },
     actions: {
       submit,
+      insert,
       interrupt,
       resolvePermission,
       resolveQuestion,

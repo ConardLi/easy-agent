@@ -87,6 +87,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/fork` | `sessionId`, `title?`, `fromMessage?` (a checkpoint id: the copy ends just before that prompt) | `session`: summary of the copy, which keeps the file checkpoints of its turns |
 | `session/delete` | `sessionId` | `{}`; the session must not be open |
 | `session/send` | `sessionId`, `input`, `queue?`, `images?` | `TurnResult`, once the turn and its follow-up turns end |
+| `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook's `reason`) |
 | `session/command` | `sessionId`, `name`, `args?` | `TurnResult` of a local command such as `mode` or `compact` |
 | `session/respond` | `sessionId`, `requestId`, `response` | `outcome`: `resolved` or `stale` |
 | `session/interrupt` | `sessionId` | `outcome`: `permission_denied`, `question_cancelled`, `turn_aborted`, or `idle` |
@@ -114,6 +115,8 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 - `traceEvents` (experimental): `true` sends `session/traceEvent` notifications for the sessions this connection opens (see [Records](#records)). Default: none are sent, so existing clients see no new messages.
 
 `session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, a send while the session is busy fails with error data code `busy`.
+
+`session/insert` adds input to the running turn instead: the turn's next model request carries it, after the results of the tools running now. When the turn makes no further request (it ended, was interrupted, or ran a local command), the input runs as the next turn, ahead of `queue: true` sends. Commands, and input sent while nothing runs, are sent like `queue: true`. The response comes once the input joined the turn, or when the turn it ran as ended. See [Input during a turn](./sdk.md#input-during-a-turn).
 
 `/resume <id>` sent as input switches the session to another saved conversation: a `session_replaced` event carries the new id, which addresses the session from then on. The old id answers every call with data code `replaced` and `data.replacedBy`.
 

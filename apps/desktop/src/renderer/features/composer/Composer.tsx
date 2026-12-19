@@ -8,6 +8,8 @@ import {
   CornerDownLeft,
   FileCode2,
   ImagePlus,
+  LoaderCircle,
+  MessageSquarePlus,
   Paperclip,
   Pencil,
   Slash,
@@ -29,7 +31,7 @@ import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
 import { cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
-import { type QueuedMessage, useQueue, useQueued } from "../../state/queue";
+import { insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
@@ -460,7 +462,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           </div>
         )}
 
-        {view && queued.length > 0 && <QueuedList sessionId={view.id} items={queued} onEdit={(m) => editQueued(view.id, m)} />}
+        {view && queued.length > 0 && <QueuedList sessionId={view.id} busy={view.busy} items={queued} onEdit={(m) => editQueued(view.id, m)} />}
 
         <AnimatePresence initial={false}>
           {attachments.length > 0 && (
@@ -659,53 +661,83 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
 }
 
 /** Messages waiting for the current turn to end, first one next. */
-function QueuedList({ sessionId, items, onEdit }: { sessionId: string; items: QueuedMessage[]; onEdit: (message: QueuedMessage) => void }) {
+function QueuedList({
+  sessionId,
+  busy,
+  items,
+  onEdit,
+}: {
+  sessionId: string;
+  busy: boolean;
+  items: QueuedMessage[];
+  onEdit: (message: QueuedMessage) => void;
+}) {
   const { remove, promote } = useQueue.getState();
+  let waiting = 0;
   return (
     <ul aria-label={t("排队的消息")} className="flex flex-col gap-1 border-b border-line px-3 py-2">
-      {items.map((m, i) => (
-        <li key={m.id} className="group/q flex h-7 items-center gap-2 rounded-lg px-1.5 text-[12.5px] text-fg-2 hover:bg-surface-2/70">
-          <Clock3 className="size-3.5 shrink-0 text-fg-3" />
-          <span className="shrink-0 text-[11px] text-fg-3">{i === 0 ? t("下一条") : t("第 {n} 条", { n: i + 1 })}</span>
-          <span className="min-w-0 flex-1 truncate text-fg">{m.text || t("{count} 张图片", { count: m.images.length })}</span>
-          {m.text && m.images.length > 0 && <span className="shrink-0 text-[11px] text-fg-3">{t("{count} 张图片", { count: m.images.length })}</span>}
-          <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/q:opacity-100">
-            <Tooltip content={t("中断当前这一轮，马上发送这条")} side="top">
-              <button
-                type="button"
-                aria-label={t("立即发送")}
-                onClick={() => {
-                  promote(sessionId, m.id);
-                  void interrupt({ sendQueued: true });
-                }}
-                className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
-              >
-                <CornerDownLeft className="size-3.5" />
-              </button>
-            </Tooltip>
-            <Tooltip content={t("改一下再发")} side="top">
-              <button
-                type="button"
-                aria-label={t("编辑")}
-                onClick={() => onEdit(m)}
-                className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
-              >
-                <Pencil className="size-3.5" />
-              </button>
-            </Tooltip>
-            <Tooltip content={t("不发了")} side="top">
-              <button
-                type="button"
-                aria-label={t("移除")}
-                onClick={() => remove(sessionId, m.id)}
-                className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
-              >
-                <X className="size-3.5" />
-              </button>
-            </Tooltip>
-          </span>
-        </li>
-      ))}
+      {items.map((m) => {
+        const place = m.inserting ? 0 : ++waiting;
+        return (
+          <li key={m.id} className="group/q flex h-7 items-center gap-2 rounded-lg px-1.5 text-[12.5px] text-fg-2 hover:bg-surface-2/70">
+            {m.inserting ? <LoaderCircle className="size-3.5 shrink-0 animate-spin text-accent" /> : <Clock3 className="size-3.5 shrink-0 text-fg-3" />}
+            <span className={cn("shrink-0 text-[11px]", m.inserting ? "text-accent" : "text-fg-3")}>
+              {m.inserting ? t("下一步前加入") : place === 1 ? t("下一条") : t("第 {n} 条", { n: place })}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-fg">{m.text || t("{count} 张图片", { count: m.images.length })}</span>
+            {m.text && m.images.length > 0 && <span className="shrink-0 text-[11px] text-fg-3">{t("{count} 张图片", { count: m.images.length })}</span>}
+            {!m.inserting && (
+              <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/q:opacity-100">
+                {busy && m.text.trim() && !m.text.trim().startsWith("/") && (
+                  <Tooltip content={t("不打断这一轮，Agent 做完当前一步就读到这条")} side="top">
+                    <button
+                      type="button"
+                      aria-label={t("现在插入")}
+                      onClick={() => void insertQueued(sessionId, m.id)}
+                      className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                    >
+                      <MessageSquarePlus className="size-3.5" />
+                    </button>
+                  </Tooltip>
+                )}
+                <Tooltip content={t("中断当前这一轮，马上发送这条")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("立即发送")}
+                    onClick={() => {
+                      promote(sessionId, m.id);
+                      void interrupt({ sendQueued: true });
+                    }}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <CornerDownLeft className="size-3.5" />
+                  </button>
+                </Tooltip>
+                <Tooltip content={t("改一下再发")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("编辑")}
+                    onClick={() => onEdit(m)}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <Pencil className="size-3.5" />
+                  </button>
+                </Tooltip>
+                <Tooltip content={t("不发了")} side="top">
+                  <button
+                    type="button"
+                    aria-label={t("移除")}
+                    onClick={() => remove(sessionId, m.id)}
+                    className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-3 hover:text-fg"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </Tooltip>
+              </span>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

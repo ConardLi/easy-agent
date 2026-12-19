@@ -88,6 +88,7 @@ When no credentials are configured, `session/new` fails with ACP's `auth_require
 
 - One process serves one workspace. The editor's first session decides the directory; a session for another directory opens once every session of the first one is closed.
 - Audio prompts are not supported.
+- ACP has no way to add input to a running prompt, so a `session/prompt` sent while another runs waits for it and starts the next turn. The SDK's `insert()` and RPC's `session/insert` are not available over ACP.
 - A background agent's result is delivered with the next prompt; it does not start a turn on its own.
 
 ## ACP Registry

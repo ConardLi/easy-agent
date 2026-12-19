@@ -120,6 +120,13 @@ const TurnResultSchema: z.ZodType = z.lazy(() =>
   }),
 );
 
+const InsertResultSchema = z.object({
+  outcome: z.enum(["inserted", "queued", "blocked"]),
+  turnId: z.string().nullable(),
+  result: TurnResultSchema.optional(),
+  reason: z.string().optional(),
+});
+
 const StoredSessionSummarySchema = z
   .object({
     sessionId: z.string(),
@@ -879,6 +886,15 @@ export const MethodParams = {
     /** Base64 images the model sees with the input. */
     images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
   }),
+  /**
+   * Add input to the running turn before its next model request. Input no
+   * request takes, commands, and input while nothing runs go out as the next turn.
+   */
+  "session/insert": z.object({
+    sessionId: SessionId,
+    input: z.string(),
+    images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
+  }),
   "session/command": z.object({ sessionId: SessionId, name: z.string().min(1), args: z.array(z.string()).optional() }),
   "session/respond": z.object({ sessionId: SessionId, requestId: z.string(), response: InteractionResponseSchema }),
   "session/interrupt": z.object({ sessionId: SessionId }),
@@ -1126,6 +1142,7 @@ export const MethodResults = {
   "session/delete": z.object({}),
   "session/fork": z.object({ session: StoredSessionSummarySchema }),
   "session/send": TurnResultSchema,
+  "session/insert": InsertResultSchema,
   "session/command": TurnResultSchema,
   "session/respond": z.object({ outcome: z.enum(["resolved", "stale"]) }),
   "session/interrupt": z.object({

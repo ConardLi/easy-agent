@@ -160,6 +160,7 @@
     "test:stage33": "tsx src/scripts/test-stage33.ts",
     "test:stage35": "node --import tsx src/scripts/test-stage35.ts",
     "test:stage35-ui": "tsx src/scripts/test-stage35-ui.tsx",
+    "test:tui-insert": "node --import tsx src/scripts/test-tui-insert.tsx",
     "test:stage36": "npm run typecheck && npm run build && node --import tsx src/scripts/test-stage36.ts",
     "verify:production:tests": "node --import tsx scripts/verify-production.ts",
     "verify:production:core": "node --import tsx scripts/verify-production.ts --group core",

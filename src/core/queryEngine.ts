@@ -74,6 +74,8 @@ import type {
   DiffFilePatch,
   DiffViewData,
   QueryEngineEvent,
+  PendingInsertion,
+  InsertionOutcome,
   QueryEngineOptions,
   QueryEngineState,
 } from "./queryEngine/types.js";
@@ -92,6 +94,8 @@ export type {
   DiffFilePatch,
   DiffViewData,
   QueryEngineEvent,
+  PendingInsertion,
+  InsertionOutcome,
   QueryEngineOptions,
   QueryEngineState,
 };
@@ -187,6 +191,11 @@ export class QueryEngine {
   /** Changes the model did not make itself, reported before the next prompt. */
   private pendingContextNotes: string[] = [];
 
+  /** Messages sent while a turn runs; the turn's next model request takes them. */
+  private insertions: PendingInsertion[] = [];
+  /** What taking them reported (a hook's message or block, an image error), passed on with the loop's events. */
+  private insertionEvents: QueryEngineEvent[] = [];
+
   constructor(options: QueryEngineOptions) {
     this.messages = [...(options.initialMessages ?? [])];
     this.totalUsage = { ...(options.initialUsage ?? createEmptyUsage()) };
@@ -257,6 +266,55 @@ export class QueryEngine {
   exitPlanMode(): void {
     if (this.currentPermissionMode !== "plan") return;
     this.setPermissionMode(this.prePlanMode ?? "default");
+  }
+
+  /**
+   * Hold a message for the running turn. It joins the conversation before the
+   * turn's next model request: after the results of the tools that are
+   * running, or, when the model has just finished, as a new request of the
+   * same turn. It goes through the UserPromptSubmit hooks like typed input.
+   * A message no request takes stays here for `takeLeftoverInsertion`.
+   */
+  insertMessage(insertion: PendingInsertion): void {
+    this.insertions.push(insertion);
+  }
+
+  /** The oldest held message no request took, because the turn ended or never reached the model. */
+  takeLeftoverInsertion(): PendingInsertion | undefined {
+    return this.insertions.shift();
+  }
+
+  /** The held messages as user messages for the next request, through the UserPromptSubmit hooks. */
+  private async drainInsertions(): Promise<MessageParam[]> {
+    const taken: MessageParam[] = [];
+    for (let insertion = this.insertions.shift(); insertion; insertion = this.insertions.shift()) {
+      const outcome = await runUserPromptSubmitHooks({ prompt: insertion.text, cwd: this.toolContext.cwd });
+      if (outcome.systemMessage) {
+        this.insertionEvents.push({
+          type: "command",
+          kind: "info",
+          message: `[UserPromptSubmit hook] ${outcome.systemMessage}`,
+        });
+      }
+      if (outcome.blockingError) {
+        this.insertionEvents.push({
+          type: "command",
+          kind: "error",
+          message: `[UserPromptSubmit hook blocked] ${outcome.blockingError}`,
+        });
+        insertion.settle({ inserted: false, blocked: outcome.blockingError });
+        continue;
+      }
+      const prefix = outcome.additionalContext ? `${USER_CONTEXT_PREFIX}${outcome.additionalContext}\n\n` : null;
+      const built = await buildUserMessageContent(`${prefix ?? ""}${insertion.text}`, this.toolContext.cwd);
+      for (const error of built.errors)
+        this.insertionEvents.push({ type: "notice", tone: "error", title: "Image", body: error });
+      const message: MessageParam = { role: "user", content: built.content as MessageParam["content"] };
+      if (prefix) markLeadingSource(message, "hook_output", prefix);
+      taken.push(message);
+      insertion.settle({ inserted: true });
+    }
+    return taken;
   }
 
   private addSessionAllowRules(rules: string[]): void {
@@ -873,6 +931,14 @@ export class QueryEngine {
       yield { type: "messages_updated", messages: [...this.messages] };
     }
 
+    // Messages sent while the turn prepared go right after its prompt.
+    const early = await this.drainInsertions();
+    yield* this.insertionEvents.splice(0);
+    if (early.length > 0) {
+      this.messages = [...this.messages, ...early];
+      yield { type: "messages_updated", messages: [...this.messages] };
+    }
+
     const abortController = this.beginAbortable();
 
     try {
@@ -911,10 +977,12 @@ export class QueryEngine {
         sessionPermissionRules: this.sessionPermissionRules,
         onPermissionRequest: this.onPermissionRequest,
         explicitModel: Boolean(this.turnModelOverride || this.sessionModelOverride),
+        beforeModelCall: () => this.drainInsertions(),
       });
 
       while (true) {
         const { value, done } = await loop.next();
+        yield* this.insertionEvents.splice(0);
         if (done) {
           this.messages = [...value.state.messages];
           this.totalUsage = {

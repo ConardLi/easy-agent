@@ -176,6 +176,8 @@ export class RpcServer {
         }
       }
     },
+    "session/insert": async ({ sessionId, input, images }) =>
+      this.#session(sessionId).insert(input, images ? { images } : {}),
     "session/command": async ({ sessionId, name, args }) => this.#session(sessionId).runCommand(name, args ?? []),
     "session/respond": async ({ sessionId, requestId, response }) => ({
       outcome: this.#session(sessionId).respond(requestId, response as InteractionResponse),

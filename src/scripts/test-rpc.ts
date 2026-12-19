@@ -426,6 +426,32 @@ try {
     assert.equal((await queued).reason, "completed");
   });
 
+  await check("insert adds input to the running turn, after the pending tool call is answered", async () => {
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "rpc-insert.txt", content: "x" } },
+      { kind: "text", text: "Adjusted." },
+    ]);
+    const before = opened(rpc, sessionId).length;
+    const requests = fixture.requests.length;
+    const first = rpc.call("session/send", { sessionId, input: "Write it." });
+    await until("permission request", () => opened(rpc, sessionId).length === before + 1);
+    const inserting = rpc.call<Json>("session/insert", { sessionId, input: "Use a different name." });
+    const request = opened(rpc, sessionId).at(-1)!;
+    await rpc.call("session/respond", { sessionId, requestId: request.id, response: { decision: "deny" } });
+    const inserted = await inserting;
+    assert.equal(inserted.outcome, "inserted");
+    assert.equal(typeof inserted.turnId, "string");
+    assert.equal((await first).reason, "completed");
+    assert.equal(fixture.requests.length, requests + 2);
+    const sent = JSON.stringify(fixture.requests.at(-1)!.messages);
+    assert.ok(sent.indexOf("tool_result") < sent.indexOf("Use a different name."));
+    // Nothing running: the input runs as a turn of its own.
+    fixture.script([{ kind: "text", text: "Alone." }]);
+    const alone = await rpc.call<Json>("session/insert", { sessionId, input: "Anything else?" });
+    assert.equal(alone.outcome, "queued");
+    assert.equal((alone.result as Json).reason, "completed");
+  });
+
   await check("local commands and shell commands run without the model", async () => {
     const before = fixture.requests.length;
     await rpc.call("session/command", { sessionId, name: "mode", args: ["plan"] });
