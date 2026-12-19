@@ -313,7 +313,7 @@ test("resource assignment and settings write the explicitly selected Agent", asy
     await expect(caching).toHaveAttribute("aria-checked", "false", { timeout: 20_000 });
     expect(harnesses().default).toEqual({ tools: { exclude: ["Glob"] }, features: { promptCaching: false } });
     // Search and reasoning now use the canonical Harness contract; only the MCP timeout is environment-only.
-    await expect(page.getByText("TODO", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("只能用环境变量", { exact: true })).toHaveCount(1);
   } finally {
     await app.close();
   }

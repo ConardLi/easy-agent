@@ -95,15 +95,11 @@ export function Row({
             {title}
           </span>
           {k && !todo && <ScopeTag scope={sources[k as SettingKey]} />}
-          {todo && (
-            <Tooltip content={t("settings.json 里还没有这一项，现在通过 {variable} 设置", { variable: todo })}>
-              <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10px] font-semibold leading-[18px] text-warning">TODO</span>
-            </Tooltip>
-          )}
+          {todo && <EnvOnlyBadge variable={todo} />}
           {k && <span className="font-mono text-[10.5px] text-fg-4 opacity-0 transition-opacity group-hover/row:opacity-100">{k}</span>}
         </div>
         {hint && <div className="mt-0.5 text-[12.5px] leading-[1.55] text-fg-3">{hint}</div>}
-        {todo && <div className="mt-0.5 font-mono text-[11px] text-fg-4">{t("现在：{variable}", { variable: todo })}</div>}
+        {todo && <div className="mt-0.5 font-mono text-[11px] text-fg-4">{t("环境变量：{variable}", { variable: todo })}</div>}
       </div>
       {locked ? (
         <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-fg-3">
@@ -153,6 +149,15 @@ export function NumberInput({
   );
 }
 
+/** A setting settings.json cannot hold yet: the control stays grey, and this says what to use instead. */
+export function EnvOnlyBadge({ variable }: { variable: string }) {
+  return (
+    <Tooltip content={t("暂不支持在这里设置，现在用环境变量 {variable}", { variable })}>
+      <span className="rounded-[5px] bg-surface-2 px-1.5 text-[10.5px] font-medium leading-[18px] text-fg-3">{t("只能用环境变量")}</span>
+    </Tooltip>
+  );
+}
+
 export function TextInput({
   value,
   onChange,
@@ -191,14 +196,18 @@ export function Select<T extends string>({
   onChange,
   options,
   width = 180,
+  label,
 }: {
   value: T;
   onChange: (v: T) => void;
   options: { value: T; label: string }[];
   width?: number;
+  /** Names the control when its row holds more than this one control. */
+  label?: string;
 }) {
   return (
     <select
+      aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value as T)}
       style={{ width }}

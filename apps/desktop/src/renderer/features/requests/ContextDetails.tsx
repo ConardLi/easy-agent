@@ -5,8 +5,17 @@ import { ContextRing } from "../../design/ContextRing";
 import { Button, cn } from "../../design/primitives";
 import { componentName, componentSource, configureTarget, GROUP_COLORS, groupLabel, number, partName, type ConfigureTarget, type ContextData } from "./model";
 
+/** The headline number of the panel: the same usage the top bar ring shows. */
+export interface ContextHeadline {
+  tokens: number;
+  window: number;
+  /** No request has reported usage yet, so the number is a local estimate. */
+  estimated: boolean;
+}
+
 export function ContextDetails({
   data,
+  usage,
   error,
   busy,
   onRetry,
@@ -15,6 +24,7 @@ export function ContextDetails({
   onCompact,
 }: {
   data?: ContextData;
+  usage?: ContextHeadline | null;
   error?: string;
   busy?: boolean;
   onRetry: () => void;
@@ -31,8 +41,12 @@ export function ContextDetails({
       return next;
     });
   const request = data?.request;
-  const used = data?.used ?? 0;
-  const windowSize = data?.contextWindow || 1;
+  // One number for the whole window: the top bar ring and this headline read the same usage; the components below are a breakdown.
+  const used = usage?.tokens ?? data?.used ?? 0;
+  const windowSize = usage?.window || data?.contextWindow || 1;
+  const known = Boolean(usage || data);
+  const parts = data?.categories.reduce((n, g) => n + g.tokens, 0) ?? 0;
+  const scale = parts > 0 ? Math.min(used, windowSize) / parts : 0;
   const hit = request && request.inputTokens > 0 ? Math.round(((request.cacheReadTokens ?? 0) / request.inputTokens) * 100) : 0;
   const groups = data
     ? [
@@ -83,16 +97,24 @@ export function ContextDetails({
           <div className="relative shrink-0">
             <ContextRing used={used} total={windowSize} size={56} stroke={5} />
             <span className="tabular absolute inset-0 flex items-center justify-center text-[12px] font-semibold">
-              {data ? `${Math.round((used / windowSize) * 100)}%` : "–"}
+              {known ? `${Math.round((used / windowSize) * 100)}%` : "–"}
             </span>
           </div>
           <div className="min-w-0">
             <div className="tabular text-[20px] font-semibold tracking-[-0.02em]">
-              {data ? number(used) : "–"}
-              <span className="ml-1 text-[12px] font-normal text-fg-3">/ {data ? number(windowSize) : "–"}</span>
+              {known ? number(used) : "–"}
+              <span className="ml-1 text-[12px] font-normal text-fg-3">/ {known ? number(windowSize) : "–"}</span>
             </div>
+            {usage && (
+              <div data-context-basis className="mt-0.5 text-[11px] text-fg-2">
+                {usage.estimated ? t("估算，还没有请求回报用量") : t("最近一次请求的用量，加上之后新增的消息")}
+              </div>
+            )}
             <div className="mt-0.5 text-[11px] text-fg-3">
               {!data ? t("正在读取上下文…") : data.estimated ? t("Token 估算 · 组件按大小计算") : t("提供方计数 · 组件按比例分摊")}
+              {data && usage && parts > 0 && Math.abs(parts - used) / Math.max(used, 1) > 0.02 && (
+                <span className="ml-1">{t("（组件合计 {tokens}）", { tokens: number(parts) })}</span>
+              )}
             </div>
           </div>
         </div>
@@ -101,7 +123,7 @@ export function ContextDetails({
             {data.categories
               .filter((g) => g.tokens > 0)
               .map((g) => (
-                <span key={g.id} title={`${groupLabel(g.id)} ${number(g.tokens)}`} style={{ flexGrow: g.tokens, background: GROUP_COLORS[g.id] }} />
+                <span key={g.id} title={`${groupLabel(g.id)} ${number(g.tokens)}`} style={{ flexGrow: g.tokens * scale, background: GROUP_COLORS[g.id] }} />
               ))}
             <span className="bg-surface-3" style={{ flexGrow: Math.max(0, windowSize - used) }} />
           </div>

@@ -13,6 +13,10 @@ export interface Scenario {
   state?: StateName;
   /** The English interface: a permission request in a conversation, then the General settings. */
   english?: boolean;
+  /** Messages queued behind a running turn, then the command palette. */
+  entries?: boolean;
+  /** The new-session composer, then an edit waiting for approval. */
+  approveEdit?: boolean;
 }
 
 const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
@@ -24,12 +28,15 @@ export const SCENARIOS: Scenario[] = [
   { name: "first-run-sidebar-off-dark", prefs: { theme: "dark", sidebarOpen: false } },
   { name: "first-run-english-light", prefs: { theme: "light", language: "en" } },
   { name: "conversation-english-dark", prefs: { theme: "dark", language: "en" }, english: true },
+  { name: "queue-and-palette-english-light", prefs: { theme: "light", language: "en" }, entries: true },
   ...(["dark", "light"] as const).flatMap((theme) => [
     { name: `request-context-${theme}`, prefs: { theme }, requestView: "context" as const },
     { name: `request-comparison-${theme}`, prefs: { theme }, requestView: "compare" as const },
     { name: `resume-model-${theme}`, prefs: { theme }, resumeModel: "available" as const },
     { name: `resume-model-empty-${theme}`, prefs: { theme }, resumeModel: "empty" as const },
     { name: `timeline-${theme}`, prefs: { theme }, timeline: true },
+    { name: `queue-and-palette-${theme}`, prefs: { theme }, entries: true },
+    { name: `new-session-edit-${theme}`, prefs: { theme }, approveEdit: true },
     ...STATES.map((state) => ({ name: `${state}-${theme}`, prefs: { theme }, state })),
   ]),
 ];

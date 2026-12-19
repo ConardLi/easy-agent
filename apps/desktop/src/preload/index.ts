@@ -1,6 +1,6 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import type { AgentEventMessage, AgentLogMessage, AgentTraceMessage, HostStatus } from "../shared/agent";
-import { type DesktopApi, IPC, type MenuCommand, type Prefs, type UpdateStatus, type WorkspacesState } from "../shared/contract";
+import { type CloneProgress, type DesktopApi, IPC, type MenuCommand, type Prefs, type UpdateStatus, type WorkspacesState } from "../shared/contract";
 
 function subscribe<A extends unknown[]>(channel: string, listener: (...args: A) => void): () => void {
   const handler = (_event: IpcRendererEvent, ...args: unknown[]) => listener(...(args as A));
@@ -16,6 +16,9 @@ const api: DesktopApi = {
     saveText: (defaultName, text) => ipcRenderer.invoke(IPC.appSaveText, defaultName, text),
     openPath: (path) => ipcRenderer.invoke(IPC.appOpenPath, path),
     openExternal: (url) => ipcRenderer.invoke(IPC.appOpenExternal, url),
+    editors: () => ipcRenderer.invoke(IPC.appEditors),
+    pickEditor: () => ipcRenderer.invoke(IPC.appPickEditor),
+    openInEditor: (workspaceId) => ipcRenderer.invoke(IPC.appOpenInEditor, workspaceId),
   },
   secrets: {
     list: () => ipcRenderer.invoke(IPC.secretsList),
@@ -37,6 +40,10 @@ const api: DesktopApi = {
   workspaces: {
     get: () => ipcRenderer.invoke(IPC.workspacesGet),
     openFolder: () => ipcRenderer.invoke(IPC.workspacesOpenFolder),
+    pickParent: () => ipcRenderer.invoke(IPC.workspacesPickParent),
+    clone: (url, parent) => ipcRenderer.invoke(IPC.workspacesClone, url, parent),
+    cancelClone: () => ipcRenderer.invoke(IPC.workspacesCloneCancel),
+    onCloneProgress: (listener) => subscribe<[CloneProgress]>(IPC.workspacesCloneProgress, listener),
     activate: (id) => ipcRenderer.invoke(IPC.workspacesActivate, id),
     remove: (id) => ipcRenderer.invoke(IPC.workspacesRemove, id),
     update: (id, patch) => ipcRenderer.invoke(IPC.workspacesUpdate, id, patch),

@@ -90,7 +90,10 @@ test("a conversation in English: tool cards, a permission request, mode changes,
 
     await sendInEnglish(page, "Read the README and write some notes.");
     await expect(page.getByText("Allow Easy Agent to create")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute("placeholder", "Respond to the request above, or press Esc to interrupt");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveAttribute(
+      "placeholder",
+      "Handle the request above first; a message sent now waits its turn",
+    );
     await expectEnglish(page, "a permission request");
     await page.getByRole("button", { name: /^Allow once/ }).click();
     await expect(page.getByText("Allowed once")).toBeVisible();
@@ -98,7 +101,7 @@ test("a conversation in English: tool cards, a permission request, mode changes,
     await waitForTurnEnd(page);
     await expectEnglish(page, "a finished turn with tool cards");
 
-    await page.getByRole("button", { name: "Default", exact: true }).click();
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
     await expectEnglish(page, "the permission mode menu");
     await page.getByRole("menuitem", { name: /^Plan/ }).click();
     await expect(page.getByText("Switched to Plan mode")).toBeVisible({ timeout: 10_000 });
@@ -273,7 +276,7 @@ test("the details panel, timeline, and request records in English", async () => 
     await expectEnglish(page, "the context of the latest request");
 
     await panel.getByRole("tab", { name: "Timeline", exact: true }).click();
-    const list = panel.getByRole("listbox", { name: "Records" });
+    const list = panel.getByRole("tree", { name: "Records" });
     await expect(list.locator('[data-entry^="request:"]')).toHaveCount(2, { timeout: 20_000 });
     await expectEnglish(page, "the timeline");
     await list.locator('[data-entry^="request:"]').first().click();

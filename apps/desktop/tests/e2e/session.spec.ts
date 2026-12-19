@@ -118,7 +118,7 @@ test("switching the permission mode is reported in the conversation", async () =
   try {
     await send(page, "开始");
     await expect(page.getByText("收到。")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: "默认", exact: true }).click();
+    await page.getByRole("button", { name: "询问", exact: true }).click();
     await page.getByRole("menuitem", { name: /计划/ }).click();
     await expect(page.getByText("已切换到计划模式")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("button", { name: "计划", exact: true })).toBeVisible();

@@ -102,6 +102,13 @@ export function dirname(p: string): string {
   return cut < 0 ? "" : p.slice(0, cut);
 }
 
+/** A path under the home directory written as `~/…`; anything else as it is. */
+export function shortPath(path: string, home: string): string {
+  const inside = home ? relativeTo(path, home) : null;
+  if (inside === null) return path;
+  return inside ? `~/${inside}` : "~";
+}
+
 /** `path` relative to `root` with `/` between the parts, or null when it is not inside `root`. Windows drive letters and separators compare loosely. */
 export function relativeTo(path: string, root: string): string | null {
   if (!root) return null;

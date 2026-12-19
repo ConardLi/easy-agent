@@ -2,7 +2,8 @@ import { Check, ChevronsUpDown, FolderOpen, FolderPlus, ShieldAlert } from "luci
 import { t } from "../../../shared/i18n";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, MOD } from "../../design/primitives";
 import { openFolder, switchWorkspace } from "../../state/actions";
-import { notYet } from "../../state/ui";
+import { shortPath } from "../../lib/format";
+import { useUi } from "../../state/ui";
 import { useActiveWorkspace, useWorkspaces } from "../../state/workspaces";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
 
@@ -12,10 +13,27 @@ function OpenItems() {
       <MenuItem icon={<FolderOpen />} hint={`${MOD} O`} onSelect={() => void openFolder()}>
         {t("打开文件夹…")}
       </MenuItem>
-      <MenuItem icon={<FolderPlus />} onSelect={() => notYet(t("克隆仓库"))}>
+      <MenuItem icon={<FolderPlus />} onSelect={() => useUi.getState().setCloning(true)}>
         {t("克隆仓库…")}
       </MenuItem>
     </>
+  );
+}
+
+/** `~/…/parent/name`: the middle gives way first, the folder's own name stays. */
+function PathLabel({ path }: { path: string }) {
+  const home = useUi((s) => s.appInfo?.home ?? "");
+  const short = shortPath(path, home);
+  const cut = Math.max(short.lastIndexOf("/"), short.lastIndexOf("\\"));
+  const head = cut > 0 ? short.slice(0, cut + 1) : "";
+  const tail = cut > 0 ? short.slice(cut + 1) : short;
+  return (
+    <span title={path} className="flex min-w-0 font-mono text-[11px] text-fg-3">
+      {head && <span className="min-w-0 truncate">{head}</span>}
+      <span className="min-w-0 shrink-0 truncate" style={{ maxWidth: "100%" }}>
+        {tail}
+      </span>
+    </span>
   );
 }
 
@@ -58,7 +76,7 @@ export function WorkspaceSwitcher() {
           <WorkspaceAvatar name={active.name} color={active.color} size={26} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-fg">{active.name}</span>
-            <span className="block truncate font-mono text-[11px] text-fg-3">{active.path}</span>
+            <PathLabel path={active.path} />
           </span>
           <ChevronsUpDown className="size-3.5 text-fg-3 transition-colors group-hover:text-fg-2" />
         </button>

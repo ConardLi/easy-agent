@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { ImageInput, RewindScope } from "../../shared/agent";
 import type { AppInfo } from "../../shared/contract";
-import { t } from "../../shared/i18n";
 
 /** A rewind waiting for the person to confirm it. */
 export interface RewindRequest {
@@ -43,17 +42,23 @@ interface UiState {
   rightTab: RightTab;
   /** A composer picker another control asked to open, e.g. `/model`. */
   picker: "model" | "effort" | null;
-  /** Text and images the composer should take over, e.g. after rewinding to a message. */
-  composerInject: { text: string; images: ImageInput[]; nonce: number } | null;
+  /** Text and images the composer should take over, e.g. after rewinding to a message; `append` keeps what is already typed. */
+  composerInject: { text: string; images: ImageInput[]; append: boolean; nonce: number } | null;
   rewind: RewindRequest | null;
   resumeModel: ResumeModelRequest | null;
   reveal: RevealRequest | null;
+  /** The ⌘K command palette is open. */
+  palette: boolean;
+  /** The clone-repository dialog is open. */
+  cloning: boolean;
   /** Banners closed in this window, by key; they come back after a restart. */
   dismissed: Record<string, true>;
+  setPalette(open: boolean): void;
+  setCloning(open: boolean): void;
   dismiss(key: string): void;
   setRightPanel(open: boolean, tab?: RightTab): void;
   setPicker(picker: "model" | "effort" | null): void;
-  injectComposer(text: string, images?: ImageInput[]): void;
+  injectComposer(text: string, images?: ImageInput[], options?: { append?: boolean }): void;
   setRewind(rewind: RewindRequest | null): void;
   revealBlock(sessionId: string, blockId: string): void;
   toast(text: string, tone?: Toast["tone"]): void;
@@ -70,11 +75,15 @@ export const useUi = create<UiState>()((set, get) => ({
   rewind: null,
   resumeModel: null,
   reveal: null,
+  palette: false,
+  cloning: false,
   dismissed: {},
+  setPalette: (palette) => set({ palette }),
+  setCloning: (cloning) => set({ cloning, palette: false }),
   dismiss: (key) => set((s) => ({ dismissed: { ...s.dismissed, [key]: true } })),
   setRightPanel: (open, tab) => set((s) => ({ rightPanel: open, rightTab: tab ?? s.rightTab })),
   setPicker: (picker) => set({ picker }),
-  injectComposer: (text, images = []) => set({ composerInject: { text, images, nonce: Date.now() } }),
+  injectComposer: (text, images = [], { append = false } = {}) => set({ composerInject: { text, images, append, nonce: Date.now() } }),
   setRewind: (rewind) => set({ rewind }),
   revealBlock: (sessionId, blockId) => set({ reveal: { sessionId, blockId, nonce: Date.now() } }),
   toast: (text, tone = "default") => {
@@ -84,6 +93,3 @@ export const useUi = create<UiState>()((set, get) => ({
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 }));
-
-/** Entry points whose feature is not wired up yet say so instead of doing nothing. */
-export const notYet = (feature: string) => useUi.getState().toast(t("{feature}还没接入", { feature }));

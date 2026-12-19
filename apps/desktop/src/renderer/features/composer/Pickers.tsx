@@ -6,6 +6,7 @@ import { t, tc } from "../../../shared/i18n";
 import type { Effort, PermissionMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
+import { modes } from "../../lib/modes";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
 import { SHIFT } from "../../lib/platform";
@@ -13,13 +14,7 @@ import { SHIFT } from "../../lib/platform";
 const pill =
   "no-drag inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg [&_svg]:size-[14px]";
 
-export function modes(): { id: PermissionMode; label: string; hint: string }[] {
-  return [
-    { id: "default", label: t("默认"), hint: t("编辑文件和执行命令前先问你") },
-    { id: "plan", label: t("计划"), hint: t("只读分析，先给出计划，批准后再动手") },
-    { id: "auto", label: t("自动"), hint: t("安全的操作直接执行，有风险的才问你") },
-  ];
-}
+export { modes } from "../../lib/modes";
 
 export function efforts(): { id: Effort; label: string; budget: string }[] {
   return [
@@ -97,6 +92,9 @@ export function ModelPicker({
 }) {
   const [openState, setOpenState] = useState(false);
   const providers = useSettings((s) => s.providers);
+  // A session without its own model runs the workspace default; name it instead of saying "default".
+  const fallback = useSettings((s) => s.config?.models.defaultModel);
+  const shown = model ?? fallback ?? t("默认模型");
   const models = useMemo(() => listModels(providers), [providers]);
   const open = openProp ?? openState;
   const setOpen = (v: boolean) => {
@@ -121,9 +119,9 @@ export function ModelPicker({
     >
       <Popover.Trigger asChild>
         {/* The name keeps the visible model so speech input can target the button by what it shows. */}
-        <button type="button" className={pill} aria-label={t("选择模型：{model}", { model: model ?? t("默认模型") })}>
+        <button type="button" className={pill} aria-label={t("选择模型：{model}", { model: shown })}>
           <Cpu />
-          {model ?? t("默认模型")}
+          {shown}
           <ChevronDown className="!size-3 text-fg-3" />
         </button>
       </Popover.Trigger>
@@ -276,17 +274,19 @@ export function AgentPicker({
     );
   }
   if (agents.length < 2) return null;
+  // The workspace's default Agent needs no label: the icon alone opens the list, and a picked Agent shows its name.
+  const picked = current !== fallback;
   return (
     <Menu>
-      <Tooltip content={t("这个会话用哪个 Agent")} side="top">
+      <Tooltip content={picked ? t("这个会话用哪个 Agent") : t("这个会话用项目默认的 Agent「{name}」", { name: current })} side="top">
         <MenuTrigger asChild>
           <button
             type="button"
             aria-label={t("Agent：{name}", { name: current })}
-            className={cn(pill, current !== fallback && "!text-accent bg-accent-soft hover:!bg-accent-soft")}
+            className={cn(pill, picked && "!text-accent bg-accent-soft hover:!bg-accent-soft")}
           >
             <Bot />
-            {current}
+            {picked && current}
             <ChevronDown className="!size-3 text-fg-3" />
           </button>
         </MenuTrigger>

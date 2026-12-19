@@ -5,8 +5,8 @@
  * commands (`.easy-agent/commands/`, plugins), and the two built-ins that run
  * a model turn. Everything else the CLI does with a slash command has a
  * control in the window; typing its old name still works and jumps there
- * (`/model` opens the model picker), but those aliases only show up once
- * typed.
+ * (`/model` opens the model picker). A bare `/` lists those too, after the
+ * skills and commands, so everything `/` can do is visible from the start.
  */
 
 import type { RuntimeCapabilities, RuntimeInventory } from "../../shared/agent";
@@ -154,12 +154,12 @@ export function listSlash(
   return [...skills, ...commands, ...agentCommands()];
 }
 
-/** Filter entries for `/query`; UI aliases appear only once two letters match. */
+/** Filter entries for `/query`. UI aliases follow the skills and commands: all of them for a bare `/`, then those whose old name starts with the query. */
 export function matchSlash(entries: SlashEntry[], query: string): SlashEntry[] {
   const q = query.toLowerCase();
   const listed = entries.filter((e) => e.name.toLowerCase().includes(q) || (q.length > 1 && e.description.toLowerCase().includes(q)));
   listed.sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)));
-  const actions = q.length >= 2 ? uiActions().filter((a) => a.aliases?.some((x) => x.startsWith(q))) : [];
+  const actions = uiActions().filter((a) => !q || a.aliases?.some((x) => x.startsWith(q)));
   return [...listed, ...actions];
 }
 

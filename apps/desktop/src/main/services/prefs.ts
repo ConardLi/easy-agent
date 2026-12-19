@@ -32,6 +32,7 @@ export function sanitizePrefs(raw: unknown, base: Prefs = DEFAULT_PREFS): Prefs 
     autoRestart: bool(v.autoRestart, base.autoRestart),
     debugLogging: bool(v.debugLogging, base.debugLogging),
     checkForUpdates: bool(v.checkForUpdates, base.checkForUpdates),
+    editor: text(v.editor, base.editor),
   };
 }
 

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { changesOf, exportMarkdown } from "../../src/renderer/agent/projector/derive";
 import { viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionState } from "../../src/shared/agent";
-import { aliasFor, listSlash, matchSlash } from "../../src/renderer/lib/slash";
+import { aliasFor, listSlash, matchSlash, uiActions } from "../../src/renderer/lib/slash";
 
 function view(messages: unknown[]) {
   return viewFromState(
@@ -68,11 +68,18 @@ test("the export has the conversation and leaves thinking out", () => {
   expect(md).not.toContain("secret");
 });
 
-test("slash lists skills, commands, and Agent commands; aliases need two letters", () => {
+test("slash lists skills, commands, and Agent commands, then the window's actions", () => {
   const entries = listSlash({ skills: [{ name: "review", description: "Review code" }], userCommands: [{ name: "kit:standup", description: "Standup" }] });
   expect(entries.map((e) => `${e.group}:${e.name}`)).toEqual(["skill:review", "command:kit:standup", "agent:compact", "agent:init"]);
   expect(entries[1]?.source).toBe("插件 kit");
-  expect(matchSlash(entries, "m").some((e) => e.group === "action")).toBe(false);
+  // A bare slash shows everything: what goes to the Agent first, then every action of the window.
+  const all = matchSlash(entries, "");
+  expect(all.slice(0, entries.length)).toEqual(entries);
+  expect(all.slice(entries.length).map((e) => e.action)).toEqual(uiActions().map((a) => a.action));
+  // A typed query keeps the actions behind the matching skills and commands.
+  const m = matchSlash(entries, "m");
+  expect(m[0]).toMatchObject({ group: "agent", name: "compact" });
+  expect(m.filter((e) => e.group === "action").map((e) => e.action)).toEqual(["model", "auto", "mcp", "plugins", "rules"]);
   expect(matchSlash(entries, "mo").find((e) => e.group === "action")?.action).toBe("model");
   expect(aliasFor("diff")?.action).toBe("changes");
 });

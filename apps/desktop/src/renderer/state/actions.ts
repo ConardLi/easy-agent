@@ -11,9 +11,11 @@ import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
 import { blocksOf, endedByExit, viewFromState } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
+import { modes, nextMode } from "../lib/modes";
 import type { UiAction } from "../lib/slash";
 import type { Effort, PermissionMode } from "../agent/viewModel";
 import { desktop } from "../lib/desktop";
+import { startQueue, useQueue } from "./queue";
 import { useSessions } from "./sessions";
 import { type ResumeModelRequest, type RewindRequest, useUi } from "./ui";
 import { defaultAgentOf, primaryAgentOf, useWorkspaces } from "./workspaces";
@@ -71,6 +73,7 @@ async function notify(sessionId: string, kind: "turn_completed" | "request_opene
 
 export async function bootstrap(): Promise<void> {
   desktop.agent.onEvent(({ workspaceId, event }) => enqueue(workspaceId, event));
+  startQueue();
   void import("./timeline").then((m) => m.followTrace());
   desktop.agent.onStatus((workspaceId, status, agentName) => {
     if (status.state === "crashed") endTurnsOf(status.sessions ?? []);
@@ -183,6 +186,12 @@ export async function openFolder(): Promise<void> {
   await showWorkspace(workspace.id);
 }
 
+/** Show a workspace that was just added, e.g. a cloned repository. */
+export async function openAddedWorkspace(id: string): Promise<void> {
+  newSession();
+  await showWorkspace(id);
+}
+
 export async function switchWorkspace(id: string): Promise<void> {
   if (useWorkspaces.getState().activeId === id) return newSession();
   await desktop.workspaces.activate(id);
@@ -191,6 +200,19 @@ export async function switchWorkspace(id: string): Promise<void> {
 }
 
 /** Trust decisions are made when the Agent initializes, so trusting restarts it. */
+/** Open the active workspace in the editor chosen in Settings, or the first one installed. */
+export async function openInEditor(workspaceId = useWorkspaces.getState().activeId): Promise<void> {
+  if (!workspaceId) return toast(t("先打开一个工作区"));
+  try {
+    if (await desktop.app.openInEditor(workspaceId)) return;
+    toast(t("没有找到编辑器，在设置里选一个"));
+    const { useSettings } = await import("./settings");
+    useSettings.getState().openSettings("general");
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export async function trustWorkspace(workspaceId: string): Promise<void> {
   const status = await desktop.agent.restart(workspaceId, "session");
   useWorkspaces.getState().patchRuntime(workspaceId, { status });
@@ -353,9 +375,23 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
   }
 }
 
-export async function interrupt(): Promise<void> {
+/**
+ * Stop the active session's turn. Messages queued behind it go back into the
+ * composer, since stopping usually means the plan changed; `sendQueued` keeps
+ * them queued so the first goes out right after the stop.
+ */
+export async function interrupt({ sendQueued = false } = {}): Promise<void> {
   const view = useSessions.getState().activeId ? useSessions.getState().views[useSessions.getState().activeId!] : undefined;
   if (!view) return;
+  if (!sendQueued) {
+    const queued = useQueue.getState().take(view.id);
+    if (queued.length > 0)
+      useUi.getState().injectComposer(
+        queued.map((m) => m.text).join("\n\n"),
+        queued.flatMap((m) => m.images),
+        { append: true },
+      );
+  }
   await agent.call(view.workspaceId, "session/interrupt", { sessionId: view.id }).catch(fail);
 }
 
@@ -372,6 +408,14 @@ async function changeActive(
 
 export const setMode = (mode: PermissionMode) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setPermissionMode", { sessionId, mode }), { mode });
+/** Step to the next permission mode, as ⇧Tab in the composer and ⌘. anywhere in the window do. */
+export function cycleMode(): void {
+  const view = activeView();
+  const mode = nextMode(view ? view.permissionMode : useSessions.getState().draft.mode);
+  void setMode(mode);
+  toast(t("权限模式：{mode}", { mode: modes().find((m) => m.id === mode)?.label ?? mode }));
+}
+
 export const setModel = (model: string) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setModel", { sessionId, model }), { model });
 export const setEffort = (effort: Effort) => changeActive((workspaceId, sessionId) => applyEffort(workspaceId, sessionId, effort), { effort });
@@ -554,6 +598,7 @@ export async function deleteSession(workspaceId: string, sessionId: string): Pro
       });
     }
     await agent.call(workspaceId, "session/delete", { sessionId });
+    useQueue.getState().take(sessionId);
     await refreshSessions(workspaceId);
     toast(t("会话已删除"));
   } catch (error) {

@@ -86,7 +86,7 @@ export interface SessionView {
 const EMPTY_STREAM: StreamState = { text: "", thinking: null, tools: [] };
 
 function modeLabel(mode: PermissionMode): LaterText {
-  return { default: tLater("默认"), plan: tLater("计划"), auto: tLater("自动") }[mode];
+  return { default: tLater("询问"), plan: tLater("计划"), auto: tLater("自动") }[mode];
 }
 
 /** Commands the composer's pickers run; their text output is replaced by a notice of the change. */
@@ -199,7 +199,10 @@ function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
   const out: Block[] = [];
   let next = 0;
   const extras = [...part.extras].sort((a, b) => a.anchor - b.anchor);
+  // A question or plan the user answered failed on purpose (declined, rejected); its request card says so.
+  const answered = new Set(extras.flatMap(({ block }) => (block.kind === "request" && "toolUseId" in block.request ? [block.request.toolUseId] : [])));
   for (const { at, block } of projected) {
+    if (block.kind === "tool" && CARDLESS_TOOLS.has(block.tool.name) && answered.has(block.id)) continue;
     while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block));
     out.push(block);
   }

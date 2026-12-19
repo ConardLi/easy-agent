@@ -106,9 +106,13 @@ for (const scenario of SCENARIOS) {
         await page.getByRole("button", { name: "详情面板", exact: true }).click();
         await page.getByRole("tab", { name: "时间线", exact: true }).click();
         const panel = page.getByRole("complementary", { name: "详情面板" });
-        const list = panel.getByRole("listbox", { name: "记录" });
+        const list = panel.getByRole("tree", { name: "记录" });
         await expect(list.locator('[data-entry^="request:"]')).toHaveCount(2, { timeout: 20_000 });
         await expect(list.locator('[data-entry^="decision:"]').filter({ hasText: "Read" })).toHaveCount(1);
+        // The turn's records sit under its prompt, open because it is the latest turn.
+        const turn = list.getByRole("treeitem", { name: "读一下 README" });
+        await expect(turn).toHaveAttribute("aria-expanded", "true");
+        await expect(turn).toContainText("2 个请求");
         await expect(panel.getByText("trace.level: full")).toBeVisible();
         await expect(panel.getByRole("button", { name: "全部", exact: true })).toHaveAttribute("aria-pressed", "true");
         await expect(panel.getByRole("button", { name: "刷新记录" })).toBeEnabled();
@@ -124,6 +128,106 @@ for (const scenario of SCENARIOS) {
         await page.mouse.move(0, 0);
         await checkLayout(page, panel, info, "ui-detail.png");
         expect(world.fixture.requests).toHaveLength(2);
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
+    if (scenario.approveEdit) {
+      const world = await createAgentWorld();
+      world.fixture.script([
+        { kind: "tool", name: "Write", input: { file_path: join(world.project, "notes.md"), content: "第一行\n第二行\n第三行\n" } },
+        { kind: "text", text: "写好了。" },
+      ]);
+      const { app, page } = await openProject(world, scenario.prefs);
+      try {
+        // A new session: the composer names the model and the mode it will use.
+        const input = page.getByRole("textbox", { name: "消息" });
+        await expect(input).toHaveAttribute("placeholder", "在 demo-project 里想做点什么？");
+        await expect(page.getByRole("button", { name: "选择模型：fixture-model" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "询问", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "发送" })).toBeDisabled();
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await checkLayout(page, page.locator("main"), info);
+
+        await send(page, "记一下笔记");
+        await expect(page.getByText("允许 Easy Agent 创建文件")).toBeVisible({ timeout: 20_000 });
+        // The diff shows once, in the tool card; the request keeps it behind a toggle.
+        await expect(page.getByText("第二行", { exact: true })).toHaveCount(1);
+        await expect(page.getByRole("button", { name: "展开改动" })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^允许一次/ })).toBeEnabled();
+        await expect(page.getByRole("button", { name: /^拒绝/ })).toBeEnabled();
+        await page.mouse.move(0, 0);
+        await checkLayout(page, page.locator("main"), info, "ui-edit.png");
+        expect(world.fixture.requests).toHaveLength(1);
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
+    if (scenario.entries) {
+      const en = scenario.prefs.language === "en";
+      const L = en
+        ? {
+            interrupt: "Interrupt",
+            queue: "Queue message",
+            queued: "Queued messages",
+            actions: ["Send now", "Edit", "Remove"],
+            palette: "Command palette",
+            search: "Search sessions and commands",
+            groups: ["Sessions", "Commands", "Permission mode", "Models", "Settings"],
+            texts: ["Answer this first", "Then add the missing tests", "Last, write the commit message and list the entry points that changed"],
+            replies: ["Answering slowly.", "Tests added.", "Commit message written."],
+          }
+        : {
+            interrupt: "中断",
+            queue: "排队发送",
+            queued: "排队的消息",
+            actions: ["立即发送", "编辑", "移除"],
+            palette: "命令面板",
+            search: "搜索会话和命令",
+            groups: ["会话", "命令", "权限模式", "模型", "设置"],
+            texts: ["先回答这个", "接着把测试也补上", "最后整理一下提交说明，写清楚改了哪些入口"],
+            replies: ["慢慢回答。", "测试补上了。", "提交说明写好了。"],
+          };
+      const world = await createAgentWorld();
+      world.fixture.script([
+        { kind: "text", text: L.replies[0], delayMs: 5000 },
+        { kind: "text", text: L.replies[1] },
+        { kind: "text", text: L.replies[2] },
+      ]);
+      const { app, page } = en ? await openProjectInEnglish(world, { prefs: scenario.prefs }) : await openProject(world, scenario.prefs);
+      try {
+        if (en) await sendInEnglish(page, L.texts[0]);
+        else await send(page, L.texts[0]);
+        await expect(page.getByRole("button", { name: L.interrupt })).toBeVisible({ timeout: 20_000 });
+        const input = page.getByRole("textbox", { name: en ? "Message" : "消息" });
+        await input.fill(L.texts[1]);
+        await page.getByRole("button", { name: L.queue }).click();
+        await input.fill(L.texts[2]);
+        await input.press("Enter");
+        const queue = page.getByRole("list", { name: L.queued });
+        await expect(queue.getByRole("listitem")).toHaveCount(2);
+        for (const name of L.actions) await expect(queue.getByRole("listitem").first().getByRole("button", { name })).toBeEnabled();
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        if (en) await expectEnglish(page, "queued messages");
+        await checkLayout(page, page.locator("main"), info);
+
+        // Both go out in order once the running turn ends.
+        await expect(page.getByText(L.replies[2])).toBeVisible({ timeout: 30_000 });
+        await expect(queue).toHaveCount(0);
+        await expect(page.getByRole("button", { name: L.interrupt })).toHaveCount(0, { timeout: 20_000 });
+        expect(world.fixture.requests).toHaveLength(3);
+        await input.press("ControlOrMeta+k");
+        const palette = page.getByRole("dialog", { name: L.palette });
+        await expect(palette).toBeVisible();
+        await expect(palette.getByRole("combobox", { name: L.search })).toBeFocused();
+        for (const group of L.groups) await expect(palette.getByRole("group", { name: group, exact: true })).toBeVisible();
+        await expect(palette.getByRole("option", { selected: true })).toHaveCount(1);
+        if (en) await expectEnglish(page, "the command palette");
+        await checkLayout(page, palette, info, "ui-palette.png");
       } finally {
         await app.close();
         await world.fixture.close();

@@ -44,9 +44,9 @@ import {
   TerminalPage,
 } from "./pages";
 
-type NavGroup = { group: string; hint: string; items: { id: SettingsSection; label: string; icon: typeof Palette }[] };
+export type NavGroup = { group: string; hint: string; items: { id: SettingsSection; label: string; icon: typeof Palette }[] };
 
-function nav(): NavGroup[] {
+export function settingsNav(): NavGroup[] {
   return [
     {
       group: t("应用"),
@@ -179,7 +179,7 @@ export function SettingsView() {
 
       <div className="flex min-h-0 flex-1">
         <nav className="scroll-thin flex w-[220px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-line bg-surface/40 px-2.5 py-4">
-          {nav().map((g) => (
+          {settingsNav().map((g) => (
             <div key={g.group}>
               <div className="flex items-baseline gap-1.5 px-2.5 pb-1.5">
                 <span className="text-[11px] font-medium text-fg-3">{g.group}</span>

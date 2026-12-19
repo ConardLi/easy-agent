@@ -55,7 +55,7 @@ test("each request the model received and each decision is listed, linked both w
     const contextText = await panel.locator("[data-context-detail]").innerText();
 
     await openTimeline(page);
-    const list = panel.getByRole("listbox", { name: "记录" });
+    const list = panel.getByRole("tree", { name: "记录" });
     const requests = list.locator('[data-entry^="request:"]');
     await expect(requests).toHaveCount(2, { timeout: 20_000 });
     await expect(panel.getByText("trace.level: full")).toBeVisible();
@@ -111,9 +111,17 @@ test("each request the model received and each decision is listed, linked both w
     await decision.getByRole("button", { name: "返回记录列表" }).press("Escape");
     await expect(list).toBeVisible();
 
-    // Keyboard: the list moves with the arrows and opens with Enter.
+    // Keyboard: the list moves with the arrows and opens with Enter. The turn comes first and folds with ←.
     await list.focus();
     await list.press("Home");
+    const turn = list.getByRole("treeitem", { name: /读一下 README/ });
+    await expect(turn).toHaveAttribute("aria-selected", "true");
+    await list.press("ArrowLeft");
+    await expect(turn).toHaveAttribute("aria-expanded", "false");
+    await expect(list.locator("[data-entry]")).toHaveCount(0);
+    await list.press("ArrowRight");
+    await expect(turn).toHaveAttribute("aria-expanded", "true");
+    await list.press("ArrowDown");
     await expect(list.locator('[aria-selected="true"]')).toHaveAttribute("data-entry", `request:${ids[0]}`);
     await list.press("ArrowDown");
     await list.press("Enter");
@@ -174,7 +182,7 @@ test("records show while a turn streams, a saved session reads its file after a 
     const { page } = first;
     await send(page, "第一个会话");
     const panel = await openTimeline(page);
-    const list = panel.getByRole("listbox", { name: "记录" });
+    const list = panel.getByRole("tree", { name: "记录" });
     // The finished request and its decision are readable while the next request is still streaming.
     await expect(list.locator('[data-entry^="request:"]')).toHaveCount(1, { timeout: 20_000 });
     await expect(panel.locator("[data-inflight]")).toHaveCount(1);
@@ -201,7 +209,7 @@ test("records show while a turn streams, a saved session reads its file after a 
     const { app, page } = second;
     await expect(page.getByText("第二个会话的回答。")).toBeVisible({ timeout: 20_000 });
     const panel = await openTimeline(page);
-    const list = panel.getByRole("listbox", { name: "记录" });
+    const list = panel.getByRole("tree", { name: "记录" });
     await expect(list.locator('[data-entry^="request:"]')).toHaveCount(1, { timeout: 20_000 });
     const secondIds = await requestIds(list);
 
@@ -240,7 +248,7 @@ test("a long session pages in, and a failed or cancelled read can be tried again
     await expect(page.getByText("都读完了。")).toBeVisible({ timeout: 60_000 });
     await idle(page);
     const panel = await openTimeline(page);
-    const list = panel.getByRole("listbox", { name: "记录" });
+    const list = panel.getByRole("tree", { name: "记录" });
     const rows = list.locator("[data-entry]");
     await expect(rows).toHaveCount(100, { timeout: 20_000 });
     await expect(panel.getByText("100+")).toBeVisible();

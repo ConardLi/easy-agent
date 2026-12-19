@@ -26,7 +26,7 @@ import { CodeBlock } from "../session/Markdown";
 import { type AgentSettings, type SettingKey, TODO_SETTINGS } from "./agentSettings";
 import { changeProviderConnection, keyName } from "./providers";
 import { AgentSettingRow } from "./AgentSettingRow";
-import { NumberInput, ScopeTag, Select } from "./controls";
+import { EnvOnlyBadge, NumberInput, ScopeTag, Select } from "./controls";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -237,12 +237,7 @@ function DefaultsPane() {
     },
     { key: "autoModeModel", title: t("自动模式审核"), hint: t("自动模式下判断每个工具调用是否安全，选一个快的小模型"), value: undefined, role: "autoMode" },
   ] as const;
-  const todo = (k: string) =>
-    k in TODO_SETTINGS ? (
-      <Tooltip content={t("settings.json 里还没有这一项，现在通过 {setting} 设置", { setting: TODO_SETTINGS[k]! })}>
-        <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10px] font-semibold leading-[18px] text-warning">TODO</span>
-      </Tooltip>
-    ) : null;
+  const todo = (k: string) => (k in TODO_SETTINGS ? <EnvOnlyBadge variable={TODO_SETTINGS[k]!} /> : null);
 
   return (
     <div className="@container/models max-w-[760px] px-10 py-8">
@@ -816,7 +811,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
             {template.unsupported}
-            <span className="ml-1.5 rounded bg-warning/15 px-1 text-[10px] font-semibold text-warning">TODO</span>
+            <span className="ml-1.5 rounded bg-warning/15 px-1 text-[10px] font-semibold text-warning">{t("暂不支持")}</span>
             <div className="text-[12.5px] text-fg-3">{t("现在可以经过 OpenRouter 或公司网关这类 OpenAI 兼容的代理使用。")}</div>
           </div>
         </div>

@@ -38,6 +38,15 @@ function lines(text: string): string[] {
   return text.length === 0 ? [] : text.replace(/\n$/, "").split("\n");
 }
 
+/** How many lines Grep matched, and in how many files: its output is `path:line:text`, or `line:text` for one file. */
+export function grepSummary(result: string): string {
+  if (/^No matches found/.test(result)) return t("没有匹配");
+  const hits = lines(result).filter((line) => /^(?:.*?:)?\d+:/.test(line));
+  if (hits.length === 0) return t("没有匹配");
+  const files = new Set(hits.map((line) => /^(.*?):\d+:/.exec(line)?.[1] ?? ""));
+  return files.size > 1 ? t("{files} 个文件 {count} 处", { files: files.size, count: hits.length }) : t("{count} 处匹配", { count: hits.length });
+}
+
 /** Diff of one replacement: shared leading and trailing lines become context. */
 export function replacementDiff(before: string, after: string, firstLine = 1): { lines: DiffLine[]; added: number; removed: number } {
   const a = lines(before);
@@ -229,6 +238,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
       break;
     case "Grep":
       out.target = str(input.pattern);
+      if (result !== undefined && !facts.result?.isError) out.summary = grepSummary(result);
       break;
     case "Glob": {
       out.target = str(input.pattern);

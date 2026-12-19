@@ -3,10 +3,13 @@ import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useStat
 import type { DecisionKind, DecisionRecord, RequestPurpose, TraceEntry, TraceRequestSummary } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
 import type { SessionView } from "../../agent/projector/session";
+import { agent } from "../../agent/client";
 import { Button, cn, IconButton, Spinner, Tooltip } from "../../design/primitives";
+import { duration } from "../../lib/format";
 import { useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import {
   cancelRead,
   closeScreen,
@@ -37,8 +40,10 @@ import {
   decisionSummary,
   decisionTarget,
   estimatedTokens,
+  type NoteFix,
   noteLines,
   number,
+  outcomeLabel,
   PURPOSES,
   providerInputTokens,
   purposeLabel,
@@ -53,6 +58,8 @@ import {
   type TimelineRow,
   type TimelineScreen,
   timelineRows,
+  type TimelineTurn,
+  timelineTurns,
 } from "./model";
 
 type Screen = TimelineScreen;
@@ -89,7 +96,7 @@ export function TimelineTab({ view }: { view: SessionView }) {
       ) : screen?.type === "decision" ? (
         <DecisionScreen key={`d:${screen.entry.decision.decisionId}:${stack.length}`} entry={screen.entry} {...common} />
       ) : slot ? (
-        <TimelineList slot={slot} onOpen={open} />
+        <TimelineList slot={slot} onOpen={open} onConfigure={configure} />
       ) : (
         <Status>{t("正在读取记录…")}</Status>
       )}
@@ -134,13 +141,68 @@ function Failure({ message, onRetry }: { message: string; onRetry: () => void })
 
 // ─── List ─────────────────────────────────────────────────────────────────
 
-function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: Screen) => void }) {
+/** Where a setting a note names is changed. */
+function NoteFixes({ fixes, onConfigure }: { fixes: NoteFix[]; onConfigure: (target: ConfigureTarget) => void }) {
+  return (
+    <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+      {fixes.map((fix) =>
+        fix === "trace" ? (
+          <LinkButton key={fix} onClick={() => onConfigure({ tab: "other", row: "trace.level" })}>
+            {t("trace.level 在 Agent 页的「其他」里")}
+          </LinkButton>
+        ) : (
+          <LinkButton key={fix} onClick={() => useSettings.getState().openSettings("data")}>
+            {t("cleanupPeriodDays 在 设置 · 会话与存储 ·「自动清理」")}
+          </LinkButton>
+        ),
+      )}
+    </span>
+  );
+}
+
+/** Prompts of the session's turns by turn id; the same ids the records carry. */
+function useTurnPrompts(workspaceId: string, sessionId: string, turns: number): Map<string, string> {
+  const [prompts, setPrompts] = useState<Map<string, string>>(() => new Map());
+  useEffect(() => {
+    if (turns === 0) return;
+    let current = true;
+    agent
+      .call(workspaceId, "session/checkpoints", { sessionId })
+      .then(({ checkpoints }) => {
+        if (current) setPrompts(new Map(checkpoints.map((c) => [c.id, c.prompt.replace(/\s+/g, " ").trim()])));
+      })
+      // Without prompts the turns are numbered instead.
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [workspaceId, sessionId, turns]);
+  return prompts;
+}
+
+type TreeItem = { kind: "turn"; turn: TimelineTurn; ti: number } | { kind: "row"; row: TimelineRow; ti: number; rowIndex: number };
+
+function TimelineList({ slot, onOpen, onConfigure }: { slot: TimelineSlot; onOpen: (screen: Screen) => void; onConfigure: (target: ConfigureTarget) => void }) {
   const { workspaceId, sessionId, filter } = slot;
-  const { rows, counts } = useMemo(() => timelineRows(slot.entries), [slot.entries]);
-  const setActive = (row: number) => setActiveRow(workspaceId, sessionId, row);
+  const { rows: all, counts } = useMemo(() => timelineRows(slot.entries), [slot.entries]);
+  const turns = useMemo(() => timelineTurns(all), [all]);
+  const prompts = useTurnPrompts(workspaceId, sessionId, turns.length);
+  // The latest turn starts open, earlier ones closed; a turn the person opened or closed stays that way.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const keyOf = (turn: TimelineTurn, i: number) => turn.id || `#${i}`;
+  const isOpen = (turn: TimelineTurn, i: number) => toggled[keyOf(turn, i)] ?? i === turns.length - 1;
+  // The tree's visible items: each turn, then its records while it is open.
+  const items: TreeItem[] = [];
+  let shownRows = 0;
+  turns.forEach((turn, ti) => {
+    items.push({ kind: "turn", turn, ti });
+    if (isOpen(turn, ti)) for (const row of turn.rows) items.push({ kind: "row", row, ti, rowIndex: shownRows++ });
+  });
+  const toggle = (turn: TimelineTurn, ti: number, open = !isOpen(turn, ti)) => setToggled((s) => ({ ...s, [keyOf(turn, ti)]: open }));
+  const setActive = (item: number) => setActiveRow(workspaceId, sessionId, item);
   const active = slot.active;
   const list = useRef<HTMLDivElement>(null);
-  const index = Math.min(active, Math.max(rows.length - 1, 0));
+  const index = Math.min(active, Math.max(items.length - 1, 0));
   const setFilter = (next: TimelineFilter) => {
     void reload(workspaceId, sessionId, next);
   };
@@ -152,28 +214,50 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
     else onOpen({ type: "request", requestId: entry.requestId });
   };
   useEffect(() => {
-    list.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
+    list.current
+      ?.querySelector<HTMLElement>(`#timeline-item-${index} > [data-item-line], #timeline-item-${index}[data-entry]`)
+      ?.scrollIntoView({ block: "nearest" });
   }, [index]);
   const onKeyDown = (event: KeyboardEvent) => {
+    const item = items[index];
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[event.key];
-    if (step !== undefined) setActive(Math.max(0, Math.min(rows.length - 1, index + step)));
+    if (step !== undefined) setActive(Math.max(0, Math.min(items.length - 1, index + step)));
     else if (event.key === "Home") setActive(0);
     else if (event.key === "End") {
-      setActive(rows.length - 1);
+      setActive(items.length - 1);
       if (slot.hasMore) void loadMore(workspaceId, sessionId);
-    } else if (event.key === "Enter" || event.key === " ") openRow(rows[index]);
-    else return;
+    } else if (!item) return;
+    else if (event.key === "Enter" || event.key === " ") {
+      if (item.kind === "turn") toggle(item.turn, item.ti);
+      else openRow(item.row);
+    } else if (event.key === "ArrowRight" && item.kind === "turn") {
+      if (!isOpen(item.turn, item.ti)) toggle(item.turn, item.ti, true);
+      else if (items[index + 1]?.kind === "row") setActive(index + 1);
+    } else if (event.key === "ArrowLeft") {
+      if (item.kind === "row") setActive(items.findIndex((other) => other.kind === "turn" && other.ti === item.ti));
+      else if (isOpen(item.turn, item.ti)) toggle(item.turn, item.ti, false);
+    } else return;
     event.preventDefault();
   };
-  const notes = slot.status === "ready" ? noteLines(slot.notes, rows.length === 0) : [];
+  const notes = slot.status === "ready" ? noteLines(slot.notes, all.length === 0) : [];
   const level = slot.notes.level;
-  const shown = `${rows.length}${slot.hasMore ? "+" : ""}`;
+  const shown = `${all.length}${slot.hasMore ? "+" : ""}`;
 
   return (
     <>
       <div className="flex items-center gap-2 px-0.5">
         <span className="text-[12px] text-fg-2">{emphasize(t("{count} 条记录", { count: shown }), shown, "tabular font-medium text-fg")}</span>
-        {level && <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-3">trace.level: {level}</span>}
+        {level && (
+          <Tooltip content={t("在 Agent 页的「其他」里查看")}>
+            <button
+              type="button"
+              onClick={() => onConfigure({ tab: "other", row: "trace.level" })}
+              className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-3 hover:text-fg-2"
+            >
+              trace.level: {level}
+            </button>
+          </Tooltip>
+        )}
         {slot.notes.source === "memory" && <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-fg-3">{t("内存")}</span>}
         <span className="flex-1" />
         <Tooltip content={t("重新读取")}>
@@ -263,31 +347,70 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
           )}
         >
           {note.text}
+          {note.fix && <NoteFixes fixes={note.fix} onConfigure={onConfigure} />}
         </p>
       ))}
-      {rows.length > 0 && (
+      {all.length > 0 && (
         <div
           ref={list}
-          role="listbox"
+          role="tree"
           aria-label={t("记录")}
           tabIndex={0}
-          aria-activedescendant={`timeline-${index}`}
+          aria-activedescendant={`timeline-item-${index}`}
           onKeyDown={onKeyDown}
           className="overflow-hidden rounded-xl border border-line bg-canvas focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
         >
-          {rows.map((row, i) => (
-            <Row
-              key={row.id}
-              row={row}
-              index={i}
-              selected={i === index}
-              count={row.entry.kind === "request" ? counts.get(row.entry.request.requestId) : undefined}
-              onSelect={() => {
-                setActive(i);
-                openRow(row);
-              }}
-            />
-          ))}
+          {items.map((item, i) => {
+            if (item.kind === "row") {
+              return (
+                <Row
+                  key={item.row.id}
+                  row={item.row}
+                  id={`timeline-item-${i}`}
+                  index={item.rowIndex}
+                  selected={i === index}
+                  count={item.row.entry.kind === "request" ? counts.get(item.row.entry.request.requestId) : undefined}
+                  onSelect={() => {
+                    setActive(i);
+                    openRow(item.row);
+                  }}
+                />
+              );
+            }
+            const { turn, ti } = item;
+            const open = isOpen(turn, ti);
+            const prompt = prompts.get(turn.id);
+            const title = prompt || (turn.id ? t("第 {n} 轮", { n: ti + 1 }) : t("轮次之外的记录"));
+            return (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the tree handles the keys for its items
+              <div
+                key={keyOf(turn, ti)}
+                id={`timeline-item-${i}`}
+                role="treeitem"
+                tabIndex={-1}
+                aria-level={1}
+                aria-expanded={open}
+                aria-selected={i === index}
+                data-turn={turn.id}
+                onClick={() => {
+                  setActive(i);
+                  toggle(turn, ti);
+                }}
+                className={cn(
+                  "flex w-full cursor-default items-center gap-1.5 border-b border-line px-2.5 py-1.5 text-left outline-none",
+                  i === index ? "bg-accent-softer" : "bg-surface-2/40 hover:bg-surface-2/70",
+                )}
+              >
+                <ChevronRight className={cn("size-3 shrink-0 text-fg-4 transition-transform", open && "rotate-90")} />
+                <span title={prompt} className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-fg-2">
+                  {title}
+                </span>
+                <span className="tabular shrink-0 text-[10.5px] text-fg-3">
+                  {[t("{count} 个请求", { count: turn.requests }), turn.durationMs !== undefined ? duration(turn.durationMs) : ""].filter(Boolean).join(" · ")}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
       {slot.inflight.length > 0 && (
@@ -333,12 +456,14 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
 
 function Row({
   row,
+  id,
   index,
   selected,
   count,
   onSelect,
 }: {
   row: TimelineRow;
+  id: string;
   index: number;
   selected: boolean;
   count?: Extract<TraceEntry, { kind: "token_count" }>["tokenCount"];
@@ -362,7 +487,7 @@ function Row({
     label = decisionLabel(decision.kind);
     summary = decisionSummary(decision);
     time = decision.time;
-    outcome = { tone: /deny|fail|block|error/i.test(decision.outcome) ? "danger" : "ok", text: decision.outcome };
+    outcome = { tone: /deny|fail|block|error|timeout|rejected/i.test(decision.outcome) ? "danger" : "ok", text: outcomeLabel(decision.outcome) };
     agentType = decision.agent?.type;
   } else {
     label = t("Token 计数");
@@ -375,10 +500,11 @@ function Row({
   const Icon = entry.kind === "decision" ? GitBranch : ArrowUpRight;
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: focus stays on the listbox, which tracks the active option
-    // biome-ignore lint/a11y/useKeyWithClickEvents: the listbox handles the keys for its options
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the tree handles the keys for its items
     <div
-      id={`timeline-${index}`}
-      role="option"
+      id={id}
+      role="treeitem"
+      aria-level={2}
       aria-selected={selected}
       data-index={index}
       data-entry={row.id}
@@ -582,6 +708,7 @@ function RequestFacts({ request, count }: { request: TraceRequestSummary; count?
       t("结果"),
       <span key="outcome" className={TONES[requestOutcome(request).tone]}>
         {requestOutcome(request).text}
+        {!request.result.error && request.result.stopReason && <span className="ml-1.5 font-mono text-fg-3">{request.result.stopReason}</span>}
       </span>,
     ]);
     if (request.result.attempts > 1) rows.push([t("尝试"), tc("{count} 次", "count", { count: request.result.attempts })]);
@@ -713,7 +840,13 @@ function DecisionScreen({ entry, sessionId, depth, onBack, onOpen, onConfigure }
   const { decision } = entry;
   const target = decisionTarget(decision);
   const rows: [string, ReactNode][] = [
-    [t("结果"), decision.outcome],
+    [
+      t("结果"),
+      <span key="outcome">
+        {outcomeLabel(decision.outcome)}
+        {outcomeLabel(decision.outcome) !== decision.outcome && <span className="ml-1.5 font-mono text-fg-3">{decision.outcome}</span>}
+      </span>,
+    ],
     [
       t("做出决定的组件"),
       <span key="source" className="font-mono">

@@ -10,7 +10,7 @@ import { useSessions } from "../../state/sessions";
 import { useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { useSettings } from "../../state/settings";
-import { notYet, useUi } from "../../state/ui";
+import { useUi } from "../../state/ui";
 import { useActiveWorkspace, useRuntime } from "../../state/workspaces";
 import { WindowControls } from "../shell/WindowControls";
 import { type SessionListItem, useSessionList } from "./sessionList";
@@ -163,12 +163,12 @@ export function Sidebar() {
   }, [items]);
 
   return (
-    <aside className="flex h-full w-[272px] shrink-0 flex-col">
+    <aside className="flex h-full w-[272px] shrink-0 select-none flex-col">
       <div className="drag flex h-[52px] shrink-0 items-center justify-between pl-4 pr-2.5">
         <WindowControls />
         <div className="flex items-center gap-0.5">
           <Tooltip content={t("搜索会话和命令")} keys={[MOD, "K"]}>
-            <IconButton onClick={() => notYet(t("搜索"))} aria-label={t("搜索")}>
+            <IconButton onClick={() => useUi.getState().setPalette(true)} aria-label={t("搜索")}>
               <Search />
             </IconButton>
           </Tooltip>

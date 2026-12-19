@@ -15,8 +15,13 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
   const command = (label: string, accelerator: string, cmd: MenuCommand): MenuItemConstructorOptions => ({
     id: cmd,
     label,
-    accelerator,
+    ...(accelerator ? { accelerator } : {}),
     click: () => send(cmd),
+  });
+  // The window handles these keys itself (App.tsx); the menu only shows them, so a key press runs once.
+  const pageKey = (label: string, accelerator: string, cmd: MenuCommand): MenuItemConstructorOptions => ({
+    ...command(label, accelerator, cmd),
+    registerAccelerator: false,
   });
 
   const template: MenuItemConstructorOptions[] = [
@@ -45,6 +50,9 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
       submenu: [
         command(t("新建会话"), "CmdOrCtrl+N", "new-session"),
         command(t("打开文件夹…"), "CmdOrCtrl+O", "open-folder"),
+        command(t("克隆仓库…"), "", "clone-repository"),
+        { type: "separator" },
+        command(t("在编辑器中打开"), "CmdOrCtrl+Shift+O", "open-in-editor"),
         { type: "separator" },
         command(t("资源库…"), "CmdOrCtrl+;", "open-customize"),
         { type: "separator" },
@@ -67,7 +75,11 @@ export function buildMenu({ prefs, send, updatePrefs }: MenuOptions): Menu {
     {
       label: tc("显示", "menu"),
       submenu: [
+        pageKey(t("命令面板…"), "CmdOrCtrl+K", "command-palette"),
+        { type: "separator" },
         command(t("切换侧边栏"), "CmdOrCtrl+B", "toggle-sidebar"),
+        pageKey(t("切换详情面板"), "CmdOrCtrl+J", "toggle-details"),
+        pageKey(t("切换权限模式"), "CmdOrCtrl+.", "cycle-mode"),
         { type: "separator" },
         {
           label: t("主题"),

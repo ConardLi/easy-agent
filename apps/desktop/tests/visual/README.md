@@ -4,7 +4,7 @@ The Electron client is the maintained interface. UI work and validation happen
 in this application; there is no separate prototype server or reference-image
 generator.
 
-`npm test` runs unit and e2e tests. `npm run test:visual` runs the thirty UI
+`npm test` runs unit and e2e tests. `npm run test:visual` runs the thirty-five UI
 scenarios in `scenarios.ts` against the built client. It checks visible content,
 control states, themes, sidebar visibility and whether the primary view fits
 the window without horizontal page overflow. It does not compare pixels or
@@ -39,8 +39,13 @@ into expected results.
   theme, with no Chinese on either.
 - Context details and request comparison in both themes.
 - Session model recovery with available and empty model lists in both themes.
-- The request and decision timeline of a real session, as a list and with a request
-  and its body opened, in both themes.
+- The request and decision timeline of a real session, grouped under the turn's
+  prompt, as a list and with a request and its body opened, in both themes.
+- Messages queued behind a running turn, and the command palette after they went
+  out, in both themes and in English.
+- A new session's composer, then an edit waiting for approval with its diff shown
+  once, in both themes. The English conversation covers the same request in
+  English.
 - Error and edge states in both themes, set up in `stateSteps.ts` through real
   configuration: an Agent process that cannot start, a profile without an API
   Key, an MCP server that fails to connect, a throttled request being retried, a
