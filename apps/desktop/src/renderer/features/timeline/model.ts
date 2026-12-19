@@ -320,19 +320,19 @@ export function decisionSummary(decision: DecisionRecord): string {
 export function decisionTarget(decision: DecisionRecord): ConfigureTarget | undefined {
   switch (decision.kind) {
     case "permission":
-      return { tab: "other", row: "permissions.mode" };
+      return { tab: "features", row: "permissions.mode" };
     case "hook":
-      return { tab: "resources", row: "hooks.enabled" };
+      return { tab: "extensions", row: "hooks.enabled" };
     case "compaction":
-      return { tab: "compaction", row: "compaction.auto" };
+      return { tab: "context", row: "compaction.auto" };
     case "model_route": {
       const role = decision.detail.role;
-      return { tab: "other", row: role === "background" || role === "think" || role === "classifier" ? `model.roles.${role}` : "model.main" };
+      return { tab: "features", row: role === "background" || role === "think" || role === "classifier" ? `model.roles.${role}` : "model.main" };
     }
     case "tool_search":
       return { tab: "features", row: "features.toolSearch" };
     case "skill":
-      return { tab: "skills", row: `skills:${decision.detail.skill}` };
+      return { tab: "tools", row: `skills:${decision.detail.skill}` };
     case "subagent":
       return { tab: "agents", row: `agents:${decision.detail.name}` };
   }
@@ -344,15 +344,15 @@ export function requestTarget(request: TraceRequestSummary): ConfigureTarget | u
     case "subagent":
       return request.agent ? { tab: "agents", row: `agents:${request.agent.type}` } : { tab: "agents" };
     case "classifier":
-      return { tab: "other", row: "model.roles.classifier" };
+      return { tab: "features", row: "model.roles.classifier" };
     case "webFetch":
       return { tab: "tools", row: "tools:WebFetch" };
     case "webSearch":
       return { tab: "tools", row: "tools:WebSearch" };
     case "compaction":
-      return { tab: "compaction", row: "compaction.auto" };
+      return { tab: "context", row: "compaction.auto" };
     case "title":
-      return { tab: "other", row: "model.roles.background" };
+      return { tab: "features", row: "model.roles.background" };
     default:
       return undefined;
   }

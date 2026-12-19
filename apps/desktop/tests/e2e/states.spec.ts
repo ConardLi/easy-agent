@@ -173,7 +173,9 @@ test("empty states: a workspace without sessions and the details panel of a fres
     await expect(panel.getByText("没有任务清单")).toBeVisible();
     await page.getByRole("tab", { name: "后台", exact: true }).click();
     await expect(panel.getByText("让 Agent 在后台跑长任务时，进度会显示在这里，完成后自动唤醒会话。")).toBeVisible();
-    await expect(panel.getByText("这个工作区没有连接 MCP 服务器。")).toBeVisible();
+    const mcp = panel.getByRole("region", { name: "MCP 服务器" });
+    await expect(mcp.getByText("没有连接")).toBeVisible();
+    await expect(mcp.getByRole("button", { name: "在资源库查看" })).toBeVisible();
   } finally {
     await app.close();
   }

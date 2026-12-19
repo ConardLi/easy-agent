@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowUpRight,
   Bot,
   Copy,
   FileText,
@@ -17,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { HarnessSummary, ResolvedHarnessValue } from "../../../shared/agent";
+import type { HarnessSummary, McpServerInventoryItem, ResolvedHarnessValue } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
 import {
   Button,
@@ -35,6 +36,7 @@ import {
 } from "../../design/primitives";
 import { newSession } from "../../state/actions";
 import { type AgentData, exportAgent, restartStaleAgents, setProjectDefault, useAgents, writeSpec } from "../../state/agents";
+import { type CustomizeTab, loadInventory, useCustomize } from "../../state/customize";
 import { useSessions } from "../../state/sessions";
 import { useActiveWorkspace } from "../../state/workspaces";
 import { builtinTools, reasonText, TOOL_GROUPS, toolGroupLabel, unavailableReason } from "../customize/model";
@@ -157,6 +159,64 @@ function Group({ title, description, action, children }: { title: string; descri
   );
 }
 
+/** Opens a page of the resource library, where resources are installed and connected. */
+function LibraryLink({ tab, label }: { tab: CustomizeTab; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={() => useCustomize.getState().openCustomize(tab)}
+      className="inline-flex shrink-0 items-center gap-1 text-[12px] text-fg-3 transition-colors hover:text-fg"
+    >
+      {label}
+      <ArrowUpRight className="size-3.5" />
+    </button>
+  );
+}
+
+/**
+ * A server's connection as the workspace's running Agent has it. The library
+ * owns connections, so this only shows the state and opens the server there.
+ */
+function McpStatusLink({ server }: { server: McpServerInventoryItem }) {
+  const workspaceId = useActiveWorkspace()?.id;
+  const live = useCustomize((s) => (workspaceId ? s.inventories[workspaceId]?.mcpServers.find((m) => m.name === server.name) : undefined));
+  const status = (live ?? server).status;
+  const label =
+    status === "connected"
+      ? t("已连接")
+      : status === "failed"
+        ? t("连接失败")
+        : status === "pending"
+          ? t("连接中")
+          : status === "awaiting_approval"
+            ? t("等待批准")
+            : t("未启动");
+  return (
+    <Tooltip content={t("在资源库查看连接状态和日志")}>
+      <button
+        type="button"
+        aria-label={t("在资源库查看 {name} 的连接：{status}", { name: server.name, status: label })}
+        onClick={() => useCustomize.getState().openCustomize("mcp", server.name)}
+        className="inline-flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[11.5px] text-fg-3 transition-colors hover:bg-surface-2 hover:text-fg"
+      >
+        <span
+          className={cn(
+            "size-1.5 rounded-full",
+            status === "connected"
+              ? "bg-success"
+              : status === "failed"
+                ? "bg-danger"
+                : status === "pending" || status === "awaiting_approval"
+                  ? "bg-warning"
+                  : "bg-fg-4",
+          )}
+        />
+        {label}
+      </button>
+    </Tooltip>
+  );
+}
+
 /** A number written when the field loses focus, not on every keystroke. */
 function DraftNumber({ value, onCommit, suffix, scale = 1 }: { value: number; onCommit: (v: number) => void; suffix: string; scale?: number }) {
   const shown = Math.round(value * scale);
@@ -185,6 +245,10 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
   }, [focusRow, tab, summary.name, data.inventory]);
   const openAgents = useAgents((s) => s.openAgents);
   const workspace = useActiveWorkspace();
+  // MCP rows show the connection of the workspace's running Agent, which the library reads.
+  useEffect(() => {
+    if (tab === "extensions" && workspace) void loadInventory(workspace.id);
+  }, [tab, workspace]);
   const stale = useAgents((s) => (workspace ? s.staleMcp[workspace.id] : undefined)) ?? NO_AGENTS;
   const setDraft = useSessions((s) => s.setDraft);
   const { resolved, inventory } = data;
@@ -215,17 +279,9 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
           "tools",
           tools.map((tool) => tool.name),
         ),
-        skills: count(
-          "skills",
-          skills.map((s) => s.name),
-        ),
         agents: count(
           "agents",
           subAgents.map((a) => a.name),
-        ),
-        mcp: count(
-          "mcpServers",
-          servers.map((m) => m.name),
         ),
       }
     : {};
@@ -235,6 +291,8 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
     item: { name: string; selectionKey?: string; description: string; enabled: boolean; reason?: string },
     extra?: ReactNode,
     unavailable?: string,
+    /** Shown before the switch, e.g. a server's connection status. */
+    trailing?: ReactNode,
   ) => {
     const selectionKey = item.selectionKey ?? item.name;
     const st = selectionState(resolved, kind, selectionKey);
@@ -251,11 +309,14 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
         reason={st.on ? off : st.reason}
         dimmed={!st.on || !!unavailable}
       >
-        {unavailable && st.on ? (
-          <span className="text-[12px] text-fg-4">{t("不可用")}</span>
-        ) : (
-          <Switch checked={st.on} onChange={(on) => select(kind, selectionKey, on)} />
-        )}
+        <span className="flex items-center gap-3">
+          {trailing}
+          {unavailable && st.on ? (
+            <span className="text-[12px] text-fg-4">{t("不可用")}</span>
+          ) : (
+            <Switch checked={st.on} onChange={(on) => select(kind, selectionKey, on)} />
+          )}
+        </span>
       </Row>
     );
   };
@@ -590,12 +651,6 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
               {t("提示词文件放在 {dir}，也可以直接用编辑器改 Markdown，下一次请求就会用上。", { dir: PROMPTS_DIR })}
             </p>
           </>
-        ) : tab === "context" ? (
-          <Group title={t("上下文来源")} description={t("系统提示词里动态加进来的内容。关掉以后对应的内容不再发送。")}>
-            {(inventory?.contextSources ?? []).map((c) =>
-              boolRow(c.specKey, contextLabel(c.name)?.label ?? c.name, contextLabel(c.name)?.hint ?? c.description),
-            )}
-          </Group>
         ) : tab === "tools" ? (
           <>
             {TOOL_GROUPS.map((group) => {
@@ -615,17 +670,40 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 </Group>
               );
             })}
-            <p className="px-1 text-[11.5px] text-fg-3">{t("MCP 服务器的工具在「MCP」里按服务器开关。关掉的工具模型看不到，也调用不了。")}</p>
+            <Group title={t("网络搜索")} description={t("未设置时按当前连接的能力选择；API 搜索使用所选 profile 的 API Key。")}>
+              <Row
+                testId="tools.webSearchBackend"
+                title={t("后端")}
+                name="tools.webSearchBackend"
+                hint={t("API 搜索要求 Anthropic 端点支持；Bing 不需要另一个 API Key")}
+                tag={<SourceTag v={v("tools.webSearchBackend")} agent={name} path="tools.webSearchBackend" />}
+                locked={lockedBy(v("tools.webSearchBackend"))}
+              >
+                <Segmented
+                  value={(v("tools.webSearchBackend").value as string | undefined) ?? "auto"}
+                  onChange={(x) => write("tools.webSearchBackend", x === "auto" ? undefined : x)}
+                  options={[
+                    { value: "auto", label: t("自动") },
+                    { value: "api", label: t("搜索 API") },
+                    { value: "bing", label: "Bing" },
+                  ]}
+                />
+              </Row>
+            </Group>
+            <Group
+              title={t("技能")}
+              description={t("关掉的技能不进技能清单，模型和 /名称 都调用不了。")}
+              action={<LibraryLink tab="skills" label={t("在资源库安装或删除")} />}
+            >
+              {skills.length === 0 ? <p className="py-4 text-[12.5px] text-fg-3">{t("还没有技能")}</p> : skills.map((s) => selectionRow("skills", s))}
+            </Group>
+            <p className="px-1 text-[11.5px] text-fg-3">{t("MCP 服务器的工具在「扩展」里按服务器开关。关掉的工具模型看不到，也调用不了。")}</p>
           </>
-        ) : tab === "skills" ? (
-          <Group title={t("技能")} description={t("关掉的技能不进技能清单，模型和 /名称 都调用不了。安装和删除在「资源库」里。")}>
-            {skills.length === 0 ? <p className="py-4 text-[12.5px] text-fg-3">{t("还没有技能")}</p> : skills.map((s) => selectionRow("skills", s))}
-          </Group>
         ) : tab === "agents" ? (
           <Group title={tc("子 Agent", "plural")} description={t("Agent 工具能派出的子 Agent。子 Agent 能用的工具不会超过这个 Agent。")}>
             {subAgents.map((a) => selectionRow("agents", a))}
           </Group>
-        ) : tab === "mcp" ? (
+        ) : tab === "extensions" ? (
           <>
             {stale.length > 0 && (
               <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.07] px-3.5 py-2.5 text-[12.5px] text-fg-2">
@@ -639,25 +717,30 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 </Button>
               </div>
             )}
-            <Group title={t("MCP 服务器")} description={t("关掉的服务器不会启动，它的工具也不会出现。改动在这个 Agent 的进程重启后生效。")}>
+            <Group
+              title={t("MCP 服务器")}
+              description={t("关掉的服务器不会启动，它的工具也不会出现。改动在这个 Agent 的进程重启后生效。")}
+              action={<LibraryLink tab="mcp" label={t("在资源库添加或重连")} />}
+            >
               {servers.length === 0 ? (
                 <p className="py-4 text-[12.5px] text-fg-3">{t("还没有配置 MCP 服务器")}</p>
               ) : (
                 servers.map((m) =>
-                  selectionRow(
-                    "mcpServers",
-                    { ...m, description: m.command ?? m.url ?? m.transport },
-                    <span className="text-[11px] text-fg-3">{t("{count} 个工具", { count: m.tools.length })}</span>,
-                  ),
+                  selectionRow("mcpServers", { ...m, description: m.command ?? m.url ?? m.transport }, undefined, undefined, <McpStatusLink server={m} />),
                 )
               )}
             </Group>
-          </>
-        ) : tab === "resources" ? (
-          <>
-            <Group title={t("插件")} description={t("选择整个插件及其技能、命令、子 Agent、Hook、MCP 和 LSP。服务器改动重启进程后生效。")}>
-              {(inventory?.plugins ?? []).map((p) =>
-                selectionRow("plugins", { ...p, selectionKey: p.pluginId, description: p.description ?? p.pluginId ?? p.name }),
+            <Group
+              title={t("插件")}
+              description={t("选择整个插件及其技能、命令、子 Agent、Hook、MCP 和 LSP。服务器改动重启进程后生效。")}
+              action={<LibraryLink tab="plugins" label={t("在资源库安装或更新")} />}
+            >
+              {(inventory?.plugins ?? []).length === 0 ? (
+                <p className="py-4 text-[12.5px] text-fg-3">{t("还没有安装插件")}</p>
+              ) : (
+                (inventory?.plugins ?? []).map((p) =>
+                  selectionRow("plugins", { ...p, selectionKey: p.pluginId, description: p.description ?? p.pluginId ?? p.name }),
+                )
               )}
             </Group>
             <Group title="Hooks" description={t("从资源库选择命令。全局停用和工作区信任限制仍然生效，托管策略的 Hook 不能移除。")}>
@@ -671,20 +754,31 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
                 ),
               )}
             </Group>
-            <Group title={t("规则文件")} description={t("选择发送给这个 Agent 的规则文件。上下文来源开关和全局排除列表继续生效。")}>
-              {(inventory?.rules ?? []).map((r) =>
-                selectionRow("rules", { ...r, selectionKey: r.scope === "memory" ? "memory" : (r.path ?? r.id), description: r.path ?? r.name }),
+          </>
+        ) : tab === "context" ? (
+          <>
+            <Group title={t("上下文来源")} description={t("系统提示词里动态加进来的内容。关掉以后对应的内容不再发送。")}>
+              {(inventory?.contextSources ?? []).map((c) =>
+                boolRow(c.specKey, contextLabel(c.name)?.label ?? c.name, contextLabel(c.name)?.hint ?? c.description),
               )}
             </Group>
+            <Group title={t("规则文件")} description={t("选择发送给这个 Agent 的规则文件。上下文来源开关和全局排除列表继续生效。")}>
+              {(inventory?.rules ?? []).length === 0 ? (
+                <p className="py-4 text-[12.5px] text-fg-3">{t("还没有规则文件")}</p>
+              ) : (
+                (inventory?.rules ?? []).map((r) =>
+                  selectionRow("rules", { ...r, selectionKey: r.scope === "memory" ? "memory" : (r.path ?? r.id), description: r.path ?? r.name }),
+                )
+              )}
+            </Group>
+            <Group title={t("上下文压缩")} description={t("对话快占满上下文窗口时，把较早的内容整理成摘要。")}>
+              {boolRow("compaction.auto", t("自动压缩"), t("超过阈值时自动压缩，不用手动 /compact"))}
+              {numberRow("compaction.autoThreshold", t("压缩阈值"), t("占到上下文窗口的这个比例时开始压缩"), "%", 100)}
+              {boolRow("compaction.microcompact", t("清理旧的工具结果"), t("每轮开始前清掉较早的工具输出和图片"))}
+              {numberRow("compaction.keepRecentMessages", t("保留最近的消息"), t("压缩时原样保留的最近消息数"), t("条"))}
+            </Group>
           </>
-        ) : tab === "compaction" ? (
-          <Group title={t("上下文压缩")} description={t("对话快占满上下文窗口时，把较早的内容整理成摘要。")}>
-            {boolRow("compaction.auto", t("自动压缩"), t("超过阈值时自动压缩，不用手动 /compact"))}
-            {numberRow("compaction.autoThreshold", t("压缩阈值"), t("占到上下文窗口的这个比例时开始压缩"), "%", 100)}
-            {boolRow("compaction.microcompact", t("清理旧的工具结果"), t("每轮开始前清掉较早的工具输出和图片"))}
-            {numberRow("compaction.keepRecentMessages", t("保留最近的消息"), t("压缩时原样保留的最近消息数"), t("条"))}
-          </Group>
-        ) : tab === "features" ? (
+        ) : (
           <>
             <Group title={t("执行")}>
               {choiceRow("features.tasks", t("任务系统"), t("任务图可以跨会话保存、带依赖；待办清单只在当前会话里有效"), [
@@ -722,24 +816,25 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
               {boolRow("features.promptCaching", t("提示词缓存"), t("兼容接口不认 cache_control 或 prompt_cache_key 时关掉"))}
               {boolRow("features.experimentalBetas", t("实验性 beta 头"), t("Anthropic 接口上带实验功能的 beta 头；网关不认的时候关掉"))}
             </Group>
+            {OTHER_KEYS.some((path) => resolved.values[path]) && (
+              <Group title={t("其他设置")} description={t("这几项在这里只能查看，要改就编辑 {file} 里的 harnesses.{name}。", { file: SETTINGS_FILE, name })}>
+                {OTHER_KEYS.filter((path) => resolved.values[path]).map((path) => {
+                  const value = v(path);
+                  return (
+                    <Row
+                      key={path}
+                      testId={path}
+                      title={<span className="font-mono text-[13px]">{path}</span>}
+                      tag={<SourceTag v={value} agent={name} path={path} />}
+                      locked={lockedBy(value)}
+                    >
+                      <span className="font-mono text-[12.5px] text-fg-2">{formatValue(value.value)}</span>
+                    </Row>
+                  );
+                })}
+              </Group>
+            )}
           </>
-        ) : (
-          <Group title={t("其他设置")} description={t("这几项在这里只能查看，要改就编辑 {file} 里的 harnesses.{name}。", { file: SETTINGS_FILE, name })}>
-            {OTHER_KEYS.filter((path) => resolved.values[path]).map((path) => {
-              const value = v(path);
-              return (
-                <Row
-                  key={path}
-                  testId={path}
-                  title={<span className="font-mono text-[13px]">{path}</span>}
-                  tag={<SourceTag v={value} agent={name} path={path} />}
-                  locked={lockedBy(value)}
-                >
-                  <span className="font-mono text-[12.5px] text-fg-2">{formatValue(value.value)}</span>
-                </Row>
-              );
-            })}
-          </Group>
         )}
       </div>
     </div>

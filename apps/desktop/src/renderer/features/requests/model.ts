@@ -110,25 +110,25 @@ export function componentSource(id: string, item?: { source?: string; pluginId?:
 export function configureTarget(id: string, category?: string | null, item?: string | null): ConfigureTarget | undefined {
   const [kind, ...rest] = id.split(":");
   const name = rest.join(":");
-  if (kind === "skill") return { tab: "skills", row: `skills:${rest.slice(1).join(":")}` };
+  if (kind === "skill") return { tab: "tools", row: `skills:${rest.slice(1).join(":")}` };
   if (kind === "agent") return { tab: "agents", row: `agents:${rest.slice(1).join(":")}` };
-  if (kind === "rule") return name === "memory" ? { tab: "context", row: "context.memory" } : { tab: "resources", row: `rules:${name}` };
+  if (kind === "rule") return name === "memory" ? { tab: "context", row: "context.memory" } : { tab: "context", row: `rules:${name}` };
   if (kind === "context_source")
     return { tab: "context", row: `context.${({ agent_md: "agentMd", git_status: "gitStatus" } as Record<string, string>)[name] ?? name}` };
   if (kind === "tool") {
-    if (name.startsWith("mcp__")) return { tab: "mcp", row: `mcpServers:${name.slice(5).split("__")[0]}` };
+    if (name.startsWith("mcp__")) return { tab: "extensions", row: `mcpServers:${name.slice(5).split("__")[0]}` };
     return { tab: "tools", row: `tools:${name}` };
   }
   if (kind === "prompt_section") return { tab: "prompt", row: name === "identity" || name === "instructions" ? `prompt.${name}` : `prompt_section:${name}` };
   if (kind === "prompt" && name === "marker") return { tab: "features", row: "features.promptCaching" };
   if (kind === "message") {
-    if (name === "skill_body") return { tab: "skills" };
-    if (name === "hook_output") return { tab: "resources", row: "hooks.enabled" };
-    if (name === "compaction_summary") return { tab: "compaction", row: "compaction.auto" };
+    if (name === "skill_body") return { tab: "tools" };
+    if (name === "hook_output") return { tab: "extensions", row: "hooks.enabled" };
+    if (name === "compaction_summary") return { tab: "context", row: "compaction.auto" };
     if (name === "deferred_tools") return { tab: "features", row: "features.toolSearch" };
     if (name === "context_update") return { tab: "context" };
     return undefined;
   }
-  if (category === "plugins") return { tab: "resources", row: `plugins:${item}` };
+  if (category === "plugins") return { tab: "extensions", row: `plugins:${item}` };
   return undefined;
 }

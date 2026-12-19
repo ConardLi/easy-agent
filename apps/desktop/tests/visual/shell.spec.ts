@@ -6,6 +6,7 @@ import { launchApp } from "../helpers/app";
 import { expectEnglish, openProjectInEnglish, sendInEnglish, waitForTurnEnd } from "../helpers/english";
 import { replayRequests } from "../helpers/requestReplay";
 import { seedSessionRecovery } from "../helpers/sessionRecovery";
+import { addBrokenMcpServer } from "../helpers/states";
 import { COMPARISON_FIXTURE, CONTEXT_FIXTURE } from "./requestFixtures";
 import { prepareRequestView } from "./requestSteps";
 import { MASK_SELECTOR, SCENARIOS } from "./scenarios";
@@ -239,6 +240,79 @@ for (const scenario of SCENARIOS) {
         await checkLayout(page, panel, info, "ui-comment.png");
         // Three requests a turn; nothing goes out until the comments are sent.
         expect(world.fixture.requests).toHaveLength(6);
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
+    if (scenario.agentPages) {
+      const en = scenario.prefs.language === "en";
+      const L = en
+        ? {
+            tabs: [/^Prompt/, /^Tools & Skills/, /^Subagents?/, /^Extensions/, /^Context & Compaction/, /^Features/],
+            tools: /^Tools & Skills/,
+            extensions: /^Extensions/,
+            skillsLink: "Install or remove in the Library",
+            mcpLink: "Add or reconnect in the Library",
+            broken: "See broken's connection in the Library: Failed to connect",
+            library: /^Library/,
+            libraryTools: /^Tools/,
+            usage: "Open on the Agent page",
+            open: "Open default",
+          }
+        : {
+            tabs: [/^提示词/, /^工具与技能/, /^子 Agent/, /^扩展/, /^上下文与压缩/, /^功能/],
+            tools: /^工具与技能/,
+            extensions: /^扩展/,
+            skillsLink: "在资源库安装或删除",
+            mcpLink: "在资源库添加或重连",
+            broken: "在资源库查看 broken 的连接：连接失败",
+            library: /^资源库/,
+            libraryTools: /^工具/,
+            usage: "在 Agent 页查看",
+            open: "打开 default",
+          };
+      const world = await createAgentWorld();
+      addBrokenMcpServer(world);
+      const { app, page } = en ? await openProjectInEnglish(world, { prefs: scenario.prefs }) : await openProject(world, scenario.prefs);
+      try {
+        await page
+          .locator("aside")
+          .getByRole("button", { name: /^Agent/ })
+          .click();
+        const harness = page.locator('[data-harness="default"]');
+        await expect(harness).toBeVisible({ timeout: 20_000 });
+        await expect(harness.getByRole("tab")).toHaveText(L.tabs);
+
+        // Tools and skills share a tab; the search backend sits with the tools.
+        await harness.getByRole("tab", { name: L.tools }).click();
+        await expect(harness.locator('[data-row="tools.webSearchBackend"]')).toBeVisible();
+        await expect(harness.locator('[data-row="tools:Glob"]').getByRole("switch")).toBeEnabled();
+        await expect(harness.getByRole("button", { name: L.skillsLink })).toBeEnabled();
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        if (en) await expectEnglish(page, "the Agent page tools tab");
+        await checkLayout(page, page.locator("main"), info);
+
+        // Each server's row says how its connection went and leads to the Library.
+        await harness.getByRole("tab", { name: L.extensions }).click();
+        await expect(harness.getByRole("button", { name: L.mcpLink })).toBeEnabled();
+        await expect(harness.getByRole("button", { name: L.broken })).toBeVisible({ timeout: 30_000 });
+        await expect(harness.locator('[data-row="mcpServers:broken"]').getByRole("switch")).toBeEnabled();
+        if (en) await expectEnglish(page, "the Agent page extensions tab");
+        await checkLayout(page, page.locator("main"), info, "ui-extensions.png");
+
+        // A tool in the Library lists the Agents that use it, each a link back.
+        await page.locator("aside").getByRole("button", { name: L.library }).click();
+        await page.locator("nav").getByRole("button", { name: L.libraryTools }).click();
+        await page.locator('[data-resource="tools:Glob"]').click();
+        const menu = page.getByRole("menu");
+        await expect(menu.getByText(L.usage, { exact: true })).toBeVisible();
+        await expect(menu.getByRole("menuitem", { name: L.open })).toBeEnabled();
+        if (en) await expectEnglish(page, "the Library tool menu");
+        await checkLayout(page, menu, info, "ui-library-menu.png");
+        await checkLayout(page, page.locator("body"), info, "ui-library.png");
+        expect(world.fixture.requests).toHaveLength(0);
       } finally {
         await app.close();
         await world.fixture.close();

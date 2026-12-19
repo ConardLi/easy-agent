@@ -1,8 +1,9 @@
-import { Bot, Check, Circle, Plug, Square, X } from "lucide-react";
+import { ArrowUpRight, Bot, Check, Circle, Plug, Square, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useMemo } from "react";
 import { t } from "../../../shared/i18n";
 import { changesOf } from "../../agent/projector/derive";
+import type { McpServerInventoryItem } from "../../../shared/agent";
 import type { SessionView } from "../../agent/projector/session";
 import { cn, IconButton, Spinner, Tooltip } from "../../design/primitives";
 import { relativeTime } from "../../lib/format";
@@ -98,6 +99,32 @@ function TasksTab({ view }: { view: SessionView }) {
   );
 }
 
+/** One line on the workspace's MCP connections; the library shows each server and reconnects it. */
+function McpSummary({ servers, onOpen }: { servers: McpServerInventoryItem[]; onOpen: () => void }) {
+  const connected = servers.filter((s) => s.status === "connected").length;
+  const failed = servers.filter((s) => s.status === "failed").length;
+  const waiting = servers.length - connected - failed;
+  const parts = [
+    connected > 0 && t("{count} 个已连接", { count: connected }),
+    failed > 0 && t("{count} 个连接失败", { count: failed }),
+    waiting > 0 && t("{count} 个未就绪", { count: waiting }),
+  ].filter((part): part is string => !!part);
+  return (
+    <section aria-label={t("MCP 服务器")} className="flex items-center gap-2.5 rounded-xl border border-line bg-canvas px-3 py-2.5 text-[12px]">
+      <Plug className="size-3.5 shrink-0 text-fg-3" />
+      <span className="min-w-0 flex-1 truncate text-fg-2">
+        <span className="font-medium text-fg">{t("MCP 服务器")}</span>
+        <span className="ml-2">{parts.length > 0 ? parts.join(t("，")) : t("没有连接")}</span>
+      </span>
+      {failed > 0 && <span className="size-1.5 shrink-0 rounded-full bg-danger" />}
+      <button type="button" onClick={onOpen} className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] text-fg-3 hover:text-fg">
+        {t("在资源库查看")}
+        <ArrowUpRight className="size-3" />
+      </button>
+    </section>
+  );
+}
+
 function AgentsTab({ view }: { view: SessionView }) {
   const openCustomize = useCustomize((s) => s.openCustomize);
   const inventory = useCustomize((s) => s.inventories[view.workspaceId]);
@@ -147,39 +174,7 @@ function AgentsTab({ view }: { view: SessionView }) {
           </div>
         )}
       </section>
-      <section>
-        <div className="mb-1.5 flex items-center justify-between px-0.5">
-          <h4 className="text-[11.5px] font-medium text-fg-3">{t("MCP 服务器")}</h4>
-          <button type="button" onClick={() => openCustomize("mcp")} className="text-[11.5px] text-fg-3 hover:text-fg">
-            {t("管理")}
-          </button>
-        </div>
-        {servers.length === 0 ? (
-          <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-line px-3 py-3 text-[12px] text-fg-3">
-            <Plug className="size-3.5 shrink-0" />
-            {t("这个工作区没有连接 MCP 服务器。")}
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-xl border border-line bg-canvas">
-            {servers.map((s) => (
-              <div key={s.id} className="flex h-10 items-center gap-2.5 border-b border-line px-3 last:border-b-0">
-                <Plug className="size-3.5 text-fg-3" />
-                <span className="flex-1 truncate font-mono text-[12.5px] text-fg">{s.name}</span>
-                <span className="text-[11.5px] text-fg-3">
-                  {s.status === "connected"
-                    ? t("{count} 个工具", { count: s.tools.length })
-                    : s.status === "failed"
-                      ? t("连接失败")
-                      : s.status === "pending"
-                        ? t("连接中")
-                        : t("等待批准")}
-                </span>
-                <span className={cn("size-1.5 rounded-full", s.status === "connected" ? "bg-success" : s.status === "failed" ? "bg-danger" : "bg-warning")} />
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <McpSummary servers={servers} onOpen={() => openCustomize("mcp")} />
     </div>
   );
 }

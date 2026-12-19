@@ -123,9 +123,9 @@ test("page notes add up and say why records are missing", () => {
 
 test("decisions and requests jump to the setting that controls them", () => {
   const of = (entry: TraceEntry) => (entry.kind === "decision" ? entry.decision : (undefined as never));
-  expect(decisionTarget(of(decision("d")))).toEqual({ tab: "other", row: "permissions.mode" });
+  expect(decisionTarget(of(decision("d")))).toEqual({ tab: "features", row: "permissions.mode" });
   const route = { ...of(decision("d")), kind: "model_route", detail: { role: "classifier", candidates: [], chosen: "roles" } } as DecisionRecord;
-  expect(decisionTarget(route)).toEqual({ tab: "other", row: "model.roles.classifier" });
+  expect(decisionTarget(route)).toEqual({ tab: "features", row: "model.roles.classifier" });
   const sub = { ...of(decision("d")), kind: "subagent", detail: { name: "reviewer" } } as DecisionRecord;
   expect(decisionTarget(sub)).toEqual({ tab: "agents", row: "agents:reviewer" });
   expect(requestTarget(request("r"))).toBeUndefined();

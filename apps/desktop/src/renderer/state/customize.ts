@@ -32,7 +32,10 @@ interface CustomizeStore {
   /** Context breakdown of each open session, from its latest read. */
   contexts: Record<string, SessionContext>;
   contextErrors: Record<string, string | undefined>;
-  openCustomize(tab?: CustomizeTab): void;
+  /** An item to open once its page has it, by name; links from the Agent page set it. */
+  focus: string | null;
+  openCustomize(tab?: CustomizeTab, focus?: string): void;
+  clearFocus(): void;
   closeCustomize(): void;
   setWriteScope(scope: WriteScope): void;
 }
@@ -47,13 +50,15 @@ export const useCustomize = create<CustomizeStore>()((set) => ({
   plugins: {},
   contexts: {},
   contextErrors: {},
-  openCustomize: (tab) => {
-    set((s) => ({ open: true, tab: tab ?? s.tab }));
+  focus: null,
+  openCustomize: (tab, focus) => {
+    set((s) => ({ open: true, tab: tab ?? s.tab, focus: focus ?? null }));
     void import("./settings").then(({ useSettings }) => useSettings.getState().closeSettings());
     void import("./agents").then(({ useAgents }) => useAgents.getState().closeAgents());
     void loadInventory();
   },
   closeCustomize: () => set({ open: false }),
+  clearFocus: () => set({ focus: null }),
   setWriteScope: (writeScope) => set({ writeScope }),
 }));
 

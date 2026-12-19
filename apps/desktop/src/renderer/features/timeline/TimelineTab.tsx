@@ -147,7 +147,7 @@ function NoteFixes({ fixes, onConfigure }: { fixes: NoteFix[]; onConfigure: (tar
     <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
       {fixes.map((fix) =>
         fix === "trace" ? (
-          <LinkButton key={fix} onClick={() => onConfigure({ tab: "other", row: "trace.level" })}>
+          <LinkButton key={fix} onClick={() => onConfigure({ tab: "features", row: "trace.level" })}>
             {t("trace.level 在 Agent 页的「其他」里")}
           </LinkButton>
         ) : (
@@ -251,7 +251,7 @@ function TimelineList({ slot, onOpen, onConfigure }: { slot: TimelineSlot; onOpe
           <Tooltip content={t("在 Agent 页的「其他」里查看")}>
             <button
               type="button"
-              onClick={() => onConfigure({ tab: "other", row: "trace.level" })}
+              onClick={() => onConfigure({ tab: "features", row: "trace.level" })}
               className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-3 hover:text-fg-2"
             >
               trace.level: {level}

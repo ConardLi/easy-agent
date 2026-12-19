@@ -570,7 +570,6 @@ export const en: Catalog = {
   // ── Agents: definition ──
   提示词: "Prompt",
   "子 Agent#plural": "Subagents",
-  插件与规则: "Plugins and rules",
   压缩: "Compaction",
   功能: "Features",
   全局设置: "User settings",
@@ -668,11 +667,9 @@ export const en: Catalog = {
     "Prompt files are in {dir}. You can also edit the Markdown in an editor; the next request picks it up.",
   上下文来源: "Context sources",
   "系统提示词里动态加进来的内容。关掉以后对应的内容不再发送。": "Content added to the system prompt dynamically. Turn a source off to stop sending it.",
-  "MCP 服务器的工具在「MCP」里按服务器开关。关掉的工具模型看不到，也调用不了。":
-    "MCP server tools are switched per server on the MCP tab. The model can't see or call tools that are off.",
-  "关掉的技能不进技能清单，模型和 /名称 都调用不了。安装和删除在「资源库」里。":
-    "Skills that are off stay out of the skill list, and neither the model nor /name can run them. Install and delete skills in the Library.",
   还没有技能: "No skills yet",
+  还没有安装插件: "No plugins installed yet",
+  还没有规则文件: "No rule files yet",
   "Agent 工具能派出的子 Agent。子 Agent 能用的工具不会超过这个 Agent。": "Subagents the Agent tool can send. A subagent never has more tools than this Agent.",
   "{names} 的进程还在用改之前的 MCP 设置，重启后生效。重启会打断正在进行的回合。":
     "Processes running {names} still use the old MCP settings; the change applies after a restart. Restarting interrupts any turn in progress.",
@@ -998,8 +995,6 @@ export const en: Catalog = {
   只能写在全局设置: "User settings only",
   "删除 {item}": "Remove {item}",
   "已写入 harnesses.{agent}.{path}": "Saved to harnesses.{agent}.{path}",
-  "每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}":
-    "Set per Agent. This changes the Agent this workspace uses and is saved to harnesses.{agent}",
   "已写入 {file}，重启 Agent 进程后生效": "Saved to {file}. Takes effect when the Agent process restarts",
   "已写入 {file}": "Saved to {file}",
   密钥已存进钥匙串: "Key saved to the keychain",
@@ -1691,7 +1686,6 @@ export const en: Catalog = {
   "让 Agent 在后台跑长任务时，进度会显示在这里，完成后自动唤醒会话。":
     "When an Agent runs a long task in the background, its progress shows here, and the session wakes up when it finishes.",
   停止: "Stop",
-  "这个工作区没有连接 MCP 服务器。": "No MCP servers are connected in this workspace.",
 
   // ── Settings: models ──
   "新会话用这个模型，/model 可以在会话里临时换": "New sessions use this model; /model switches it within a session",
@@ -2087,4 +2081,24 @@ export const en: Catalog = {
   评论内容: "Comment",
   "想让 Agent 怎么改这一行？": "How should the Agent change this line?",
   添加评论: "Add Comment",
+  在资源库查看连接状态和日志: "See the connection and its log in the Library",
+  "在资源库查看 {name} 的连接：{status}": "See {name}'s connection in the Library: {status}",
+  "关掉的技能不进技能清单，模型和 /名称 都调用不了。": "Skills turned off stay out of the skill list; neither the model nor /name can call them.",
+  在资源库安装或删除: "Install or remove in the Library",
+  "MCP 服务器的工具在「扩展」里按服务器开关。关掉的工具模型看不到，也调用不了。":
+    "Tools of MCP servers are switched per server under Extensions. The model can't see or call tools turned off.",
+  在资源库添加或重连: "Add or reconnect in the Library",
+  在资源库安装或更新: "Install or update in the Library",
+  工具与技能: "Tools & Skills",
+  上下文与压缩: "Context & Compaction",
+  "在 Agent 页查看": "Open on the Agent page",
+  "打开 {agent}": "Open {agent}",
+  "{count} 个已连接": "{count} connected",
+  "{count} 个连接失败": "{count} failed",
+  "{count} 个未就绪": "{count} not ready",
+  没有连接: "none connected",
+  在资源库查看: "View in Library",
+  "每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}。点击在 Agent 页打开这一项":
+    "Set per Agent; this changes the Agent this workspace runs, in harnesses.{agent}. Click to open it on the Agent page",
+  "在 Agent 页打开 {agent} 的 {path}": "Open {path} of {agent} on the Agent page",
 };

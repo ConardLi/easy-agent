@@ -1,10 +1,10 @@
-import { Bot, Lock } from "lucide-react";
+import { ArrowUpRight, Bot, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useId } from "react";
 import { t } from "../../../shared/i18n";
 import { cn, LabelledBy, Tooltip } from "../../design/primitives";
 import { changeWorkspaceAgent, keyOf, loadAgent, useAgents } from "../../state/agents";
 import { primaryAgentOf, useRuntime, useWorkspaces } from "../../state/workspaces";
-import { lockedBy, setKey, sourceText } from "../agents/model";
+import { lockedBy, setKey, sourceText, tabOfKey } from "../agents/model";
 
 /**
  * A settings row for a value that belongs to the Agent: it
@@ -48,11 +48,17 @@ export function AgentSettingRow<T>({
           <span id={titleId} className="text-[13.5px] font-medium text-fg">
             {title}
           </span>
-          <Tooltip content={t("每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}", { agent })}>
-            <span className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] font-medium text-accent">
+          <Tooltip content={t("每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}。点击在 Agent 页打开这一项", { agent })}>
+            <button
+              type="button"
+              aria-label={t("在 Agent 页打开 {agent} 的 {path}", { agent, path })}
+              onClick={() => useAgents.getState().openAgents(agent, tabOfKey(path), path)}
+              className="inline-flex h-[18px] items-center gap-1 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] font-medium text-accent transition-colors hover:bg-accent/20"
+            >
               <Bot className="size-2.5" />
               {agent}
-            </span>
+              <ArrowUpRight className="size-2.5" />
+            </button>
           </Tooltip>
           {value && value.source !== "built-in" && <span className="text-[10.5px] text-fg-3">{sourceText(value, agent)}</span>}
           <span className="font-mono text-[10.5px] text-fg-4 opacity-0 transition-opacity group-hover/row:opacity-100">{path}</span>

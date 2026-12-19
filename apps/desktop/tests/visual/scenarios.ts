@@ -19,6 +19,8 @@ export interface Scenario {
   approveEdit?: boolean;
   /** One turn's changes in the Changes panel, then a line comment waiting to be sent. */
   review?: boolean;
+  /** The Agent page's tools and extensions tabs, then a tool in the Library with the Agents that use it. */
+  agentPages?: boolean;
 }
 
 const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
@@ -31,6 +33,8 @@ export const SCENARIOS: Scenario[] = [
   { name: "first-run-english-light", prefs: { theme: "light", language: "en" } },
   { name: "conversation-english-dark", prefs: { theme: "dark", language: "en" }, english: true },
   { name: "queue-and-palette-english-light", prefs: { theme: "light", language: "en" }, entries: true },
+  { name: "agent-and-library-dark", prefs: { theme: "dark" }, agentPages: true },
+  { name: "agent-and-library-english-light", prefs: { theme: "light", language: "en" }, agentPages: true },
   ...(["dark", "light"] as const).flatMap((theme) => [
     { name: `request-context-${theme}`, prefs: { theme }, requestView: "context" as const },
     { name: `request-comparison-${theme}`, prefs: { theme }, requestView: "compare" as const },

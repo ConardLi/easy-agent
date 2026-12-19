@@ -435,7 +435,7 @@ export function SkillsPage({ query }: { query: string }) {
         description={t("把一类任务的做法写成 SKILL.md，Agent 判断需要时自己调用，你也可以用 /名称 直接触发。项目里的同名技能会覆盖全局的。")}
         actions={
           <>
-            <AgentTarget tab="skills" />
+            <AgentTarget tab="tools" />
             <Button variant="primary" onClick={() => setUploading(true)}>
               <Upload />
               {t("上传技能")}

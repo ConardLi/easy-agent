@@ -15,6 +15,8 @@ test("request provenance links to the session Agent and disabling a skill remove
     join(world.home, ".easy-agent", "settings.json"),
     JSON.stringify({
       model: "counted",
+      // A title request would take the next scripted reply.
+      autoTitle: false,
       harnesses: { reviewer: {} },
       models: {
         counted: {
