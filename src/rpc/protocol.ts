@@ -946,12 +946,14 @@ export const MethodParams = {
   /**
    * Restores to just before the prompt of checkpoint `toMessage`. Without
    * `toMessage`, a `files` rewind goes back to before the session's first
-   * tracked edit. `dryRun` reports the result without changing anything.
+   * tracked edit. `paths` limits a `files` rewind to those files. `dryRun`
+   * reports the result without changing anything.
    */
   "session/rewind": z.object({
     sessionId: SessionId,
     toMessage: z.string().min(1).optional(),
     scope: RewindScopeSchema,
+    paths: z.array(z.string().min(1)).min(1).optional(),
     dryRun: z.boolean().optional(),
   }),
   shutdown: z.object({}),

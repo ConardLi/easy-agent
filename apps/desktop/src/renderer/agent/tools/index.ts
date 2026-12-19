@@ -85,7 +85,8 @@ function editDiff(name: string, input: Record<string, unknown>) {
     if (typeof edit.new_string !== "string") continue;
     const diff = replacementDiff(str(edit.old_string), edit.new_string);
     if (edits.length > 1) all.push({ type: "hunk", text: "@@" });
-    all.push(...diff.lines);
+    // Where the replacement sits in the file is unknown here, so its numbers start at 1.
+    all.push(...diff.lines.map((line): DiffLine => ({ ...line, local: true })));
     added += diff.added;
     removed += diff.removed;
   }

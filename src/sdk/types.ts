@@ -841,6 +841,11 @@ export interface RewindOptions {
    */
   to?: string;
   scope: RewindScope;
+  /**
+   * Limit a `files` rewind to these files, relative to the session's working
+   * directory or absolute; the other tracked files stay as they are.
+   */
+  paths?: string[];
   /** Report what would change without changing anything. */
   dryRun?: boolean;
 }
@@ -959,6 +964,9 @@ export type SessionEventBody =
    * `rewind()` restored the files, the conversation, or both. `messages` is the
    * conversation afterwards; `messageIndex` is where the checkpoint's prompt
    * was, null for a files rewind to the start; `files` are the restored paths.
+   * `paths` is set when the rewind was limited to some files.
+   * `revertedToolUses` are the Write, Edit, and MultiEdit calls whose edits a
+   * files rewind undid while the conversation kept them.
    * A conversation rewind is followed by `messages_changed`.
    */
   | {
@@ -968,6 +976,8 @@ export type SessionEventBody =
       messageIndex: number | null;
       messages: MessageParam[];
       files: string[];
+      paths?: string[];
+      revertedToolUses: string[];
     }
   | { type: "notice"; tone: "info" | "error"; title: string; body: string }
   // Turns

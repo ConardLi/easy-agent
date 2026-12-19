@@ -551,7 +551,7 @@ const session = await runtime.createSession({
 | `getState()` | Snapshot: messages, usage and context size, model, modes, thinking, pending requests, todos, tasks, background agents |
 | `getContext()` | How the latest request filled the context window, component by component, see [Context breakdown](#context-breakdown) |
 | `listCheckpoints()` | Prompts the conversation can go back to, see [Checkpoints and rewind](#checkpoints-and-rewind) |
-| `rewind({ to?, scope, dryRun? })` | Restore the files, the conversation, or both to just before a checkpoint's prompt. Rejects with `busy` while a turn runs |
+| `rewind({ to?, scope, paths?, dryRun? })` | Restore the files, the conversation, or both to just before a checkpoint's prompt; `paths` limits a files rewind to some files. Rejects with `busy` while a turn runs |
 | `subscribe(listener)` / `events(signal?)` | Event stream, as a callback or an async iterator |
 | `close()` | Abort the running turn, settle pending requests, release the session |
 
@@ -612,11 +612,11 @@ Every prompt a person typed is a checkpoint. `listCheckpoints()` returns them ol
 | `conversation` | The prompt and everything after it leave the conversation, including hidden context the turn added before the prompt. The files stay |
 | `both` | Both of the above |
 
-Without `to`, a `files` rewind restores the files to before the first edit the session tracked. `dryRun: true` returns the same result without changing anything: the checkpoint, `messagesRemoved`, and `files` with the paths (relative to the workspace when inside it) and the lines added and removed by restoring them. Show it to the user before rewinding.
+Without `to`, a `files` rewind restores the files to before the first edit the session tracked. `paths` limits a `files` rewind to those files, relative to the session's working directory or absolute; the other files stay as they are, and paths the session never edited are skipped. Passing `paths` with another scope fails with `invalid_argument`. `dryRun: true` returns the same result without changing anything: the checkpoint, `messagesRemoved`, and `files` with the paths (relative to the workspace when inside it) and the lines added and removed by restoring them. Show it to the user before rewinding.
 
 Only edits made by the Write, Edit, and MultiEdit tools of the session are tracked. Changes made by shell commands, by sub-agents, or outside the agent are not restored, and a files rewind overwrites later manual edits to the tracked files. The conversation cannot be restored once rewound; `forkSession(id, { fromMessage })` keeps the original and starts a copy instead.
 
-A rewind emits `session_rewound` with the scope, the checkpoint id and `messageIndex`, the remaining `messages`, and the restored `files`; a conversation rewind is followed by `messages_changed` and `usage_changed`. Todos return to the last list in the remaining conversation. A persisted session writes a new transcript segment, so resume continues from the rewound conversation and its checkpoints.
+A rewind emits `session_rewound` with the scope, the checkpoint id and `messageIndex`, the remaining `messages`, the restored `files`, the `paths` it was limited to (when it was), and `revertedToolUses`, the calls a files rewind undid; a conversation rewind is followed by `messages_changed` and `usage_changed`. Todos return to the last list in the remaining conversation. A persisted session writes a new transcript segment, so resume continues from the rewound conversation and its checkpoints.
 
 A `files` rewind leaves the undone Write, Edit, and MultiEdit calls in the conversation. `SessionState.revertedToolUses` lists them, so a frontend that shows the session's changes can leave them out. The list is recorded in the transcript and survives resume and forks; calls that later leave the conversation drop out of it.
 

@@ -538,10 +538,30 @@ export function requestRewind(sessionId: string, checkpoint: SessionCheckpoint |
   });
 }
 
+/**
+ * Ask to restore one file: to before the turn whose prompt sits at
+ * `messageIndex`, or to before the session first changed it.
+ */
+export async function requestFileRewind(sessionId: string, path: string, messageIndex: number | null): Promise<void> {
+  const view = useSessions.getState().views[sessionId];
+  if (!view) return;
+  if (view.busy) return toast(t("这一轮结束后再操作"));
+  let to: string | undefined;
+  if (messageIndex !== null) {
+    const checkpoints = await loadCheckpoints(sessionId);
+    if (!checkpoints) return;
+    const checkpoint = checkpoints.find((c) => c.messageIndex === messageIndex);
+    if (!checkpoint?.files) return toast(t("这一轮开始前没有文件检查点，不能单独回退"));
+    to = checkpoint.id;
+  }
+  useUi.getState().setRewind({ workspaceId: view.workspaceId, sessionId, scope: "files", ...(to ? { to } : {}), paths: [path] });
+}
+
 const rewindParams = (request: RewindRequest) => ({
   sessionId: request.sessionId,
   scope: request.scope,
   ...(request.to ? { toMessage: request.to } : {}),
+  ...(request.paths ? { paths: request.paths } : {}),
 });
 
 /** What the rewind would change, without changing anything. */

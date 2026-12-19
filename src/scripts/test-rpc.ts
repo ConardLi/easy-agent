@@ -821,6 +821,20 @@ try {
     });
     assert.deepEqual((preview.files as Json).paths, ["rpc-rewind.txt"]);
     assert.equal(await readFile(path.join(cwd, "rpc-rewind.txt"), "utf8"), "v1\n");
+    const onlyFile = async (paths: string[]) =>
+      ((await rpc.call<Json>("session/rewind", { sessionId: id, scope: "files", paths, dryRun: true })).files as Json)
+        .paths;
+    assert.deepEqual(await onlyFile(["rpc-rewind.txt"]), ["rpc-rewind.txt"]);
+    assert.deepEqual(await onlyFile(["not-edited.txt"]), [], "paths limit a files rewind");
+    await rejects(
+      rpc.call("session/rewind", { sessionId: id, toMessage: first.id, scope: "both", paths: ["rpc-rewind.txt"] }),
+      protocol.RpcErrorCode.AgentError,
+      "invalid_argument",
+    );
+    await rejects(
+      rpc.call("session/rewind", { sessionId: id, scope: "files", paths: [] }, { valid: false }),
+      protocol.RpcErrorCode.InvalidParams,
+    );
 
     const before = rpc.events.length;
     const result = await rpc.call<Json>("session/rewind", { sessionId: id, toMessage: first.id, scope: "both" });

@@ -215,10 +215,11 @@ export class RpcServer {
     "session/context": async ({ sessionId }) => this.#session(sessionId).getContext(),
     "session/trace": async ({ sessionId, ...query }) => this.#requireRuntime().readTrace(sessionId, query),
     "session/checkpoints": async ({ sessionId }) => ({ checkpoints: this.#session(sessionId).listCheckpoints() }),
-    "session/rewind": async ({ sessionId, toMessage, scope, dryRun }) =>
+    "session/rewind": async ({ sessionId, toMessage, scope, paths, dryRun }) =>
       this.#session(sessionId).rewind({
         scope,
         ...(toMessage !== undefined ? { to: toMessage } : {}),
+        ...(paths !== undefined ? { paths } : {}),
         ...(dryRun !== undefined ? { dryRun } : {}),
       }),
     "session/close": async ({ sessionId }) => {

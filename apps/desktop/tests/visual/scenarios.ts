@@ -17,6 +17,8 @@ export interface Scenario {
   entries?: boolean;
   /** The new-session composer, then an edit waiting for approval. */
   approveEdit?: boolean;
+  /** One turn's changes in the Changes panel, then a line comment waiting to be sent. */
+  review?: boolean;
 }
 
 const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
@@ -37,6 +39,7 @@ export const SCENARIOS: Scenario[] = [
     { name: `timeline-${theme}`, prefs: { theme }, timeline: true },
     { name: `queue-and-palette-${theme}`, prefs: { theme }, entries: true },
     { name: `new-session-edit-${theme}`, prefs: { theme }, approveEdit: true },
+    { name: `review-${theme}`, prefs: { theme }, review: true },
     ...STATES.map((state) => ({ name: `${state}-${theme}`, prefs: { theme }, state })),
   ]),
 ];

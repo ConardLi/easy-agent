@@ -14,6 +14,20 @@ function copy(request: RewindRequest): { title: string; description: string; con
   if (request.followUp?.kind === "regenerate") {
     return { title: t("重新生成"), description: t("撤销上一轮的对话和文件改动，再把这条消息发一次。"), confirm: t("重新生成") };
   }
+  if (request.scope === "files" && request.paths?.length === 1) {
+    const file = request.paths[0]!;
+    return request.to
+      ? {
+          title: t("回退这个文件"),
+          description: t("{file} 恢复到这一轮开始之前，之后几轮对它的改动也一起撤销。其他文件和对话保持不变。", { file }),
+          confirm: t("回退文件"),
+        }
+      : {
+          title: t("回退这个文件"),
+          description: t("{file} 恢复到这个会话第一次改它之前。其他文件和对话保持不变。", { file }),
+          confirm: t("回退文件"),
+        };
+  }
   if (request.scope === "files") {
     return request.to
       ? {

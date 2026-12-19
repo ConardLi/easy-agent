@@ -1214,6 +1214,95 @@ try {
     await Promise.all(["rewind-a.txt", "rewind-b.txt"].map((name) => rm(file(name), { force: true })));
   });
 
+  await check("a files rewind limited to some paths restores only those files", async () => {
+    const allow = { permission: () => ({ decision: "allow_once" as const }) };
+    const file = (name: string) => path.join(cwd, name);
+    const read = (name: string) => readFile(file(name), "utf8").catch(() => null);
+    const writeOf = (name: string, content: string) => {
+      const found = session
+        .getState()
+        .messages.flatMap((message) =>
+          message.role === "assistant" && Array.isArray(message.content) ? message.content : [],
+        )
+        .find(
+          (block) =>
+            block.type === "tool_use" &&
+            (block.input as { file_path?: string }).file_path === name &&
+            (block.input as { content?: string }).content === content,
+        );
+      assert.ok(found?.type === "tool_use", `a Write of ${name}`);
+      return found.id;
+    };
+    await writeFile(file("only-a.txt"), "a0\n");
+    await writeFile(file("only-b.txt"), "b0\n");
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, handlers: allow });
+    const events = record(session);
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "only-a.txt", content: "a1\n" } },
+      { kind: "tool", name: "Write", input: { file_path: "only-b.txt", content: "b1\n" } },
+      { kind: "text", text: "Changed both." },
+    ]);
+    await session.send("Change both files.");
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "only-a.txt", content: "a2\n" } },
+      { kind: "text", text: "Changed a again." },
+    ]);
+    await session.send("Change a again.");
+    const second = session.listCheckpoints()[1]!;
+
+    const preview = await session.rewind({ scope: "files", paths: ["only-b.txt"], dryRun: true });
+    assert.deepEqual(preview.files.paths, ["only-b.txt"]);
+    assert.equal(await read("only-b.txt"), "b1\n", "a dry run changes nothing");
+
+    const onlyB = await session.rewind({ scope: "files", paths: [file("only-b.txt")] });
+    assert.deepEqual(onlyB.files.paths, ["only-b.txt"], "an absolute path works too");
+    assert.equal(await read("only-b.txt"), "b0\n");
+    assert.equal(await read("only-a.txt"), "a2\n", "the other file stays");
+    const lastRewound = () => {
+      const found = events.filter((item) => item.type === "session_rewound").at(-1);
+      assert.ok(found?.type === "session_rewound");
+      return found;
+    };
+    assert.deepEqual(lastRewound().paths, ["only-b.txt"]);
+    assert.deepEqual(
+      lastRewound().revertedToolUses,
+      [writeOf("only-b.txt", "b1\n")],
+      "only that file's edit is undone",
+    );
+    assert.deepEqual(session.getState().revertedToolUses, [writeOf("only-b.txt", "b1\n")]);
+
+    const toSecond = await session.rewind({ to: second.id, scope: "files", paths: ["only-a.txt"] });
+    assert.deepEqual(toSecond.files.paths, ["only-a.txt"]);
+    assert.equal(await read("only-a.txt"), "a1\n", "the file goes back to before that prompt");
+    assert.deepEqual(
+      lastRewound().revertedToolUses,
+      [writeOf("only-a.txt", "a2\n")],
+      "edits before the checkpoint stay",
+    );
+
+    const untouched = await session.rewind({ scope: "files", paths: ["never-written.txt"], dryRun: true });
+    assert.deepEqual(untouched.files.paths, []);
+    await assert.rejects(session.rewind({ to: second.id, scope: "both", paths: ["only-a.txt"] }), (error: unknown) =>
+      sdk.isAgentSdkError(error, "invalid_argument"),
+    );
+    await assert.rejects(session.rewind({ scope: "files", paths: [] }), (error: unknown) =>
+      sdk.isAgentSdkError(error, "invalid_argument"),
+    );
+
+    fixture.script([{ kind: "text", text: "Noted." }]);
+    await session.send("What changed?");
+    const lastRequest = JSON.stringify(fixture.requests.at(-1)?.messages ?? []);
+    assert.match(lastRequest, /restored these files[^"]*only-b\.txt/, "the model hears about the restored file");
+
+    const id = session.id;
+    const reverted = session.getState().revertedToolUses;
+    await session.close();
+    const resumed = await runtime.resumeSession(id, { model: FIXTURE_MODEL, handlers: allow });
+    assert.deepEqual(resumed.getState().revertedToolUses.sort(), [...reverted].sort(), "the marks survive a resume");
+    await resumed.close();
+    await Promise.all(["only-a.txt", "only-b.txt"].map((name) => rm(file(name), { force: true })));
+  });
+
   await check("a files rewind marks the edits it undid, also after resume and in forks", async () => {
     const allow = { permission: () => ({ decision: "allow_once" as const }) };
     const writes = (state: { messages: import("../sdk/index.js").SessionState["messages"] }) =>

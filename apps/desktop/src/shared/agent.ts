@@ -213,7 +213,7 @@ export interface AgentMethods {
   "session/rename": { params: { sessionId: string; title: string }; result: { session: StoredSessionSummary } };
   "session/fork": { params: { sessionId: string; title?: string; fromMessage?: string }; result: { session: StoredSessionSummary } };
   "session/checkpoints": { params: { sessionId: string }; result: { checkpoints: SessionCheckpoint[] } };
-  "session/rewind": { params: { sessionId: string; toMessage?: string; scope: RewindScope; dryRun?: boolean }; result: RewindResult };
+  "session/rewind": { params: { sessionId: string; toMessage?: string; scope: RewindScope; paths?: string[]; dryRun?: boolean }; result: RewindResult };
   "session/delete": { params: { sessionId: string }; result: Record<string, never> };
   "session/archive": { params: { sessionId: string; archived: boolean }; result: { session: StoredSessionSummary } };
   "session/send": { params: { sessionId: string; input: string; queue?: boolean; images?: ImageInput[] }; result: TurnResult };

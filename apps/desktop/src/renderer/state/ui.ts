@@ -9,6 +9,8 @@ export interface RewindRequest {
   /** Checkpoint id; absent for undoing every change of the session. */
   to?: string;
   scope: RewindScope;
+  /** Only these files, for a files rewind of one file. */
+  paths?: string[];
   /** What follows: the prompt goes back into the composer, or runs again. */
   followUp?: { kind: "edit" | "regenerate"; text: string; images: ImageInput[] };
 }

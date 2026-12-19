@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { changesOf, exportMarkdown } from "../../src/renderer/agent/projector/derive";
+import { changesOf, changeTurnsOf, exportMarkdown } from "../../src/renderer/agent/projector/derive";
+import { type ReviewComment, reviewMessage, sameLine, snippetAt } from "../../src/renderer/agent/review";
 import { viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionState } from "../../src/shared/agent";
 import { aliasFor, listSlash, matchSlash, uiActions } from "../../src/renderer/lib/slash";
@@ -48,6 +49,66 @@ test("changes add up per file and skip failed calls", () => {
   const changes = changesOf(v);
   expect(changes).toHaveLength(1);
   expect(changes[0]).toMatchObject({ path: "a.ts", kind: "added", added: 3, removed: 1 });
+});
+
+test("changes can be viewed one turn at a time", () => {
+  const v = view([
+    { role: "user", content: "first" },
+    call("1", "Write", { file_path: "/w/a.ts", content: "one" }),
+    result("1", "Created file: a.ts (3 chars)"),
+    { role: "user", content: "second\nwith two lines" },
+    call("2", "Write", { file_path: "/w/b.ts", content: "two" }),
+    result("2", "Created file: b.ts (3 chars)"),
+    call("3", "Edit", { file_path: "/w/a.ts", old_string: "one", new_string: "uno" }),
+    result("3", "Updated file: a.ts"),
+    { role: "user", content: "third, no edits" },
+  ]);
+  const turns = changeTurnsOf(v);
+  expect(turns.map((turn) => [turn.number, turn.prompt, turn.files, turn.messageIndex])).toEqual([
+    [1, "first", 1, 0],
+    [2, "second\nwith two lines", 2, 3],
+  ]);
+  expect(changesOf(v, turns[0]!.id).map((c) => [c.path, c.added])).toEqual([["a.ts", 1]]);
+  expect(changesOf(v, turns[1]!.id).map((c) => [c.path, c.added, c.removed])).toEqual([
+    ["b.ts", 1, 0],
+    ["a.ts", 1, 1],
+  ]);
+  expect(changesOf(v).map((c) => c.path)).toEqual(["a.ts", "b.ts"]);
+
+  // A turn whose edits a files rewind undid drops out.
+  const undone = { ...v, reverted: ["1"] };
+  expect(changeTurnsOf(undone).map((turn) => turn.number)).toEqual([2]);
+});
+
+test("review comments name the file, the line, and the code around it", () => {
+  const v = view([
+    { role: "user", content: "go" },
+    call("1", "Write", { file_path: "/w/src/app.ts", content: "a\nb\nc\nd\ne\nf" }),
+    result("1", "Created file: src/app.ts"),
+    call("2", "Edit", { file_path: "/w/src/app.ts", old_string: "c", new_string: "C" }),
+    result("2", "Updated file: src/app.ts"),
+  ]);
+  const [change] = changesOf(v);
+  const diff = change!.diff;
+  // Line 4 of the written file: two lines either side, but not across the edit's hunk.
+  const written = snippetAt(diff, 3);
+  expect(written.snippet.map((line) => line.text)).toEqual(["b", "c", "d", "e", "f"]);
+  expect(written.at).toBe(2);
+  const edit = diff.findIndex((line) => line.type === "add" && line.text === "C");
+  const edited = snippetAt(diff, edit);
+  expect(edited.snippet.map((line) => line.text)).toEqual(["c", "C"]);
+
+  const comments: ReviewComment[] = [
+    { id: "x", path: change!.path, ...written, text: "  Use a constant here.  " },
+    { id: "y", path: change!.path, ...edited, text: "Why uppercase?" },
+  ];
+  expect(sameLine(comments[0]!, diff[3]!)).toBe(true);
+  expect(sameLine(comments[0]!, diff[2]!)).toBe(false);
+  const message = reviewMessage(comments);
+  expect(message).toContain("请处理下面 2 条代码评审意见");
+  expect(message).toContain("`src/app.ts` 第 4 行\n```\n + 2 | b\n + 3 | c\n>+ 4 | d\n + 5 | e\n + 6 | f\n```\nUse a constant here.");
+  // An edit's numbers count from its snippet, so that comment points at the code instead of a line number.
+  expect(message).toContain("`src/app.ts` 中的一处修改\n```\n - c\n>+ C\n```\nWhy uppercase?");
 });
 
 test("the export has the conversation and leaves thinking out", () => {

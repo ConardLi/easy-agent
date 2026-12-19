@@ -167,6 +167,84 @@ for (const scenario of SCENARIOS) {
       }
       return;
     }
+    if (scenario.review) {
+      const world = await createAgentWorld();
+      const settings = join(world.home, ".easy-agent", "settings.json");
+      writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), allow: ["Write"] }));
+      const file = (name: string) => join(world.project, name);
+      world.fixture.script([
+        {
+          kind: "tool",
+          name: "Write",
+          input: { file_path: file("src/parse.ts"), content: "export function parse(input: string) {\n  return input.split(',');\n}\n" },
+        },
+        { kind: "tool", name: "Write", input: { file_path: file("README.md"), content: "# Demo\n\nParses comma-separated values.\n" } },
+        { kind: "text", text: "第一版写好了。" },
+      ]);
+      const { app, page } = await openProject(world, scenario.prefs);
+      try {
+        await send(page, "写一个解析函数");
+        await expect(page.getByText("第一版写好了。")).toBeVisible({ timeout: 20_000 });
+        world.fixture.script([
+          {
+            kind: "tool",
+            name: "Write",
+            input: {
+              file_path: file("src/parse.ts"),
+              content: "export function parse(input: string): string[] {\n  if (!input) return [];\n  return input.split(',').map((part) => part.trim());\n}\n",
+            },
+          },
+          { kind: "tool", name: "Write", input: { file_path: file("src/parse.test.ts"), content: "import { parse } from './parse';\n\nparse('a, b');\n" } },
+          { kind: "text", text: "第二版加了空值处理和测试。" },
+        ]);
+        await send(page, "处理空字符串，再补个测试");
+        await expect(page.getByText("第二版加了空值处理和测试。")).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByRole("button", { name: "中断" })).toHaveCount(0, { timeout: 20_000 });
+
+        await page.getByRole("button", { name: "详情面板", exact: true }).click();
+        const panel = page.getByRole("complementary", { name: "详情面板" });
+        const row = (name: string) => panel.locator(".group\\/file").filter({ hasText: name });
+        await panel.getByRole("button", { name: "全部轮次" }).click();
+        const menu = page.getByRole("menu");
+        await expect(menu.getByRole("menuitem")).toHaveCount(3);
+        await menu.getByRole("menuitem", { name: /^第 2 轮/ }).click();
+        await expect(panel.getByText("这一轮的消息：处理空字符串，再补个测试")).toBeVisible();
+        await expect(row("parse.ts")).toBeVisible();
+        await expect(row("parse.test.ts")).toBeVisible();
+        await expect(row("README.md")).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "全部回退" })).toHaveCount(0);
+        await expect(page.locator("html")).toHaveClass(new RegExp(`\\b${scenario.prefs.theme}\\b`));
+        await page.mouse.move(0, 0);
+        await checkLayout(page, panel, info);
+
+        await row("parse.ts")
+          .getByRole("button", { name: /parse\.ts/ })
+          .first()
+          .click();
+        await row("parse.ts").getByRole("button", { name: "评论第 2 行" }).click();
+        await panel.getByRole("textbox", { name: "评论内容" }).fill("空字符串和全是空格的输入都应该返回空数组");
+        await panel.getByRole("button", { name: "添加评论" }).click();
+        await expect(panel.getByRole("note", { name: "评论" })).toBeVisible();
+        const bar = panel.getByRole("region", { name: "待发送的评论" });
+        await expect(bar).toContainText("1 条评论待发送");
+        await expect(bar.getByRole("button", { name: "发给 Agent" })).toBeEnabled();
+        await expect(bar.getByRole("button", { name: "清空" })).toBeEnabled();
+        await row("parse.ts").getByRole("button", { name: "评论第 3 行" }).click();
+        // The editor stays within the panel even though the code lines scroll sideways.
+        await expect(panel.getByRole("button", { name: "添加评论" })).toBeDisabled();
+        await expect(panel.getByRole("button", { name: "添加评论" })).toBeInViewport({ ratio: 1 });
+        await expect(panel.getByRole("button", { name: "取消" })).toBeInViewport({ ratio: 1 });
+        await expect(panel.getByRole("note", { name: "评论" })).toBeInViewport({ ratio: 1 });
+        await page.mouse.move(0, 0);
+        await checkLayout(page, panel, info, "ui-comment.png");
+        // Three requests a turn; nothing goes out until the comments are sent.
+        expect(world.fixture.requests).toHaveLength(6);
+      } finally {
+        await app.close();
+        await world.fixture.close();
+      }
+      return;
+    }
     if (scenario.entries) {
       const en = scenario.prefs.language === "en";
       const L = en

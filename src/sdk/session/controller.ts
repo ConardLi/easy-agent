@@ -469,6 +469,14 @@ export class SessionController {
     if (!REWIND_SCOPES.includes(options.scope)) {
       throw new AgentSdkError("invalid_argument", 'The rewind scope must be "files", "conversation", or "both".');
     }
+    if (options.paths !== undefined) {
+      if (options.scope !== "files") {
+        throw new AgentSdkError("invalid_argument", 'Only a "files" rewind can be limited to some paths.');
+      }
+      if (options.paths.length === 0 || options.paths.some((file) => typeof file !== "string" || file.length === 0)) {
+        throw new AgentSdkError("invalid_argument", "List at least one file path to rewind.");
+      }
+    }
     if (this.#busy) throw new AgentSdkError("busy", "Wait for the running turn to end before rewinding.");
     if (options.dryRun) return this.#inScope(() => this.#rewind(options));
     this.#busy = true;
@@ -479,7 +487,7 @@ export class SessionController {
     }
   }
 
-  async #rewind({ to, scope, dryRun = false }: RewindOptions): Promise<RewindResult> {
+  async #rewind({ to, scope, paths, dryRun = false }: RewindOptions): Promise<RewindResult> {
     const position = to === undefined ? null : this.#positions().find((candidate) => candidate.id === to);
     if (position === undefined) throw new AgentSdkError("not_found", `No checkpoint ${to} in this conversation.`);
     const withFiles = scope !== "conversation";
@@ -495,8 +503,9 @@ export class SessionController {
       );
     }
 
+    const only = paths ? new Set(paths.map((file) => path.resolve(this.cwd, file))) : undefined;
     const stats = withFiles
-      ? await fileHistoryGetDiffStats(snapshotId!)
+      ? await fileHistoryGetDiffStats(snapshotId!, only)
       : { filesChanged: [], insertions: 0, deletions: 0 };
     const messages = this.#engine.getState().messages;
     const result: RewindResult = {
@@ -512,8 +521,9 @@ export class SessionController {
     };
     if (dryRun) return result;
 
-    const restored = withFiles ? (await fileHistoryRewind(snapshotId!)).map((file) => this.#relative(file)) : [];
+    const restored = withFiles ? (await fileHistoryRewind(snapshotId!, only)).map((file) => this.#relative(file)) : [];
     let kept = messages;
+    let undone: string[] = [];
     if (withConversation && position) {
       kept = this.#engine.rewindConversation(position.start);
       this.#turns.rebase(kept);
@@ -523,7 +533,7 @@ export class SessionController {
       await this.#recorder?.rewound(kept);
       this.#usage = { ...this.#usage, context: this.#contextUsage(null) };
     } else {
-      const undone = this.#editsSince(messages, position?.start ?? 0);
+      undone = this.#editsSince(messages, position?.start ?? 0, only);
       for (const id of undone) this.#reverted.add(id);
       await this.#recorder?.filesRewound(undone);
       if (restored.length > 0) this.#engine.addContextNote(filesRestoredNote(restored));
@@ -535,6 +545,8 @@ export class SessionController {
       messageIndex: position?.index ?? null,
       messages: [...kept],
       files: restored,
+      ...(paths ? { paths: paths.map((file) => this.#relative(path.resolve(this.cwd, file))) } : {}),
+      revertedToolUses: undone,
     });
     if (withConversation) {
       this.#emit({ type: "messages_changed", messages: [...kept] });
@@ -557,14 +569,24 @@ export class SessionController {
     };
   }
 
-  /** Successful calls of the file-history tools from message `start` on. */
-  #editsSince(messages: readonly MessageParam[], start: number): string[] {
+  /** Successful calls of the file-history tools from message `start` on, on the absolute paths in `only` when given. */
+  #editsSince(messages: readonly MessageParam[], start: number, only?: ReadonlySet<string>): string[] {
     const tail = messages.slice(start);
     const failed = failedToolUses(tail);
+    const within = (input: unknown): boolean => {
+      if (!only) return true;
+      const file = (input as { file_path?: unknown } | null)?.file_path;
+      return typeof file === "string" && file.length > 0 && only.has(path.resolve(this.cwd, file));
+    };
     return tail.flatMap((message) =>
       message.role === "assistant" && typeof message.content !== "string"
         ? message.content.flatMap((block) =>
-            block.type === "tool_use" && FILE_HISTORY_TOOLS.has(block.name) && !failed.has(block.id) ? [block.id] : [],
+            block.type === "tool_use" &&
+            FILE_HISTORY_TOOLS.has(block.name) &&
+            !failed.has(block.id) &&
+            within(block.input)
+              ? [block.id]
+              : [],
           )
         : [],
     );

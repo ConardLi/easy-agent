@@ -1,20 +1,19 @@
-import { Bot, Check, ChevronRight, Circle, FileMinus2, FilePen, FilePlus2, Plug, Square, Undo2, X } from "lucide-react";
+import { Bot, Check, Circle, Plug, Square, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo } from "react";
 import { t } from "../../../shared/i18n";
 import { changesOf } from "../../agent/projector/derive";
 import type { SessionView } from "../../agent/projector/session";
-import type { FileChange } from "../../agent/viewModel";
 import { cn, IconButton, Spinner, Tooltip } from "../../design/primitives";
-import { basename, dirname, relativeTime } from "../../lib/format";
+import { relativeTime } from "../../lib/format";
 import { tx } from "../../lib/i18n";
-import { requestRewind, stopBackgroundAgent } from "../../state/actions";
+import { stopBackgroundAgent } from "../../state/actions";
 import { useCustomize } from "../../state/customize";
 import { useActiveView } from "../../state/sessions";
 import { type RightTab, useUi } from "../../state/ui";
 import { ContextTab } from "../requests/ContextTab";
-import { DiffStat, DiffView } from "../session/DiffView";
 import { TimelineTab } from "../timeline/TimelineTab";
+import { ChangesTab } from "./ChangesTab";
 
 function tabs(): { id: RightTab; label: string }[] {
   return [
@@ -32,76 +31,6 @@ function Empty({ icon, title, hint }: { icon: ReactNode; title: string; hint: st
       <span className="mb-3 flex size-10 items-center justify-center rounded-xl border border-line bg-surface text-fg-3 [&_svg]:size-[18px]">{icon}</span>
       <div className="text-[13px] font-medium text-fg-2">{title}</div>
       <div className="mt-1 text-[12px] leading-[1.6] text-fg-3">{hint}</div>
-    </div>
-  );
-}
-
-/** `text` with its first `part` set in `className`, e.g. the count of a translated "{count} files". */
-function emphasize(text: string, part: string, className: string): ReactNode {
-  const at = text.indexOf(part);
-  if (at < 0) return text;
-  return (
-    <>
-      {text.slice(0, at)}
-      <span className={className}>{part}</span>
-      {text.slice(at + part.length)}
-    </>
-  );
-}
-
-function ChangeRow({ change }: { change: FileChange }) {
-  const [open, setOpen] = useState(false);
-  const Icon = change.kind === "added" ? FilePlus2 : change.kind === "deleted" ? FileMinus2 : FilePen;
-  return (
-    <div className="border-b border-line last:border-b-0">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="group flex h-10 w-full items-center gap-2 px-3 text-left hover:bg-surface-2/50">
-        <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform", open && "rotate-90")} />
-        <Icon className={cn("size-3.5 shrink-0", change.kind === "added" ? "text-success" : change.kind === "deleted" ? "text-danger" : "text-fg-3")} />
-        <span className="min-w-0 flex-1 truncate">
-          <span className="font-mono text-[12.5px] text-fg">{basename(change.path)}</span>
-          <span className="ml-1.5 font-mono text-[11px] text-fg-3">{dirname(change.path)}</span>
-        </span>
-        <DiffStat added={change.added} removed={change.removed} />
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
-            <div className="border-t border-line bg-surface">
-              <DiffView lines={change.diff} collapseAfter={18} className="py-1 text-[11.5px]" />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function ChangesTab({ changes, sessionId, busy }: { changes: FileChange[]; sessionId: string; busy: boolean }) {
-  if (changes.length === 0) {
-    return <Empty icon={<FilePen />} title={t("还没有文件改动")} hint={t("Agent 编辑或创建文件后，改动会汇总在这里。命令行里改的文件不会出现在这里。")} />;
-  }
-  const added = changes.reduce((n, c) => n + c.added, 0);
-  const removed = changes.reduce((n, c) => n + c.removed, 0);
-  return (
-    <div className="p-3">
-      <div className="mb-2.5 flex items-center justify-between px-0.5">
-        <div className="text-[12.5px] text-fg-2">
-          {emphasize(t("{count} 个文件", { count: changes.length }), String(changes.length), "font-medium text-fg")}
-          <DiffStat added={added} removed={removed} className="ml-2" />
-        </div>
-        <Tooltip content={busy ? t("这一轮结束后再回退") : t("撤销本会话的全部文件改动")}>
-          <span>
-            <IconButton size="sm" aria-label={t("全部回退")} disabled={busy} onClick={() => requestRewind(sessionId, null, "files")}>
-              <Undo2 />
-            </IconButton>
-          </span>
-        </Tooltip>
-      </div>
-      <div className="overflow-hidden rounded-xl border border-line bg-canvas">
-        {changes.map((c) => (
-          <ChangeRow key={c.path} change={c} />
-        ))}
-      </div>
     </div>
   );
 }
@@ -301,7 +230,7 @@ export function RightPanel() {
       <div data-context-viewport={tab === "context" ? "" : undefined} className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={tab} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-            {tab === "changes" && <ChangesTab changes={changes} sessionId={view.id} busy={view.busy} />}
+            {tab === "changes" && <ChangesTab key={view.id} view={view} />}
             {tab === "tasks" && <TasksTab view={view} />}
             {tab === "context" && <ContextTab view={view} />}
             {tab === "timeline" && <TimelineTab key={view.id} view={view} />}
