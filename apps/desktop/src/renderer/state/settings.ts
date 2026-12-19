@@ -10,7 +10,7 @@ import type { ConfigSnapshot, ModelCheckResult } from "../../shared/agent";
 import { t } from "../../shared/i18n";
 import { agent, describeError } from "../agent/client";
 import { type AgentSettings, agentFromConfig, type SettingKey, type SettingSources, writesFor } from "../features/settings/agentSettings";
-import { keyName, modelsMapFor, providersFromConfig, reconcileProviders } from "../features/settings/providers";
+import { keyName, modelsMapFor, nextDefaultModel, providersFromConfig, reconcileProviders } from "../features/settings/providers";
 import { desktop } from "../lib/desktop";
 import type { ProviderConfig } from "../lib/models";
 import { SCOPE_FILE, type WriteScope } from "../lib/scopes";
@@ -160,6 +160,7 @@ export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderCo
       await write([{ key: "models", value: Object.keys(merged).length ? merged : null }], scope, true);
     }
   }
+  if (written) await keepDefaultModel(config, current, saved);
   if (secretsChanged) await restartIdleAgents(t("密钥已存进钥匙串"));
   else if (written) await loadConfig();
   // A newly added provider or a disabled one has no active profiles to
@@ -170,6 +171,12 @@ export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderCo
     const pendingIds = new Set(pending.map((p) => p.id));
     useSettings.setState((s) => ({ providers: [...s.providers.filter((p) => !pendingIds.has(p.id)), ...pending] }));
   }
+}
+
+async function keepDefaultModel(config: ConfigSnapshot | null, before: ProviderConfig[], after: ProviderConfig[]): Promise<void> {
+  if (!config) return;
+  const next = nextDefaultModel(config, before, after);
+  if (next) await write([{ key: "model", value: next.id }], next.scope, true);
 }
 
 /** Restart every workspace's Agent process that has no turn running, so new keys and process settings apply. */

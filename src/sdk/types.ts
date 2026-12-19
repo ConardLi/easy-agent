@@ -773,6 +773,19 @@ export interface ContextUsage {
   percent: number;
 }
 
+/**
+ * Why a turn failed. Configuration errors add `code: "configuration"` and,
+ * when no model can be chosen, the `reason` and the selectable profile IDs, so
+ * a frontend can word the remedy its own way.
+ */
+export interface TurnFailure {
+  name: string;
+  message: string;
+  code?: "configuration";
+  reason?: import("../config/values.js").ConfigurationReason;
+  profiles?: string[];
+}
+
 export interface SessionUsage {
   /** Cumulative usage of the session. */
   total: Usage;
@@ -990,7 +1003,7 @@ export type SessionEventBody =
       toolTurns?: number;
       continuation?: TurnContinuation;
     }
-  | { type: "turn_failed"; turnId: string; error: { name: string; message: string } }
+  | { type: "turn_failed"; turnId: string; error: TurnFailure }
   | { type: "text_delta"; text: string }
   | { type: "thinking_started" }
   | { type: "thinking_delta"; thinking: string }

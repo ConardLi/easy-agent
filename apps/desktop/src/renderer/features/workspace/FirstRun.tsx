@@ -48,6 +48,9 @@ export function FirstRun() {
             <ShieldCheck className="mt-[3px] size-3.5 shrink-0" />
             {t("每个工作区单独运行一个 Agent 进程，项目里的配置要你信任后才会生效。")}
           </p>
+          <p className="mt-1.5 text-center text-[12px] leading-[1.6] text-fg-3">
+            {t("打开文件夹后，在设置的「模型」页添加一个服务商和 API Key，就可以开始对话。")}
+          </p>
         </motion.div>
       </div>
     </div>

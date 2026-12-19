@@ -1,14 +1,51 @@
+/**
+ * Why a model cannot be chosen, for an entry point that words the remedy its
+ * own way: a terminal names `--model`, the desktop app opens its model page.
+ * - `model_not_configured`: no profile exists.
+ * - `model_selection_required`: several profiles exist and none is selected.
+ * - `profile_not_found`: the selected profile ID names no profile.
+ */
+export type ConfigurationReason = "model_not_configured" | "model_selection_required" | "profile_not_found";
+
+export interface ConfigurationErrorDetails {
+  reason?: ConfigurationReason;
+  /** Profile IDs that can be selected, in configuration order. Never values. */
+  profiles?: string[];
+}
+
 /** Configuration errors are safe to display without exposing rejected values. */
 export class ConfigurationError extends Error {
   readonly code = "configuration";
+  readonly reason?: ConfigurationReason;
+  readonly profiles?: string[];
   constructor(
     readonly field: string,
     remedy: string,
     readonly source?: string,
+    details: ConfigurationErrorDetails = {},
   ) {
     super(`${field}${source ? ` (${source})` : ""}: ${remedy}`);
     this.name = "ConfigurationError";
+    if (details.reason) this.reason = details.reason;
+    if (details.profiles) this.profiles = [...details.profiles];
   }
+}
+
+/** The structured part of a configuration error, for events and protocol errors. */
+export function configurationErrorData(error: ConfigurationError): {
+  code: "configuration";
+  field: string;
+  source?: string;
+  reason?: ConfigurationReason;
+  profiles?: string[];
+} {
+  return {
+    code: error.code,
+    field: error.field,
+    ...(error.source ? { source: error.source } : {}),
+    ...(error.reason ? { reason: error.reason } : {}),
+    ...(error.profiles ? { profiles: [...error.profiles] } : {}),
+  };
 }
 
 export function configString(value: string | undefined): string | undefined {

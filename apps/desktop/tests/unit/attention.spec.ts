@@ -25,6 +25,9 @@ test("no profile, a profile without a key, and a broken profile are reported bef
     title: "模型「gone」的连接配置读不出来。",
     detail: "models.gone: environment reference KEY is unset",
   });
+  // Several profiles and no default: nothing would run until one is chosen.
+  expect(modelProblem(config({ a: {}, b: {} }, null), undefined)?.title).toBe("有 2 个模型，但还没有选定默认模型。选一个后才能发送消息。");
+  expect(modelProblem(config({ a: {}, b: {} }, null), "b")).toBeNull();
   // An unknown profile with no diagnostic is left to the model picker.
   expect(modelProblem(config({ a: {} }, "a"), "other")).toBeNull();
 });

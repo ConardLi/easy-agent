@@ -23,6 +23,7 @@ import { Button, cn, IconButton, Menu, MenuContent, MenuItem, MenuTrigger, Toolt
 import { duration, shortTime } from "../../lib/format";
 import { forkFrom, loadCheckpoints, regenerate, requestRewind, runCommand } from "../../state/actions";
 import { useExpanded } from "../../state/expanded";
+import { useSettings } from "../../state/settings";
 import { CopyButton, Markdown } from "./Markdown";
 
 type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
@@ -193,7 +194,7 @@ const NOTICE_ICONS = {
 } as const;
 
 function noticeActionLabel(action: NoticeAction): string {
-  return { compact: t("压缩上下文"), clear: t("清空上下文") }[action];
+  return { compact: t("压缩上下文"), clear: t("清空上下文"), models: t("去设置模型") }[action];
 }
 
 export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy?: boolean }) {
@@ -218,9 +219,9 @@ export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy
             key={action}
             size="sm"
             variant={i === 0 ? "outline" : "ghost"}
-            disabled={busy}
-            title={busy ? busyReason() : undefined}
-            onClick={() => void runCommand(action)}
+            disabled={busy && action !== "models"}
+            title={busy && action !== "models" ? busyReason() : undefined}
+            onClick={() => (action === "models" ? useSettings.getState().openSettings("models") : void runCommand(action))}
           >
             {noticeActionLabel(action)}
           </Button>

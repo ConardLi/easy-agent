@@ -33,6 +33,7 @@ import { usePrefs } from "../../state/prefs";
 import { cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
 import { insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
 import { useActiveView, useSessions } from "../../state/sessions";
+import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
 import { AgentPicker, EffortPicker, ModelPicker, ModePicker } from "./Pickers";
@@ -96,6 +97,11 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const waiting = (view?.pendingRequests.length ?? 0) > 0;
   const queued = useQueued(view?.id);
   const settings = view ? { model: view.model, mode: view.permissionMode, effort: view.effort } : draft;
+  const settingsConfig = useSettings((s) => (workspace && s.workspaceId === workspace.id ? s.config : null));
+  const customizeConfig = useCustomize((s) => (workspace ? s.configs[workspace.id] : undefined));
+  const models = (settingsConfig ?? customizeConfig)?.models;
+  // Several models and no default: a message would fail, so ask for one first.
+  const needsModel = !settings.model && !!models && !models.defaultModel && Object.keys(models.profiles).length > 1;
 
   // Keep the box sized to its content.
   useLayoutEffect(() => {
@@ -213,6 +219,11 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
     const slash = /^\/([\w:-]+)\s*$/.exec(value);
     const alias = slash && !entries.some((e) => e.name === slash[1]) ? aliasFor(slash[1]!) : undefined;
     if (alias) return runAction(alias);
+    if (needsModel && !value.startsWith("/")) {
+      setPicker("model");
+      toast(t("先选一个模型再发送"));
+      return;
+    }
     // While the Agent works, the message waits its turn; it goes out once this turn ends.
     if ((running || queued.length > 0) && view) {
       useQueue.getState().add(view.id, { text: value, images: attachments.map((a) => a.image) });

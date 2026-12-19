@@ -214,3 +214,38 @@ export function reconcileProviders(previous: ProviderConfig[], next: ProviderCon
     return { ...p, id: match.id, templateId: match.templateId, name, icon: match.icon, models };
   });
 }
+
+/**
+ * Keep one saved default model while any profile exists. With several
+ * profiles and no `model`, the Agent cannot choose one and the first message
+ * fails, so a save that leaves no valid default picks one: the profile that
+ * was already the default by being the only one, else the first enabled
+ * model in the list. A default whose profile was removed is replaced, or
+ * cleared when no profile is left.
+ */
+export function nextDefaultModel(
+  config: ConfigSnapshot,
+  before: ProviderConfig[],
+  after: ProviderConfig[],
+): { id: string | null; scope: WriteScope } | undefined {
+  const applied = config.sources.filter((s) => s.applied !== false);
+  const saved = applied
+    .map((s) => s.values.model)
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .at(-1);
+  const managedBefore = new Set(before.flatMap((p) => Object.keys(modelsMapFor([p], p.scope))));
+  const owner = new Map<string, WriteScope>();
+  for (const p of after) for (const id of Object.keys(modelsMapFor([p], p.scope))) if (!owner.has(id)) owner.set(id, p.scope);
+  const available = [...owner.keys(), ...Object.keys(config.models.profiles).filter((id) => !managedBefore.has(id) && !owner.has(id))];
+  if (saved && available.includes(saved)) return undefined;
+  if (available.length === 0) return saved ? { id: null, scope: savedScope(config) ?? "user" } : undefined;
+  const implicit = config.models.defaultModel;
+  const id = implicit && available.includes(implicit) ? implicit : available[0]!;
+  return { id, scope: owner.get(id) ?? savedScope(config) ?? "user" };
+}
+
+/** The writable file the saved `model` comes from, if any. */
+function savedScope(config: ConfigSnapshot): WriteScope | undefined {
+  const source = config.sources.filter((s) => typeof s.values.model === "string").at(-1)?.source;
+  return source === "user" || source === "project" || source === "local" ? source : undefined;
+}

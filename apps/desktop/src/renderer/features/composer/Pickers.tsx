@@ -94,7 +94,8 @@ export function ModelPicker({
   const providers = useSettings((s) => s.providers);
   // A session without its own model runs the workspace default; name it instead of saying "default".
   const fallback = useSettings((s) => s.config?.models.defaultModel);
-  const shown = model ?? fallback ?? t("默认模型");
+  // With several models and no default, nothing would run: say so rather than "default".
+  const shown = model ?? fallback ?? t("未选择模型");
   const models = useMemo(() => listModels(providers), [providers]);
   const open = openProp ?? openState;
   const setOpen = (v: boolean) => {

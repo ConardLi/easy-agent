@@ -84,6 +84,7 @@ import {
 } from "../../utils/thinking.js";
 import { buildTokenBudgetSnapshot } from "../../utils/tokens.js";
 import { AgentSdkError } from "../errors.js";
+import { ConfigurationError, configurationErrorData } from "../../config/values.js";
 import type {
   AgentSessionOptions,
   BackgroundAgentInfo,
@@ -105,6 +106,7 @@ import type {
   ShellResult,
   ThinkingSetting,
   TurnContinuation,
+  TurnFailure,
   TurnResult,
   TurnSource,
 } from "../types.js";
@@ -1324,7 +1326,17 @@ function failedToolUses(messages: readonly MessageParam[]): Set<string> {
   return failed;
 }
 
-function serializeError(error: unknown): { name: string; message: string } {
+function serializeError(error: unknown): TurnFailure {
+  if (error instanceof ConfigurationError) {
+    const { code, reason, profiles } = configurationErrorData(error);
+    return {
+      name: error.name,
+      message: error.message,
+      code,
+      ...(reason ? { reason } : {}),
+      ...(profiles ? { profiles } : {}),
+    };
+  }
   return error instanceof Error
     ? { name: error.name, message: error.message }
     : { name: "Error", message: String(error) };

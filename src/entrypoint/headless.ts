@@ -22,6 +22,8 @@ import type {
   Usage,
 } from "../sdk/index.js";
 import { installStreamJsonStdoutGuard } from "../utils/streamJsonStdoutGuard.js";
+import { configurationErrorData } from "../config/values.js";
+import { getModelMetadata, usageCostUsd } from "../config/modelMetadata.js";
 
 /** Version of the public JSON / NDJSON envelope. Additive fields keep this stable. */
 export const HEADLESS_SCHEMA_VERSION = 1;
@@ -169,7 +171,7 @@ export function writeHeadlessConfigurationError(
     duration_ms: 0,
     total_cost_usd: null,
     usage: { input_tokens: 0, output_tokens: 0 },
-    error: { code: error.code, field: error.field, ...(error.source ? { source: error.source } : {}) },
+    error: configurationErrorData(error),
   });
 }
 
@@ -245,6 +247,9 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
   let reason: LoopTerminationReason | undefined;
   let numTurns = 0;
   let totalUsage: Usage = { ...EMPTY_USAGE };
+  // The session's own model requests, priced at its profile's rates.
+  const costOf = (usage: Usage): number | null =>
+    usageCostUsd(usage, getModelMetadata(session.getState().model).pricing);
 
   const onEvent = (event: SessionEvent): void => {
     switch (event.type) {
@@ -291,7 +296,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
         session_id: sessionId,
         num_turns: numTurns,
         duration_ms: Date.now() - startedAt,
-        total_cost_usd: null,
+        total_cost_usd: costOf(totalUsage),
         usage: totalUsage,
         harness,
       };
@@ -313,9 +318,8 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
       session_id: sessionId,
       num_turns: numTurns,
       duration_ms: Date.now() - startedAt,
-      // Cost accounting is not available yet. `null` distinguishes unknown
-      // from a measured zero while preserving the established field name.
-      total_cost_usd: null,
+      // `null` when the model has no declared or catalog price: unknown, not free.
+      total_cost_usd: costOf(totalUsage),
       usage: totalUsage,
       harness,
     };

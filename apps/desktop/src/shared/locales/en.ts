@@ -1900,7 +1900,6 @@ export const en: Catalog = {
   "项目里的设置、hooks、MCP 服务器和 .env 凭据都不会生效。被忽略的：{ignored}":
     "The project's settings, hooks, MCP servers, and .env credentials don't take effect. Ignored: {ignored}",
   仅本次: "This time only",
-  去设置模型: "Set up models",
   "MCP 服务器 {name} 连接失败，它的工具这次用不了。": "MCP server {name} failed to connect, so its tools aren't available this time.",
   "{count} 个 MCP 服务器连接失败，它们的工具这次用不了。": ({ count }) =>
     `${plural(count, "MCP server")} failed to connect, so their tools aren't available this time.`,
@@ -2101,4 +2100,19 @@ export const en: Catalog = {
   "每个 Agent 单独设置；这里改的是这个工作区在用的 Agent，写进 harnesses.{agent}。点击在 Agent 页打开这一项":
     "Set per Agent; this changes the Agent this workspace runs, in harnesses.{agent}. Click to open it on the Agent page",
   "在 Agent 页打开 {agent} 的 {path}": "Open {path} of {agent} on the Agent page",
+  "有多个模型，但还没有选定默认模型，这条消息没有发出去": "There are several models but no default; this message was not sent",
+  "在模型设置里选一个默认模型，或用输入框下方的模型选择器给这个会话选一个。":
+    "Choose a default model in the model settings, or pick one for this session with the model picker below the input.",
+  "还没有可用的模型，这条消息没有发出去": "No model is available yet; this message was not sent",
+  "在模型设置里添加模型和 API Key 后再发送。": "Add a model and an API Key in the model settings, then send again.",
+  "这个会话选用的模型已经不存在，这条消息没有发出去": "The model this session uses no longer exists; this message was not sent",
+  "换一个模型，或在模型设置里重新选择默认模型。": "Pick another model, or choose a new default in the model settings.",
+  去设置模型: "Set up models",
+  "有 {count} 个模型，但还没有选定默认模型。选一个后才能发送消息。": "There are {count} models but no default. Choose one before sending.",
+  "在模型设置里设为默认，或用输入框下方的模型选择器给这个会话选一个。":
+    "Set one as the default in the model settings, or pick one for this session with the model picker below the input.",
+  未选择模型: "No model selected",
+  先选一个模型再发送: "Choose a model before sending",
+  "打开文件夹后，在设置的「模型」页添加一个服务商和 API Key，就可以开始对话。":
+    "After opening a folder, add a provider and an API Key on the Models page in Settings to start a conversation.",
 };
