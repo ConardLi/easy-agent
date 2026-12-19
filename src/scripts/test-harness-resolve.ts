@@ -241,6 +241,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     outputStyle: await readMergedStringSetting(cwd, "outputStyle"),
     "prompt.language": await readMergedStringSetting(cwd, "language"),
     "tools.respectGitignore": (await readMergedBooleanSetting(cwd, "respectGitignore")) !== false,
+    "session.autoTitle": (await readMergedBooleanSetting(cwd, "autoTitle")) !== false,
     "session.checkpoints":
       (await readMergedBooleanSetting(cwd, "checkpointingEnabled")) !== false &&
       !["1", "true", "yes", "on"].includes(checkpointsEnv ?? ""),

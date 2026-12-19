@@ -966,6 +966,11 @@ try {
       const [traced] = await titleRequests(session);
       assert.equal(traced?.purpose, "title", "the trace records the request and what it was for");
       assert.deepEqual(traced?.role, { name: "background", source: "session" });
+      assert.deepEqual(
+        Object.keys(traced?.messages.bySource ?? {}),
+        ["title_input"],
+        "the conversation is its one message source",
+      );
 
       fixture.script([{ kind: "text", text: "Also checked logout." }]);
       await session.send("Check logout too.");
