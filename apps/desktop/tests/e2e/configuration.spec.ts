@@ -192,6 +192,40 @@ test("a provider added to an empty setup becomes the default, so the first messa
   }
 });
 
+test("a key typed on the Models page goes to the credential store and the settings file keeps only a reference", async () => {
+  writeFileSync(file(), "{}");
+  world.fixture.script([{ kind: "text", text: "pong" }]);
+  const { app, page } = await openProject(world);
+  try {
+    await models(page);
+    await page.getByRole("button", { name: "Anthropic", exact: true }).click();
+    const url = page.getByPlaceholder("https://api.example.com/v1");
+    await url.fill(world.fixture.baseURL);
+    await url.blur();
+    const key = page.getByPlaceholder("${环境变量名} 或 API Key");
+    await key.fill("sk-typed-0123456789");
+    await key.blur();
+    await expect(page.getByText("API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用")).toBeVisible();
+    await expect.poll(() => Object.keys((settings().models ?? {}) as object).length).toBe(2);
+    const profiles = Object.values(settings().models as Record<string, { apiKey?: string }>);
+    expect(profiles.map((p) => p.apiKey)).toEqual(["${EASY_AGENT_KEY_ANTHROPIC}", "${EASY_AGENT_KEY_ANTHROPIC}"]);
+    expect(readFileSync(file(), "utf8")).not.toContain("sk-typed");
+    // The test launch picks the file store in the test's home (EASY_AGENT_CREDENTIAL_STORE=file).
+    const stored = JSON.parse(readFileSync(join(world.home, ".easy-agent", "credentials.json"), "utf8"));
+    expect(stored).toEqual({ EASY_AGENT_KEY_ANTHROPIC: "sk-typed-0123456789" });
+    // A saved key reaches Agent processes when they restart, which the app does right away.
+    await expect(page.getByText("密钥已存进系统凭据存储，Agent 进程已重启")).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole("button", { name: "返回对话", exact: true }).click();
+    await send(page, "ping");
+    await expect(page.getByRole("main").getByText("pong")).toBeVisible({ timeout: 20_000 });
+    expect(world.fixture.requests).toHaveLength(1);
+    expect(world.fixture.requests[0]?.headers["x-api-key"]).toBe("sk-typed-0123456789");
+  } finally {
+    await app.close();
+  }
+});
+
 test("with two models and no default, the composer asks for one before sending", async () => {
   const fixture = profile();
   const { model: _default, ...rest } = settings();

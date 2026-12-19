@@ -55,7 +55,7 @@ test("missing values and environment variable references stay as written", () =>
   expect(t("{file} 不是 JSON 文件")).toBe("{file} 不是 JSON 文件");
   expect(t("{a} 和 {b}", { a: 1 })).toBe("1 和 {b}");
   setLocale("en");
-  expect(t("系统钥匙串不可用，请改用 ${环境变量名} 引用密钥", {})).toContain("${VARIABLE_NAME}");
+  expect(t("${环境变量名} 或 API Key", {})).toBe("${VARIABLE_NAME} or API key");
 });
 
 test("every English entry is a string or a function of the values", () => {

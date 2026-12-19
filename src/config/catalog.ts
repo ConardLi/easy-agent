@@ -455,6 +455,19 @@ export const ENVIRONMENT_VARIABLES: readonly EnvironmentVariableEntry[] = [
     "powershell.exe",
     true,
   ),
+  {
+    ...environmentEntry(
+      "EASY_AGENT_CREDENTIAL_STORE",
+      "enum",
+      "environment",
+      "credential store",
+      "Where saved API Keys are kept: system (Keychain, Credential Manager, Secret Service) or file (~/.easy-agent/credentials.json).",
+      "system",
+      true,
+    ),
+    readAt: "use",
+    priority: "process environment only",
+  },
   environmentEntry(
     "EASY_AGENT_DEBUG",
     "boolean",
@@ -481,6 +494,20 @@ export const ENVIRONMENT_VARIABLES: readonly EnvironmentVariableEntry[] = [
     true,
   ),
   environmentEntry("HOME", "string", "system", "paths", "User home directory."),
+  environmentEntry(
+    "PATH",
+    "string",
+    "system",
+    "credential store",
+    "Where secret-tool is looked up on Linux for the credential store.",
+  ),
+  environmentEntry(
+    "DBUS_SESSION_BUS_ADDRESS",
+    "string",
+    "system",
+    "credential store",
+    "A desktop session on Linux; without it the credential store is the file.",
+  ),
   {
     ...environmentEntry("VISUAL", "string", "system", "editor", "Editor opened from the terminal UI."),
     aliases: ["EDITOR"],

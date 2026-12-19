@@ -24,6 +24,11 @@ async function main(): Promise<void> {
     const { runTraceCommand } = await import("./traceCommand.js");
     process.exit(await runTraceCommand(process.argv.slice(3)));
   }
+  // `eagent credentials` manages the key store only; no workspace is opened.
+  if (process.argv[2] === "credentials") {
+    const { runCredentialsCommand } = await import("./credentialsCommand.js");
+    process.exit(await runCredentialsCommand(process.argv.slice(3)));
+  }
 
   if (process.argv.includes("--version") || process.argv.includes("-v")) {
     console.log(`eagent ${VERSION}`);
@@ -52,7 +57,8 @@ Options:
                               stdin/stdout for editors and desktop apps (docs/rpc.md)
   --acp                       Agent Client Protocol mode for editors such as Zed
                               and JetBrains IDEs (docs/acp.md)
-  --login                     Save a model provider API key in ~/.easy-agent/settings.json
+  --login                     Save a model profile as the default, with its API Key
+                              in the credential store (see eagent credentials)
   --tool-search <mode>         ToolSearch mode: off | auto | on
   --max-turns <n>             Maximum tool turns per request (default: 200 in
                               the REPL, 50 with -p). Overrides the maxTurns setting.
@@ -92,6 +98,16 @@ Agents:
                               Compare the resolved settings of two Agents; with
                               --prompt, also the first request each renders for
                               the text (no model call, no tool runs)
+
+Credentials:
+  eagent credentials [list] [--json]
+                              The API Keys saved in the credential store, masked
+  eagent credentials set <NAME>
+                              Save the key a "\${NAME}" API Key reference uses when
+                              the environment does not set NAME (typed without
+                              echo, or piped on standard input)
+  eagent credentials delete <NAME>
+                              Remove a saved key
 
 Records:
   eagent trace [session] [--kind ...] [--decision ...] [--all] [--json]

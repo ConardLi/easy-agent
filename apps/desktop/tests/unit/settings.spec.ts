@@ -68,7 +68,7 @@ test("profiles group into providers and write back unchanged", () => {
     "deepseek-reasoner": { protocol: "openai-chat", model: "deepseek-reasoner", baseURL: "https://api.deepseek.com/v1", apiKey: "${DEEPSEEK_API_KEY}" },
     gw: { protocol: "openai-chat", model: "gpt-5", baseURL: "https://gw.example.com/v1", apiKey: "${EASY_AGENT_KEY_GW}" },
   };
-  const providers = providersFromConfig(config({ models }), { gw: "sk-••••1234" });
+  const providers = providersFromConfig(config({ models }), { EASY_AGENT_KEY_GW: "sk-••••1234" });
   expect(providers.map((p) => [p.id, p.templateId, p.models.length, p.key.kind])).toEqual([
     ["deepseek", "deepseek", 2, "env"],
     ["custom-gw_example_com", "custom", 1, "keychain"],

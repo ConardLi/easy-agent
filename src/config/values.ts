@@ -88,14 +88,25 @@ export function configEnum<T extends string>(
   return text as T;
 }
 
-/** Explicit missing references are errors. They must not select another credential. */
-export function resolveEnvironmentReferences(value: string, env: Readonly<NodeJS.ProcessEnv>, field: string): string {
+/**
+ * Explicit missing references are errors. They must not select another
+ * credential. `stored` supplies a key the credential store holds under the
+ * same name, for API Key sources; the environment wins over it.
+ */
+export function resolveEnvironmentReferences(
+  value: string,
+  env: Readonly<NodeJS.ProcessEnv>,
+  field: string,
+  stored?: (name: string) => string | undefined,
+): string {
   return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
-    const resolved = configString(env[name]);
+    const resolved = configString(env[name]) ?? (stored ? configString(stored(name)) : undefined);
     if (resolved === undefined) {
       throw new ConfigurationError(
         field,
-        `environment reference ${name} is unset; provide it and rebuild the runtime.`,
+        stored
+          ? `environment reference ${name} is unset and the credential store has no key named ${name}; set ${name} in the environment, or save the key with "eagent credentials set ${name}".`
+          : `environment reference ${name} is unset; set it in the environment the Agent starts with.`,
       );
     }
     return resolved;

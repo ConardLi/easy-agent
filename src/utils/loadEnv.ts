@@ -23,8 +23,12 @@ import {
   type EnvironmentConfigSource,
   type EnvironmentLoadReport,
   CONNECTION_ENVIRONMENT_NAMES,
+  credentialReferenceNames,
   environmentDeclaresConnection,
+  environmentValue,
+  setStoredCredentials,
 } from "../config/environment.js";
+import { credentialStore } from "../config/credentials.js";
 
 export interface LoadEnvironmentOptions {
   /** Explicit caller authorization for project settings and `.env`. */
@@ -61,6 +65,27 @@ async function hasDotenv(cwd: string): Promise<boolean> {
 
 function increment(counts: Partial<Record<EnvironmentConfigSource, number>>, source: EnvironmentConfigSource): void {
   counts[source] = (counts[source] ?? 0) + 1;
+}
+
+/**
+ * Look up the API Key references the environment leaves unset in the
+ * credential store. The keys serve model connections only: they are not
+ * added to the environment that commands and tools inherit. A store that
+ * cannot be read leaves the references unset and says why.
+ */
+async function loadStoredCredentials(): Promise<void> {
+  const env = runtimeEnvironment();
+  const missing = credentialReferenceNames().filter((name) => !environmentValue(env, name)?.trim());
+  if (missing.length === 0) {
+    setStoredCredentials({});
+    return;
+  }
+  try {
+    // Where keys are kept is the machine's choice: settings cannot move it.
+    setStoredCredentials(await credentialStore(captureInheritedEnvironment()).get(missing));
+  } catch (error) {
+    setStoredCredentials({}, error instanceof Error ? error.message : String(error));
+  }
 }
 
 export async function loadEnv(
@@ -148,6 +173,7 @@ export async function loadEnv(
   }
 
   setEnvironmentLoadReport(report);
+  await loadStoredCredentials();
   installConfigurationEnvironment(runtimeEnvironment());
   resetSettingsCache();
   return report;

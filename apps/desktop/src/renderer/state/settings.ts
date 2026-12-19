@@ -10,7 +10,7 @@ import type { ConfigSnapshot, ModelCheckResult } from "../../shared/agent";
 import { t } from "../../shared/i18n";
 import { agent, describeError } from "../agent/client";
 import { type AgentSettings, agentFromConfig, type SettingKey, type SettingSources, writesFor } from "../features/settings/agentSettings";
-import { keyName, modelsMapFor, nextDefaultModel, providersFromConfig, reconcileProviders } from "../features/settings/providers";
+import { keyVariable, modelsMapFor, nextDefaultModel, providersFromConfig, reconcileProviders } from "../features/settings/providers";
 import { desktop } from "../lib/desktop";
 import type { ProviderConfig } from "../lib/models";
 import { SCOPE_FILE, type WriteScope } from "../lib/scopes";
@@ -135,7 +135,7 @@ export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderCo
   const saved: ProviderConfig[] = [];
   for (const p of next) {
     if (p.key.kind === "keychain" && p.key.value) {
-      const name = p.key.name || keyName(p.id);
+      const name = p.key.name || keyVariable(p.id);
       try {
         await desktop.secrets.set(name, p.key.value);
       } catch (error) {
@@ -161,7 +161,7 @@ export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderCo
     }
   }
   if (written) await keepDefaultModel(config, current, saved);
-  if (secretsChanged) await restartIdleAgents(t("密钥已存进钥匙串"));
+  if (secretsChanged) await restartIdleAgents(t("密钥已存进系统凭据存储"));
   else if (written) await loadConfig();
   // A newly added provider or a disabled one has no active profiles to
   // serialize yet. Keep its edits until it is enabled and complete, rather

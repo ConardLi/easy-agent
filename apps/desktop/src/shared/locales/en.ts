@@ -153,7 +153,7 @@ export const en: Catalog = {
   "{file} 不是 JSON 文件": "{file} isn't a JSON file",
   没有这个工作区: "No such workspace",
   开发版本不检查更新: "Development builds don't check for updates",
-  "系统钥匙串不可用，请改用 ${环境变量名} 引用密钥": "The system keychain isn't available. Refer to the key as ${VARIABLE_NAME} instead",
+  "密钥存储不可用：{error}": "The key store isn't available: {error}",
 
   // ── Main process: Agent processes ──
   "Agent 进程没有启动": "The Agent process hasn't started",
@@ -997,7 +997,7 @@ export const en: Catalog = {
   "已写入 harnesses.{agent}.{path}": "Saved to harnesses.{agent}.{path}",
   "已写入 {file}，重启 Agent 进程后生效": "Saved to {file}. Takes effect when the Agent process restarts",
   "已写入 {file}": "Saved to {file}",
-  密钥已存进钥匙串: "Key saved to the keychain",
+  密钥已存进系统凭据存储: "Key saved to the system credential store",
   "{reason}。有 {count} 个工作区正在运行，空闲后到「Agent 进程」里重启": ({ reason, count }) =>
     Number(count) === 1
       ? `${reason}. 1 workspace is still running; restart it on the Agent process page once it's idle`
@@ -1086,7 +1086,6 @@ export const en: Catalog = {
 
   // ── Settings: Agent process ──
   "<应用内置>/eagent": "<bundled>/eagent",
-  "EASY_AGENT_KEY_*=<钥匙串里的密钥>": "EASY_AGENT_KEY_*=<key from keychain>",
   "桌面端为每个工作区启动一个 eagent --rpc 子进程，通过 JSON-RPC 和它通信。这里决定用哪个 eagent、带什么参数启动，改动在进程重启后生效。":
     "The desktop app starts an eagent --rpc child process for each workspace and talks to it over JSON-RPC. Choose which eagent to run and how to start it here; changes take effect when the process restarts.",
   "用你自己安装的版本，适合调试 Agent 本身": "Uses a version you installed yourself, useful for debugging the Agent itself",
@@ -1104,8 +1103,8 @@ export const en: Catalog = {
   调试日志: "Debug logging",
   "设置 EASY_AGENT_DEBUG=1，日志写到 ~/.easy-agent/debug/": "Sets EASY_AGENT_DEBUG=1 and writes logs to ~/.easy-agent/debug/",
   启动命令: "Launch command",
-  "钥匙串里的密钥作为环境变量传给进程，settings.json 里只写 ${EASY_AGENT_KEY_…} 引用。":
-    "Keys in the keychain are passed to the process as environment variables; settings.json only holds ${EASY_AGENT_KEY_…} references.",
+  "密钥存在系统凭据存储里，由 Agent 进程自己读取；settings.json 里只写 ${NAME} 引用。":
+    "Keys are kept in the system credential store and read by the Agent process itself; settings.json only holds ${NAME} references.",
   已按新的设置启动: "New settings applied",
   重启所有进程: "Restart all processes",
   "工作区目录作为 cwd；工作区信任、模型和权限模式在 initialize 和 session/create 里传，不走命令行。":
@@ -1759,7 +1758,8 @@ export const en: Catalog = {
   这个端点不发送认证头: "This endpoint sends no authentication header",
   "每次连接时执行所属 profile 的辅助命令，不修改全局凭据": "Runs the profile's helper command on each connection without changing global credentials",
   "从环境变量读取，配置文件里只写这个引用": "Read from the environment variable; only the reference is written to the settings file",
-  "API Key 存在系统钥匙串里；也可以填写环境变量引用": "The API key is stored in the system keychain. You can also enter an environment variable reference",
+  "API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用":
+    "The API key is kept in the system credential store, where eagent in a terminal finds it too. You can also enter an environment variable reference",
   认证策略: "Authentication",
   协议默认: "Protocol default",
   "无认证（本地 / 私有端点）": "No authentication (local / private endpoint)",
@@ -1828,7 +1828,7 @@ export const en: Catalog = {
   自建推理服务: "Self-hosted inference server",
   自定义服务商: "Custom provider",
   "任何 OpenAI、Anthropic 或 Gemini 兼容的接口": "Any OpenAI-, Anthropic-, or Gemini-compatible API",
-  "钥匙串里的密钥由桌面端在启动 Agent 进程时作为环境变量传入": "The desktop app passes keychain keys as environment variables when it starts the Agent process",
+  "密钥存在系统凭据存储里，命令行 eagent 也读得到": "The key is kept in the system credential store, where eagent in a terminal finds it too",
   自定义端点: "Custom endpoint",
   "上下文窗口为估算；价格未知时不计作零成本": "The context window is an estimate; unknown prices aren't counted as zero cost",
 

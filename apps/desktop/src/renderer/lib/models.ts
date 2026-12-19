@@ -19,7 +19,6 @@
  *   (SigV4), and Vertex AI (Google Cloud auth) need their own protocols.
  */
 
-import { secretEnvName } from "../../shared/contract";
 import { t } from "../../shared/i18n";
 import type { ModelCapabilities, Authentication, ProtocolOptions } from "eagent/sdk";
 import type { BrandId } from "../design/BrandIcon";
@@ -472,7 +471,7 @@ export function templateById(id: string): ProviderTemplate {
 /** What a provider's `apiKey` entry says in the settings file. */
 export function apiKeyEntry(key: KeySource): string | undefined {
   if (key.kind === "env") return `\${${key.name}}`;
-  if (key.kind === "keychain") return `\${${secretEnvName(key.name)}}`;
+  if (key.kind === "keychain") return `\${${key.name}}`;
   if (key.kind === "inline") return "[redacted]";
   if (key.kind === "helper") return "[redacted]";
   return undefined;
@@ -509,6 +508,6 @@ export function profileEntryLines(p: ProviderConfig): string[] {
 /** The provider's canonical profiles as a settings file fragment. */
 export function profileJson(p: ProviderConfig, scopeFile: string): string {
   const head = [`// ${scopeFile}`];
-  if (p.key.kind === "keychain") head.push(`// ${t("钥匙串里的密钥由桌面端在启动 Agent 进程时作为环境变量传入")}`);
+  if (p.key.kind === "keychain") head.push(`// ${t("密钥存在系统凭据存储里，命令行 eagent 也读得到")}`);
   return [...head, "{", '  "models": {', ...profileEntryLines(p), "  }", "}"].join("\n");
 }

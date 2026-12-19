@@ -59,9 +59,11 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 
 | Variable | Category | Security | Read | Default | Settings or flag | Summary | Read in |
 |---|---|---|---|---|---|---|---|
+| `DBUS_SESSION_BUS_ADDRESS` | system |  | use | unset |  | A desktop session on Linux; without it the credential store is the file. | `src/config/credentials.ts` |
 | `EASY_AGENT_API_KEY` | environment | yes | runtime | unset |  | Single credential for the temporary connection or an explicit profile reference. | `src/services/api/providers/profile.ts` |
 | `EASY_AGENT_AUTO_MODE_MODEL` | agent |  | runtime | main profile |  | Profile ID for the Auto Mode classifier. | `src/harness/keys.ts` |
 | `EASY_AGENT_BASE_URL` | environment | yes | runtime | official URL of the selected protocol |  | Service URL for the temporary connection. | `src/services/api/providers/profile.ts` |
+| `EASY_AGENT_CREDENTIAL_STORE` | environment | yes | use | system |  | Where saved API Keys are kept: system (Keychain, Credential Manager, Secret Service) or file (~/.easy-agent/credentials.json). | `src/config/credentials.ts` |
 | `EASY_AGENT_DEBUG` | environment |  | runtime | false |  | Enable debug logs with credential redaction. | `src/utils/log.ts` |
 | `EASY_AGENT_DEBUG_STREAM` | environment |  | runtime | false |  | Deprecated: write model stream diagnostics to a private log; use trace.level full instead. | `src/utils/streamDebug.ts` |
 | `EASY_AGENT_DISABLE_CHECKPOINTING` | agent |  | runtime | false |  | Disable file checkpoints. | `src/harness/keys.ts` |
@@ -81,6 +83,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `EASY_AGENT_TEAMS` | agent |  | runtime | false |  | Enable Agent Teams. | `src/harness/keys.ts` |
 | `EASY_AGENT_WEB_SEARCH_BACKEND` | agent |  | runtime | selected connection capabilities |  | WebSearch backend: bing or api. | `src/harness/keys.ts` |
 | `HOME` | system |  | use | unset |  | User home directory. | `src/ui/components/MemoryPicker.tsx` |
+| `PATH` | system |  | use | unset |  | Where secret-tool is looked up on Linux for the credential store. | `src/config/credentials.ts` |
 | `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Managed settings location on Windows. | `src/config/managedPath.ts` |
 | `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/services/api/apiKeyHelper.ts` |
 | `VISUAL`, `EDITOR` | system |  | use | unset |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |

@@ -142,7 +142,7 @@ Named Anthropic, OpenAI-compatible, Gemini, and local profiles go in `settings.j
 }
 ```
 
-Select a saved profile with `EASY_AGENT_PROFILE=gpt`, `eagent --model gpt`, or `/model gpt`. A profile ID is distinct from its upstream model name. Unknown IDs are errors; no model or protocol is guessed. With multiple profiles, select a default. `eagent --login` creates a profile for any supported protocol using one API Key.
+Select a saved profile with `EASY_AGENT_PROFILE=gpt`, `eagent --model gpt`, or `/model gpt`. A profile ID is distinct from its upstream model name. Unknown IDs are errors; no model or protocol is guessed. With multiple profiles, select a default. `eagent --login` creates a profile for any supported protocol using one API Key, which it saves in the system credential store (`eagent credentials`, see [model profiles](docs/model-profiles.md#credential-store)).
 
 | Environment variable | Purpose |
 |---|---|

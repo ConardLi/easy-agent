@@ -13,7 +13,7 @@ npm install -g eagent
 eagent --login
 ```
 
-`eagent --login` selects one of the four supported protocols, asks for one API Key and an upstream model, and creates a profile in your private user settings. A saved profile selected with `EASY_AGENT_PROFILE`, or a complete `EASY_AGENT_PROTOCOL` / `EASY_AGENT_MODEL` temporary connection, works without login. Local endpoints explicitly select `authentication.type: "none"`. ACP model lists, authentication state, restores and prompts use the same [profile contract](./model-profiles.md); a missing profile is a configuration error.
+`eagent --login` selects one of the four supported protocols, asks for one API Key and an upstream model, and creates a profile in your private user settings, with the key in the [credential store](./model-profiles.md#credential-store). A saved profile selected with `EASY_AGENT_PROFILE`, or a complete `EASY_AGENT_PROTOCOL` / `EASY_AGENT_MODEL` temporary connection, works without login. Local endpoints explicitly select `authentication.type: "none"`. ACP model lists, authentication state, restores and prompts use the same [profile contract](./model-profiles.md); a missing profile is a configuration error.
 
 ### Zed
 

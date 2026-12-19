@@ -55,17 +55,19 @@ function keyFrom(apiKey: RawProfile["apiKey"], secrets: Record<string, string>, 
   if (helper) return { kind: "helper", command: "[redacted]" };
   const ref = ENV_REFERENCE.exec(apiKey.trim())?.[1];
   if (!ref) return { kind: "inline" };
-  const stored = Object.keys(secrets).find((name) => secretEnvName(name) === ref);
-  if (stored) return { kind: "keychain", name: stored, masked: secrets[stored]! };
+  if (Object.hasOwn(secrets, ref)) return { kind: "keychain", name: ref, masked: secrets[ref]! };
   return { kind: "env", name: ref };
 }
 
-/** A safe name for a provider's keychain entry and environment variable. */
+/** A safe name for a provider, used in its ID and its key's variable name. */
 export const keyName = (providerId: string) =>
   providerId
     .replace(/[^a-z0-9]+/gi, "_")
     .replace(/^_+|_+$/g, "")
     .toLowerCase() || "provider";
+
+/** The variable name a provider's saved key goes under, and its profiles refer to as `${NAME}`. */
+export const keyVariable = (providerId: string) => secretEnvName(keyName(providerId));
 
 export function providersFromConfig(config: ConfigSnapshot, secrets: Record<string, string>): ProviderConfig[] {
   const providers: ProviderConfig[] = [];

@@ -248,11 +248,14 @@ export interface DesktopApi {
     /** Show how many sessions wait for the user on the Dock or taskbar icon; 0 clears it. */
     setBadge(count: number): Promise<void>;
   };
-  /** API keys kept in the OS keychain; the Agent gets each as `${EASY_AGENT_KEY_<NAME>}`. */
+  /**
+   * API keys in the Agent's credential store (the system keychain), shared
+   * with `eagent credentials`. A profile refers to one as `${NAME}`.
+   */
   secrets: {
-    /** Stored names with masked values. */
+    /** Saved keys by variable name, with masked values. */
     list(): Promise<Record<string, string>>;
-    /** Store a key, or delete it with null. Agent processes see the change after they restart. */
+    /** Save a key under a variable name, or delete it with null. Agent processes see the change after they restart. */
     set(name: string, value: string | null): Promise<void>;
   };
   /** Absolute path of a file dropped or pasted into the page, or "" when it has none. */

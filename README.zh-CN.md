@@ -142,7 +142,7 @@ eagent
 }
 ```
 
-用 `EASY_AGENT_PROFILE=gpt`、`eagent --model gpt` 或 `/model gpt` 选择已保存的 Profile。Profile ID 与上游模型名分开；未知 ID 会报错，不猜测协议。多个 Profile 时需要选定默认值。`eagent --login` 可为四种协议创建 Profile，只输入一个 API Key。
+用 `EASY_AGENT_PROFILE=gpt`、`eagent --model gpt` 或 `/model gpt` 选择已保存的 Profile。Profile ID 与上游模型名分开；未知 ID 会报错，不猜测协议。多个 Profile 时需要选定默认值。`eagent --login` 可为四种协议创建 Profile，只输入一个 API Key，密钥存进系统凭据存储（`eagent credentials`，见 [模型 Profile](docs/model-profiles.md#credential-store)）。
 
 | 环境变量 | 用途 |
 |---|---|

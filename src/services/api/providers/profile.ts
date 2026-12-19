@@ -13,7 +13,7 @@ import {
   type ModelProfileConfig,
   type ModelProtocol,
 } from "../../../config/modelSchema.js";
-import { configurationEnvironment } from "../../../config/environment.js";
+import { configurationEnvironment, credentialStoreIssue, storedCredential } from "../../../config/environment.js";
 import { ConfigurationError, configString, configEnum, resolveEnvironmentReferences } from "../../../config/values.js";
 import { resolveApiKeyFromHelper } from "../apiKeyHelper.js";
 import { replaceModelMetadata } from "../../../config/modelMetadata.js";
@@ -74,6 +74,8 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
   ];
   const configurationErrors = trustedSources.filter((source) => !source.usingLastValid).flatMap(diagnostics);
   warnings.push(...trustedSources.flatMap(diagnostics));
+  const storeIssue = credentialStoreIssue();
+  if (storeIssue) warnings.push(`credentials: ${storeIssue}`);
   const selectEnvironment = () => {
     if (environmentAdded) return;
     environmentAdded = true;
@@ -208,7 +210,8 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
           );
         }
       }
-      if (typeof apiKey === "string") profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`);
+      if (typeof apiKey === "string")
+        profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`, storedCredential);
       else if (apiKey) profile.apiKeyHelper = apiKey.helper;
       if (profile.headers) {
         profile.headers = Object.fromEntries(

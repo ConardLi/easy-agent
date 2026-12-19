@@ -21,14 +21,14 @@ If a saved session's profile no longer exists, the desktop client asks you to se
 }
 ```
 
-Set each referenced variable before starting the runtime. Arbitrary variable names work because the profile explicitly declares them; Easy Agent does not automatically read provider variables.
+Set each referenced variable before starting the runtime, or save the key once in the [credential store](#credential-store). Arbitrary variable names work because the profile explicitly declares them; Easy Agent does not automatically read provider variables.
 
 | Field | Meaning |
 |---|---|
 | `protocol` | Required: `anthropic`, `openai-chat`, `openai-responses`, `gemini` |
 | `model` | Required upstream model; custom gateway names work |
 | `baseURL` | Optional HTTP(S) address; the explicit protocol supplies its official default. No embedded credentials, query or fragment |
-| `apiKey` | One credential source: environment reference, desktop secure storage reference, or `{ "helper": "command" }` |
+| `apiKey` | One credential source: a `${NAME}` reference (the environment, then the credential store), or `{ "helper": "command" }` |
 | `authentication` | `{ "type": "default" }`, `{ "type": "header", "name": "X-Gateway-Key", "prefix": "Key " }`, or explicit `{ "type": "none" }` |
 | `headers` | Extra non-authentication headers, including declared environment references |
 | `maxTokens` | Output limit, separately validated from context and reasoning budgets |
@@ -54,7 +54,26 @@ Anthropic uses `x-api-key`, OpenAI uses Bearer, Gemini uses `x-goog-api-key`. Cu
 }
 ```
 
-The helper belongs to this profile, has a 10-second timeout, and never writes a global provider credential. Failure of an explicitly selected source is reported; another profile's secret is never borrowed. Shared project files use credential references. The desktop stores pasted API Keys using its existing system secure storage.
+The helper belongs to this profile, has a 10-second timeout, and never writes a global provider credential. Failure of an explicitly selected source is reported; another profile's secret is never borrowed. Shared project files use credential references.
+
+## Credential store
+
+A key saved once works in every entry point: the CLI, Headless, the SDK, RPC, ACP and the desktop client. It is stored under the name a `${NAME}` reference uses:
+
+```sh
+eagent credentials set OPENAI_API_KEY      # typed without echo
+echo "$KEY" | eagent credentials set OPENAI_API_KEY
+eagent credentials list                    # names and masked previews, never a key
+eagent credentials delete OPENAI_API_KEY
+```
+
+A profile with `"apiKey": "${OPENAI_API_KEY}"` then connects without the variable being set. The environment always wins over the store, and a value set in a settings `env` block counts as the environment. The store holds keys for `apiKey` references only: `baseURL` and `headers` references come from the environment.
+
+Keys go to the macOS Keychain, the Windows Credential Manager, or the Secret Service on Linux (`secret-tool`, in a desktop session). Where none of these is available, and with `EASY_AGENT_CREDENTIAL_STORE=file`, they go to `~/.easy-agent/credentials.json`, which only the user can read. `EASY_AGENT_CREDENTIAL_STORE` is read from the process environment only; settings files cannot move the store.
+
+The runtime looks up a key when it starts, only for references in trusted profiles (user settings, the selected Harness, explicit flags, policy, and project files of a trusted workspace) that the environment leaves unset. A key from the store is used for model connections and is not added to the environment that commands, hooks and MCP servers inherit. When the store cannot be read, the reference stays unset and the configuration warnings say why. A key is never passed as a command argument and never printed.
+
+`eagent --login` saves its key here as `PROFILE_<ID>_API_KEY` and writes only the reference to the user settings. The desktop client saves keys typed on the Models page here as `EASY_AGENT_KEY_<PROVIDER>`, and keys saved from a terminal show up on that page with their masked preview. Keys that an earlier desktop version kept in its own encrypted file move here when the app starts.
 
 `protocolOptions.anthropic` contains `countTokens`, `adaptiveThinking` and `interleavedThinking`. OpenAI protocol options contain `promptCacheKey`. Unknown compatible endpoints require an explicit opt-in for exact counting or cache keys; unsupported counting is shown as an estimate. Generation, connection tests, counting, search and request diagnostics resolve the same profile and authentication.
 
