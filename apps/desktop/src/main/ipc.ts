@@ -1,18 +1,21 @@
 import { userInfo } from "node:os";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { AgentMethod } from "../shared/agent";
 import { type AppInfo, IPC, type Prefs, type WorkspacePatch } from "../shared/contract";
+import { t } from "../shared/i18n";
 import type { HostManager } from "./agent/hosts";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
+import { systemLocale } from "./locale";
 import { captureScreenRegion } from "./services/capture";
 import { installSkill, listFiles, previewSkill, readText, setMcpJsonServer, skillFolderToRemove, writeText } from "./services/customize";
 import { searchFiles } from "./services/files";
 import { currentBranch } from "./services/git";
 import type { PrefsStore } from "./services/prefs";
 import type { SecretStore } from "./services/secrets";
+import type { UpdateService } from "./services/updates";
 import type { WorkspaceStore } from "./services/workspaces";
 
 function appInfo(): AppInfo {
@@ -26,6 +29,7 @@ function appInfo(): AppInfo {
     platform: process.platform,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
     userName,
+    systemLocale: systemLocale(),
   };
 }
 
@@ -39,11 +43,13 @@ export function registerIpc({
   workspaces,
   hosts,
   secrets,
+  updates,
 }: {
   prefs: PrefsStore;
   workspaces: WorkspaceStore;
   hosts: HostManager;
   secrets: SecretStore;
+  updates: UpdateService;
 }): void {
   ipcMain.handle(IPC.appInfo, () => appInfo());
   ipcMain.handle(IPC.appCaptureScreen, () => captureScreenRegion());
@@ -56,13 +62,16 @@ export function registerIpc({
     return picked.filePath;
   });
   ipcMain.handle(IPC.appOpenPath, async (_event, path: unknown) => {
-    const target = asString(path).replace(/^~(?=$|\/)/, homedir());
-    if (target) await shell.openPath(target.startsWith("/") ? target : join(homedir(), target));
+    const target = asString(path).replace(/^~(?=$|[\\/])/, homedir());
+    if (target) await shell.openPath(isAbsolute(target) ? target : join(homedir(), target));
   });
   ipcMain.handle(IPC.appOpenExternal, async (_event, url: unknown) => {
     const link = asString(url);
     if (/^https:\/\/[^\s]+$/.test(link)) await shell.openExternal(link);
   });
+  ipcMain.handle(IPC.updatesStatus, () => updates.status);
+  ipcMain.handle(IPC.updatesCheck, () => updates.check());
+  ipcMain.handle(IPC.updatesInstall, () => updates.install());
   ipcMain.handle(IPC.secretsList, () => secrets.list());
   ipcMain.handle(IPC.secretsSet, (_event, name: unknown, value: unknown) => {
     const key = asString(name);
@@ -76,7 +85,7 @@ export function registerIpc({
   ipcMain.handle(IPC.workspacesGet, () => workspaces.get());
   ipcMain.handle(IPC.workspacesOpenFolder, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    const options = { title: "打开文件夹", properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
+    const options = { title: t("打开文件夹"), properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
     const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     const path = picked.filePaths[0];
     return picked.canceled || !path ? null : workspaces.add(path);
@@ -111,21 +120,21 @@ export function registerIpc({
   );
   ipcMain.handle(IPC.agentPickImport, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    const options = { title: "导入 Agent", properties: ["openFile"] as "openFile"[], filters: [{ name: "Agent", extensions: ["json"] }] };
+    const options = { title: t("导入 Agent"), properties: ["openFile"] as "openFile"[], filters: [{ name: "Agent", extensions: ["json"] }] };
     const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     const path = picked.filePaths[0];
     if (picked.canceled || !path) return null;
-    if ((await stat(path)).size > MAX_IMPORT_BYTES) throw new Error("文件太大，不像是导出的 Agent");
+    if ((await stat(path)).size > MAX_IMPORT_BYTES) throw new Error(t("文件太大，不像是导出的 Agent"));
     try {
       return { file: basename(path), data: JSON.parse(await readFile(path, "utf8")) as unknown };
     } catch {
-      throw new Error(`${basename(path)} 不是 JSON 文件`);
+      throw new Error(t("{file} 不是 JSON 文件", { file: basename(path) }));
     }
   });
 
   const workspacePath = (id: unknown): string => {
     const workspace = workspaces.find(asString(id));
-    if (!workspace) throw new Error("没有这个工作区");
+    if (!workspace) throw new Error(t("没有这个工作区"));
     return workspace.path;
   };
   ipcMain.handle(IPC.customizeRead, (_event, id: unknown, path: unknown) => readText(workspacePath(id), asString(path)));
@@ -133,7 +142,7 @@ export function registerIpc({
   ipcMain.handle(IPC.customizeList, (_event, id: unknown, dir: unknown) => listFiles(workspacePath(id), asString(dir)));
   ipcMain.handle(IPC.customizePickSkill, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    const options = { title: "选择技能文件夹", properties: ["openDirectory"] as "openDirectory"[] };
+    const options = { title: t("选择技能文件夹"), properties: ["openDirectory"] as "openDirectory"[] };
     const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
     const path = picked.filePaths[0];
     return picked.canceled || !path ? null : previewSkill(path);

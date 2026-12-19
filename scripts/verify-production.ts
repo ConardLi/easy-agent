@@ -60,6 +60,7 @@ const TESTS: TestDefinition[] = [
   { id: "sdk-hooks", group: "core", file: "src/scripts/test-sdk-hooks.ts" },
   { id: "sdk-harness", group: "core", file: "src/scripts/test-sdk-harness.ts" },
   { id: "runtime-registries", group: "core", file: "src/scripts/test-runtime-registries.ts" },
+  { id: "multi-runtime", group: "core", file: "src/scripts/test-multi-runtime.ts" },
   { id: "headless-session", group: "core", file: "src/scripts/test-headless-session.ts" },
   { id: "headless-harness", group: "core", file: "src/scripts/test-headless-harness.ts" },
   { id: "rpc", group: "core", file: "src/scripts/test-rpc.ts" },

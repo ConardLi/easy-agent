@@ -11,8 +11,10 @@ import {
   ConcurrentFileModificationError,
   withFileLock,
 } from "../utils/atomicFile.js";
+import { defineRuntimeState } from "../state/runtimeScope.js";
 
-let additionalAllowedRoots: string[] = [];
+/** Directories a runtime's file tools may use besides its workspace (`additionalDirectories`). */
+const allowedRoots = defineRuntimeState("additionalAllowedRoots", () => ({ roots: [] as string[] }));
 
 export class WorkspacePathError extends Error {
   readonly code = "EWORKSPACEBOUNDARY";
@@ -86,15 +88,15 @@ const NOFOLLOW_FLAG = constants.O_NOFOLLOW ?? 0;
 const DIRECTORY_FLAG = process.platform === "win32" ? 0 : (constants.O_DIRECTORY ?? 0);
 
 export function setAdditionalAllowedRoots(roots: string[]): void {
-  additionalAllowedRoots = roots.map((root) => path.resolve(root));
+  allowedRoots().roots = roots.map((root) => path.resolve(root));
 }
 
 export function getAdditionalAllowedRoots(): string[] {
-  return additionalAllowedRoots;
+  return [...allowedRoots().roots];
 }
 
 export function getToolAllowedRoots(cwd: string): string[] {
-  return [path.resolve(cwd), path.resolve(getPlansRoot()), ...additionalAllowedRoots];
+  return [path.resolve(cwd), path.resolve(getPlansRoot()), ...allowedRoots().roots];
 }
 
 export function describeAllowedRoots(cwd: string): string {

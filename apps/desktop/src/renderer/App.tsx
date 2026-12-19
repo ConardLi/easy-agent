@@ -14,6 +14,7 @@ import { RewindDialog } from "./features/session/RewindDialog";
 import { ResumeModelDialog } from "./features/session/ResumeModelDialog";
 import { Toasts } from "./features/shell/Toasts";
 import { TopBar } from "./features/shell/TopBar";
+import { UpdateNotice } from "./features/shell/UpdateNotice";
 import { FirstRun } from "./features/workspace/FirstRun";
 import { AgentNotice } from "./features/composer/AgentNotice";
 import { HostBanner } from "./features/workspace/HostBanner";
@@ -84,7 +85,7 @@ function Main() {
       <Conversation view={view} workspaceName={workspace.name} startedAt={items.find((i) => i.id === view.id)?.startedAt} />
       <div className="mx-auto w-full max-w-[796px] px-8 empty:hidden">
         <AgentNotice sessionId={view.id} />
-        <HostBanner workspace={workspace} agent={agentOf} className="mb-3" />
+        <HostBanner workspace={workspace} agent={agentOf} model={view.model} className="mb-3" />
       </div>
       <Composer />
     </>
@@ -168,6 +169,7 @@ export function App() {
         </main>
       </div>
       <Toasts />
+      <UpdateNotice />
       <RewindDialog />
       <ResumeModelDialog />
       <ComparisonDialog />

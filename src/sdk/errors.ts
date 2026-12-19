@@ -13,7 +13,10 @@ export type AgentSdkErrorCode =
   | "session_restore"
   /** Creating the transcript of a new session failed. */
   | "session_storage"
-  /** Another runtime is already active in this process. */
+  /**
+   * No longer thrown: a process may run several runtimes at once. Kept so
+   * code that checks for it still compiles.
+   */
   | "runtime_active"
   /** The session is already open in this runtime. */
   | "already_open"

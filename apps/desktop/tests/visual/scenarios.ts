@@ -1,4 +1,5 @@
 import type { Prefs } from "../../src/shared/contract";
+import type { StateName } from "./stateSteps";
 
 /** Client states exercised through real Electron windows and isolated workspaces. */
 export interface Scenario {
@@ -8,19 +9,28 @@ export interface Scenario {
   resumeModel?: "available" | "empty";
   /** The session's request and decision timeline, with a request opened. */
   timeline?: boolean;
+  /** An error or edge state set up through real configuration (see `stateSteps.ts`). */
+  state?: StateName;
+  /** The English interface: a permission request in a conversation, then the General settings. */
+  english?: boolean;
 }
+
+const STATES: StateName[] = ["agent-failed", "missing-key", "mcp-failed", "retrying", "context-full", "untrusted", "long-session"];
 
 export const SCENARIOS: Scenario[] = [
   { name: "first-run-dark", prefs: { theme: "dark" } },
   { name: "first-run-light", prefs: { theme: "light" } },
   { name: "first-run-light-ember", prefs: { theme: "light", accent: "ember" } },
   { name: "first-run-sidebar-off-dark", prefs: { theme: "dark", sidebarOpen: false } },
+  { name: "first-run-english-light", prefs: { theme: "light", language: "en" } },
+  { name: "conversation-english-dark", prefs: { theme: "dark", language: "en" }, english: true },
   ...(["dark", "light"] as const).flatMap((theme) => [
     { name: `request-context-${theme}`, prefs: { theme }, requestView: "context" as const },
     { name: `request-comparison-${theme}`, prefs: { theme }, requestView: "compare" as const },
     { name: `resume-model-${theme}`, prefs: { theme }, resumeModel: "available" as const },
     { name: `resume-model-empty-${theme}`, prefs: { theme }, resumeModel: "empty" as const },
     { name: `timeline-${theme}`, prefs: { theme }, timeline: true },
+    ...STATES.map((state) => ({ name: `${state}-${theme}`, prefs: { theme }, state })),
   ]),
 ];
 

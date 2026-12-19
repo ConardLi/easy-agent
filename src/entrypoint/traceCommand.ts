@@ -7,7 +7,7 @@
  */
 
 import { isAgentSdkError } from "../sdk/errors.js";
-import { createTraceReader, type TraceReader } from "../sdk/experimental.js";
+import { createTraceReader, type TraceReader } from "../sdk/trace.js";
 import type { StoredSessionSummary } from "../sdk/types.js";
 import { formatRequestPage, formatTraceTimeline } from "../trace/traceFormat.js";
 import type { TraceEntry, TracePage, TraceQuery } from "../trace/traceView.js";

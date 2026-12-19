@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { agent, describeError } from "../../agent/client";
 import { Modal } from "../../design/Overlays";
 import { Button } from "../../design/primitives";
@@ -16,12 +17,12 @@ export function ComparisonDialog() {
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title="请求对比"
-      description="在同一工作区比较两个 Agent 的请求组成。"
+      title={t("请求对比")}
+      description={t("在同一工作区比较两个 Agent 的请求组成。")}
       width={960}
       footer={
         <Button size="sm" variant="secondary" onClick={close}>
-          完成
+          {t("完成")}
         </Button>
       }
     >
@@ -32,7 +33,7 @@ export function ComparisonDialog() {
         compare={async (a, b, prompt) => {
           try {
             const result = await agent.call(comparison.workspaceId, "runtime/diffHarness", { a: { name: a }, b: { name: b }, prompt });
-            if (!result.request) throw new Error("Agent 没有返回请求对比结果");
+            if (!result.request) throw new Error(t("Agent 没有返回请求对比结果"));
             return result.request;
           } catch (error) {
             throw new Error(describeError(error));

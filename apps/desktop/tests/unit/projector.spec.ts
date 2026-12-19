@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
-import { applyEvent, blocksOf, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
+import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
+import { setLocale } from "../../src/shared/i18n";
 
 const SESSION = "s1";
 
@@ -89,6 +90,25 @@ test("a streamed reply shows live and is replaced by the committed message", () 
   expect(blocks[1]).toMatchObject({ kind: "assistant", text: "Hello" });
   expect(blocks[1]).not.toHaveProperty("streaming");
   expect(view.busy).toBe(false);
+});
+
+test("a turn running when its process exits ends with what had streamed kept", () => {
+  const running = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "messages_changed", messages: [user("hi")] },
+    { type: "text_delta", text: "Half a rep" },
+  ]);
+  const ended = endedByExit(running);
+  expect(ended.busy).toBe(false);
+  expect(ended.turn).toBeNull();
+  expect(blocksOf(ended).map((b) => [b.kind, "text" in b ? b.text : ""])).toEqual([
+    ["user", "hi"],
+    ["assistant", "Half a rep"],
+    ["notice", "Agent 进程退出了，这一轮停下了"],
+  ]);
+  // An idle conversation has nothing to end.
+  const idle = start();
+  expect(endedByExit(idle)).toBe(idle);
 });
 
 test("duplicate and stale events are ignored", () => {
@@ -249,9 +269,37 @@ test("archived prompts lose their message index, so they cannot be rewound to", 
     { type: "session_cleared" },
     { type: "messages_changed", messages: [] },
   ]);
-  const archived = view.archived.find((b) => b.kind === "user");
-  expect(archived).toBeDefined();
+  expect(view.messages).toEqual([]);
+  const archived = blocksOf(view).find((b) => b.kind === "user");
+  expect(archived).toMatchObject({ text: "one" });
   expect(archived).not.toHaveProperty("messageIndex");
+});
+
+test("notices and the archived conversation are worded in the language they are shown in", () => {
+  const read = { role: "assistant", content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "/work/demo/a.ts" } }] };
+  const view = run(start(), [
+    { type: "messages_changed", messages: [user("one"), read, { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "1\ta\n2\tb" }] }] },
+    { type: "mode_changed", mode: "plan", previousMode: "default" },
+    { type: "session_cleared" },
+    { type: "messages_changed", messages: [] },
+    { type: "api_retry", message: "429 rate limit", attempt: 1, maxRetries: 3 },
+  ]);
+  const words = () => blocksOf(view).map((b) => (b.kind === "notice" ? [b.text, b.detail] : b.kind === "tool" ? [b.tool.name, b.tool.summary] : [b.kind]));
+  const chinese = [["user"], ["Read", "2 行"], ["已切换到计划模式"], ["上下文已清空"], ["请求被限流，正在重试（第 1/3 次）", "429 rate limit"]];
+  expect(words()).toEqual(chinese);
+  setLocale("en");
+  try {
+    expect(words()).toEqual([
+      ["user"],
+      ["Read", "2 lines"],
+      ["Switched to Plan mode"],
+      ["Context cleared"],
+      ["Rate limited; retrying (1/3)", "429 rate limit"],
+    ]);
+  } finally {
+    setLocale("zh-CN");
+  }
+  expect(words()).toEqual(chinese);
 });
 
 test("a files rewind keeps the conversation, says what it restored, and leaves the undone edits out of the changes", () => {
@@ -276,6 +324,26 @@ test("a files rewind keeps the conversation, says what it restored, and leaves t
   // A reloaded window starts from the snapshot; the Agent says which edits were undone.
   const reloaded = viewFromState("w1", state({ messages, revertedToolUses: ["w2"] } as Partial<SessionState>), 0);
   expect(changesOf(reloaded).map((c) => c.path)).toEqual(["a.ts"]);
+});
+
+test("undoing every file change also leaves out the edits of the conversation before a clear", () => {
+  const write = (id: string, file: string) => ({
+    role: "assistant",
+    content: [{ type: "tool_use", id, name: "Write", input: { file_path: `/work/demo/${file}`, content: "x\n" } }],
+  });
+  const done = (id: string) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] });
+  let view = run(start(), [
+    { type: "messages_changed", messages: [user("first"), write("w1", "a.ts"), done("w1")] },
+    { type: "session_cleared" },
+    { type: "messages_changed", messages: [] },
+    { type: "messages_changed", messages: [user("second"), write("w2", "b.ts"), done("w2")] },
+  ]);
+  expect(view.archived).toHaveLength(1);
+  expect(changesOf(view).map((c) => c.path)).toEqual(["a.ts", "b.ts"]);
+
+  view = run(view, [{ type: "session_rewound", scope: "files", checkpointId: null, messageIndex: null, messages: view.messages, files: ["a.ts", "b.ts"] }]);
+  expect(changesOf(view)).toEqual([]);
+  expect(view.reverted.sort()).toEqual(["w1", "w2"]);
 });
 
 test("a prompt is sent again without the image markers, with its images", () => {
@@ -410,4 +478,64 @@ test("a sub-agent call shows its progress and conclusion", () => {
     { type: "turn_completed", turnId: "t1", handled: true, reason: "completed" },
   ]);
   expect(blocksOf(view).find((b) => b.kind === "tool")).toMatchObject({ tool: { status: "success", agent: { result: "It is src/cli.ts." } } });
+});
+
+test("retries update one notice and say when the provider throttles", () => {
+  let view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "api_retry", attempt: 1, maxRetries: 3, delayMs: 500, message: "API Error: Rate limit reached (429). The request was throttled — retry shortly." },
+    { type: "api_retry", attempt: 2, maxRetries: 3, delayMs: 1000, message: "API Error: Rate limit reached (429). The request was throttled — retry shortly." },
+  ]);
+  let notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({ tone: "warning", text: "请求被限流，正在重试（第 2/3 次）" });
+  view = run(view, [{ type: "api_retry", attempt: 3, maxRetries: 3, delayMs: 2000, message: "API Error: The server returned an error (5xx)." }]);
+  notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({ text: "请求失败，正在重试（第 3/3 次）" });
+  view = run(view, [
+    { type: "error", message: "API Error: The server returned an error (5xx)." },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "model_error" },
+  ]);
+  expect(
+    blocksOf(view)
+      .filter((b) => b.kind === "notice")
+      .at(-1),
+  ).toMatchObject({ tone: "danger", text: "模型请求失败" });
+});
+
+test("a full context stops the turn with one notice that offers compaction", () => {
+  const view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    {
+      type: "error",
+      message: "Context window limit reached (9000 tokens estimated, blocking limit 5400, window 8000). Use /compact to free space.",
+    },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "blocking_limit" },
+  ]);
+  const notices = blocksOf(view).filter((b) => b.kind === "notice");
+  expect(notices).toHaveLength(1);
+  expect(notices[0]).toMatchObject({
+    tone: "danger",
+    text: "上下文已满，这一轮停下了。压缩或清空上下文后再继续",
+    detail: "估算 9000 tokens，上限 5400（窗口 8000）",
+    actions: ["compact", "clear"],
+  });
+  expect(view.busy).toBe(false);
+});
+
+test("a session switched with /resume says so", () => {
+  const view = run(start(), [{ type: "session_replaced", messages: [user("old")], totalUsage: { input_tokens: 0, output_tokens: 0 } }]);
+  expect(blocksOf(view).map((b) => (b.kind === "notice" ? b.text : b.kind))).toEqual(["user", "已换成另一个会话"]);
+});
+
+test("a connection setting the Agent cannot use is told apart from a failed request", () => {
+  const view = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "hi", source: "user", runsModel: true },
+    { type: "error", message: "API Error: models.fixture-model.apiKey: provide this profile's API Key." },
+    { type: "turn_completed", turnId: "t1", handled: true, reason: "model_error" },
+  ]);
+  expect(blocksOf(view).filter((b) => b.kind === "notice")).toEqual([
+    expect.objectContaining({ text: "模型连接配置有问题，请求没有发出", detail: "models.fixture-model.apiKey: provide this profile's API Key." }),
+  ]);
 });

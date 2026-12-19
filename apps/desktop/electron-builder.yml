@@ -1,0 +1,59 @@
+# Packaging for the desktop client. Run through scripts/package.mjs, which stages the
+# Agent and ripgrep first; see README.md for building, signing, and releasing.
+appId: io.github.conardli.easyagent
+productName: Easy Agent
+copyright: Copyright © 2026 ConardLi
+directories:
+  output: release
+  buildResources: build
+# The app is the electron-vite output; production dependencies (electron-updater) come from node_modules.
+# eagent is a devDependency here, so the packager never follows its file:../.. link.
+files:
+  - out/**
+  - package.json
+asar: true
+# Nothing in node_modules is native, so there is nothing to rebuild for Electron.
+npmRebuild: false
+# No spaces: GitHub renames them in release assets, and the update metadata must match the uploaded names.
+artifactName: easy-agent-${version}-${os}-${arch}.${ext}
+
+# The license list of everything the app carries (scripts/third-party-licenses.mjs).
+extraResources:
+  - from: THIRD_PARTY_LICENSES.txt
+    to: THIRD_PARTY_LICENSES.txt
+
+# The Agent (resources/eagent) and ripgrep (resources/ripgrep) stay outside asar: the Agent runs as a
+# separate process, and its sandbox runtime finds its signed helpers relative to its own package folder.
+mac:
+  target: [dmg, zip]
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  extraResources:
+    - from: .stage/darwin-${arch}
+      to: .
+      filter: ["eagent/**", "ripgrep/**"]
+win:
+  target: [nsis]
+  extraResources:
+    - from: .stage/win32-${arch}
+      to: .
+      filter: ["eagent/**", "ripgrep/**"]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+linux:
+  target: [AppImage, deb]
+  category: Development
+  executableName: easy-agent-desktop
+  maintainer: ConardLi
+  extraResources:
+    - from: .stage/linux-${arch}
+      to: .
+      filter: ["eagent/**", "ripgrep/**"]
+
+# Written into the app as app-update.yml for electron-updater. The release workflow uploads the files itself.
+publish:
+  provider: github
+  owner: ConardLi
+  repo: easy-agent
+  releaseType: draft

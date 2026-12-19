@@ -72,7 +72,8 @@ const DYNAMIC_ENV_READS: DynamicEnvRead[] = [
   },
   {
     file: "src/config/environment.ts",
-    reason: "Runtime snapshot, credential protection and owned process environment restoration.",
+    reason:
+      "The runtime's environment, credential protection, and lookups by a name configuration gives (`headersEnv` and `clientSecretEnv` of MCP servers, `SHELL`).",
   },
   {
     file: "src/harness/keys.ts",
@@ -83,16 +84,13 @@ const DYNAMIC_ENV_READS: DynamicEnvRead[] = [
     reason: "Complete connection selection from the runtime environment snapshot.",
   },
   {
-    file: "src/services/mcp/remoteHeaders.ts",
-    reason: "`headersEnv` of a remote MCP server names the variables to send as headers.",
-  },
-  {
-    file: "src/services/mcp/oauth.ts",
-    reason: "`clientSecretEnv` of an MCP OAuth config names the variable holding the client secret.",
+    file: "src/sandbox/runtime.ts",
+    reason: "Keeps the variables the sandbox library adds to the process environment for a command.",
   },
   {
     file: "src/utils/loadEnv.ts",
-    reason: "Writes `env` settings and the workspace `.env` into the process environment.",
+    reason:
+      "Builds the runtime's environment from `env` settings and the workspace `.env`; the process environment is not changed.",
   },
   {
     file: "src/harness/resolve.ts",
@@ -634,7 +632,7 @@ export function renderDocument(scan: ScanResult): string {
     "",
     "## Environment variables",
     "",
-    "`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` are written into the process environment when the workspace starts, so changing them takes a restart. Category `system` marks variables set by the operating system or the shell.",
+    "`use` means the value is read each time the code path runs; `session` means it is read when a session starts; `runtime` means it is resolved into the Agent's settings when the runtime starts (`eagent harness show` lists the result). `env` settings and the workspace `.env` form the runtime's environment when the workspace starts (the process environment is not changed), so changing them takes a new runtime. Category `system` marks variables set by the operating system or the shell.",
     "",
     "| Variable | Category | Security | Read | Default | Settings or flag | Summary | Read in |",
     "|---|---|---|---|---|---|---|---|",

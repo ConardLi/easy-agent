@@ -1,6 +1,6 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
 import type { AgentEventMessage, AgentLogMessage, AgentTraceMessage, HostStatus } from "../shared/agent";
-import { type DesktopApi, IPC, type MenuCommand, type Prefs, type WorkspacesState } from "../shared/contract";
+import { type DesktopApi, IPC, type MenuCommand, type Prefs, type UpdateStatus, type WorkspacesState } from "../shared/contract";
 
 function subscribe<A extends unknown[]>(channel: string, listener: (...args: A) => void): () => void {
   const handler = (_event: IpcRendererEvent, ...args: unknown[]) => listener(...(args as A));
@@ -28,6 +28,12 @@ const api: DesktopApi = {
     onChange: (listener) => subscribe<[Prefs]>(IPC.prefsChanged, listener),
   },
   menu: { onCommand: (listener) => subscribe<[MenuCommand]>(IPC.menuCommand, listener) },
+  updates: {
+    status: () => ipcRenderer.invoke(IPC.updatesStatus),
+    check: () => ipcRenderer.invoke(IPC.updatesCheck),
+    install: () => ipcRenderer.invoke(IPC.updatesInstall),
+    onChange: (listener) => subscribe<[UpdateStatus]>(IPC.updatesChanged, listener),
+  },
   workspaces: {
     get: () => ipcRenderer.invoke(IPC.workspacesGet),
     openFolder: () => ipcRenderer.invoke(IPC.workspacesOpenFolder),

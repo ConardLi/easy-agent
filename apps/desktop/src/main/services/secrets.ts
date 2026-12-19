@@ -3,6 +3,7 @@ import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { safeStorage } from "electron";
 import { secretEnvName } from "../../shared/contract";
+import { t } from "../../shared/i18n";
 
 export interface SecretStore {
   /** Stored names with a masked preview of each value. */
@@ -58,7 +59,7 @@ export function createSecretStore(file: string): SecretStore {
     async set(name, value) {
       if (value === null) delete encrypted[name];
       else {
-        if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用，请改用 ${环境变量名} 引用密钥");
+        if (!safeStorage.isEncryptionAvailable()) throw new Error(t("系统钥匙串不可用，请改用 ${环境变量名} 引用密钥"));
         encrypted[name] = safeStorage.encryptString(value).toString("base64");
       }
       await persist();

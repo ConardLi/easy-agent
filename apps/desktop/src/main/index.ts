@@ -1,11 +1,14 @@
 import { join } from "node:path";
 import { app, BrowserWindow, Menu, nativeTheme, session } from "electron";
 import { IPC, type MenuCommand } from "../shared/contract";
+import { t } from "../shared/i18n";
 import { HostManager } from "./agent/hosts";
 import { registerIpc } from "./ipc";
+import { applyLanguage } from "./locale";
 import { buildMenu } from "./menu";
 import { createPrefsStore } from "./services/prefs";
 import { createSecretStore } from "./services/secrets";
+import { fromAppUpdater, UpdateService } from "./services/updates";
 import { createWorkspaceStore } from "./services/workspaces";
 import { applyWindowTheme, createMainWindow } from "./window";
 
@@ -23,6 +26,20 @@ function lockDownSession(): void {
   app.on("web-contents-created", (_event, contents) => contents.on("will-attach-webview", (e) => e.preventDefault()));
 }
 
+/**
+ * Updates come from the GitHub releases named in the packaged app's
+ * app-update.yml. Development and unpackaged runs have no such file and
+ * never check.
+ */
+async function createUpdateService(automatic: () => boolean): Promise<UpdateService> {
+  const onStatus = (status: UpdateService["status"]) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.updatesChanged, status);
+  };
+  if (!app.isPackaged) return new UpdateService({ updater: null, unsupportedReason: () => t("开发版本不检查更新"), automatic, onStatus });
+  const { default: electronUpdater } = await import("electron-updater");
+  return new UpdateService({ updater: fromAppUpdater(electronUpdater.autoUpdater), unsupportedReason: "", automatic, onStatus });
+}
+
 function focusOrOpen(): BrowserWindow {
   const win = BrowserWindow.getAllWindows()[0] ?? createMainWindow();
   if (win.isMinimized()) win.restore();
@@ -33,12 +50,15 @@ function focusOrOpen(): BrowserWindow {
 async function start(): Promise<void> {
   await app.whenReady();
   const prefs = createPrefsStore(join(app.getPath("userData"), "preferences.json"));
+  let locale = applyLanguage(prefs.get().language);
   const workspaces = createWorkspaceStore(join(app.getPath("userData"), "workspaces.json"));
   const secrets = createSecretStore(join(app.getPath("userData"), "secrets.json"));
   const hosts = new HostManager(workspaces, prefs, secrets);
   nativeTheme.themeSource = prefs.get().theme;
   lockDownSession();
-  registerIpc({ prefs, workspaces, hosts, secrets });
+  const updates = await createUpdateService(() => prefs.get().checkForUpdates);
+  registerIpc({ prefs, workspaces, hosts, secrets, updates });
+  updates.schedule();
   workspaces.onChange((state) => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.workspacesChanged, state);
   });
@@ -49,7 +69,9 @@ async function start(): Promise<void> {
     if (quitting || !hosts.running) return;
     event.preventDefault();
     quitting = true;
-    void hosts.stopAll().finally(() => app.quit());
+    // Electron ignores app.quit() while will-quit is still being handled, and with no process
+    // left to stop (an Agent that never started) stopAll() settles before the handler returns.
+    void hosts.stopAll().finally(() => setImmediate(() => app.quit()));
   });
 
   const send = (command: MenuCommand) => (BrowserWindow.getFocusedWindow() ?? focusOrOpen()).webContents.send(IPC.menuCommand, command);
@@ -57,9 +79,16 @@ async function start(): Promise<void> {
   refreshMenu();
 
   prefs.onChange((next) => {
+    const previousLocale = locale;
+    locale = applyLanguage(next.language);
     nativeTheme.themeSource = next.theme;
+    updates.schedule();
     refreshMenu();
-    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.prefsChanged, next);
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC.prefsChanged, next);
+      // The update status can carry text from the main process.
+      if (locale !== previousLocale) win.webContents.send(IPC.updatesChanged, updates.status);
+    }
   });
   nativeTheme.on("updated", () => {
     for (const win of BrowserWindow.getAllWindows()) applyWindowTheme(win);

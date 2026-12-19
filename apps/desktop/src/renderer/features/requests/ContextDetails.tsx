@@ -1,8 +1,9 @@
 import { ArrowRight, ChevronRight, GitCompareArrows, Layers, RefreshCw } from "lucide-react";
 import { useState } from "react";
+import { t } from "../../../shared/i18n";
 import { ContextRing } from "../../design/ContextRing";
 import { Button, cn } from "../../design/primitives";
-import { componentName, componentSource, configureTarget, GROUPS, number, partName, type ConfigureTarget, type ContextData } from "./model";
+import { componentName, componentSource, configureTarget, GROUP_COLORS, groupLabel, number, partName, type ConfigureTarget, type ContextData } from "./model";
 
 export function ContextDetails({
   data,
@@ -69,14 +70,14 @@ export function ContextDetails({
           {error}
           <Button size="sm" variant="ghost" onClick={onRetry}>
             <RefreshCw />
-            重试
+            {t("重试")}
           </Button>
         </div>
       )}
       <div className="rounded-xl border border-line bg-canvas p-4">
         <div className="mb-3 flex items-center justify-between gap-2">
-          <span className="text-[12px] font-medium text-fg">{data?.basis === "request" ? "最近实际请求" : "下一次请求 · 估算"}</span>
-          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-fg-3">{busy ? "本轮进行中" : "上下文"}</span>
+          <span className="text-[12px] font-medium text-fg">{data?.basis === "request" ? t("最近实际请求") : t("下一次请求 · 估算")}</span>
+          <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-fg-3">{busy ? t("本轮进行中") : t("上下文")}</span>
         </div>
         <div className="flex items-center gap-4">
           <div className="relative shrink-0">
@@ -91,7 +92,7 @@ export function ContextDetails({
               <span className="ml-1 text-[12px] font-normal text-fg-3">/ {data ? number(windowSize) : "–"}</span>
             </div>
             <div className="mt-0.5 text-[11px] text-fg-3">
-              {!data ? "正在读取上下文…" : data.estimated ? "Token 估算 · 组件按大小计算" : "提供方计数 · 组件按比例分摊"}
+              {!data ? t("正在读取上下文…") : data.estimated ? t("Token 估算 · 组件按大小计算") : t("提供方计数 · 组件按比例分摊")}
             </div>
           </div>
         </div>
@@ -100,7 +101,7 @@ export function ContextDetails({
             {data.categories
               .filter((g) => g.tokens > 0)
               .map((g) => (
-                <span key={g.id} title={`${GROUPS[g.id]?.label ?? g.id} ${number(g.tokens)}`} style={{ flexGrow: g.tokens, background: GROUPS[g.id]?.color }} />
+                <span key={g.id} title={`${groupLabel(g.id)} ${number(g.tokens)}`} style={{ flexGrow: g.tokens, background: GROUP_COLORS[g.id] }} />
               ))}
             <span className="bg-surface-3" style={{ flexGrow: Math.max(0, windowSize - used) }} />
           </div>
@@ -114,26 +115,29 @@ export function ContextDetails({
             </div>
             {request.tokens.countError && (
               <p className="mt-1 text-[11px] text-fg-3">
-                {request.tokens.countError === "unsupported" ? "提供方不支持 token 计数，已使用估算。" : "Token 计数失败，已使用估算。"}
+                {request.tokens.countError === "unsupported" ? t("提供方不支持 token 计数，已使用估算。") : t("Token 计数失败，已使用估算。")}
               </p>
             )}
             {request.unsent.messages > 0 && (
               <p className="mt-2 border-t border-line pt-2 text-[11px] leading-relaxed text-fg-3">
-                含 {request.unsent.messages} 条尚未发送的消息（估算 {number(request.unsent.tokens)} token），已合并在下方消息来源中。
+                {t("含 {count} 条尚未发送的消息（估算 {tokens} token），已合并在下方消息来源中。", {
+                  count: request.unsent.messages,
+                  tokens: number(request.unsent.tokens),
+                })}
               </p>
             )}
-            {request.protocol !== "anthropic" && <p className="mt-1 text-[11px] text-fg-3">组件字节数按协议转换前统计，请求大小为转换后的实际大小。</p>}
+            {request.protocol !== "anthropic" && <p className="mt-1 text-[11px] text-fg-3">{t("组件字节数按协议转换前统计，请求大小为转换后的实际大小。")}</p>}
           </>
         ) : (
-          data && <p className="mt-2 text-[11px] leading-relaxed text-fg-3">还没有可用的请求记录。发送消息后可查看组件来源和缓存命中。</p>
+          data && <p className="mt-2 text-[11px] leading-relaxed text-fg-3">{t("还没有可用的请求记录。发送消息后可查看组件来源和缓存命中。")}</p>
         )}
       </div>
       {request && (
         <div className="grid grid-cols-3 gap-2">
           {[
-            ["缓存命中", `${hit}%`],
-            ["缓存读取", number(request.cacheReadTokens ?? 0)],
-            ["缓存写入", number(request.cacheWriteTokens ?? 0)],
+            [t("缓存命中"), `${hit}%`],
+            [t("缓存读取"), number(request.cacheReadTokens ?? 0)],
+            [t("缓存写入"), number(request.cacheWriteTokens ?? 0)],
           ].map(([label, value]) => (
             <div key={label} data-metric={label} className="rounded-lg border border-line bg-canvas px-2.5 py-2">
               <div className="text-[10.5px] text-fg-3">{label}</div>
@@ -152,9 +156,9 @@ export function ContextDetails({
               onClick={() => toggle(group.id)}
               className="flex w-full items-center gap-2.5 px-3 py-3 text-left enabled:hover:bg-surface-2/50"
             >
-              <span className="h-5 w-1 rounded-full" style={{ background: GROUPS[group.id]?.color }} />
+              <span className="h-5 w-1 rounded-full" style={{ background: GROUP_COLORS[group.id] }} />
               <span className="flex-1 text-[12.5px] font-medium">
-                {GROUPS[group.id]?.label ?? group.id} <span className="ml-1 text-[10.5px] font-normal text-fg-3">{group.rows.length}</span>
+                {groupLabel(group.id)} <span className="ml-1 text-[10.5px] font-normal text-fg-3">{group.rows.length}</span>
               </span>
               <span className="tabular text-[12px] text-fg-2">
                 {group.id === "request" ? `${number(group.rows.reduce((n, r) => n + r.bytes, 0))} B` : `${data?.estimated ? "≈" : "∼"}${number(group.tokens)}`}
@@ -184,13 +188,21 @@ export function ContextDetails({
                       </button>
                       {open.has(row.id) && (
                         <div className="px-3 pb-3 text-[11px] leading-relaxed text-fg-3">
-                          <p className="break-all">来源：{estimated ? (item?.source ?? "估算") : componentSource(row.id, item)}</p>
+                          <p className="break-all">
+                            {t("来源：{source}", { source: estimated ? (item?.source ?? t("估算")) : componentSource(row.id, item) })}
+                          </p>
                           {!estimated && (
                             <>
                               <p className="mt-1 break-all font-mono">{row.id}</p>
                               <p className="mt-1">
-                                {partName(row.part)} · {number(row.bytes)} B · {row.count} 项
-                                {row.part === "request" ? "" : data?.estimated ? " · token 估算" : " · token 按比例分摊"}
+                                {[
+                                  partName(row.part),
+                                  `${number(row.bytes)} B`,
+                                  t("{count} 项", { count: row.count }),
+                                  row.part === "request" ? "" : data?.estimated ? t("token 估算") : t("token 按比例分摊"),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </p>
                             </>
                           )}
@@ -200,7 +212,7 @@ export function ContextDetails({
                               onClick={() => onConfigure(target)}
                               className="mt-2 flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline"
                             >
-                              在 Harness 中配置
+                              {t("在 Harness 中配置")}
                               <ArrowRight className="size-3" />
                             </button>
                           )}
@@ -216,11 +228,11 @@ export function ContextDetails({
       </div>
       <Button variant="secondary" size="sm" onClick={onCompare}>
         <GitCompareArrows />
-        请求对比
+        {t("请求对比")}
       </Button>
       <Button variant="ghost" size="sm" disabled={busy || !data?.categories.some((g) => g.id === "messages" && g.tokens > 0)} onClick={onCompact}>
         <Layers />
-        压缩对话消息
+        {t("压缩对话消息")}
       </Button>
     </div>
   );

@@ -1,5 +1,7 @@
 /** MCP transport lifecycle and connection cache. */
 
+import { childProcessEnvironment, upperCaseNamesOnWindows } from "../../config/environment.js";
+import { runtimeWorkspace } from "../../state/workspace.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -215,10 +217,12 @@ function createStdioTransport(
   const transport = new StdioClientTransport({
     command: config.command,
     args: config.args ?? [],
-    env: {
-      ...(process.env as Record<string, string>),
+    env: upperCaseNamesOnWindows({
+      ...(childProcessEnvironment() as Record<string, string>),
       ...(config.env ?? {}),
-    },
+    }),
+    // The runtime's workspace, which need not be the process directory.
+    cwd: runtimeWorkspace(),
     stderr: "pipe",
   });
 

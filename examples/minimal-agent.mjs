@@ -20,8 +20,7 @@
  * repository, run `npm run build` first.
  */
 
-import { createAgentRuntime } from "eagent/sdk";
-import { defineHarness, definePromptSection } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineHarness, definePromptSection } from "eagent/sdk";
 
 const args = process.argv.slice(2);
 const approve = args.includes("--yes");

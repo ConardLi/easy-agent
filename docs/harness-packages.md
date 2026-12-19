@@ -1,6 +1,6 @@
 # Harness packages
 
-Experimental. A Harness package puts an Agent — its settings and its code components — into an npm package, so it can be versioned, tested, shared, and run with `eagent --harness <package>`.
+A Harness package puts an Agent — its settings and its code components — into an npm package, so it can be versioned, tested, shared, and run with `eagent --harness <package>`. [Harness concepts](./harness-concepts.md) explains how packages, plugins, and Agents relate, and [examples/harness-package](../examples/harness-package/) is a complete package that writes no code.
 
 ## Create one
 
@@ -28,7 +28,7 @@ The Agent's name is the directory's name unless `--name` gives one; it must be l
 The module's default export is a function. Easy Agent calls it with its define functions and runs the `defineHarness()` definition it returns:
 
 ```js
-/** @param {import("eagent/sdk/experimental").HarnessPackageApi} api */
+/** @param {import("eagent/sdk").HarnessPackageApi} api */
 export default function agent({ defineHarness, defineTool, definePromptSection }) {
   const countWords = defineTool({
     name: "CountWords",
@@ -68,13 +68,12 @@ Everything [Agents defined in code](./sdk.md#agents-defined-in-code) describes a
 | `reviewer` | An Agent name from `harnesses`, as before |
 | `./reviewer.json` | A spec file, as before |
 
-It works for the terminal UI, Headless (`-p`), RPC (the default for `initialize`), and ACP. The package applies to that run only; nothing is written to the settings. `eagent harness show <package>` lists the settings the Agent resolves to, and `eagent harness diff <a> <b>` compares them with another Agent. `diff --prompt` and `--dump-system-prompt` take Agent names and spec files only, because rendering a package's request would run its code.
+It works for the terminal UI, Headless (`-p`), RPC (the default for `initialize`), and ACP. The package applies to that run only; nothing is written to the settings. `eagent harness show <package>` lists the settings the Agent resolves to, and `eagent harness diff <a> <b>` compares them with another Agent (see [Seeing what an Agent sends](./harness-transparency.md)). `diff --prompt` and `--dump-system-prompt` take Agent names and spec files only, because rendering a package's request would run its code.
 
-From the SDK, `loadHarnessPackage(reference, { cwd })` from `eagent/sdk/experimental` returns the definition for `createAgentRuntime({ harness })`:
+From the SDK, `loadHarnessPackage(reference, { cwd })` returns the definition for `createAgentRuntime({ harness })`:
 
 ```js
-import { createAgentRuntime } from "eagent/sdk";
-import { loadHarnessPackage } from "eagent/sdk/experimental";
+import { createAgentRuntime, loadHarnessPackage } from "eagent/sdk";
 
 const harness = await loadHarnessPackage("npm:word-counter", { cwd: process.cwd() });
 const runtime = await createAgentRuntime({ cwd: process.cwd(), harness });
@@ -94,6 +93,6 @@ The scaffold's `package.json` sets `"private": true`. Remove it, set `version`, 
 
 ## Limits
 
-- The API is experimental and may change between minor versions.
+- The define functions, `loadHarnessPackage()`, and `HarnessPackageApi` are exports of `eagent/sdk`; `eagent/sdk/experimental` exports the same functions for packages and programs written against it. The SDK as a whole is still marked experimental in the 0.x releases (see [Session SDK](./sdk.md)).
 - The desktop client has no picker for packages yet; start it with an Agent from `harnesses`, or run `eagent --rpc --harness <package>` yourself.
 - One runtime runs at a time in a process, so a package cannot run beside another Agent in the same process.

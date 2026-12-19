@@ -16,17 +16,19 @@ import type {
   ResultOf,
   SessionState,
 } from "./agent";
+import type { Language, Locale } from "./i18n";
 
 export const THEMES = ["system", "dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
 
+/** Names are in `accentLabel` (labels.ts), which follows the interface language. */
 export const ACCENTS = [
-  { id: "iris", label: "鸢尾", color: "#7c83ff" },
-  { id: "ember", label: "余烬", color: "#f97a45" },
-  { id: "jade", label: "玉石", color: "#22c38a" },
-  { id: "sky", label: "晴空", color: "#3aa3f0" },
-  { id: "rose", label: "蔷薇", color: "#f0588a" },
-  { id: "graphite", label: "石墨", color: "#71717a" },
+  { id: "iris", color: "#7c83ff" },
+  { id: "ember", color: "#f97a45" },
+  { id: "jade", color: "#22c38a" },
+  { id: "sky", color: "#3aa3f0" },
+  { id: "rose", color: "#f0588a" },
+  { id: "graphite", color: "#71717a" },
 ] as const;
 export type AccentId = (typeof ACCENTS)[number]["id"];
 
@@ -35,6 +37,8 @@ export type FontSize = (typeof FONT_SIZES)[number];
 
 /** Desktop app preferences, stored in the app data directory, never in Easy Agent settings files. */
 export interface Prefs {
+  /** Interface language; "system" follows the system's preferred languages. */
+  language: Language;
   theme: Theme;
   accent: AccentId;
   fontSize: FontSize;
@@ -53,9 +57,12 @@ export interface Prefs {
   extraSettingsFile: string;
   autoRestart: boolean;
   debugLogging: boolean;
+  /** Check for new versions of the app in the background (packaged builds only). */
+  checkForUpdates: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
+  language: "system",
   theme: "system",
   accent: "iris",
   fontSize: 15,
@@ -69,6 +76,7 @@ export const DEFAULT_PREFS: Prefs = {
   extraSettingsFile: "",
   autoRestart: true,
   debugLogging: false,
+  checkForUpdates: true,
 };
 
 export interface AppInfo {
@@ -78,7 +86,23 @@ export interface AppInfo {
   versions: { electron: string; chrome: string; node: string };
   /** Login name of the OS user, shown in the sidebar footer. */
   userName: string;
+  /** The interface language the system asks for; the `language` preference "system" resolves to it. */
+  systemLocale: Locale;
 }
+
+/**
+ * Where the app stands with its own updates. `unsupported`: development and
+ * unpackaged runs, which never check; `latest`: the last check found nothing
+ * newer; `ready`: a new version is downloaded and installs on restart.
+ */
+export type UpdateStatus =
+  | { state: "unsupported"; reason: string }
+  | { state: "idle" }
+  | { state: "checking" }
+  | { state: "latest"; checkedAt: number }
+  | { state: "downloading"; version: string; percent: number }
+  | { state: "ready"; version: string }
+  | { state: "error"; message: string };
 
 /** Application menu items the renderer acts on. */
 export type MenuCommand = "toggle-sidebar" | "new-session" | "open-folder" | "open-settings" | "open-customize";
@@ -151,6 +175,10 @@ export const IPC = {
   customizeInstallSkill: "customize:install-skill",
   customizeTrashSkill: "customize:trash-skill",
   customizeMcpJson: "customize:mcp-json",
+  updatesStatus: "updates:status",
+  updatesCheck: "updates:check",
+  updatesInstall: "updates:install",
+  updatesChanged: "updates:changed",
 } as const;
 
 /** A skill folder read before it is installed. */
@@ -190,6 +218,15 @@ export interface DesktopApi {
     onChange(listener: (prefs: Prefs) => void): () => void;
   };
   menu: { onCommand(listener: (command: MenuCommand) => void): () => void };
+  /** The app's own updates, from GitHub releases. */
+  updates: {
+    status(): Promise<UpdateStatus>;
+    /** Check now, whatever the preference; resolves once the feed has been read. */
+    check(): Promise<UpdateStatus>;
+    /** Restart into a downloaded update; false when none is ready. */
+    install(): Promise<boolean>;
+    onChange(listener: (status: UpdateStatus) => void): () => void;
+  };
   workspaces: {
     get(): Promise<WorkspacesState>;
     /** Pick a folder with the system dialog and add it; null when cancelled. */

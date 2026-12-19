@@ -1,0 +1,170 @@
+name: Desktop release
+
+# Pull requests that touch the desktop client build the unpacked app on each platform and run
+# the packaged-app smoke test. A desktop-v<version> tag builds every installer, signs it when
+# the signing secrets exist, and uploads it to a draft GitHub release. npm releases use v* tags
+# (release.yml); neither pattern matches the other's tags.
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/desktop-release.yml"
+  push:
+    tags:
+      - "desktop-v*"
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: apps/desktop
+
+jobs:
+  packaged-app:
+    name: Packaged app (${{ matrix.os }})
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Build eagent (the app carries the repository's own build)
+        working-directory: .
+        run: npm ci && npm run build
+      - run: npm ci
+      - run: npm run build
+      # On every platform, as the tag build runs it: Windows checks the files out with CRLF.
+      - run: npm run licenses:check
+      - if: runner.os == 'Linux'
+        name: Let Electron's sandbox use user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # Builds the app with electron-builder --dir, then opens a workspace and runs a turn in it.
+      - if: runner.os != 'Linux'
+        run: npm run test:packaged
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:packaged
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaged-test-results-${{ matrix.os }}
+          path: apps/desktop/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  check-tag:
+    name: Check the tag against the app version
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "desktop-v${version}" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match apps/desktop/package.json version ${version} (expected desktop-v${version})" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: Installers (${{ matrix.os }})
+    needs: check-tag
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: --mac
+          - os: windows-latest
+            platform: --win
+          - os: ubuntu-latest
+            platform: --linux
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Build eagent (the app carries the repository's own build)
+        working-directory: .
+        run: npm ci && npm run build
+      - run: npm ci
+      - run: npm run build
+      - run: npm run licenses:check
+      # Unset secrets arrive as empty strings; scripts/package.mjs then builds unsigned.
+      - name: Package
+        run: npm run package -- ${{ matrix.platform }}
+        env:
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+      # The installers come from the same app folder the smoke test runs.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - if: runner.os != 'Linux'
+        run: npm run test:packaged
+        env:
+          EASY_AGENT_PACKAGED_SKIP_BUILD: "1"
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:packaged
+        env:
+          EASY_AGENT_PACKAGED_SKIP_BUILD: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest*.yml
+
+  draft-release:
+    name: Draft GitHub release
+    needs: [check-tag, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check-tag.outputs.version }}
+        run: |
+          ls -l dist
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --title "Easy Agent desktop ${VERSION}" \
+            --notes "Desktop client ${VERSION}. See apps/desktop/README.md for installation and update notes."

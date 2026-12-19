@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from "electron";
 import { AGENT_METHODS, type AgentMethod, type CallOutcome, type HostStatus, type OpenSessionInfo, type ParamsOf, type ResultOf } from "../../shared/agent";
 import { IPC } from "../../shared/contract";
+import { t } from "../../shared/i18n";
 import type { PrefsStore } from "../services/prefs";
 import type { SecretStore } from "../services/secrets";
 import type { WorkspaceStore } from "../services/workspaces";
@@ -61,7 +62,7 @@ export class HostManager {
       host = this.#host(workspaceId, null);
     } catch (error) {
       // No eagent build to run, or the workspace is gone.
-      return { state: "crashed", message: error instanceof Error ? error.message : String(error), restarting: false };
+      return { state: "crashed", message: error instanceof Error ? error.message : String(error), restarting: false, beforeReady: true };
     }
     await host.start().catch(() => {});
     return host.status;
@@ -160,7 +161,7 @@ export class HostManager {
 
   #existing(workspaceId: string): AgentHost {
     const entry = this.#hosts.get(keyOf(workspaceId, null));
-    if (!entry) throw new RpcError({ code: 0, message: "这个工作区的 Agent 进程还没有启动" });
+    if (!entry) throw new RpcError({ code: 0, message: t("这个工作区的 Agent 进程还没有启动") });
     return entry.host;
   }
 
@@ -181,7 +182,7 @@ export class HostManager {
     } catch (error) {
       this.#hosts.delete(keyOf(workspaceId, agent));
       await host.stop();
-      throw new RpcError({ code: 0, message: `Agent「${agent}」的进程没能启动：${(error as Error).message}` });
+      throw new RpcError({ code: 0, message: t("Agent「{agent}」的进程没能启动：{error}", { agent, error: (error as Error).message }) });
     }
     return host;
   }
@@ -194,7 +195,7 @@ export class HostManager {
     const host = new AgentHost({
       cwd: workspace.path,
       ...(agent ? { harness: agent } : {}),
-      launch: () => launchCommand(this.#prefs.get(), this.#secrets.env()),
+      launch: () => launchCommand(this.#prefs.get(), this.#secrets.env(), app.isPackaged ? process.resourcesPath : undefined),
       clientVersion: app.getVersion(),
       autoRestart: () => this.#prefs.get().autoRestart,
       onStatus: (status) => broadcast(IPC.agentStatus, workspaceId, status, agent),

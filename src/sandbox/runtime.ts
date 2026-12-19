@@ -3,6 +3,7 @@ import { SandboxManager, type SandboxRuntimeConfig } from "@anthropic-ai/sandbox
 import { getSandboxCapability } from "./availability.js";
 import type { SandboxBackend, SandboxProfile } from "./types.js";
 import { annotateStderrWithSandboxFailures } from "./violations.js";
+import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
 
 export class SandboxInitializationError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -28,20 +29,43 @@ let leaseTail = Promise.resolve();
 // guard still rejects loopback, link-local, metadata, and other protected IPs.
 const allowUnlistedPublicDestination = async (): Promise<boolean> => true;
 
-async function acquireRuntimeLease(): Promise<() => void> {
+/**
+ * Wait for the sandbox library, which one command at a time may use, and
+ * return the function that hands it to the next waiter. A waiter whose
+ * `signal` aborts stops waiting at once; its place still passes the library
+ * on in order once the holder before it is done. Exported for tests.
+ */
+export async function acquireRuntimeLease(signal?: AbortSignal): Promise<() => void> {
   const previous = leaseTail;
   let releaseNext!: () => void;
   leaseTail = new Promise<void>((resolve) => {
     releaseNext = resolve;
   });
-  await previous;
-
   let released = false;
-  return () => {
+  const release = () => {
     if (released) return;
     released = true;
     releaseNext();
   };
+
+  const giveUp = () => {
+    void previous.then(release);
+    return new SandboxInitializationError("sandbox command preparation was aborted");
+  };
+  if (!signal) {
+    await previous;
+    return release;
+  }
+  if (signal.aborted) throw giveUp();
+  let onAbort!: () => void;
+  const aborted = new Promise<"aborted">((resolve) => {
+    onAbort = () => resolve("aborted");
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const outcome = await Promise.race([previous.then(() => "acquired" as const), aborted]);
+  signal.removeEventListener("abort", onAbort);
+  if (outcome === "aborted") throw giveUp();
+  return release;
 }
 
 export function toSandboxRuntimeConfig(profile: SandboxProfile): SandboxRuntimeConfig {
@@ -103,6 +127,24 @@ async function ensureInitialized(profile: SandboxProfile): Promise<void> {
   }
 }
 
+/**
+ * The sandbox library hands back the process environment plus what it adds.
+ * A command starts from its runtime's environment instead, keeping the
+ * library's additions.
+ */
+function runtimeSpawnEnvironment(descriptorEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env = childProcessEnvironment();
+  for (const [key, value] of Object.entries(descriptorEnv)) {
+    if (process.env[key] !== value && value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
+/**
+ * Prepare one command. The library is process-wide, so runtimes take turns:
+ * the lease is held from preparation until the command's cleanup, and each
+ * command applies its own runtime's profile before it is wrapped.
+ */
 export async function wrapWithSandbox(params: {
   command: string;
   cwd: string;
@@ -111,7 +153,7 @@ export async function wrapWithSandbox(params: {
   abortSignal?: AbortSignal;
   commandId?: string;
 }): Promise<SandboxedCommand> {
-  const releaseLease = await acquireRuntimeLease();
+  const releaseLease = await acquireRuntimeLease(params.abortSignal);
   try {
     if (params.abortSignal?.aborted) {
       throw new SandboxInitializationError("sandbox command preparation was aborted");
@@ -126,7 +168,7 @@ export async function wrapWithSandbox(params: {
     const commandId = params.commandId ?? randomUUID();
     const descriptor = await SandboxManager.wrapWithSandboxArgv(
       params.command,
-      params.shell ?? process.env.SHELL ?? "/bin/bash",
+      params.shell ?? runtimeShell("/bin/bash"),
       undefined,
       params.abortSignal,
       params.cwd,
@@ -135,7 +177,7 @@ export async function wrapWithSandbox(params: {
     let cleaned = false;
     return {
       argv: descriptor.argv,
-      env: descriptor.env,
+      env: runtimeSpawnEnvironment(descriptor.env),
       commandId,
       backend: capability.backend,
       cleanup() {

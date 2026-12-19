@@ -14,8 +14,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { createAgentRuntime } from "eagent/sdk";
-import { defineTool } from "eagent/sdk/experimental";
+import { createAgentRuntime, defineTool } from "eagent/sdk";
 
 const countLines = defineTool({
   name: "CountLines",

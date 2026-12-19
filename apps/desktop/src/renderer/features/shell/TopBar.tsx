@@ -12,8 +12,9 @@ import {
   SquareArrowOutUpRight,
   SquarePen,
 } from "lucide-react";
+import { t } from "../../../shared/i18n";
 import { ContextRing } from "../../design/ContextRing";
-import { IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
+import { cn, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
 import { tokens } from "../../lib/format";
 import { copyLastReply, exportSession, forkSession, newSession, runCommand } from "../../state/actions";
 import { usePrefs } from "../../state/prefs";
@@ -31,31 +32,32 @@ export function TopBar() {
   const view = useActiveView();
   const items = useSessionList(workspace?.id);
 
-  const title = !workspace ? "Easy Agent" : view ? (items.find((i) => i.id === view.id)?.title ?? "新会话") : "新会话";
+  const title = !workspace ? "Easy Agent" : view ? (items.find((i) => i.id === view.id)?.title ?? t("新会话")) : t("新会话");
   const context = view?.usage?.context ?? null;
 
   const rightPanel = useUi((s) => s.rightPanel);
   const rightTab = useUi((s) => s.rightTab);
   const setRightPanel = useUi((s) => s.setRightPanel);
 
+  // The window buttons of Windows and Linux sit over the rightmost header: this one, or the details panel when it is open.
   return (
-    <header className="drag titlebar-end flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
+    <header className={cn("drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3", !(rightPanel && view) && "titlebar-end")}>
       {!sidebarOpen && (
         <div className="flex items-center gap-2 pl-1.5">
           <WindowControls />
           <div className="ml-2 flex items-center">
-            <Tooltip content="展开侧边栏" keys={[MOD, "B"]}>
-              <IconButton onClick={toggleSidebar} aria-label="展开侧边栏">
+            <Tooltip content={t("展开侧边栏")} keys={[MOD, "B"]}>
+              <IconButton onClick={toggleSidebar} aria-label={t("展开侧边栏")}>
                 <PanelLeftOpen />
               </IconButton>
             </Tooltip>
-            <Tooltip content="新建会话" keys={[MOD, "N"]}>
-              <IconButton onClick={() => (workspace ? newSession() : notYet("新建会话"))} aria-label="新建会话">
+            <Tooltip content={t("新建会话")} keys={[MOD, "N"]}>
+              <IconButton onClick={() => (workspace ? newSession() : notYet(t("新建会话")))} aria-label={t("新建会话")}>
                 <SquarePen />
               </IconButton>
             </Tooltip>
-            <Tooltip content="搜索会话和命令" keys={[MOD, "K"]}>
-              <IconButton onClick={() => notYet("搜索")} aria-label="搜索">
+            <Tooltip content={t("搜索会话和命令")} keys={[MOD, "K"]}>
+              <IconButton onClick={() => notYet(t("搜索"))} aria-label={t("搜索")}>
                 <Search />
               </IconButton>
             </Tooltip>
@@ -79,11 +81,11 @@ export function TopBar() {
             content={
               <span className="flex flex-col gap-0.5 py-0.5">
                 <span>
-                  上下文 {tokens(context.tokens)} / {tokens(context.window)}（{context.percent}%）
+                  {t("上下文 {used} / {window}（{percent}%）", { used: tokens(context.tokens), window: tokens(context.window), percent: context.percent })}
                 </span>
                 {view.usage && (
                   <span className="text-white/60">
-                    本会话输入 {tokens(view.usage.total.input_tokens)} · 输出 {tokens(view.usage.total.output_tokens)}
+                    {t("本会话输入 {input} · 输出 {output}", { input: tokens(view.usage.total.input_tokens), output: tokens(view.usage.total.output_tokens) })}
                   </span>
                 )}
               </span>
@@ -100,43 +102,43 @@ export function TopBar() {
           </Tooltip>
         )}
         {workspace && (
-          <Tooltip content="在编辑器中打开">
-            <IconButton onClick={() => notYet("在编辑器中打开")} aria-label="在编辑器中打开">
+          <Tooltip content={t("在编辑器中打开")}>
+            <IconButton onClick={() => notYet(t("在编辑器中打开"))} aria-label={t("在编辑器中打开")}>
               <SquareArrowOutUpRight />
             </IconButton>
           </Tooltip>
         )}
         {view && (
           <Menu>
-            <Tooltip content="会话操作">
+            <Tooltip content={t("会话操作")}>
               <MenuTrigger asChild>
-                <IconButton aria-label="会话操作">
+                <IconButton aria-label={t("会话操作")}>
                   <Ellipsis />
                 </IconButton>
               </MenuTrigger>
             </Tooltip>
             <MenuContent align="end" className="w-[220px]">
               <MenuItem icon={<GitFork />} onSelect={() => void forkSession(view.workspaceId, view.id, title)}>
-                分叉会话
+                {t("分叉会话")}
               </MenuItem>
               <MenuItem icon={<Copy />} onSelect={() => void copyLastReply()}>
-                复制最后一条回复
+                {t("复制最后一条回复")}
               </MenuItem>
               <MenuItem icon={<Download />} onSelect={() => void exportSession(view.id)}>
-                导出为 Markdown
+                {t("导出为 Markdown")}
               </MenuItem>
               <MenuSeparator />
               <MenuItem icon={<Layers />} onSelect={() => void runCommand("compact")}>
-                压缩上下文
+                {t("压缩上下文")}
               </MenuItem>
               <MenuItem icon={<Eraser />} onSelect={() => void runCommand("clear")}>
-                清空上下文
+                {t("清空上下文")}
               </MenuItem>
             </MenuContent>
           </Menu>
         )}
-        <Tooltip content={rightPanel ? "隐藏详情面板" : "显示详情面板"} keys={[MOD, "J"]}>
-          <IconButton active={rightPanel && !!view} disabled={!view} onClick={() => setRightPanel(!rightPanel)} aria-label="详情面板">
+        <Tooltip content={rightPanel ? t("隐藏详情面板") : t("显示详情面板")} keys={[MOD, "J"]}>
+          <IconButton active={rightPanel && !!view} disabled={!view} onClick={() => setRightPanel(!rightPanel)} aria-label={t("详情面板")}>
             <PanelRight />
           </IconButton>
         </Tooltip>

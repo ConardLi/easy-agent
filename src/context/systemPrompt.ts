@@ -44,6 +44,7 @@ import {
   SYSTEM_PROMPT_STATIC_END,
   SYSTEM_PROMPT_STATIC_START,
 } from "../constants/systemPromptMarkers.js";
+import { childProcessEnvironment } from "../config/environment.js";
 
 export { SYSTEM_PROMPT_DYNAMIC_END, SYSTEM_PROMPT_DYNAMIC_START, SYSTEM_PROMPT_STATIC_END, SYSTEM_PROMPT_STATIC_START };
 
@@ -167,10 +168,11 @@ async function getGitContext(
   cwd: string,
 ): Promise<Pick<RuntimeEnvironmentContext, "gitBranch" | "gitStatus" | "gitRecentCommit">> {
   try {
+    const env = childProcessEnvironment();
     const [branchResult, statusResult, logResult] = await Promise.all([
-      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, maxBuffer: 32 * 1024 }),
-      execFileAsync("git", ["status", "--short"], { cwd, maxBuffer: 64 * 1024 }),
-      execFileAsync("git", ["log", "-1", "--pretty=format:%h %s"], { cwd, maxBuffer: 32 * 1024 }),
+      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, env, maxBuffer: 32 * 1024 }),
+      execFileAsync("git", ["status", "--short"], { cwd, env, maxBuffer: 64 * 1024 }),
+      execFileAsync("git", ["log", "-1", "--pretty=format:%h %s"], { cwd, env, maxBuffer: 32 * 1024 }),
     ]);
 
     const status = statusResult.stdout.trim();

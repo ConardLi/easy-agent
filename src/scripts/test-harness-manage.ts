@@ -1,5 +1,5 @@
 /**
- * Agent management (`eagent/sdk/experimental`): listing, reading, writing,
+ * Agent management (`eagent/sdk`): listing, reading, writing,
  * renaming, and deleting the Agents in `harnesses`, `default` stored as its
  * changes and restored by deleting them, `extends` that is missing or forms a
  * cycle refused, concurrent writers, a failed write leaving the file as it
@@ -42,6 +42,29 @@ const { trustProject, untrustProject } = await import("../config/globalState.js"
 const { runHarnessCommand } = await import("../entrypoint/harnessCommand.js");
 const { writeConfig } = await import("../sdk/config.js");
 const { AgentSdkError } = sdk;
+
+/** The functions that moved from `eagent/sdk/experimental` to `eagent/sdk`; the old entry keeps them. */
+const MOVED_TO_SDK = [
+  "createTraceReader",
+  "defineCompactionStrategy",
+  "defineContextSource",
+  "defineHarness",
+  "defineHook",
+  "definePermissionStep",
+  "definePromptSection",
+  "defineTool",
+  "deleteHarness",
+  "exportHarness",
+  "importHarness",
+  "listHarnesses",
+  "loadHarnessPackage",
+  "previewHarnessImport",
+  "readHarness",
+  "renameHarness",
+  "setProjectHarness",
+  "writeHarness",
+  "writeHarnessPrompt",
+] as const;
 
 const userSettings = path.join(home, ".easy-agent", "settings.json");
 const projectSettings = path.join(cwd, ".easy-agent", "settings.json");
@@ -120,14 +143,25 @@ try {
     const names = Object.keys(experimental).filter(
       (key) => typeof (experimental as Record<string, unknown>)[key] === "function",
     );
+    assert.deepEqual(names.sort(), [...MOVED_TO_SDK].sort(), "the experimental declarations list the moved functions");
     assert.deepEqual(Object.keys(entry).sort(), names.sort(), "the entry re-exports every experimental function");
     for (const name of names) {
       assert.equal(
         (entry as Record<string, unknown>)[name],
-        (bundle.__experimental as Record<string, unknown>)[name],
+        (bundle as Record<string, unknown>)[name],
         `${name} is the bundle's own function`,
       );
     }
+  });
+
+  await check("eagent/sdk and eagent/sdk/experimental export the same function objects", () => {
+    for (const name of MOVED_TO_SDK) {
+      const stable = (sdk as Record<string, unknown>)[name];
+      assert.equal(typeof stable, "function", `eagent/sdk exports ${name}`);
+      assert.equal((experimental as Record<string, unknown>)[name], stable, `${name} is one function in both entries`);
+      assert.equal((entry as Record<string, unknown>)[name], stable, `the built entry's ${name} is eagent/sdk's`);
+    }
+    assert.equal("__experimental" in bundle, false, "the SDK bundle has no internal experimental namespace");
   });
 
   await check(

@@ -5,7 +5,7 @@ Easy Agent is published to npm as `eagent` by the tag-triggered [release workflo
 - `dist/eagent.js`, the single-file ESM bundle with a Node shebang;
 - `dist/eagent.js.map`, a source map with relative paths and no embedded source text;
 - `dist/sdk.js`, `dist/sdk.d.ts`, and `dist/sdk.js.map`, the session SDK bundle (`eagent/sdk`) without the terminal UI;
-- `dist/sdk-experimental.js`, `dist/sdk-experimental.d.ts`, and `dist/sdk-experimental.js.map`, the `eagent/sdk/experimental` entry, which re-exports from `dist/sdk.js` so both share one module instance;
+- `dist/sdk-experimental.js`, `dist/sdk-experimental.d.ts`, and `dist/sdk-experimental.js.map`, the `eagent/sdk/experimental` entry, which re-exports functions of `dist/sdk.js` so both share one module instance and export the same function objects;
 - `dist/THIRD_PARTY_LICENSES.txt`, license texts for every third-party package inlined into the bundle;
 - `README.md`, `README.zh-CN.md`, `LICENSE`, and `package.json`.
 
@@ -61,3 +61,7 @@ After publication, check the registry copy from a clean cache:
 ```bash
 npm_config_cache="$(mktemp -d)" npx --yes eagent@latest --version
 ```
+
+## Desktop client
+
+The desktop client in `apps/desktop/` is released separately, with `desktop-v<version>` tags and [its own workflow](../.github/workflows/desktop-release.yml), which uploads installers to a draft GitHub release. The `v*` tags of this workflow and the `desktop-v*` tags never trigger each other. Building, signing, releasing, and updating the client are described in [apps/desktop/README.md](../apps/desktop/README.md).

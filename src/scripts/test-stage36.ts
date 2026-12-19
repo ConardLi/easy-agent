@@ -639,27 +639,26 @@ try {
           "const sdk = await import('eagent/sdk');",
           "const experimental = await import('eagent/sdk/experimental');",
           "const names = Object.keys(experimental);",
-          "const same = names.length > 0 && names.every((name) => experimental[name] === sdk.__experimental[name]);",
-          "console.log(typeof experimental.listHarnesses, same);",
+          "const same = names.length === 19 && names.every((name) => typeof sdk[name] === 'function' && experimental[name] === sdk[name]);",
+          "console.log(typeof experimental.listHarnesses, same, '__experimental' in sdk);",
         ].join(" "),
       ],
       { cwd: sdkProject },
     );
     assert(
-      experimentalImport.status === 0 && experimentalImport.stdout.trim() === "function true",
-      "eagent/sdk/experimental loads and shares the eagent/sdk module instance",
+      experimentalImport.status === 0 && experimentalImport.stdout.trim() === "function true false",
+      "eagent/sdk/experimental loads and exports eagent/sdk's own functions (one module instance)",
       experimentalImport.stderr || experimentalImport.stdout,
     );
 
-    // The experimental tool API: runtime exports, declarations, and the example.
+    // The tool API: runtime exports, declarations, and the example.
     const toolApi = run(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { defineTool } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, defineTool, isAgentSdkError } = await import('eagent/sdk');",
           "const base = { description: 'x', inputSchema: { type: 'object' }, capabilities: {}, call: () => 'x' };",
           "const tool = defineTool({ ...base, name: 'Ping', readOnly: true });",
           "let invalid = false; try { defineTool({ ...base, name: 'mcp__x__y' }); } catch (error) { invalid = isAgentSdkError(error, 'tool'); }",
@@ -674,19 +673,18 @@ try {
     );
     assert(
       toolApi.status === 0 && toolApi.stdout.trim() === "true true true sdk true",
-      "installed eagent/sdk/experimental defines tools and the runtime registers them",
+      "installed eagent/sdk defines tools and the runtime registers them",
       toolApi.stderr || toolApi.stdout,
     );
 
-    // The experimental compaction strategy API.
+    // The compaction strategy API.
     const compactionApi = run(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { defineCompactionStrategy } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, defineCompactionStrategy, isAgentSdkError } = await import('eagent/sdk');",
           "const strategy = defineCompactionStrategy({ id: 'tail', compact: (context) => ({ summary: 's', messages: [] }) });",
           "let invalid = false; try { defineCompactionStrategy({ id: 'summary', compact: () => ({}) }); } catch (error) { invalid = isAgentSdkError(error, 'compaction'); }",
           "let forged = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, compaction: { id: 'x', description: '' } }); } catch (error) { forged = isAgentSdkError(error, 'compaction'); }",
@@ -699,19 +697,18 @@ try {
     );
     assert(
       compactionApi.status === 0 && compactionApi.stdout.trim() === "true tail true true",
-      "installed eagent/sdk/experimental defines compaction strategies and the runtime takes only defined ones",
+      "installed eagent/sdk defines compaction strategies and the runtime takes only defined ones",
       compactionApi.stderr || compactionApi.stdout,
     );
 
-    // The experimental permission step API.
+    // The permission step API.
     const stepApi = run(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { definePermissionStep } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, definePermissionStep, isAgentSdkError } = await import('eagent/sdk');",
           "const step = definePermissionStep({ id: 'no-push', before: 'deny-rules', decide: () => undefined });",
           "let invalid = false; try { definePermissionStep({ id: 'x', replace: 'deny-rules', decide: () => undefined }); } catch (error) { invalid = isAgentSdkError(error, 'permission_step'); }",
           "let conflict = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, permissionSteps: [step, step] }); } catch (error) { conflict = isAgentSdkError(error, 'permission_step'); }",
@@ -725,7 +722,7 @@ try {
     );
     assert(
       stepApi.status === 0 && stepApi.stdout.trim() === "true true true sdk 5",
-      "installed eagent/sdk/experimental defines permission steps and the runtime installs them",
+      "installed eagent/sdk defines permission steps and the runtime installs them",
       stepApi.stderr || stepApi.stdout,
     );
 
@@ -735,8 +732,7 @@ try {
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { defineHook } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, defineHook, isAgentSdkError } = await import('eagent/sdk');",
           "const seen = [];",
           "const hook = defineHook({ id: 'ended', event: 'session.end', run: (event) => { seen.push(Object.isFrozen(event)); } });",
           "let invalid = false; try { defineHook({ id: 'x', event: 'nope', run: () => {} }); } catch (error) { invalid = isAgentSdkError(error, 'hook'); }",
@@ -751,7 +747,7 @@ try {
     );
     assert(
       hookApi.status === 0 && hookApi.stdout.trim() === "true true true true",
-      "installed eagent/sdk/experimental defines hooks and dispose() delivers session.end",
+      "installed eagent/sdk defines hooks and dispose() delivers session.end",
       hookApi.stderr || hookApi.stdout,
     );
 
@@ -761,8 +757,7 @@ try {
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { defineHarness, definePromptSection } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, defineHarness, definePromptSection, isAgentSdkError } = await import('eagent/sdk');",
           "const base = defineHarness({ name: 'base', spec: { tools: { exclude: ['WebSearch'] } }, promptSections: [definePromptSection({ name: 'style', text: 'Be brief.' })] });",
           "const child = defineHarness({ name: 'child', extends: base, description: 'Child.' });",
           "let invalid = false; try { defineHarness({ name: 'x', spec: { nope: 1 } }); } catch (error) { invalid = isAgentSdkError(error, 'harness'); }",
@@ -778,7 +773,7 @@ try {
     );
     assert(
       harnessApi.status === 0 && harnessApi.stdout.trim() === "true true default sdk base harness",
-      "installed eagent/sdk/experimental defines harnesses with inheritance and the runtime reports their components",
+      "installed eagent/sdk defines harnesses with inheritance and the runtime reports their components",
       harnessApi.stderr || harnessApi.stdout,
     );
 
@@ -802,9 +797,9 @@ try {
       path.join(sdkProject, "consumer.ts"),
       [
         'import { type AgentRuntimeOptions, createAgentRuntime } from "eagent/sdk";',
-        'import { type DefinedTool, defineTool, type ToolCallResult, type ToolContext, type ToolDefinition } from "eagent/sdk/experimental";',
-        'import { type DefinedHook, defineHook, type HookContext, type RequestBeforeEvent, type SessionEndEvent } from "eagent/sdk/experimental";',
-        'import { type DefinedPermissionStep, definePermissionStep, type PermissionStepCall, type PermissionStepContext, type PermissionStepDefinition, type PermissionStepVerdict } from "eagent/sdk/experimental";',
+        'import { type DefinedTool, defineTool, type ToolCallResult, type ToolContext, type ToolDefinition } from "eagent/sdk";',
+        'import { type DefinedHook, defineHook, type HookContext, type RequestBeforeEvent, type SessionEndEvent } from "eagent/sdk";',
+        'import { type DefinedPermissionStep, definePermissionStep, type PermissionStepCall, type PermissionStepContext, type PermissionStepDefinition, type PermissionStepVerdict } from "eagent/sdk";',
         "const tool: DefinedTool = defineTool<{ id: string }>({",
         '  name: "LookupTicket",',
         '  description: "Read a ticket.",',
@@ -838,7 +833,7 @@ try {
         "const context = null as unknown as ToolContext;",
         "// @ts-expect-error the context is read-only",
         'context.cwd = "/tmp";',
-        'import { type DefinedContextSource, type DefinedPromptSection, defineContextSource, definePromptSection, type PromptSectionContext } from "eagent/sdk/experimental";',
+        'import { type DefinedContextSource, type DefinedPromptSection, defineContextSource, definePromptSection, type PromptSectionContext } from "eagent/sdk";',
         'const section: DefinedPromptSection = definePromptSection({ name: "policy", after: "environment", text: "Be brief." });',
         "const source: DefinedContextSource = defineContextSource({",
         '  name: "ticket",',
@@ -907,7 +902,7 @@ try {
         "  type CompactionResultInput,",
         "  type DefinedCompactionStrategy,",
         "  defineCompactionStrategy,",
-        '} from "eagent/sdk/experimental";',
+        '} from "eagent/sdk";',
         "const strategy: DefinedCompactionStrategy = defineCompactionStrategy({",
         '  id: "tail",',
         "  async compact(context: CompactionContext): Promise<CompactionResultInput> {",
@@ -945,7 +940,7 @@ try {
         "  type HarnessModelRoles,",
         "  type PluginExtensionApi,",
         "  type PluginExtensionComponents,",
-        '} from "eagent/sdk/experimental";',
+        '} from "eagent/sdk";',
         'const roles: HarnessModelRoles = { compaction: "small" };',
         'const input: HarnessDefinitionInput = { name: "reviewer", spec: { tools: { exclude: ["WebSearch"] } }, modelRoles: roles };',
         "const reviewer: DefinedHarness = defineHarness(input);",
@@ -981,8 +976,8 @@ try {
         "  TracePage,",
         "  TraceQuery,",
         "  TraceRequestSummary,",
-        '} from "eagent/sdk/experimental";',
-        'import { createTraceReader, type TraceReader } from "eagent/sdk/experimental";',
+        '} from "eagent/sdk";',
+        'import { createTraceReader, type TraceReader } from "eagent/sdk";',
         "async function readSaved(sessionId: string): Promise<number> {",
         '  const reader: TraceReader = createTraceReader({ cwd: "/" });',
         "  const latest = (await reader.listSessions(1))[0]?.sessionId ?? sessionId;",
@@ -1031,11 +1026,32 @@ try {
         "",
       ].join("\n"),
     );
+    // Programs written against eagent/sdk/experimental keep compiling: its
+    // functions and types are the ones eagent/sdk exports.
+    await fs.writeFile(
+      path.join(sdkProject, "compat.ts"),
+      [
+        'import * as stable from "eagent/sdk";',
+        'import * as experimental from "eagent/sdk/experimental";',
+        "const define: typeof stable.defineTool = experimental.defineTool;",
+        "const harness: typeof stable.defineHarness = experimental.defineHarness;",
+        "const load: typeof stable.loadHarnessPackage = experimental.loadHarnessPackage;",
+        "const list: typeof stable.listHarnesses = experimental.listHarnesses;",
+        "const reader: typeof stable.createTraceReader = experimental.createTraceReader;",
+        "const back: typeof experimental.defineHook = stable.defineHook;",
+        'const tool: stable.DefinedTool = experimental.defineTool({ name: "Ping", description: "Ping.", inputSchema: { type: "object" }, capabilities: {}, call: () => "pong" });',
+        "const page: experimental.TracePage = null as unknown as stable.TracePage;",
+        "const api: stable.HarnessPackageApi = null as unknown as experimental.HarnessPackageApi;",
+        "const plugin: experimental.PluginExtensionApi = null as unknown as stable.PluginExtensionApi;",
+        "void [define, harness, load, list, reader, back, tool, page, api, plugin];",
+        "",
+      ].join("\n"),
+    );
     await fs.writeFile(
       path.join(sdkProject, "tsconfig.json"),
       JSON.stringify({
         ...JSON.parse(await fs.readFile(path.join(sdkProject, "tsconfig.json"), "utf8")),
-        files: ["consumer.ts", "compaction.ts", "harness.ts", "trace.ts"],
+        files: ["consumer.ts", "compaction.ts", "harness.ts", "trace.ts", "compat.ts"],
       }),
     );
     const typecheck = run(process.execPath, [
@@ -1045,7 +1061,7 @@ try {
     ]);
     assert(
       typecheck.status === 0,
-      "installed declarations type tool, compaction strategy, permission step, hook, and harness definitions, plugin extensions, their contexts, the runtime options, and trace reads and events",
+      "installed eagent/sdk declarations type tool, compaction strategy, permission step, hook, and harness definitions, plugin extensions, their contexts, the runtime options, and trace reads and events; eagent/sdk/experimental declares the same functions and types",
       typecheck.stdout || typecheck.stderr,
     );
 
@@ -1054,6 +1070,8 @@ try {
       "custom-compaction.mjs",
       "custom-tool.mjs",
       "define-harness.mjs",
+      "harness-package/agent.mjs",
+      "harness-package/test/agent.test.mjs",
       "lifecycle-hook.mjs",
       "minimal-agent.mjs",
       "permission-step.mjs",
@@ -1076,10 +1094,15 @@ try {
     const outsideImports: string[] = [];
     for (const file of exampleFiles) {
       const source = await fs.readFile(path.join(examplesRoot, ...file.split("/")), "utf8");
-      // A plugin entry gets everything through its `api`; the others use the package's public entries.
-      const allowed = file.startsWith("plugin-extensions/")
-        ? (name: string) => name.startsWith("node:")
-        : (name: string) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental";
+      // A plugin entry gets everything through its `api`, and so does a Harness
+      // package's module; the others use `eagent/sdk`, and a package's test
+      // imports its module.
+      const allowed =
+        file.startsWith("plugin-extensions/") || file === "harness-package/agent.mjs"
+          ? (name: string) => name.startsWith("node:")
+          : file.startsWith("harness-package/")
+            ? (name: string) => name.startsWith("node:") || name === "eagent/sdk" || name === "../agent.mjs"
+            : (name: string) => name.startsWith("node:") || name === "eagent/sdk";
       for (const match of source.matchAll(/from\s+"([^"]+)"/g)) {
         if (!allowed(match[1]!)) outsideImports.push(`${file}: ${match[1]}`);
       }
@@ -1088,7 +1111,7 @@ try {
     }
     assert(
       outsideImports.length === 0,
-      "examples import only the package's public entries and Node built-ins; the plugin entry only Node built-ins",
+      "examples import only eagent/sdk and Node built-ins; the plugin entry and the Harness package's module only Node built-ins",
       outsideImports.join(", "),
     );
     await fs.writeFile(
@@ -1128,11 +1151,8 @@ try {
     const exampleSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "custom-tool.mjs"), "utf8");
     const specifiers = [...exampleSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
     assert(
-      specifiers.length > 0 &&
-        specifiers.every(
-          (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-        ),
-      "examples/custom-tool.mjs imports only the package's public entries and Node built-ins",
+      specifiers.length > 0 && specifiers.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+      "examples/custom-tool.mjs imports only eagent/sdk and Node built-ins",
       specifiers.join(", "),
     );
     await fs.writeFile(path.join(sdkProject, "custom-tool.mjs"), exampleSource);
@@ -1164,10 +1184,8 @@ try {
       const compactionImports = [...compactionSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
       assert(
         compactionImports.length > 0 &&
-          compactionImports.every(
-            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-          ),
-        "examples/custom-compaction.mjs imports only the package's public entries and Node built-ins",
+          compactionImports.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+        "examples/custom-compaction.mjs imports only eagent/sdk and Node built-ins",
         compactionImports.join(", "),
       );
       await fs.writeFile(path.join(sdkProject, "custom-compaction.mjs"), compactionSource);
@@ -1193,11 +1211,8 @@ try {
       const stepSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "permission-step.mjs"), "utf8");
       const stepSpecifiers = [...stepSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
       assert(
-        stepSpecifiers.length > 0 &&
-          stepSpecifiers.every(
-            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-          ),
-        "examples/permission-step.mjs imports only the package's public entries and Node built-ins",
+        stepSpecifiers.length > 0 && stepSpecifiers.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+        "examples/permission-step.mjs imports only eagent/sdk and Node built-ins",
         stepSpecifiers.join(", "),
       );
       await fs.writeFile(path.join(sdkProject, "permission-step.mjs"), stepSource);
@@ -1225,11 +1240,8 @@ try {
       const hookSource = await fs.readFile(path.join(PROJECT_ROOT, "examples", "lifecycle-hook.mjs"), "utf8");
       const hookSpecifiers = [...hookSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
       assert(
-        hookSpecifiers.length > 0 &&
-          hookSpecifiers.every(
-            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-          ),
-        "examples/lifecycle-hook.mjs imports only the package's public entries and Node built-ins",
+        hookSpecifiers.length > 0 && hookSpecifiers.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+        "examples/lifecycle-hook.mjs imports only eagent/sdk and Node built-ins",
         hookSpecifiers.join(", "),
       );
       await fs.writeFile(path.join(sdkProject, "lifecycle-hook.mjs"), hookSource);
@@ -1260,10 +1272,8 @@ try {
       const harnessSpecifiers = [...harnessSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
       assert(
         harnessSpecifiers.length > 0 &&
-          harnessSpecifiers.every(
-            (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-          ),
-        "examples/define-harness.mjs imports only the package's public entries and Node built-ins",
+          harnessSpecifiers.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+        "examples/define-harness.mjs imports only eagent/sdk and Node built-ins",
         harnessSpecifiers.join(", "),
       );
       await fs.writeFile(path.join(sdkProject, "define-harness.mjs"), harnessSource);
@@ -1518,6 +1528,131 @@ try {
         ),
       );
 
+      // The Harness package example: its own tests pass against the installed
+      // package, and `--harness <dir>` runs it the way the scaffold runs.
+      const expenseDir = path.join(sdkProject, "expense-desk");
+      await fs.cp(path.join(PROJECT_ROOT, "examples", "harness-package"), expenseDir, { recursive: true });
+      await fs.mkdir(path.join(expenseDir, "node_modules"), { recursive: true });
+      await fs.symlink(installedPackage, path.join(expenseDir, "node_modules", "eagent"), "junction");
+      const expenseTest = await runAsync(process.execPath, ["--test", "--test-reporter=tap"], {
+        cwd: expenseDir,
+        env: isolatedCliEnv(path.join(tempRoot, "expense-test-home")),
+        timeoutMs: 120_000,
+      });
+      assert(
+        expenseTest.status === 0 && /^# pass 3$/m.test(expenseTest.stdout) && /^# fail 0$/m.test(expenseTest.stdout),
+        "examples/harness-package: its own tests pass against the installed package",
+        `${expenseTest.stdout}${expenseTest.stderr}`.slice(-2_000),
+      );
+      const expenseWorkspace = path.join(tempRoot, "expense-workspace");
+      await fs.mkdir(expenseWorkspace, { recursive: true });
+      const expenseScript = () =>
+        modelFixture.script([
+          { kind: "tool", name: "CheckExpense", input: { category: "taxi", amount: 42, receipt: true } },
+          {
+            kind: "tool",
+            name: "FileClaim",
+            input: {
+              category: "taxi",
+              amount: 42,
+              receipt: true,
+              date: "2026-12-01",
+              description: "Taxi to the airport",
+            },
+          },
+          {
+            kind: "tool",
+            name: "FileClaim",
+            input: { category: "meal", amount: 75, receipt: true, date: "2026-12-01", description: "Team dinner" },
+          },
+          { kind: "text", text: "Filed C-001; the dinner is over the meal limit." },
+        ]);
+      const toolResults = () =>
+        ((modelFixture.requests.at(-1)?.messages ?? []) as Array<{ content?: unknown }>).flatMap((message) =>
+          Array.isArray(message.content)
+            ? (message.content as Array<{ type: string; content?: unknown }>)
+                .filter((block) => block.type === "tool_result")
+                .map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)))
+            : [],
+        );
+      const claimFiles = () => fs.readdir(path.join(expenseWorkspace, "claims")).catch(() => [] as string[]);
+      modelFixture.requests.length = 0;
+      expenseScript();
+      const expenseRun = await runAsync(
+        process.execPath,
+        [
+          path.join(installedPackage, "dist", "eagent.js"),
+          "--harness",
+          expenseDir,
+          "--trust-project-config",
+          "-p",
+          "File my taxi and my team dinner.",
+        ],
+        { cwd: expenseWorkspace, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const expenseTools = ((modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [])
+        .map((tool) => tool.name)
+        .sort();
+      const expenseSystem = JSON.stringify(modelFixture.requests[0]?.system ?? "");
+      const expenseResults = toolResults();
+      const expenseClaims = await claimFiles();
+      const claim =
+        expenseClaims.length === 1
+          ? (JSON.parse(await fs.readFile(path.join(expenseWorkspace, "claims", expenseClaims[0]!), "utf8")) as Record<
+              string,
+              unknown
+            >)
+          : null;
+      assert(
+        expenseRun.status === 0 &&
+          expenseRun.stdout.includes("Filed C-001; the dinner is over the meal limit.") &&
+          JSON.stringify(expenseTools) === JSON.stringify(["CheckExpense", "FileClaim"]) &&
+          modelFixture.requests.length === 4,
+        "examples/harness-package runs with --harness <dir> and offers only its two tools",
+        `${expenseTools.join(", ")} ${expenseRun.stderr}${expenseRun.stdout}`.slice(-2_000),
+      );
+      assert(
+        JSON.stringify(expenseResults) ===
+          JSON.stringify([
+            "Within policy: taxi 42 EUR.",
+            "Filed claim C-001: taxi 42 EUR.",
+            "Permission denied for FileClaim: meal is limited to 60 EUR",
+          ]) &&
+          JSON.stringify(expenseClaims) === JSON.stringify(["C-001.json"]) &&
+          claim?.category === "taxi" &&
+          claim?.amount === 42,
+        "examples/harness-package: CheckExpense answers from the shipped policy, its step allows the taxi claim and denies the dinner over the limit, and only the allowed claim is written",
+        `${expenseResults.join(" | ")} ${expenseClaims.join(", ")}`,
+      );
+      assert(
+        expenseSystem.includes("You are the expense desk of a small company.") &&
+          expenseSystem.includes("| taxi | 80 | 30 |") &&
+          expenseSystem.includes("Claims filed in this workspace:\\nNone yet.") &&
+          !expenseSystem.includes(MINIMAL_IDENTITY),
+        "examples/harness-package sends its identity, the policy file it ships, and the claims filed so far",
+        expenseSystem.slice(0, 1_500),
+      );
+      // In a workspace that is not trusted, the step's allow for a write becomes
+      // a confirmation, which -p denies: nothing is filed.
+      await fs.rm(path.join(expenseWorkspace, "claims"), { recursive: true, force: true });
+      modelFixture.requests.length = 0;
+      expenseScript();
+      const expenseUntrusted = await runAsync(
+        process.execPath,
+        [path.join(installedPackage, "dist", "eagent.js"), "--harness", expenseDir, "-p", "File my expenses."],
+        { cwd: expenseWorkspace, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 },
+      );
+      const untrustedResults = toolResults();
+      assert(
+        expenseUntrusted.status === 0 &&
+          untrustedResults[0] === "Within policy: taxi 42 EUR." &&
+          untrustedResults[1] === "Permission denied for FileClaim." &&
+          untrustedResults[2] === "Permission denied for FileClaim: meal is limited to 60 EUR" &&
+          (await claimFiles()).length === 0,
+        "examples/harness-package in an untrusted workspace: the step cannot approve a write, so -p files nothing",
+        `${untrustedResults.join(" | ")} ${expenseUntrusted.stderr}`.slice(-2_000),
+      );
+
       // The RPC example drives the installed CLI over stdio and approves with --yes.
       await fs.writeFile(
         path.join(sdkProject, "rpc-client.mjs"),
@@ -1555,15 +1690,14 @@ try {
       await modelFixture.close();
     }
 
-    // The experimental prompt API: runtime exports and the example.
+    // The prompt API: runtime exports and the example.
     const promptApi = run(
       process.execPath,
       [
         "--input-type=module",
         "-e",
         [
-          "const { createAgentRuntime, isAgentSdkError } = await import('eagent/sdk');",
-          "const { definePromptSection, defineContextSource } = await import('eagent/sdk/experimental');",
+          "const { createAgentRuntime, defineContextSource, definePromptSection, isAgentSdkError } = await import('eagent/sdk');",
           "const section = definePromptSection({ name: 'policy', text: 'Be brief.' });",
           "let invalid = false; try { definePromptSection({ name: 'environment', text: 'x' }); } catch (error) { invalid = isAgentSdkError(error, 'prompt'); }",
           "let unplaced = false; try { await createAgentRuntime({ cwd: process.cwd(), services: false, promptSections: [definePromptSection({ name: 'x', after: 'nowhere', text: 'x' })] }); } catch (error) { unplaced = isAgentSdkError(error, 'prompt'); }",
@@ -1579,7 +1713,7 @@ try {
     );
     assert(
       promptApi.status === 0 && promptApi.stdout.trim() === "true true true sdk sdk",
-      "installed eagent/sdk/experimental defines prompt sections and context sources and the runtime registers them",
+      "installed eagent/sdk defines prompt sections and context sources and the runtime registers them",
       promptApi.stderr || promptApi.stdout,
     );
 
@@ -1591,10 +1725,8 @@ try {
     const promptSpecifiers = [...promptExampleSource.matchAll(/from\s+"([^"]+)"/g)].map((match) => match[1]!);
     assert(
       promptSpecifiers.length > 0 &&
-        promptSpecifiers.every(
-          (name) => name.startsWith("node:") || name === "eagent/sdk" || name === "eagent/sdk/experimental",
-        ),
-      "examples/prompt-context.mjs imports only the package's public entries and Node built-ins",
+        promptSpecifiers.every((name) => name.startsWith("node:") || name === "eagent/sdk"),
+      "examples/prompt-context.mjs imports only eagent/sdk and Node built-ins",
       promptSpecifiers.join(", "),
     );
     await fs.writeFile(path.join(sdkProject, "prompt-context.mjs"), promptExampleSource);

@@ -5,3 +5,5 @@ test-results/
 playwright-report/
 # Keep any locally retained reference images out of version control.
 tests/visual/baseline/
+# Packaging: staged Agent and ripgrep, and the installers electron-builder writes to release/.
+.stage/

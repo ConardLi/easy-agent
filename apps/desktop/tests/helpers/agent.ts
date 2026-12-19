@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { expect, type Page } from "@playwright/test";
 // The repository's scripted Anthropic API; the Agent the app starts talks to it instead of a real provider.
 import { type AnthropicFixture, createAnthropicFixture } from "../../../../src/scripts/fixtures/anthropicFixture";
@@ -18,7 +19,8 @@ export interface AgentWorld {
 
 /** A scripted model, an empty home directory, and a small project. */
 export async function createAgentWorld(): Promise<AgentWorld> {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "easy-agent-desktop-world-")));
+  // The native realpath expands Windows short names (RUNNER~1) the way the app's own realpath does.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "easy-agent-desktop-world-")));
   const home = join(root, "home");
   const project = join(root, "demo-project");
   mkdirSync(join(home, ".easy-agent"), { recursive: true });
@@ -64,3 +66,62 @@ export async function send(page: Page, text: string): Promise<void> {
 }
 
 export const sessionRow = (page: Page, title: string) => page.locator("nav").getByRole("button", { name: title, exact: true });
+
+/** The key the Agent's state file uses for a project: the resolved path with forward slashes. */
+export function trustKey(path: string): string {
+  return resolve(path).split(sep).join("/");
+}
+
+interface ProcessRow {
+  pid: number;
+  ppid: number;
+  command: string;
+}
+
+/** Every process on the machine with its parent and command line. */
+function processTable(): ProcessRow[] {
+  if (process.platform === "win32") {
+    const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
+    const out = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    type Row = { ProcessId: number; ParentProcessId: number; CommandLine: string | null };
+    const rows = JSON.parse(out) as Row | Row[];
+    return [rows].flat().map((row) => ({ pid: row.ProcessId, ppid: row.ParentProcessId, command: row.CommandLine ?? "" }));
+  }
+  return execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,command="], { encoding: "utf8" })
+    .split("\n")
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({ pid: Number(match[1]), ppid: Number(match[2]), command: match[3]! }));
+}
+
+/**
+ * The `eagent --rpc` processes the app started, with their command lines.
+ * `root` is `app.process().pid`. On Windows Playwright starts Electron
+ * through a shell, so `root` is that shell and the Agent processes are its
+ * grandchildren; elsewhere they are its children. Either way they are below it.
+ */
+export function rpcProcesses(root: number): { pid: number; command: string }[] {
+  const rows = processTable();
+  const below = new Set([root]);
+  // A child can be listed before its parent; repeat until no process joins.
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const row of rows) {
+      if (below.has(row.ppid) && !below.has(row.pid)) {
+        below.add(row.pid);
+        grew = true;
+      }
+    }
+  }
+  return rows.filter((row) => row.pid !== root && below.has(row.pid) && /(^|\s)--rpc(\s|$)/.test(row.command)).map(({ pid, command }) => ({ pid, command }));
+}
+
+/** Process ids of the `eagent --rpc` processes the app started; see `rpcProcesses`. */
+export function rpcChildren(root: number): number[] {
+  return rpcProcesses(root).map((entry) => entry.pid);
+}
+
+/** Kill a process the way a crash would end it, without letting it clean up. */
+export function killProcess(pid: number): void {
+  process.kill(pid, "SIGKILL");
+}

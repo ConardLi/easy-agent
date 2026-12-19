@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { MessageParam } from "../../../shared/agent";
+import { t } from "../../../shared/i18n";
 import { visibleUserText } from "../../agent/projector/messages";
 import { statusOf } from "../../agent/projector/session";
 import type { SessionStatus } from "../../agent/viewModel";
@@ -17,8 +18,6 @@ export interface SessionListItem {
   /** The Agent the session runs with (open) or last ran with (saved), when it is not the workspace's default. */
   agent?: string;
 }
-
-const NEW_TITLE = "新会话";
 
 export function firstPrompt(messages: readonly MessageParam[]): string | null {
   for (const message of messages) {
@@ -53,7 +52,7 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
       items.push({
         ...other(agentOf[summary.sessionId] ?? summary.harness?.name),
         id: summary.sessionId,
-        title: summary.title || summary.firstPrompt || (view && firstPrompt(view.messages)) || NEW_TITLE,
+        title: summary.title || summary.firstPrompt || (view && firstPrompt(view.messages)) || t("新会话"),
         updatedAt: Date.parse(summary.updatedAt) || 0,
         startedAt: Date.parse(summary.startedAt) || 0,
         status: view ? statusOf(view) : "idle",
@@ -67,7 +66,7 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
       items.push({
         ...other(agentOf[view.id]),
         id: view.id,
-        title: firstPrompt(view.messages) ?? NEW_TITLE,
+        title: firstPrompt(view.messages) ?? t("新会话"),
         updatedAt: now,
         startedAt: now,
         status: statusOf(view),
@@ -83,5 +82,5 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
 export function titleOf(sessionId: string): string {
   const view = useSessions.getState().views[sessionId];
   const summary = view ? useWorkspaces.getState().runtime[view.workspaceId]?.sessions?.find((s) => s.sessionId === sessionId) : undefined;
-  return summary?.title || summary?.firstPrompt || (view && firstPrompt(view.messages)) || NEW_TITLE;
+  return summary?.title || summary?.firstPrompt || (view && firstPrompt(view.messages)) || t("新会话");
 }

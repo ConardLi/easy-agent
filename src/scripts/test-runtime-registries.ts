@@ -41,6 +41,7 @@ const { connectToServer, getActiveMcpConnections, setMcpConnectionListeners } = 
   "../services/mcp/client.js"
 );
 const { bootstrapMcp, disconnectMcpServer, connectAdditionalMcpServers } = await import("../services/mcp/bootstrap.js");
+const { resolveMcpHeaders } = await import("../services/mcp/remoteHeaders.js");
 const { getMcpRegistry, setMcpRegistryEntry } = await import("../services/mcp/registry.js");
 const { registerMcpTools, getRegisteredTools } = await import("../tools/index.js");
 const { fetchToolsForConnection } = await import("../services/mcp/fetchTools.js");
@@ -479,6 +480,42 @@ else await new Server({ name: "owned-child", version: "1.0.0" }, { capabilities:
       await connecting;
       await waitForExit(pid);
       await rm(pidFile);
+    }
+  });
+
+  await check("MCP stdio servers and headers helpers start in the runtime's workspace", async () => {
+    const script = path.join(root, "mcp-cwd.mjs");
+    const cwdFile = path.join(root, "mcp-cwd.txt");
+    await write(
+      script,
+      `
+import { writeFileSync } from "node:fs";
+import { Server } from ${JSON.stringify(import.meta.resolve("@modelcontextprotocol/sdk/server/index.js"))};
+import { StdioServerTransport } from ${JSON.stringify(import.meta.resolve("@modelcontextprotocol/sdk/server/stdio.js"))};
+writeFileSync(process.argv[2], process.cwd());
+await new Server({ name: "where", version: "1.0.0" }, { capabilities: {} }).connect(new StdioServerTransport());
+`,
+    );
+    assert.notEqual(process.cwd(), second, "the process directory is not the workspace");
+    runtime = await createAgentRuntime({ cwd: second, ...options });
+    try {
+      await runtime.connectMcpServers({ where: { command: process.execPath, args: [script, cwdFile] } });
+      assert.equal(await realpath(await readFile(cwdFile, "utf8")), second);
+      const session = await runtime.createSession({ persist: false });
+      const headers = await runInScopeOf(session, () =>
+        resolveMcpHeaders({
+          type: "http",
+          url: "http://127.0.0.1:1/mcp",
+          headersHelper: {
+            command: process.execPath,
+            args: ["-e", "process.stdout.write(JSON.stringify({ 'X-Workspace': encodeURIComponent(process.cwd()) }))"],
+          },
+        }),
+      );
+      assert.equal(await realpath(decodeURIComponent(headers.get("X-Workspace") ?? "")), second);
+    } finally {
+      await runtime.dispose();
+      await rm(cwdFile, { force: true });
     }
   });
 

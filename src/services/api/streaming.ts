@@ -27,6 +27,7 @@ import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
 import { resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
 import { validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
+import { defineRuntimeState } from "../../state/runtimeScope.js";
 import { harnessSetting } from "../../harness/active.js";
 import type { ApiToolParam } from "../../tools/Tool.js";
 import { normalizeToolReferencesForAPI } from "../../utils/toolSearch.js";
@@ -795,11 +796,12 @@ function isThinkingOnlyContent(content: unknown): boolean {
   );
 }
 
-// Module-level memo of the endpoint identity that issued the thinking
+// Per-runtime memo of the endpoint identity that issued the thinking
 // signatures currently in history. When the active endpoint changes
 // (different baseURL / model), the stored signatures are invalid — the API
-// rejects them with a 400 — so we strip them.
-let lastEndpointKey: string | undefined;
+// rejects them with a 400 — so we strip them. Another runtime's requests
+// must not count as a switch.
+const endpointMemo = defineRuntimeState("lastEndpointKey", () => ({ key: undefined as string | undefined }));
 
 /**
  * Normalize the conversation history before sending to the Anthropic API.
@@ -823,9 +825,10 @@ export function normalizeMessagesForAPI(
 
   // Detect an endpoint switch: signatures from the previous endpoint are
   // invalid on the new one, so strip them this request.
-  const endpointChanged = endpointKey !== undefined && lastEndpointKey !== undefined && endpointKey !== lastEndpointKey;
+  const memo = endpointMemo();
+  const endpointChanged = endpointKey !== undefined && memo.key !== undefined && endpointKey !== memo.key;
   if (endpointKey !== undefined) {
-    lastEndpointKey = endpointKey;
+    memo.key = endpointKey;
   }
   const stripSignatures = !thinkingOn || endpointChanged;
 

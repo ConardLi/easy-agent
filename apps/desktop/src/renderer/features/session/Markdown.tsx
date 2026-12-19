@@ -4,6 +4,7 @@ import { Children, isValidElement, memo, useEffect, useState, type ReactNode } f
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { HighlighterCore } from "shiki/core";
+import { t } from "../../../shared/i18n";
 import { useUi } from "../../state/ui";
 import { cn, IconButton, Tooltip } from "../../design/primitives";
 
@@ -57,11 +58,11 @@ const LANG_LABEL: Record<string, string> = {
   python: "Python",
 };
 
-export function CopyButton({ text, className, label = "复制" }: { text: string; className?: string; label?: string }) {
+export function CopyButton({ text, className, label = t("复制") }: { text: string; className?: string; label?: string }) {
   const [done, setDone] = useState(false);
   const toast = useUi((s) => s.toast);
   return (
-    <Tooltip content={done ? "已复制" : label}>
+    <Tooltip content={done ? t("已复制") : label}>
       <IconButton
         size="sm"
         className={className}
@@ -69,7 +70,7 @@ export function CopyButton({ text, className, label = "复制" }: { text: string
         onClick={() => {
           void navigator.clipboard?.writeText(text).catch(() => {});
           setDone(true);
-          toast("已复制到剪贴板");
+          toast(t("已复制到剪贴板"));
           setTimeout(() => setDone(false), 1400);
         }}
       >
@@ -95,7 +96,7 @@ export function CodeBlock({ code, lang, live }: { code: string; lang: string; li
     <div className="group/code overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex h-8 items-center justify-between border-b border-line pl-3.5 pr-1.5">
         <span className="text-[11.5px] font-medium text-fg-3">{LANG_LABEL[lang] ?? lang}</span>
-        <CopyButton text={code} className="opacity-0 transition-opacity group-hover/code:opacity-100" />
+        <CopyButton text={code} className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover/code:opacity-100" />
       </div>
       <div className="scroll-thin overflow-x-auto px-3.5 py-3">
         {html && !live ? (

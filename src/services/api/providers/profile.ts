@@ -18,6 +18,7 @@ import { ConfigurationError, configString, configEnum, resolveEnvironmentReferen
 import { resolveApiKeyFromHelper } from "../apiKeyHelper.js";
 import { replaceModelMetadata } from "../../../config/modelMetadata.js";
 import { harnessFor } from "../../../harness/active.js";
+import { runtimeWorkspace } from "../../../state/workspace.js";
 import { renderingRequests } from "../../../trace/requestRender.js";
 
 export type { ModelProtocol } from "../../../config/modelSchema.js";
@@ -55,7 +56,7 @@ export interface LoadedProfiles {
 }
 
 /** No helper execution: this path is safe for configuration editors and first launch. */
-export async function loadProfiles(cwd: string = process.cwd()): Promise<LoadedProfiles> {
+export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<LoadedProfiles> {
   const sources = await loadSettingSources(cwd);
   const workspaceTrusted = await isProjectTrusted(cwd);
   const merged: Record<string, Record<string, unknown>> = {};
@@ -242,7 +243,7 @@ function safeConfigurationMessage(error: unknown): string {
 }
 
 /** Select a stable ID without requiring a key or running a helper. */
-export async function resolveProfileId(handle: string | undefined, cwd = process.cwd()): Promise<string> {
+export async function resolveProfileId(handle: string | undefined, cwd = runtimeWorkspace()): Promise<string> {
   const loaded = await loadProfiles(cwd);
   return selectedProfileId(loaded, handle);
 }
@@ -265,7 +266,7 @@ function selectedProfileId(loaded: LoadedProfiles, handle: string | undefined): 
   return id;
 }
 
-export async function resolveProfile(handle: string, cwd: string = process.cwd()): Promise<ModelProfile> {
+export async function resolveProfile(handle: string, cwd: string = runtimeWorkspace()): Promise<ModelProfile> {
   const profile = await resolveProfileConfiguration(handle, cwd);
   if (profile.apiKeyHelper && !renderingRequests()) {
     profile.apiKey = await resolveApiKeyFromHelper(cwd, profile.apiKeyHelper, profile.id, configurationEnvironment());
@@ -291,7 +292,7 @@ function unconfiguredRenderProfile(): ModelProfile {
 }
 
 /** Display and context preview resolve identical targets without executing credentials helpers. */
-export async function resolveProfileConfiguration(handle: string, cwd = process.cwd()): Promise<ModelProfile> {
+export async function resolveProfileConfiguration(handle: string, cwd = runtimeWorkspace()): Promise<ModelProfile> {
   const issues = (await harnessFor(cwd)).issues.filter((issue) => issue.level === "error");
   if (issues.length) throw new ConfigurationError("configuration", issues.map((issue) => issue.message).join(" "));
   const loaded = await loadProfiles(cwd);

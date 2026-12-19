@@ -1,10 +1,20 @@
 import { ChevronRight, GitCompareArrows } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { t, tc } from "../../../shared/i18n";
 import { Button, cn, Spinner } from "../../design/primitives";
 import { componentName, delta, number, type ComparisonData } from "./model";
 
-const KINDS = { prompt_section: "提示词段", context_source: "上下文来源", tool: "工具", message: "消息" };
-const CHANGES = { added: "新增", removed: "移除", changed: "修改" };
+type Change = ComparisonData["components"][number];
+
+const KINDS: readonly Change["kind"][] = ["prompt_section", "context_source", "tool", "message"];
+
+function kindTitle(kind: Change["kind"]): string {
+  return { prompt_section: t("提示词段"), context_source: t("上下文来源"), tool: t("工具"), message: tc("消息", "many") }[kind];
+}
+
+function changeLabel(change: Change["change"]): string {
+  return { added: tc("新增", "change"), removed: tc("移除", "change"), changed: tc("修改", "change") }[change];
+}
 
 export function RequestComparison({
   agents,
@@ -79,24 +89,24 @@ export function RequestComparison({
         ))}
       </div>
       <label className="block text-[11.5px] font-medium text-fg-3">
-        共同输入
+        {t("共同输入")}
         <textarea
-          aria-label="共同输入"
+          aria-label={t("共同输入")}
           value={prompt}
           onChange={(e) => {
             reset();
             setPrompt(e.target.value);
           }}
           rows={2}
-          placeholder="输入同一段任务，看看两个 Agent 会发送什么"
+          placeholder={t("输入同一段任务，看看两个 Agent 会发送什么")}
           className="mt-1 block w-full resize-y rounded-lg border border-line bg-canvas px-3 py-2 text-[12.5px] leading-relaxed text-fg outline-none placeholder:text-fg-4 focus:border-accent"
         />
       </label>
       <div className="flex items-center justify-between gap-4">
-        <p className="text-[11.5px] text-fg-3">渲染新会话的第一次请求，不调用模型或执行工具。</p>
+        <p className="text-[11.5px] text-fg-3">{t("渲染新会话的第一次请求，不调用模型或执行工具。")}</p>
         <Button size="sm" disabled={busy || !prompt.trim() || !agents.includes(a) || !agents.includes(b)} onClick={() => void run()}>
           {busy ? <Spinner /> : <GitCompareArrows />}
-          {busy ? "正在对比" : "生成对比"}
+          {busy ? t("正在对比") : t("生成对比")}
         </Button>
       </div>
       {error && (
@@ -115,39 +125,38 @@ export function RequestComparison({
                   <span className="ml-auto truncate text-[10.5px] text-fg-3">{side.model}</span>
                 </div>
                 <div className="tabular mt-2 text-[21px] font-semibold">
-                  {number(side.tokens.total)} <span className="text-[11px] font-normal text-fg-3">token · {side.components} 个组件</span>
+                  {number(side.tokens.total)}{" "}
+                  <span className="text-[11px] font-normal text-fg-3">{t("token · {count} 个组件", { count: side.components })}</span>
                 </div>
               </div>
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-fg-3">
-            <span>
-              {result.components.length} 项变化 · {result.unchanged} 项相同
-            </span>
-            <span className="tabular">B − A：{delta(result.b.tokens.total - result.a.tokens.total)} token</span>
-            <span className="ml-auto">全部 token 均为估算</span>
+            <span>{t("{changed} 项变化 · {same} 项相同", { changed: result.components.length, same: result.unchanged })}</span>
+            <span className="tabular">{t("B − A：{delta} token", { delta: delta(result.b.tokens.total - result.a.tokens.total) })}</span>
+            <span className="ml-auto">{t("全部 token 均为估算")}</span>
           </div>
           {result.params.length > 0 && (
             <div className="overflow-hidden rounded-lg border border-line">
               {result.params.map((p) => (
                 <div key={p.key} className="grid grid-cols-[140px_1fr_1fr] gap-3 border-b border-line px-3 py-2 font-mono text-[11px] last:border-b-0">
                   <span className="text-fg-3">{p.key}</span>
-                  <span className="break-all">{JSON.stringify(p.a) ?? "未设置"}</span>
-                  <span className="break-all">{JSON.stringify(p.b) ?? "未设置"}</span>
+                  <span className="break-all">{JSON.stringify(p.a) ?? t("未设置")}</span>
+                  <span className="break-all">{JSON.stringify(p.b) ?? t("未设置")}</span>
                 </div>
               ))}
             </div>
           )}
           {result.components.length === 0 && (
-            <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[13px] text-fg-3">两份请求的组件完全相同</p>
+            <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[13px] text-fg-3">{t("两份请求的组件完全相同")}</p>
           )}
-          {Object.entries(KINDS).map(([kind, title]) => {
+          {KINDS.map((kind) => {
             const rows = result.components.filter((c) => c.kind === kind);
             if (!rows.length) return null;
             return (
               <section key={kind}>
                 <h3 className="mb-2 text-[12px] font-medium text-fg-2">
-                  {title} <span className="ml-1 text-fg-4">{rows.length}</span>
+                  {kindTitle(kind)} <span className="ml-1 text-fg-4">{rows.length}</span>
                 </h3>
                 <div className="overflow-hidden rounded-xl border border-line bg-canvas">
                   {rows.map((row) => (
@@ -178,7 +187,7 @@ export function RequestComparison({
                                   : "bg-info/10 text-info",
                             )}
                           >
-                            {CHANGES[row.change]}
+                            {changeLabel(row.change)}
                           </span>
                         </span>
                         <span className="tabular text-right text-[11px] text-fg-3">A {row.a ? number(row.a.tokens) : "—"}</span>
@@ -192,7 +201,10 @@ export function RequestComparison({
                             {(["a", "b"] as const).map((side) => (
                               <div key={side} className="min-w-0 px-3 py-2">
                                 <div className="mb-2 text-[10.5px] text-fg-3">
-                                  {side.toUpperCase()} · {row[side] ? `${number(row[side].bytes)} B · ≈${number(row[side].tokens)} token` : "不包含此组件"}
+                                  {side.toUpperCase()} ·{" "}
+                                  {row[side]
+                                    ? t("{bytes} B · ≈{tokens} token", { bytes: number(row[side].bytes), tokens: number(row[side].tokens) })
+                                    : t("不包含此组件")}
                                 </div>
                                 <pre
                                   className={cn(

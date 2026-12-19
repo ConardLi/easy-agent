@@ -1,7 +1,8 @@
 import { Lock, Plus, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { cn, IconButton, Tooltip } from "../../design/primitives";
-import { SCOPE_FILE, SCOPE_ICON, SCOPE_LABEL, type SettingLayer } from "../../lib/scopes";
+import { useId, useState, type ReactNode } from "react";
+import { t } from "../../../shared/i18n";
+import { cn, IconButton, LabelledBy, Tooltip } from "../../design/primitives";
+import { SCOPE_FILE, SCOPE_ICON, scopeLabel, type SettingLayer } from "../../lib/scopes";
 import { useSettings } from "../../state/settings";
 import { type SettingKey, TODO_SETTINGS } from "./agentSettings";
 
@@ -9,10 +10,10 @@ export function ScopeTag({ scope, plugin, className }: { scope?: SettingLayer; p
   if (plugin)
     return (
       <span className={cn("inline-flex h-[18px] items-center rounded-[5px] bg-surface-3 px-1.5 text-[10.5px] font-medium text-fg-2", className)}>
-        插件 {plugin}
+        {t("插件 {name}", { name: plugin })}
       </span>
     );
-  if (!scope) return <span className={cn("inline-flex h-[18px] items-center rounded-[5px] px-1.5 text-[10.5px] text-fg-4", className)}>默认</span>;
+  if (!scope) return <span className={cn("inline-flex h-[18px] items-center rounded-[5px] px-1.5 text-[10.5px] text-fg-4", className)}>{t("默认")}</span>;
   const Icon = SCOPE_ICON[scope];
   return (
     <Tooltip content={SCOPE_FILE[scope]}>
@@ -27,7 +28,7 @@ export function ScopeTag({ scope, plugin, className }: { scope?: SettingLayer; p
         )}
       >
         <Icon className="size-2.5" />
-        {SCOPE_LABEL[scope]}
+        {scopeLabel(scope)}
       </span>
     </Tooltip>
   );
@@ -85,31 +86,34 @@ export function Row({
   const userOnly = useSettings((s) => s.config?.userOnlyKeys);
   const locked = !!k && !!userOnly?.includes(k) && writeScope !== "user";
   const todo = k ? TODO_SETTINGS[k] : undefined;
+  const titleId = useId();
   return (
     <div className={cn("group/row border-b border-line py-3.5 last:border-b-0", stack ? "flex flex-col gap-2.5" : "flex items-center justify-between gap-6")}>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
-          <span className="text-[13.5px] font-medium text-fg">{title}</span>
+          <span id={titleId} className="text-[13.5px] font-medium text-fg">
+            {title}
+          </span>
           {k && !todo && <ScopeTag scope={sources[k as SettingKey]} />}
           {todo && (
-            <Tooltip content={`settings.json 里还没有这一项，现在通过 ${todo} 设置`}>
+            <Tooltip content={t("settings.json 里还没有这一项，现在通过 {variable} 设置", { variable: todo })}>
               <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10px] font-semibold leading-[18px] text-warning">TODO</span>
             </Tooltip>
           )}
           {k && <span className="font-mono text-[10.5px] text-fg-4 opacity-0 transition-opacity group-hover/row:opacity-100">{k}</span>}
         </div>
         {hint && <div className="mt-0.5 text-[12.5px] leading-[1.55] text-fg-3">{hint}</div>}
-        {todo && <div className="mt-0.5 font-mono text-[11px] text-fg-4">现在：{todo}</div>}
+        {todo && <div className="mt-0.5 font-mono text-[11px] text-fg-4">{t("现在：{variable}", { variable: todo })}</div>}
       </div>
       {locked ? (
         <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-fg-3">
           <Lock className="size-3.5" />
-          只能写在全局设置
+          {t("只能写在全局设置")}
         </span>
       ) : (
         // Settings that only exist as environment variables cannot be saved from here yet.
         <div className={cn(stack ? "w-full" : "shrink-0", todo && "pointer-events-none opacity-45")} aria-disabled={todo ? true : undefined}>
-          {children}
+          <LabelledBy.Provider value={titleId}>{children}</LabelledBy.Provider>
         </div>
       )}
     </div>
@@ -246,7 +250,7 @@ export function ListEditor({
               size="sm"
               className="size-5 opacity-50 group-hover/chip:opacity-100"
               onClick={() => onChange(items.filter((x) => x !== i))}
-              aria-label={`删除 ${i}`}
+              aria-label={t("删除 {item}", { item: i })}
             >
               <X />
             </IconButton>
@@ -262,7 +266,7 @@ export function ListEditor({
         }}
       >
         <TextInput value={draft} onChange={setDraft} placeholder={placeholder} mono={mono} />
-        <IconButton type="submit" aria-label="添加" className="size-8 border border-line">
+        <IconButton type="submit" aria-label={t("添加")} className="size-8 border border-line">
           <Plus />
         </IconButton>
       </form>

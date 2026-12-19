@@ -1,7 +1,8 @@
 /**
  * Workspace state shared by a runtime's sessions. Async work keeps its owner
- * even after that runtime closes. Standalone scripts use a process scope;
- * unscoped legacy callers use the active runtime while one is installed.
+ * even after that runtime closes. Standalone scripts use a process scope.
+ * Unscoped legacy callers use the runtime when exactly one is live; with
+ * several, they get the process scope rather than an arbitrary runtime.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -23,7 +24,8 @@ class Scope implements RuntimeScope {
 
 const storage = new AsyncLocalStorage<Scope>();
 const processScope = new Scope("process");
-let fallback = processScope;
+/** Live runtimes that unscoped callers may fall back to, in creation order. */
+const candidates = new Set<Scope>();
 
 export function createRuntimeScope(): RuntimeScope {
   return new Scope(randomUUID());
@@ -34,13 +36,33 @@ function checked(scope: RuntimeScope): Scope {
   return scope;
 }
 
-export function currentRuntimeScope(): RuntimeScope {
-  return storage.getStore() ?? fallback;
+function fallback(): Scope {
+  if (candidates.size !== 1) return processScope;
+  return candidates.values().next().value!;
 }
 
-/** Compatibility for direct module callers; scoped work never consults this again. */
-export function setDefaultRuntimeScope(scope: RuntimeScope | null): void {
-  fallback = scope ? checked(scope) : processScope;
+export function currentRuntimeScope(): RuntimeScope {
+  return storage.getStore() ?? fallback();
+}
+
+/** Whether the caller runs inside an explicit runtime scope (not the fallback). */
+export function insideRuntimeScope(): boolean {
+  return storage.getStore() !== undefined;
+}
+
+/** The scope standalone scripts and the command line use before any runtime starts. */
+export function processRuntimeScope(): RuntimeScope {
+  return processScope;
+}
+
+/**
+ * Compatibility for direct module callers: while `scope` is the only live
+ * runtime, unscoped work uses it. Scoped work never consults this. Disposal
+ * removes the scope again.
+ */
+export function addDefaultRuntimeScope(scope: RuntimeScope): void {
+  const owner = checked(scope);
+  if (owner !== processScope && !owner.disposed) candidates.add(owner);
 }
 
 export function runInRuntimeScope<T>(scope: RuntimeScope, fn: () => T): T {
@@ -89,12 +111,14 @@ export function disposeRuntimeScope(owner: RuntimeScope): Promise<void> {
   const scope = checked(owner);
   if (scope.disposal) return scope.disposal;
   scope.disposal = runInRuntimeScope(scope, async () => {
+    // Unscoped callers stop reaching a runtime as soon as it starts closing.
+    candidates.delete(scope);
     scope.controller.abort();
     const results = await Promise.allSettled([...scope.cleanups].map(async (cleanup) => cleanup()));
     scope.cleanups.clear();
     scope.values.clear();
     scope.disposed = true;
-    if (fallback === scope) fallback = processScope;
+    candidates.delete(scope);
     const errors = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
     if (errors.length) throw new AggregateError(errors, "Runtime resource cleanup failed.");
   });

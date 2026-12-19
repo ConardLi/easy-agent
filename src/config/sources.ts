@@ -55,20 +55,26 @@ export interface LoadedSource {
   usingLastValid?: boolean;
 }
 
-// ─── flag source (set once by the CLI entrypoint) ────────────────────────
+// ─── flag source (set by the CLI entrypoint or the runtime's options) ────
+//
+// Each runtime holds its own flag layer. The command line installs its layer
+// before any runtime starts (in the process scope); a runtime starts with a
+// copy of that layer unless its options carry one.
 
-let flagSettings: Record<string, unknown> | null = null;
+const flagState = defineRuntimeState("flagSettings", () => ({
+  value: null as Record<string, unknown> | null,
+}));
 
-/** Install the flag-derived settings object (built from argv in cli.ts). */
+/** Install the flag-derived settings object (built from argv in cli.ts) for the current runtime. */
 export function setFlagSettings(settings: Record<string, unknown> | null): void {
-  flagSettings = settings && Object.keys(settings).length > 0 ? settings : null;
+  flagState().value = settings && Object.keys(settings).length > 0 ? structuredClone(settings) : null;
   // Flags are part of the merge signature; busting the cache keeps every
   // consumer consistent with the new flag layer on the next read.
   resetSettingsCache();
 }
 
 export function getFlagSettings(): Record<string, unknown> | null {
-  return flagSettings;
+  return flagState().value;
 }
 
 // ─── read cache (mtime-invalidated) ──────────────────────────────────────

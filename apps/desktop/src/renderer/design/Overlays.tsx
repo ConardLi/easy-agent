@@ -1,7 +1,8 @@
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Dialog } from "radix-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
+import { t } from "../../shared/i18n";
 import { IconButton } from "./primitives";
 
 /** Details of the selected item, sliding in from the right edge of the view. */
@@ -35,7 +36,7 @@ export function DetailDrawer({
               <div className="truncate text-[14px] font-semibold text-fg">{title}</div>
               {subtitle && <div className="truncate text-[11.5px] text-fg-3">{subtitle}</div>}
             </div>
-            <IconButton onClick={onClose} aria-label="关闭">
+            <IconButton onClick={onClose} aria-label={t("关闭")}>
               <X />
             </IconButton>
           </div>
@@ -64,12 +65,25 @@ export function Modal({
   footer: ReactNode;
   width?: number;
 }) {
+  // Modals open from state, not a Dialog.Trigger, so remember what had focus and give it back.
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="overlay-in fixed inset-0 z-[90] bg-black/35 backdrop-blur-[3px]" />
         <Dialog.Content
-          onOpenAutoFocus={(e) => e.preventDefault()}
+          // Focus the dialog itself rather than its first control (the close button), so Tab starts
+          // inside it and the focus trap has somewhere to return to.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            (e.currentTarget as HTMLElement | null)?.focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus();
+            opener.current = null;
+          }}
           style={{ width: `min(${width}px, calc(100vw - 48px))` }}
           className="dialog-in fixed left-1/2 top-1/2 z-[91] flex max-h-[calc(100vh-64px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-line bg-elevated shadow-pop outline-none"
         >
@@ -79,7 +93,7 @@ export function Modal({
               {description && <Dialog.Description className="mt-1 text-[12.5px] leading-[1.55] text-fg-3">{description}</Dialog.Description>}
             </div>
             <Dialog.Close asChild>
-              <IconButton aria-label="关闭">
+              <IconButton aria-label={t("关闭")}>
                 <X />
               </IconButton>
             </Dialog.Close>

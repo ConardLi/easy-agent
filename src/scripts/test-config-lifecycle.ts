@@ -107,14 +107,15 @@ test("invalid live edits retain the entire last valid source and visible diagnos
     }
   }));
 
-test("sequential runtimes restore injected variables and recapture the changed parent", async () =>
+test("sequential runtimes keep injected variables out of the process and recapture the changed parent", async () =>
   fixture(async (root, cwd) => {
     const user = path.join(root, ".easy-agent", "settings.json");
     await write(user, { models: { first: localProfile }, env: { ONLY_RUNTIME_A: "a" } });
     let runtime = await createAgentRuntime({ ...options, cwd });
     try {
       assert.equal(await runtime.resolveModel(), "first");
-      assert.equal(process.env.ONLY_RUNTIME_A, "a");
+      assert.equal(configurationEnvironment().ONLY_RUNTIME_A, "a");
+      assert.equal(process.env.ONLY_RUNTIME_A, undefined, "the process environment is not written");
       assert.equal(await runtime.hasModelCredentials(), true);
       process.env.EXTERNAL_EDIT = "kept";
     } finally {

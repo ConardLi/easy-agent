@@ -8,6 +8,7 @@ import { getProjectPathInfo } from "../context/memory/memdir.js";
 import { getEasyAgentHome } from "../utils/paths.js";
 import { appendPrivateFile, ensurePrivateDirectory, writePrivateFile } from "../utils/privateData.js";
 import { PersistentDataError, withFileLock } from "../utils/atomicFile.js";
+import { defineRuntimeState, runtimeScopeClosed } from "../state/runtimeScope.js";
 
 const MAX_SESSIONS = 20;
 
@@ -17,19 +18,23 @@ export const DEFAULT_CLEANUP_PERIOD_DAYS = 30;
 // ─── persistence policy (set once at startup) ────────────────────────────
 //
 // `cleanupPeriodDays: 0` disables session persistence entirely: no transcripts
-// are written and existing ones are deleted at startup. We gate the write
-// primitives on this module-level flag so every call site (queryEngine, hooks,
+// are written and existing ones are deleted at startup. The write primitives
+// check this runtime-level flag so every call site (queryEngine, hooks,
 // compaction) honors it without threading a parameter through each one.
 
-let persistenceEnabled = true;
+const persistence = defineRuntimeState("sessionPersistence", () => ({ enabled: true, configured: false }));
 
-/** Enable/disable transcript writes for this session (driven by cleanupPeriodDays). */
+/** Enable/disable transcript writes for this runtime (driven by cleanupPeriodDays). */
 export function configureSessionPersistence(enabled: boolean): void {
-  persistenceEnabled = enabled;
+  persistence().enabled = enabled;
+  persistence().configured = true;
 }
 
 export function isSessionPersistenceEnabled(): boolean {
-  return persistenceEnabled;
+  const cell = persistence();
+  // A closed runtime reads fresh defaults; it must not start writing again.
+  if (runtimeScopeClosed() && !cell.configured) return false;
+  return cell.enabled;
 }
 
 export interface SessionPaths {
@@ -479,7 +484,7 @@ export async function initSessionStorage(metadata: SessionMetadata): Promise<Ses
   const paths = await getSessionPaths(metadata.cwd, metadata.sessionId);
   // Persistence disabled (cleanupPeriodDays:0): return valid paths so the UI
   // keeps working, but never touch disk — no dir, no transcript, no pointer.
-  if (!persistenceEnabled) return paths;
+  if (!isSessionPersistenceEnabled()) return paths;
   await ensureSessionDir(paths);
 
   const metaEntry: TranscriptEntry = {
@@ -548,7 +553,7 @@ export async function recordFileHistorySnapshot(
 }
 
 export async function appendTranscriptEntry(cwd: string, sessionId: string, entry: TranscriptEntry): Promise<void> {
-  if (!persistenceEnabled) return;
+  if (!isSessionPersistenceEnabled()) return;
   const paths = await getSessionPaths(cwd, sessionId);
   await ensureSessionDir(paths);
   await withFileLock(paths.transcriptPath, () => appendPrivateFile(paths.transcriptPath, `${JSON.stringify(entry)}\n`));
@@ -680,7 +685,7 @@ export async function appendCompactionSnapshot(
   messages: MessageParam[],
   options: { reason?: "clear" | "rewind"; messageIds?: readonly (string | null)[] } = {},
 ): Promise<void> {
-  if (!persistenceEnabled) return;
+  if (!isSessionPersistenceEnabled()) return;
   const paths = await getSessionPaths(cwd, sessionId);
   await ensureSessionDir(paths);
   const lines: string[] = [];

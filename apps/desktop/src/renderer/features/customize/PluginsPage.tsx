@@ -1,8 +1,9 @@
 import { Bot, Download, Ellipsis, FileCode2, Package, Plug, Plus, ShieldAlert, Sparkles, SquareTerminal, Store, TriangleAlert, Webhook } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { PluginInstalledRow, PluginInstallPreview } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuTrigger, Segmented, Spinner, Switch } from "../../design/primitives";
-import { SCOPE_FILE, SCOPE_LABEL, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
+import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { changePlugins, loadPlugins, previewPlugin, useCustomize, useWorkspaceData } from "../../state/customize";
 import { useWorkspaces } from "../../state/workspaces";
 import { pluginTokens } from "./model";
@@ -12,22 +13,23 @@ import { ResourceUsage } from "./ResourceUsage";
 type Components = PluginInstalledRow["components"];
 
 function ComponentCounts({ c }: { c: Components }) {
-  const parts: [typeof Sparkles, number, string][] = [
-    [Sparkles, c.skills, "技能"],
-    [SquareTerminal, c.commands, "命令"],
-    [Bot, c.agents, "子 Agent"],
-    [Webhook, c.hooks, "Hook"],
-    [Plug, c.mcpServers, "MCP"],
-    [FileCode2, c.lspServers ?? 0, "LSP"],
+  // Icon, count, kind (the tooltip), and the count with its kind.
+  const parts: [typeof Sparkles, number, string, string][] = [
+    [Sparkles, c.skills, t("技能"), t("{count} 技能", { count: c.skills })],
+    [SquareTerminal, c.commands, t("命令"), t("{count} 命令", { count: c.commands })],
+    [Bot, c.agents, tc("子 Agent", "plural"), t("{count} 子 Agent", { count: c.agents })],
+    [Webhook, c.hooks, "Hook", t("{count} Hook", { count: c.hooks })],
+    [Plug, c.mcpServers, "MCP", t("{count} MCP", { count: c.mcpServers })],
+    [FileCode2, c.lspServers ?? 0, "LSP", t("{count} LSP", { count: c.lspServers ?? 0 })],
   ];
   return (
     <span className="flex items-center gap-2.5">
       {parts
         .filter(([, n]) => n > 0)
-        .map(([Icon, n, label]) => (
-          <span key={label} className="inline-flex items-center gap-1 text-[11.5px] text-fg-3" title={label}>
+        .map(([Icon, , kind, text]) => (
+          <span key={kind} className="inline-flex items-center gap-1 text-[11.5px] text-fg-3" title={kind}>
             <Icon className="size-3" />
-            {n} {label}
+            {text}
           </span>
         ))}
     </span>
@@ -39,12 +41,12 @@ function InstallMenu({ children, onPick }: { children: ReactNode; onPick: (scope
     <Menu>
       <MenuTrigger asChild>{children}</MenuTrigger>
       <MenuContent align="end" className="w-[280px]">
-        <MenuLabel>安装并启用在</MenuLabel>
+        <MenuLabel>{t("安装并启用在")}</MenuLabel>
         {WRITE_SCOPES.map((s) => {
           const Icon = SCOPE_ICON[s];
           return (
             <MenuItem key={s} onSelect={() => onPick(s)} className="h-auto items-start py-2" icon={<Icon className="mt-0.5" />}>
-              <span className="block font-medium">{SCOPE_LABEL[s]}</span>
+              <span className="block font-medium">{scopeLabel(s)}</span>
               <span className="block font-mono text-[11px] text-fg-3">{SCOPE_FILE[s]} · enabledPlugins</span>
             </MenuItem>
           );
@@ -83,7 +85,9 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
     const ok = await changePlugins(
       pending.mode === "install" ? "plugins/install" : "plugins/update",
       { pluginId: pending.pluginId, scope: pending.scope, fingerprint: preview.fingerprint },
-      pending.mode === "install" ? `已安装 ${preview.pluginId} ${preview.version}，在${SCOPE_LABEL[pending.scope]}启用` : `已更新到 ${preview.version}`,
+      pending.mode === "install"
+        ? t("已安装 {plugin} {version}，在{scope}启用", { plugin: preview.pluginId, version: preview.version, scope: scopeLabel(pending.scope) })
+        : t("已更新到 {version}", { version: preview.version }),
     );
     setBusy(false);
     if (ok) onClose();
@@ -93,15 +97,15 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
     <Modal
       open
       onOpenChange={(v) => !v && onClose()}
-      title={pending.mode === "install" ? `安装 ${pending.pluginId}` : `更新 ${pending.pluginId}`}
-      description="先看清插件带来了什么。确认后安装的就是这里显示的内容，期间内容有变化会停下来让你重新确认。"
+      title={pending.mode === "install" ? t("安装 {plugin}", { plugin: pending.pluginId }) : t("更新 {plugin}", { plugin: pending.pluginId })}
+      description={t("先看清插件带来了什么。确认后安装的就是这里显示的内容，期间内容有变化会停下来让你重新确认。")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!preview || busy || preview.errors.length > 0 || sameVersion} onClick={() => void confirm()}>
-            {pending.mode === "install" ? `安装到${SCOPE_LABEL[pending.scope]}` : "更新"}
+            {pending.mode === "install" ? t("安装到{scope}", { scope: scopeLabel(pending.scope) }) : t("更新")}
           </Button>
         </>
       }
@@ -109,7 +113,7 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
       {!preview ? (
         <div className="flex items-center justify-center gap-2 py-10 text-[13px] text-fg-3">
           <Spinner />
-          正在获取并校验插件…
+          {t("正在获取并校验插件…")}
         </div>
       ) : (
         <>
@@ -130,13 +134,13 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
               </div>
             </div>
           </div>
-          {sameVersion && <p className="mb-4 text-[12.5px] text-fg-2">已经是最新版本 {preview.version}。</p>}
+          {sameVersion && <p className="mb-4 text-[12.5px] text-fg-2">{t("已经是最新版本 {version}。", { version: preview.version })}</p>}
           {executables.length > 0 && (
             <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/[0.06] px-3.5 py-3 text-[12.5px] leading-[1.55] text-fg-2">
               <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
               <div>
-                <div className="font-medium text-fg">这个插件会在你的电脑上运行程序</div>
-                <div className="mt-0.5">它带的 Hook、MCP 或 LSP 服务器会以你的身份运行命令。装在项目或本机时，只在受信任的工作区里运行。</div>
+                <div className="font-medium text-fg">{t("这个插件会在你的电脑上运行程序")}</div>
+                <div className="mt-0.5">{t("它带的 Hook、MCP 或 LSP 服务器会以你的身份运行命令。装在项目或本机时，只在受信任的工作区里运行。")}</div>
                 <div className="mt-2">
                   <Chips items={executables} />
                 </div>
@@ -144,27 +148,27 @@ function ConfirmDialog({ pending, onClose }: { pending: Pending; onClose: () => 
             </div>
           )}
           {c && c.skills.length > 0 && (
-            <Field label="技能">
+            <Field label={t("技能")}>
               <Chips items={c.skills.map((s) => `/${s}`)} />
             </Field>
           )}
           {c && c.commands.length > 0 && (
-            <Field label="命令">
+            <Field label={t("命令")}>
               <Chips items={c.commands.map((s) => `/${s}`)} />
             </Field>
           )}
           {c && c.agents.length > 0 && (
-            <Field label="子 Agent">
+            <Field label={tc("子 Agent", "plural")}>
               <Chips items={c.agents} />
             </Field>
           )}
           {c && c.outputStyles.length > 0 && (
-            <Field label="输出风格">
+            <Field label={tc("输出风格", "plural")}>
               <Chips items={c.outputStyles} />
             </Field>
           )}
           {[...preview.errors, ...preview.warnings].length > 0 && (
-            <Field label={preview.errors.length > 0 ? "校验没通过，不能安装" : "提醒"}>
+            <Field label={preview.errors.length > 0 ? t("校验没通过，不能安装") : t("提醒")}>
               <div
                 className={cn(
                   "rounded-lg border px-3 py-2.5 text-[12px] leading-[1.6]",
@@ -190,7 +194,7 @@ function AddMarketplaceDialog({ onClose }: { onClose: () => void }) {
     setBusy(true);
     const ok = await changePlugins("marketplace/add", { source: source.trim() }, (before, after) => {
       const added = after.marketplaces.find((m) => !before?.marketplaces.some((b) => b.name === m.name));
-      return added ? `已添加市场 ${added.name}，${added.pluginCount ?? 0} 个插件` : "已添加市场";
+      return added ? t("已添加市场 {name}，{count} 个插件", { name: added.name, count: added.pluginCount ?? 0 }) : t("已添加市场");
     });
     setBusy(false);
     if (ok) onClose();
@@ -199,20 +203,20 @@ function AddMarketplaceDialog({ onClose }: { onClose: () => void }) {
     <Modal
       open
       onOpenChange={(v) => !v && onClose()}
-      title="添加插件市场"
-      description="市场是一份插件目录。添加以后，它列出的插件会出现在这里，可以逐个安装。"
+      title={t("添加插件市场")}
+      description={t("市场是一份插件目录。添加以后，它列出的插件会出现在这里，可以逐个安装。")}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button variant="primary" disabled={!source.trim() || busy} onClick={() => void add()}>
-            添加
+            {t("添加")}
           </Button>
         </>
       }
     >
-      <Field label="来源" hint="GitHub 仓库（owner/repo）、Git 地址，或者本机的目录">
+      <Field label={t("来源")} hint={t("GitHub 仓库（owner/repo）、Git 地址，或者本机的目录")}>
         <input
           value={source}
           onChange={(e) => setSource(e.target.value)}
@@ -252,7 +256,9 @@ export function PluginsPage({ query }: { query: string }) {
     void changePlugins(
       enabled ? "plugins/enable" : "plugins/disable",
       { pluginId: p.pluginId, scope },
-      `已在 ${SCOPE_FILE[scope]} 的 enabledPlugins 中${enabled ? "启用" : "停用"} ${p.name}`,
+      enabled
+        ? t("已在 {file} 的 enabledPlugins 中启用 {name}", { file: SCOPE_FILE[scope], name: p.name })
+        : t("已在 {file} 的 enabledPlugins 中停用 {name}", { file: SCOPE_FILE[scope], name: p.name }),
     );
   };
   const closePending = useCallback(() => setPending(null), []);
@@ -261,18 +267,20 @@ export function PluginsPage({ query }: { query: string }) {
     <>
       <PageHeader
         icon={<Package />}
-        title="插件"
+        title={t("插件")}
         en="Plugins"
-        description="插件把技能、命令、子 Agent、Hook、MCP 和 LSP 打包在一起，从插件市场安装。安装的文件统一放在 ~/.easy-agent/plugins/，在哪一层启用由 settings 里的 enabledPlugins 决定。"
+        description={t(
+          "插件把技能、命令、子 Agent、Hook、MCP 和 LSP 打包在一起，从插件市场安装。安装的文件统一放在 ~/.easy-agent/plugins/，在哪一层启用由 settings 里的 enabledPlugins 决定。",
+        )}
         actions={
           <>
-            <WriteScopePicker what="开关" />
+            <WriteScopePicker what={tc("开关", "switches")} />
             <Segmented
               value={tab}
               onChange={setTab}
               options={[
-                { value: "installed", label: `已安装 ${view?.installed.length ?? 0}` },
-                { value: "market", label: "插件市场" },
+                { value: "installed", label: t("已安装 {count}", { count: view?.installed.length ?? 0 }) },
+                { value: "market", label: t("插件市场") },
               ]}
             />
           </>
@@ -285,7 +293,7 @@ export function PluginsPage({ query }: { query: string }) {
         </div>
       ) : tab === "installed" ? (
         installed.length > 0 ? (
-          <Section title="已安装" meta="~/.easy-agent/plugins/installed_plugins.json">
+          <Section title={t("已安装")} meta="~/.easy-agent/plugins/installed_plugins.json">
             {installed.map((p) => (
               <ItemRow
                 key={p.pluginId}
@@ -305,7 +313,7 @@ export function PluginsPage({ query }: { query: string }) {
                 description={
                   <span className="flex items-center gap-3">
                     <span className="truncate">
-                      {p.enabled && !p.executablesTrusted ? "工作区未受信任，它的 Hook、MCP 和 LSP 不会运行" : (p.description ?? "")}
+                      {p.enabled && !p.executablesTrusted ? t("工作区未受信任，它的 Hook、MCP 和 LSP 不会运行") : (p.description ?? "")}
                     </span>
                   </span>
                 }
@@ -315,11 +323,11 @@ export function PluginsPage({ query }: { query: string }) {
                       <ComponentCounts c={p.components} />
                     </span>
                     <span className="text-right">
-                      <TokenTag value={tokensOf(p)} per="/轮" />
-                      <span className="block text-[10.5px] text-fg-3">{p.scope ? `由${SCOPE_LABEL[p.scope]}设置` : "未启用"}</span>
+                      <TokenTag value={tokensOf(p)} per={t("/轮")} />
+                      <span className="block text-[10.5px] text-fg-3">{p.scope ? t("由{scope}设置", { scope: scopeLabel(p.scope) }) : t("未启用")}</span>
                     </span>
                     <ResourceUsage kind="plugins" name={p.pluginId} />
-                    <Switch checked={p.enabled} onChange={(v) => toggle(p, v)} />
+                    <Switch checked={p.enabled} onChange={(v) => toggle(p, v)} label={t("启用 {name}", { name: p.name })} />
                   </>
                 }
               />
@@ -327,7 +335,7 @@ export function PluginsPage({ query }: { query: string }) {
           </Section>
         ) : (
           <div className="py-16 text-center text-[13px] text-fg-3">
-            {view.installed.length === 0 ? "还没有安装插件，到「插件市场」里装一个" : "没有匹配的插件"}
+            {view.installed.length === 0 ? t("还没有安装插件，到「插件市场」里装一个") : t("没有匹配的插件")}
           </div>
         )
       ) : (
@@ -338,22 +346,24 @@ export function PluginsPage({ query }: { query: string }) {
                 <Store className="size-3.5 text-fg-3" />
                 <span className="font-medium text-fg">{m.name}</span>
                 <span className="max-w-[260px] truncate font-mono text-[11px] text-fg-3" title={m.location}>
-                  {m.error ? <span className="text-danger">读取失败</span> : `${m.pluginCount ?? 0} 个插件`}
+                  {m.error ? <span className="text-danger">{t("读取失败")}</span> : t("{count} 个插件", { count: m.pluginCount ?? 0 })}
                 </span>
                 <Menu>
                   <MenuTrigger asChild>
                     <button
                       type="button"
-                      aria-label={`${m.name} 的操作`}
+                      aria-label={t("{name} 的操作", { name: m.name })}
                       className="flex size-6 items-center justify-center rounded-md text-fg-3 hover:bg-surface-2 hover:text-fg"
                     >
                       <Ellipsis className="size-3.5" />
                     </button>
                   </MenuTrigger>
                   <MenuContent align="end">
-                    <MenuItem onSelect={() => void changePlugins("marketplace/update", { name: m.name }, `已更新市场 ${m.name}`)}>更新目录</MenuItem>
-                    <MenuItem danger onSelect={() => void changePlugins("marketplace/remove", { name: m.name }, `已移除市场 ${m.name}`)}>
-                      移除
+                    <MenuItem onSelect={() => void changePlugins("marketplace/update", { name: m.name }, t("已更新市场 {name}", { name: m.name }))}>
+                      {t("更新目录")}
+                    </MenuItem>
+                    <MenuItem danger onSelect={() => void changePlugins("marketplace/remove", { name: m.name }, t("已移除市场 {name}", { name: m.name }))}>
+                      {t("移除")}
                     </MenuItem>
                   </MenuContent>
                 </Menu>
@@ -361,7 +371,7 @@ export function PluginsPage({ query }: { query: string }) {
             ))}
             <Button variant="ghost" size="sm" onClick={() => setAddingMarket(true)}>
               <Plus />
-              添加市场
+              {t("添加市场")}
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -382,7 +392,7 @@ export function PluginsPage({ query }: { query: string }) {
                   <InstallMenu onPick={(scope) => setPending({ pluginId: m.pluginId, mode: "install", scope })}>
                     <Button size="sm" variant="secondary">
                       <Download />
-                      安装
+                      {t("安装")}
                     </Button>
                   </InstallMenu>
                 </div>
@@ -391,7 +401,7 @@ export function PluginsPage({ query }: { query: string }) {
           </div>
           {available.length === 0 && (
             <div className="py-16 text-center text-[13px] text-fg-3">
-              {view.marketplaces.length === 0 ? "还没有添加插件市场" : q ? "没有匹配的插件" : "市场里的插件都装好了"}
+              {view.marketplaces.length === 0 ? t("还没有添加插件市场") : q ? t("没有匹配的插件") : t("市场里的插件都装好了")}
             </div>
           )}
         </>
@@ -410,10 +420,10 @@ export function PluginsPage({ query }: { query: string }) {
                 size="sm"
                 onClick={() => setPending({ pluginId: selected.pluginId, mode: "update", scope: selected.scope ?? writeScope, current: selected.version })}
               >
-                检查更新
+                {t("检查更新")}
               </Button>
               <Button variant="danger" size="sm" className="ml-auto" onClick={() => setUninstalling(selected)}>
-                卸载
+                {t("卸载")}
               </Button>
             </>
           )
@@ -424,7 +434,7 @@ export function PluginsPage({ query }: { query: string }) {
             {selected.description && <p className="mb-4 text-[13px] leading-[1.6] text-fg-2">{selected.description}</p>}
             {selected.enabled && !selected.executablesTrusted && (
               <div className="mb-4 rounded-lg border border-warning/35 bg-warning/[0.06] px-3 py-2.5 text-[12.5px] text-fg-2">
-                工作区未受信任，这个插件的 Hook、MCP 和 LSP 服务器不会运行
+                {t("工作区未受信任，这个插件的 Hook、MCP 和 LSP 服务器不会运行")}
               </div>
             )}
             {selected.errorCount > 0 && (
@@ -437,10 +447,10 @@ export function PluginsPage({ query }: { query: string }) {
               </div>
             )}
             <div className="mb-4 grid grid-cols-2 gap-2">
-              <Stat label="每轮占用" value={`${tokensOf(selected)} tokens`} sub="技能清单、MCP、子 Agent 描述" />
-              <Stat label="Hook" value={selected.components.hooks} sub="不占上下文" />
+              <Stat label={t("每轮占用")} value={`${tokensOf(selected)} tokens`} sub={t("技能清单、MCP、子 Agent 描述")} />
+              <Stat label="Hook" value={selected.components.hooks} sub={t("不占上下文")} />
             </div>
-            <Field label="在各层的启用状态" hint="按 全局 → 项目 → 本机 合并，最后一个设置了的生效。">
+            <Field label={t("在各层的启用状态")} hint={t("按 全局 → 项目 → 本机 合并，最后一个设置了的生效。")}>
               <div className="overflow-hidden rounded-lg border border-line">
                 {WRITE_SCOPES.map((s) => {
                   const Icon = SCOPE_ICON[s];
@@ -451,11 +461,11 @@ export function PluginsPage({ query }: { query: string }) {
                       className={cn("flex h-10 items-center gap-2.5 border-b border-line px-3 last:border-b-0", decides ? "bg-accent-softer" : "bg-surface")}
                     >
                       <Icon className="size-3.5 text-fg-3" />
-                      <span className="text-[12.5px] text-fg">{SCOPE_LABEL[s]}</span>
+                      <span className="text-[12.5px] text-fg">{scopeLabel(s)}</span>
                       <span className="font-mono text-[11px] text-fg-3">{SCOPE_FILE[s]}</span>
                       <span className="flex-1" />
                       <span className={cn("text-[12px]", decides ? "font-medium text-fg" : "text-fg-4")}>
-                        {decides ? (selected.enabled ? "启用 · 生效" : "停用 · 生效") : "未设置"}
+                        {decides ? (selected.enabled ? t("启用 · 生效") : t("停用 · 生效")) : t("未设置")}
                       </span>
                     </div>
                   );
@@ -463,37 +473,37 @@ export function PluginsPage({ query }: { query: string }) {
               </div>
             </Field>
             {selected.componentNames.skills.length > 0 && (
-              <Field label="技能">
+              <Field label={t("技能")}>
                 <Chips items={selected.componentNames.skills.map((s) => `/${s}`)} />
               </Field>
             )}
             {selected.componentNames.commands.length > 0 && (
-              <Field label="命令">
+              <Field label={t("命令")}>
                 <Chips items={selected.componentNames.commands.map((s) => `/${s}`)} />
               </Field>
             )}
             {selected.componentNames.agents.length > 0 && (
-              <Field label="子 Agent" hint="子 Agent 的名称和描述会写进 Agent 工具的说明里。">
+              <Field label={tc("子 Agent", "plural")} hint={t("子 Agent 的名称和描述会写进 Agent 工具的说明里。")}>
                 <Chips items={selected.componentNames.agents} />
               </Field>
             )}
             {selected.componentNames.hooks.length > 0 && (
-              <Field label="Hook" hint={selected.scope === "user" ? "在全局启用，Hook 在每个工作区都会运行。" : "Hook 只在工作区受信任时运行。"}>
+              <Field label="Hook" hint={selected.scope === "user" ? t("在全局启用，Hook 在每个工作区都会运行。") : t("Hook 只在工作区受信任时运行。")}>
                 <Chips items={selected.componentNames.hooks} mono={false} />
               </Field>
             )}
             {selected.componentNames.mcpServers.length > 0 && (
-              <Field label="MCP 服务器">
+              <Field label={t("MCP 服务器")}>
                 <Chips items={selected.componentNames.mcpServers} />
               </Field>
             )}
             {(selected.componentNames.lspServers ?? []).length > 0 && (
-              <Field label="LSP 服务器" hint="给内置的 LSP 工具提供语言服务，本身不占上下文。">
+              <Field label={t("LSP 服务器")} hint={t("给内置的 LSP 工具提供语言服务，本身不占上下文。")}>
                 <Chips items={selected.componentNames.lspServers ?? []} />
               </Field>
             )}
             {selected.warnings.length > 0 && (
-              <Field label="提醒">
+              <Field label={t("提醒")}>
                 <div className="rounded-lg border border-line bg-surface px-3 py-2.5 text-[12px] leading-[1.6] text-fg-2">
                   {selected.warnings.map((w) => (
                     <div key={w}>{w}</div>
@@ -511,12 +521,12 @@ export function PluginsPage({ query }: { query: string }) {
         <Modal
           open
           onOpenChange={(v) => !v && setUninstalling(null)}
-          title={`卸载 ${uninstalling.name}？`}
-          description={`从${SCOPE_LABEL[uninstalling.scope ?? "user"]}配置里移除它；没有别的配置再用它时，插件文件和它的数据目录一起删除。`}
+          title={t("卸载 {name}？", { name: uninstalling.name })}
+          description={t("从{scope}配置里移除它；没有别的配置再用它时，插件文件和它的数据目录一起删除。", { scope: scopeLabel(uninstalling.scope ?? "user") })}
           footer={
             <>
               <Button variant="ghost" onClick={() => setUninstalling(null)}>
-                取消
+                {t("取消")}
               </Button>
               <Button
                 variant="primary"
@@ -524,17 +534,19 @@ export function PluginsPage({ query }: { query: string }) {
                 onClick={() => {
                   const target = uninstalling;
                   setUninstalling(null);
-                  void changePlugins("plugins/uninstall", { pluginId: target.pluginId, scope: target.scope ?? "user" }, `已卸载 ${target.name}`).then(
-                    (ok) => ok && setSelectedId(null),
-                  );
+                  void changePlugins(
+                    "plugins/uninstall",
+                    { pluginId: target.pluginId, scope: target.scope ?? "user" },
+                    t("已卸载 {name}", { name: target.name }),
+                  ).then((ok) => ok && setSelectedId(null));
                 }}
               >
-                卸载
+                {t("卸载")}
               </Button>
             </>
           }
         >
-          <div className="text-[12.5px] leading-[1.6] text-fg-2">卸载以后，它带来的技能、命令和服务器从下一轮起不再可用。</div>
+          <div className="text-[12.5px] leading-[1.6] text-fg-2">{t("卸载以后，它带来的技能、命令和服务器从下一轮起不再可用。")}</div>
         </Modal>
       )}
     </>

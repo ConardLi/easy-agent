@@ -1,5 +1,5 @@
 /**
- * Harness packages (`eagent/sdk/experimental`).
+ * Harness packages (`eagent/sdk`).
  *
  * A Harness package is an ES module whose default export is a function. The
  * loader calls it with the define functions of the Easy Agent that loads it
@@ -89,9 +89,9 @@ export async function resolveHarnessPackage(reference: string, cwd: string): Pro
 }
 
 /**
- * Experimental. Load a Harness package: import its module, call its default
- * export with this Easy Agent's define functions, and return the definition,
- * ready for `createAgentRuntime({ harness })`. Rejects with `harness` when the
+ * Load a Harness package: import its module, call its default export with
+ * this Easy Agent's define functions, and return the definition, ready for
+ * `createAgentRuntime({ harness })`. Rejects with `harness` when the
  * reference names no package or the module does not return a definition.
  */
 export async function loadHarnessPackage(reference: string, options: { cwd: string }): Promise<DefinedHarness> {

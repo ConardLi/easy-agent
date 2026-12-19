@@ -47,3 +47,31 @@ Easy Agent 从一次流式模型调用起步，分 37 个里程碑做到发布�
 | 36 | 打包发布与文档 | [`step/step36.js`](../step/step36.js) |
 
 里程碑 36 之后，产品又做了一轮生产化加固，涉及 Bash 只读判断、路径边界、配置信任、沙箱、本地数据权限、原子持久化、子进程上限、Agent Teams 并发、MCP 恢复、工具输入校验、Hooks、配置系统、用户输出和发布门禁。这些改动只体现在 `src/` 和 [`docs/`](./) 的文档里，快照没有跟着更新。
+
+## 按组件查找
+
+上面的里程碑按代码编写的先后排列。想研究当前 Harness 的某个部分，可以从下表对应的一行开始：说明它的文档、用到它的示例，以及教程系列里讲它的文章（写的是文件名）。“—”表示目前还没有。文章讲的是里程碑时期的代码，比 `src/` 旧，当前行为以文档为准。
+
+| 组件 | 文档 | 示例 | 文章 |
+|---|---|---|---|
+| Agent spec、配置层与优先级 | [Harness concepts](./harness-concepts.md), [spec reference](./harness-reference.md) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | `25-config-system.md`, `P04-project-config-trust.md` |
+| 内置 `minimal` Agent | [The minimal Agent](./configuration.md#the-minimal-agent) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | — |
+| 模型 Profile 与模型角色 | [Model profiles](./model-profiles.md), [Model roles](./configuration.md#model-roles) | — | `01-llm-api-streaming.md`, `30-multi-provider.md` |
+| 工具 | [Tools and MCP servers](./configuration.md#tools-and-mcp-servers), [Custom tools](./sdk.md#custom-tools) | [custom-tool.mjs](../examples/custom-tool.mjs) | `03-tool-interface.md`, `05-core-tools-file-shell-search.md` |
+| 提示词段 | [Prompt and context sources](./configuration.md#prompt-and-context-sources), [Prompt sections and context sources](./sdk.md#prompt-sections-and-context-sources) | [prompt-context.mjs](../examples/prompt-context.mjs) | `06-system-prompt-dynamic-assembly.md` |
+| 上下文来源与规则文件 | [Prompt and context sources](./configuration.md#prompt-and-context-sources), [Prompt sections and context sources](./sdk.md#prompt-sections-and-context-sources) | [prompt-context.mjs](../examples/prompt-context.mjs) | `10-project-memory.md` |
+| 上下文压缩 | [Compaction](./configuration.md#compaction), [Custom compaction](./sdk.md#custom-compaction) | [custom-compaction.mjs](../examples/custom-compaction.mjs) | `11-context-compaction.md` |
+| 权限与权限步骤 | [Configuration trust](./configuration-security.md), [Custom permission steps](./sdk.md#custom-permission-steps) | [permission-step.mjs](../examples/permission-step.mjs) | `07-permission-model-allow-ask-deny.md`, `29-auto-mode.md` |
+| 沙箱 | [Sandbox security](./sandbox-security.md) | — | `18-sandbox-mechanism.md` |
+| Hooks | [Hooks](./hooks.md), [Lifecycle hooks](./sdk.md#lifecycle-hooks) | [lifecycle-hook.mjs](../examples/lifecycle-hook.mjs) | `22-hooks-lifecycle.md` |
+| Skills 与子 Agent | [Skills and sub-agents](./configuration.md#skills-and-sub-agents), [Sub-agents as overlays](./configuration.md#sub-agents-as-overlays) | — | `17-skills-system.md`, `19-sub-agent.md` |
+| MCP 服务器 | [MCP servers](./mcp.md) | — | `16-mcp-protocol.md` |
+| 用户命令与输出风格 | [Resource library](./resource-library.md), [`commands`](./harness-reference.md#commands), [`outputStyle`](./harness-reference.md#outputstyle) | — | `23-output-styles-commands.md` |
+| 插件与插件代码组件 | [Resource library](./resource-library.md), [Plugin code components](./sdk.md#plugin-code-components) | [plugin-extensions/](../examples/plugin-extensions/) | `35-plugin-system.md` |
+| 功能开关：ToolSearch、提示词缓存 | [Feature switches](./configuration.md#feature-switches), [ToolSearch](./configuration.md#toolsearch), [Prompt caching](./configuration.md#prompt-caching) | — | `bonus-tool-search.md`, `P08-prompt-caching.md` |
+| 用代码定义 Agent | [Agents defined in code](./sdk.md#agents-defined-in-code) | [define-harness.mjs](../examples/define-harness.mjs), [support-desk/](../examples/support-desk/) | — |
+| Harness 包 | [Harness packages](./harness-packages.md) | [harness-package/](../examples/harness-package/) | — |
+| 请求记录与决定记录 | [Request records](./configuration.md#request-records), [Seeing what an Agent sends](./harness-transparency.md) | — | — |
+| Runtime 与会话（SDK） | [Session SDK](./sdk.md) | [minimal-agent.mjs](../examples/minimal-agent.mjs) | `P09-session-sdk.md` |
+| Headless 模式 | [Headless output](./headless-output.md) | — | `28-pipe-mode.md` |
+| RPC 与 ACP | [RPC mode](./rpc.md), [ACP](./acp.md) | [rpc-client.mjs](../examples/rpc-client.mjs) | `P10-rpc-mode.md`, `P11-acp-editors.md` |

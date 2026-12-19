@@ -23,45 +23,113 @@ export interface EnvironmentLoadReport {
   protectedCredentialOverrides: Partial<Record<EnvironmentConfigSource, number>>;
 }
 
-const state = defineRuntimeState(
-  "configurationEnvironment",
-  () => ({
-    inherited: null as Readonly<NodeJS.ProcessEnv> | null,
-    report: null as EnvironmentLoadReport | null,
-    snapshot: null as Readonly<NodeJS.ProcessEnv> | null,
-    credentialReferences: new Set<string>(),
-    writes: new Map<string, { original: string | undefined; applied: string | undefined }>(),
-  }),
-  (value) => restoreEnvironment(value.writes),
-);
+const state = defineRuntimeState("configurationEnvironment", () => ({
+  inherited: null as Readonly<NodeJS.ProcessEnv> | null,
+  report: null as EnvironmentLoadReport | null,
+  snapshot: null as Readonly<NodeJS.ProcessEnv> | null,
+  /** The environment `loadEnv` built for this runtime; null until it runs. */
+  runtime: null as NodeJS.ProcessEnv | null,
+  credentialReferences: new Set<string>(),
+}));
 
-function restoreEnvironment(writes: Map<string, { original: string | undefined; applied: string | undefined }>): void {
-  for (const [key, entry] of writes) {
-    // Preserve an explicit external edit made while the runtime was alive.
-    if (process.env[key] !== entry.applied) continue;
-    if (entry.original === undefined) delete process.env[key];
-    else process.env[key] = entry.original;
-  }
-  writes.clear();
+/** Names in `env` that refer to `key`: on Windows variable names ignore case. */
+function sameNames(env: Readonly<NodeJS.ProcessEnv>, key: string): string[] {
+  if (process.platform !== "win32") return Object.hasOwn(env, key) ? [key] : [];
+  const upper = key.toUpperCase();
+  return Object.keys(env).filter((name) => name.toUpperCase() === upper);
 }
 
-/** Track process inheritance for external tools and restore it when this runtime closes. */
+/** Read one variable, ignoring the letter case of its name on Windows. */
+export function environmentValue(env: Readonly<NodeJS.ProcessEnv>, key: string): string | undefined {
+  const name = sameNames(env, key)[0];
+  return name === undefined ? undefined : env[name];
+}
+
+/** Set or remove one variable in `env` the way the process environment would. */
+function assign(env: NodeJS.ProcessEnv, key: string, value: string | undefined): void {
+  const names = sameNames(env, key);
+  for (const name of names) delete env[name];
+  // Windows keeps the spelling the variable already had ("Path").
+  if (value !== undefined) env[names[0] ?? key] = value;
+}
+
+/**
+ * Set one variable in this runtime's environment. The process environment is
+ * never changed: child processes and model configuration read the runtime's.
+ */
 export function writeRuntimeEnvironment(key: string, value: string | undefined): void {
-  const writes = state().writes;
-  const original = writes.has(key) ? writes.get(key)!.original : process.env[key];
-  writes.set(key, { original, applied: value });
-  if (value === undefined) delete process.env[key];
-  else process.env[key] = value;
+  const cell = state();
+  cell.runtime ??= { ...captureInheritedEnvironment() };
+  assign(cell.runtime, key, value);
+}
+
+/** Begin this runtime's environment again from the parent process's. */
+export function startRuntimeEnvironment(): void {
+  state().runtime = { ...captureInheritedEnvironment() };
+}
+
+/** The runtime's environment as built so far (the parent's when none was started). */
+export function runtimeEnvironment(): Readonly<NodeJS.ProcessEnv> {
+  return state().runtime ?? captureInheritedEnvironment();
+}
+
+/**
+ * On Windows, read names regardless of letter case, as `process.env` does
+ * there: `env.PATH` finds the inherited `Path`. Keys keep their spelling, so
+ * a copy passed to a child process has one entry per variable.
+ */
+function readIgnoringCaseOnWindows(env: Readonly<NodeJS.ProcessEnv>): Readonly<NodeJS.ProcessEnv> {
+  if (process.platform !== "win32") return env;
+  return new Proxy(env, {
+    get: (target, key, receiver) =>
+      typeof key === "string" && !Object.hasOwn(target, key)
+        ? environmentValue(target, key)
+        : Reflect.get(target, key, receiver),
+  });
+}
+
+/**
+ * An environment for a library that puts inherited variables under upper-case
+ * names before the ones it is given; the MCP SDK adds `PATH`, `SYSTEMROOT`,
+ * and others from `process.env`. A Windows child keeps one of the names that
+ * differ only in case (the first in sorted order), so on Windows every name is
+ * written in upper case and the runtime's value replaces the library's.
+ * Windows ignores the case of variable names, so nothing else changes.
+ */
+export function upperCaseNamesOnWindows(
+  env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string> {
+  if (platform !== "win32") return { ...env };
+  const result: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) result[name.toUpperCase()] = value;
+  return result;
 }
 
 /** Model configuration reads this immutable runtime snapshot, never ambient mutations. */
 export function installConfigurationEnvironment(env: Readonly<NodeJS.ProcessEnv>): Readonly<NodeJS.ProcessEnv> {
-  state().snapshot = Object.freeze({ ...env });
+  state().snapshot = readIgnoringCaseOnWindows(Object.freeze({ ...env }));
   return state().snapshot!;
 }
 
 export function configurationEnvironment(): Readonly<NodeJS.ProcessEnv> {
   return state().snapshot ?? installConfigurationEnvironment(process.env);
+}
+
+/**
+ * The environment a child process of this runtime starts with: the parent
+ * process's environment with the runtime's `env` settings and trusted `.env`
+ * applied. Outside a runtime that loaded its environment, the current process
+ * environment. Returns a copy the caller may extend.
+ */
+export function childProcessEnvironment(): NodeJS.ProcessEnv {
+  const runtime = state().runtime;
+  return { ...(runtime ? configurationEnvironment() : process.env) };
+}
+
+/** The shell a runtime's commands run in: `SHELL` from its environment. */
+export function runtimeShell(fallback: string): string {
+  return environmentValue(childProcessEnvironment(), "SHELL") || fallback;
 }
 
 export function registerCredentialReferences(models: unknown): void {
@@ -118,9 +186,9 @@ export function getEnvironmentLoadReport(): EnvironmentLoadReport | null {
 }
 
 export function resetEnvironmentStateForTests(): void {
-  restoreEnvironment(state().writes);
   state().inherited = null;
   state().report = null;
   state().snapshot = null;
+  state().runtime = null;
   state().credentialReferences.clear();
 }

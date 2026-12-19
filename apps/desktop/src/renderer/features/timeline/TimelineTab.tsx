@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronRight, GitBranch, History, RefreshCw, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DecisionKind, DecisionRecord, RequestPurpose, TraceEntry, TraceRequestSummary } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import type { SessionView } from "../../agent/projector/session";
 import { Button, cn, IconButton, Spinner, Tooltip } from "../../design/primitives";
 import { useAgents } from "../../state/agents";
@@ -27,18 +28,20 @@ import { primaryAgentOf, useRuntime } from "../../state/workspaces";
 import { componentName, type ConfigureTarget } from "../requests/model";
 import {
   bodyText,
-  CONTENT_LABELS,
-  CONTENT_SHORT,
   clockOf,
-  DECISION_LABELS,
+  contentLabel,
+  contentShort,
+  DECISION_KINDS,
   type DecisionEntry,
+  decisionLabel,
   decisionSummary,
   decisionTarget,
   estimatedTokens,
   noteLines,
   number,
-  PURPOSE_LABELS,
+  PURPOSES,
   providerInputTokens,
+  purposeLabel,
   type RequestEntry,
   requestBytes,
   requestOutcome,
@@ -54,11 +57,13 @@ import {
 
 type Screen = TimelineScreen;
 
-const KINDS: { value: TimelineKind; label: string }[] = [
-  { value: "all", label: "全部" },
-  { value: "request", label: "请求" },
-  { value: "decision", label: "决定" },
-];
+function kinds(): { value: TimelineKind; label: string }[] {
+  return [
+    { value: "all", label: t("全部") },
+    { value: "request", label: t("请求") },
+    { value: "decision", label: t("决定") },
+  ];
+}
 
 const TONES = { ok: "text-success", warn: "text-warning", danger: "text-danger", muted: "text-fg-3" } as const;
 
@@ -86,7 +91,7 @@ export function TimelineTab({ view }: { view: SessionView }) {
       ) : slot ? (
         <TimelineList slot={slot} onOpen={open} />
       ) : (
-        <Status>正在读取记录…</Status>
+        <Status>{t("正在读取记录…")}</Status>
       )}
     </div>
   );
@@ -102,13 +107,26 @@ function Status({ children, action }: { children: ReactNode; action?: ReactNode 
   );
 }
 
+/** `text` with its first `part` set in `className`, e.g. the count of a translated "{count} records". */
+function emphasize(text: string, part: string, className: string): ReactNode {
+  const at = text.indexOf(part);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className={className}>{part}</span>
+      {text.slice(at + part.length)}
+    </>
+  );
+}
+
 function Failure({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/5 p-3 text-[12px] text-danger">
       <span className="break-all">{message}</span>
       <Button size="sm" variant="ghost" onClick={onRetry}>
         <RefreshCw />
-        重试
+        {t("重试")}
       </Button>
     </div>
   );
@@ -149,30 +167,25 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
   };
   const notes = slot.status === "ready" ? noteLines(slot.notes, rows.length === 0) : [];
   const level = slot.notes.level;
+  const shown = `${rows.length}${slot.hasMore ? "+" : ""}`;
 
   return (
     <>
       <div className="flex items-center gap-2 px-0.5">
-        <span className="text-[12px] text-fg-2">
-          <span className="tabular font-medium text-fg">
-            {rows.length}
-            {slot.hasMore ? "+" : ""}
-          </span>{" "}
-          条记录
-        </span>
+        <span className="text-[12px] text-fg-2">{emphasize(t("{count} 条记录", { count: shown }), shown, "tabular font-medium text-fg")}</span>
         {level && <span className="rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[10.5px] text-fg-3">trace.level: {level}</span>}
-        {slot.notes.source === "memory" && <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-fg-3">内存</span>}
+        {slot.notes.source === "memory" && <span className="rounded-md bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-fg-3">{t("内存")}</span>}
         <span className="flex-1" />
-        <Tooltip content="重新读取">
-          <IconButton size="sm" aria-label="刷新记录" onClick={() => void reload(workspaceId, sessionId, filter)}>
+        <Tooltip content={t("重新读取")}>
+          <IconButton size="sm" aria-label={t("刷新记录")} onClick={() => void reload(workspaceId, sessionId, filter)}>
             <RefreshCw />
           </IconButton>
         </Tooltip>
       </div>
-      <p className="px-0.5 text-[11px] leading-relaxed text-fg-3">这些记录只在这里查看，不会发给模型。Token 带 ≈ 的是估算，其余是提供方计数。</p>
+      <p className="px-0.5 text-[11px] leading-relaxed text-fg-3">{t("这些记录只在这里查看，不会发给模型。Token 带 ≈ 的是估算，其余是提供方计数。")}</p>
       <div className="flex items-center gap-2">
-        <fieldset aria-label="记录类型" className="flex rounded-[10px] bg-surface-2 p-[3px]">
-          {KINDS.map((k) => (
+        <fieldset aria-label={t("记录类型")} className="flex rounded-[10px] bg-surface-2 p-[3px]">
+          {kinds().map((k) => (
             <button
               key={k.value}
               type="button"
@@ -189,30 +202,30 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
         </fieldset>
         {filter.kind === "request" && (
           <select
-            aria-label="请求用途"
+            aria-label={t("请求用途")}
             value={filter.purpose ?? ""}
             onChange={(e) => setFilter({ kind: "request", ...(e.target.value ? { purpose: e.target.value as RequestPurpose } : {}) })}
             className="h-7 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2 text-[12px] text-fg"
           >
-            <option value="">全部用途</option>
-            {Object.entries(PURPOSE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            <option value="">{t("全部用途")}</option>
+            {PURPOSES.map((purpose) => (
+              <option key={purpose} value={purpose}>
+                {purposeLabel(purpose)}
               </option>
             ))}
           </select>
         )}
         {filter.kind === "decision" && (
           <select
-            aria-label="决定类型"
+            aria-label={t("决定类型")}
             value={filter.decisionKind ?? ""}
             onChange={(e) => setFilter({ kind: "decision", ...(e.target.value ? { decisionKind: e.target.value as DecisionKind } : {}) })}
             className="h-7 min-w-0 flex-1 rounded-lg border border-line bg-canvas px-2 text-[12px] text-fg"
           >
-            <option value="">全部类型</option>
-            {Object.entries(DECISION_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
+            <option value="">{t("全部类型")}</option>
+            {DECISION_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {decisionLabel(kind)}
               </option>
             ))}
           </select>
@@ -223,20 +236,20 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
           action={
             <Button size="sm" variant="ghost" onClick={() => cancelRead(workspaceId, sessionId)}>
               <X />
-              取消
+              {t("取消")}
             </Button>
           }
         >
-          正在读取记录…
+          {t("正在读取记录…")}
         </Status>
       )}
-      {slot.status === "error" && <Failure message={slot.error ?? "读取失败"} onRetry={() => void reload(workspaceId, sessionId, filter)} />}
+      {slot.status === "error" && <Failure message={slot.error ?? t("读取失败")} onRetry={() => void reload(workspaceId, sessionId, filter)} />}
       {slot.status === "cancelled" && (
         <div role="status" className="flex items-center justify-between rounded-lg border border-line bg-canvas px-3 py-2 text-[12px] text-fg-3">
-          已取消读取。
+          {t("已取消读取。")}
           <Button size="sm" variant="ghost" onClick={() => void reload(workspaceId, sessionId, filter)}>
             <RefreshCw />
-            重新读取
+            {t("重新读取")}
           </Button>
         </div>
       )}
@@ -256,7 +269,7 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
         <div
           ref={list}
           role="listbox"
-          aria-label="记录"
+          aria-label={t("记录")}
           tabIndex={0}
           aria-activedescendant={`timeline-${index}`}
           onKeyDown={onKeyDown}
@@ -286,9 +299,7 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
               className="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-2 text-[11.5px] text-fg-3"
             >
               <Spinner className="text-accent" />
-              <span className="flex-1 truncate">
-                {PURPOSE_LABELS[request.purpose] ?? request.purpose} · {request.model} 进行中
-              </span>
+              <span className="flex-1 truncate">{t("{purpose} · {model} 进行中", { purpose: purposeLabel(request.purpose), model: request.model })}</span>
               <span className="tabular">{clockOf(request.startedAt)}</span>
             </div>
           ))}
@@ -296,21 +307,21 @@ function TimelineList({ slot, onOpen }: { slot: TimelineSlot; onOpen: (screen: S
       )}
       {slot.status === "ready" && slot.hasMore && (
         <div className="flex flex-col items-stretch gap-1.5">
-          {slot.more === "error" && <Failure message={slot.moreError ?? "读取失败"} onRetry={() => void loadMore(workspaceId, sessionId)} />}
+          {slot.more === "error" && <Failure message={slot.moreError ?? t("读取失败")} onRetry={() => void loadMore(workspaceId, sessionId)} />}
           {slot.more === "loading" ? (
             <Status
               action={
                 <Button size="sm" variant="ghost" onClick={() => cancelRead(workspaceId, sessionId)}>
-                  取消
+                  {t("取消")}
                 </Button>
               }
             >
-              正在读取更多…
+              {t("正在读取更多…")}
             </Status>
           ) : (
             slot.more !== "error" && (
               <Button size="sm" variant="secondary" onClick={() => void loadMore(workspaceId, sessionId)}>
-                加载更多
+                {t("加载更多")}
               </Button>
             )
           )}
@@ -341,21 +352,24 @@ function Row({
   let agentType: string | undefined;
   if (entry.kind === "request") {
     const { request } = entry;
-    label = PURPOSE_LABELS[request.purpose] ?? request.purpose;
+    label = purposeLabel(request.purpose);
     summary = requestSummary(request);
     time = request.startedAt;
     outcome = requestOutcome(request);
     agentType = request.agent?.type;
   } else if (entry.kind === "decision") {
     const { decision } = entry;
-    label = DECISION_LABELS[decision.kind] ?? decision.kind;
+    label = decisionLabel(decision.kind);
     summary = decisionSummary(decision);
     time = decision.time;
     outcome = { tone: /deny|fail|block|error/i.test(decision.outcome) ? "danger" : "ok", text: decision.outcome };
     agentType = decision.agent?.type;
   } else {
-    label = "Token 计数";
-    summary = entry.tokenCount.status === "counted" ? `提供方计数 ${number(entry.tokenCount.total)}` : `计数 ${entry.tokenCount.status}`;
+    label = t("Token 计数");
+    summary =
+      entry.tokenCount.status === "counted"
+        ? t("提供方计数 {count}", { count: number(entry.tokenCount.total) })
+        : t("计数 {status}", { status: entry.tokenCount.status });
     time = "";
   }
   const Icon = entry.kind === "decision" ? GitBranch : ArrowUpRight;
@@ -385,9 +399,11 @@ function Row({
         <span className="mt-0.5 block truncate text-[11.5px] text-fg-2">{summary}</span>
         <span className="mt-0.5 flex gap-2 text-[10.5px] text-fg-3">
           {time && <span className="tabular">{clockOf(time)}</span>}
-          {count?.status === "counted" && <span>提供方计数 {number(count.total)}</span>}
-          {entry.kind === "request" && entry.contentStatus !== "none" && <span>{CONTENT_SHORT[entry.contentStatus]}</span>}
-          {entry.kind === "request" && (entry.redaction?.redactions ?? 0) > 0 && <span className="text-warning">已脱敏 {entry.redaction?.redactions} 处</span>}
+          {count?.status === "counted" && <span>{t("提供方计数 {count}", { count: number(count.total) })}</span>}
+          {entry.kind === "request" && entry.contentStatus !== "none" && <span>{contentShort(entry.contentStatus)}</span>}
+          {entry.kind === "request" && (entry.redaction?.redactions ?? 0) > 0 && (
+            <span className="text-warning">{t("已脱敏 {count} 处", { count: entry.redaction?.redactions ?? 0 })}</span>
+          )}
         </span>
       </span>
       <ChevronRight className="mt-0.5 size-3.5 shrink-0 text-fg-4" />
@@ -411,7 +427,7 @@ function Header({ title, sub, depth, onBack }: { title: ReactNode; sub?: ReactNo
   useEffect(() => button.current?.focus(), []);
   return (
     <div className="flex items-start gap-2">
-      <IconButton ref={button} size="sm" aria-label={depth > 1 ? "返回上一条记录" : "返回记录列表"} onClick={onBack}>
+      <IconButton ref={button} size="sm" aria-label={depth > 1 ? t("返回上一条记录") : t("返回记录列表")} onClick={onBack}>
         <ArrowLeft />
       </IconButton>
       <div className="min-w-0 flex-1">
@@ -469,12 +485,17 @@ function RequestScreen({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape anywhere in the details goes back
     <div data-request-detail={requestId} onKeyDown={onEscape(onBack)} className="flex flex-col gap-3">
-      <Header title={request ? `请求 · ${PURPOSE_LABELS[request.purpose] ?? request.purpose}` : "请求"} sub={requestId} depth={depth} onBack={onBack} />
-      {detail?.status === "error" && <Failure message={detail.error ?? "读取失败"} onRetry={() => void loadRequest(workspaceId, sessionId, requestId)} />}
-      {(!detail || detail.status === "loading") && <Status>正在读取请求…</Status>}
+      <Header
+        title={request ? t("请求 · {purpose}", { purpose: purposeLabel(request.purpose) }) : tc("请求", "one")}
+        sub={requestId}
+        depth={depth}
+        onBack={onBack}
+      />
+      {detail?.status === "error" && <Failure message={detail.error ?? t("读取失败")} onRetry={() => void loadRequest(workspaceId, sessionId, requestId)} />}
+      {(!detail || detail.status === "loading") && <Status>{t("正在读取请求…")}</Status>}
       {detail?.status === "ready" && !entry && (
         <p role="note" className="rounded-lg border border-line bg-canvas px-3 py-2 text-[11.5px] text-fg-3">
-          记录里没有这个请求：它可能还在进行，或者记录已被清理。
+          {t("记录里没有这个请求：它可能还在进行，或者记录已被清理。")}
         </p>
       )}
       {request && entry && (
@@ -484,19 +505,21 @@ function RequestScreen({
               data-context-match
               className="flex items-center justify-between rounded-lg border border-accent/30 bg-accent-softer px-3 py-2 text-[11.5px] text-fg-2"
             >
-              上下文面板显示的就是这次请求
-              <LinkButton onClick={() => useUi.getState().setRightPanel(true, "context")}>查看上下文</LinkButton>
+              {t("上下文面板显示的就是这次请求")}
+              <LinkButton onClick={() => useUi.getState().setRightPanel(true, "context")}>{t("查看上下文")}</LinkButton>
             </div>
           )}
           <RequestFacts request={request} count={count?.kind === "token_count" ? count.tokenCount : request.tokenCount} />
           <MessageSources request={request} />
           <div className="flex flex-col gap-1.5">
-            {request.parentRequestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: request.parentRequestId ?? "" })}>上级请求</LinkButton>}
-            {requestTarget(request) && <LinkButton onClick={() => onConfigure(requestTarget(request) as ConfigureTarget)}>在 Harness 中配置</LinkButton>}
+            {request.parentRequestId && (
+              <LinkButton onClick={() => onOpen({ type: "request", requestId: request.parentRequestId ?? "" })}>{t("上级请求")}</LinkButton>
+            )}
+            {requestTarget(request) && <LinkButton onClick={() => onConfigure(requestTarget(request) as ConfigureTarget)}>{t("在 Harness 中配置")}</LinkButton>}
           </div>
           {linked.length > 0 && (
             <section>
-              <h4 className="mb-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">由这次请求产生</h4>
+              <h4 className="mb-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">{t("由这次请求产生")}</h4>
               <div className="overflow-hidden rounded-xl border border-line bg-canvas">
                 {linked.map((e) => (
                   <LinkedRow key={e.cursor} entry={e} onOpen={onOpen} />
@@ -516,42 +539,56 @@ function RequestFacts({ request, count }: { request: TraceRequestSummary; count?
   const usage = request.result?.usage;
   const rows: [string, ReactNode][] = [
     [
-      "模型",
+      tc("模型", "one"),
       request.model.requested && request.model.requested !== request.model.sent ? `${request.model.requested} → ${request.model.sent}` : request.model.sent,
     ],
-    ["协议", request.protocol],
-    ["开始", clockOf(request.startedAt)],
-    ["大小", `${number(requestBytes(request))} B`],
+    [t("协议"), request.protocol],
+    [t("开始"), clockOf(request.startedAt)],
+    [t("大小"), `${number(requestBytes(request))} B`],
     [
-      "估算输入",
-      `≈${number(estimatedTokens(request))}（系统 ${number(request.system.tokens)} · 工具 ${number(request.tools.tokens)} · 消息 ${number(request.messages.tokens)}）`,
+      t("估算输入"),
+      t("≈{total}（系统 {system} · 工具 {tools} · 消息 {messages}）", {
+        total: number(estimatedTokens(request)),
+        system: number(request.system.tokens),
+        tools: number(request.tools.tokens),
+        messages: number(request.messages.tokens),
+      }),
     ],
   ];
   if (count?.status === "counted")
-    rows.push(["提供方计数", `${number(count.total)}（系统 ${number(count.system)} · 工具 ${number(count.tools)} · 消息 ${number(count.messages)}）`]);
-  else if (count) rows.push(["提供方计数", count.status === "unsupported" ? "提供方不支持计数" : "计数失败"]);
-  if (input !== undefined) rows.push(["实际输入", number(input)]);
+    rows.push([
+      t("提供方计数"),
+      t("{total}（系统 {system} · 工具 {tools} · 消息 {messages}）", {
+        total: number(count.total),
+        system: number(count.system),
+        tools: number(count.tools),
+        messages: number(count.messages),
+      }),
+    ]);
+  else if (count) rows.push([t("提供方计数"), count.status === "unsupported" ? t("提供方不支持计数") : t("计数失败")]);
+  if (input !== undefined) rows.push([t("实际输入"), number(input)]);
   if (usage) {
-    rows.push(["输出", number(usage.output_tokens)]);
-    rows.push(["缓存读取", number(usage.cache_read_input_tokens ?? 0)]);
-    rows.push(["缓存写入", number(usage.cache_creation_input_tokens ?? 0)]);
+    rows.push([t("输出"), number(usage.output_tokens)]);
+    rows.push([t("缓存读取"), number(usage.cache_read_input_tokens ?? 0)]);
+    rows.push([t("缓存写入"), number(usage.cache_creation_input_tokens ?? 0)]);
   }
   if (request.result) {
+    const duration = seconds(request.result.durationMs);
     rows.push([
-      "用时",
-      `${seconds(request.result.durationMs)}${request.result.firstEventMs !== undefined ? `（首个事件 ${seconds(request.result.firstEventMs)}）` : ""}`,
+      t("用时"),
+      request.result.firstEventMs !== undefined ? t("{duration}（首个事件 {first}）", { duration, first: seconds(request.result.firstEventMs) }) : duration,
     ]);
     rows.push([
-      "结果",
+      t("结果"),
       <span key="outcome" className={TONES[requestOutcome(request).tone]}>
         {requestOutcome(request).text}
       </span>,
     ]);
-    if (request.result.attempts > 1) rows.push(["尝试", `${request.result.attempts} 次`]);
+    if (request.result.attempts > 1) rows.push([t("尝试"), tc("{count} 次", "count", { count: request.result.attempts })]);
   }
-  rows.push(["工具", `${request.tools.count} 个`]);
-  if (request.agent) rows.push(["子 Agent", `${request.agent.type} · ${request.agent.id}`]);
-  if (request.turnId) rows.push(["轮次", request.turnId]);
+  rows.push([t("工具"), tc("{count} 个", "count", { count: request.tools.count })]);
+  if (request.agent) rows.push([t("子 Agent"), `${request.agent.type} · ${request.agent.id}`]);
+  if (request.turnId) rows.push([t("轮次"), request.turnId]);
   return <Facts rows={rows} />;
 }
 
@@ -561,14 +598,14 @@ function MessageSources({ request }: { request: TraceRequestSummary }) {
   return (
     <section>
       <h4 className="mb-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">
-        消息来源 <span className="font-normal">· {request.messages.count} 条</span>
+        {t("消息来源")} <span className="font-normal">· {tc("{count} 条", "message", { count: request.messages.count })}</span>
       </h4>
       <div className="rounded-xl border border-line bg-canvas px-3 py-2">
         {sources.map(([source, value]) => (
           <div key={source} data-source={source} className="flex items-center gap-2 py-1 text-[11.5px]">
             <span className="flex-1 text-fg-2">{componentName(`message:${source}`)}</span>
             <span className="tabular text-fg-3">
-              {value.count} 条 · ≈{number(value.tokens)}
+              {tc("{count} 条", "message", { count: value.count })} · ≈{number(value.tokens)}
             </span>
           </div>
         ))}
@@ -581,8 +618,8 @@ function LinkedRow({ entry, onOpen }: { entry: TraceEntry; onOpen: (screen: Scre
   if (entry.kind === "token_count") return null;
   const label =
     entry.kind === "request"
-      ? `${PURPOSE_LABELS[entry.request.purpose] ?? entry.request.purpose} · ${requestSummary(entry.request)}`
-      : `${DECISION_LABELS[entry.decision.kind] ?? entry.decision.kind} · ${decisionSummary(entry.decision)}`;
+      ? `${purposeLabel(entry.request.purpose)} · ${requestSummary(entry.request)}`
+      : `${decisionLabel(entry.decision.kind)} · ${decisionSummary(entry.decision)}`;
   return (
     <button
       type="button"
@@ -606,42 +643,48 @@ function Content({ entry, workspaceId, sessionId }: { entry: RequestEntry; works
   const canRead = status === "recorded" || status === "incomplete" || status === "omitted";
   return (
     <section data-content-status={status}>
-      <h4 className="mb-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">正文</h4>
+      <h4 className="mb-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">{t("正文")}</h4>
       <div className="flex flex-col gap-2 rounded-xl border border-line bg-canvas p-3 text-[11.5px]">
-        <p className={cn(status === "incomplete" || status === "skipped" ? "text-warning" : "text-fg-2")}>{CONTENT_LABELS[status]}</p>
+        <p className={cn(status === "incomplete" || status === "skipped" ? "text-warning" : "text-fg-2")}>{contentLabel(status)}</p>
         {redaction && (redaction.redactions > 0 || redaction.omitted > 0 || redaction.truncated > 0) && (
           <p data-redaction className="text-warning">
-            写入前已脱敏 {redaction.redactions} 处{redaction.omitted > 0 ? `，省略 ${redaction.omitted} 项` : ""}
-            {redaction.truncated > 0 ? `，截断 ${redaction.truncated} 项` : ""}。
+            {redactionText(redaction)}
           </p>
         )}
         {canRead && !content && (
           <Button size="sm" variant="secondary" onClick={() => void loadContent(workspaceId, sessionId, requestId, status === "omitted")}>
-            展开正文
+            {t("展开正文")}
           </Button>
         )}
-        {content?.status === "loading" && <Status>正在读取正文…</Status>}
+        {content?.status === "loading" && <Status>{t("正在读取正文…")}</Status>}
         {content?.status === "error" && (
-          <Failure message={content.error ?? "读取失败"} onRetry={() => void loadContent(workspaceId, sessionId, requestId, status === "omitted")} />
+          <Failure message={content.error ?? t("读取失败")} onRetry={() => void loadContent(workspaceId, sessionId, requestId, status === "omitted")} />
         )}
         {content?.status === "ready" && loaded?.contentStatus === "omitted" && (
           <Button size="sm" variant="secondary" onClick={() => void loadContent(workspaceId, sessionId, requestId, true)}>
-            正文较大，按 8 MiB 上限读取
+            {t("正文较大，按 8 MiB 上限读取")}
           </Button>
         )}
         {content?.status === "ready" && loaded?.content && (
           <>
             {loaded.content.endpoint && <p className="break-all font-mono text-[10.5px] text-fg-3">{loaded.content.endpoint}</p>}
-            <Body label="请求正文" value={loaded.content.body} missing="正文无法还原" />
-            {loaded.content.output !== undefined && <Body label="模型输出" value={loaded.content.output} missing="输出没有完整写入" />}
+            <Body label={t("请求正文")} value={loaded.content.body} missing={t("正文无法还原")} />
+            {loaded.content.output !== undefined && <Body label={t("模型输出")} value={loaded.content.output} missing={t("输出没有完整写入")} />}
             <Button size="sm" variant="ghost" onClick={() => hideContent(workspaceId, sessionId, requestId)}>
-              收起正文
+              {t("收起正文")}
             </Button>
           </>
         )}
       </div>
     </section>
   );
+}
+
+function redactionText({ redactions, omitted, truncated }: NonNullable<RequestEntry["redaction"]>): string {
+  if (omitted > 0 && truncated > 0) return t("写入前已脱敏 {redactions} 处，省略 {omitted} 项，截断 {truncated} 项。", { redactions, omitted, truncated });
+  if (omitted > 0) return t("写入前已脱敏 {redactions} 处，省略 {omitted} 项。", { redactions, omitted });
+  if (truncated > 0) return t("写入前已脱敏 {redactions} 处，截断 {truncated} 项。", { redactions, truncated });
+  return t("写入前已脱敏 {redactions} 处。", { redactions });
 }
 
 function Body({ label, value, missing }: { label: string; value: unknown; missing: string }) {
@@ -659,56 +702,61 @@ function Body({ label, value, missing }: { label: string; value: unknown; missin
           <pre className="scroll-thin max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-lg bg-surface-2/60 p-2 font-mono text-[10.5px] leading-relaxed text-fg-2">
             {text}
           </pre>
-          {cut && <p className="mt-1 text-[10.5px] text-fg-3">只显示前 200,000 个字符。</p>}
+          {cut && <p className="mt-1 text-[10.5px] text-fg-3">{t("只显示前 200,000 个字符。")}</p>}
         </>
       )}
     </div>
   );
 }
 
-function DecisionScreen({ entry, depth, onBack, onOpen, onConfigure }: ScreenProps & { entry: DecisionEntry }) {
+function DecisionScreen({ entry, sessionId, depth, onBack, onOpen, onConfigure }: ScreenProps & { entry: DecisionEntry }) {
   const { decision } = entry;
   const target = decisionTarget(decision);
   const rows: [string, ReactNode][] = [
-    ["结果", decision.outcome],
+    [t("结果"), decision.outcome],
     [
-      "做出决定的组件",
+      t("做出决定的组件"),
       <span key="source" className="font-mono">
         {decision.source}
       </span>,
     ],
-    ["时间", clockOf(decision.time)],
+    [t("时间"), clockOf(decision.time)],
   ];
-  if (decision.durationMs !== undefined) rows.push(["用时", seconds(decision.durationMs)]);
-  if (decision.reason) rows.push(["原因", decision.reason]);
+  if (decision.durationMs !== undefined) rows.push([t("用时"), seconds(decision.durationMs)]);
+  if (decision.reason) rows.push([t("原因"), decision.reason]);
   if (decision.error)
     rows.push([
-      "错误",
+      t("错误"),
       <span key="error" className="text-danger">
         {decision.error}
       </span>,
     ]);
-  if (decision.agent) rows.push(["子 Agent", `${decision.agent.type} · ${decision.agent.id}`]);
+  if (decision.agent) rows.push([t("子 Agent"), `${decision.agent.type} · ${decision.agent.id}`]);
   if (decision.toolUseId)
     rows.push([
-      "工具调用",
+      t("工具调用"),
       <span key="tool" className="font-mono">
         {decision.toolUseId}
       </span>,
     ]);
   if (decision.input)
-    rows.push(["输入", `${number(decision.input.bytes)} B · ${decision.input.hash}${decision.input.keys ? ` · ${decision.input.keys.join(", ")}` : ""}`]);
+    rows.push([t("输入"), `${number(decision.input.bytes)} B · ${decision.input.hash}${decision.input.keys ? ` · ${decision.input.keys.join(", ")}` : ""}`]);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape anywhere in the details goes back
     <div data-decision-detail={decision.decisionId} onKeyDown={onEscape(onBack)} className="flex flex-col gap-3">
-      <Header title={`决定 · ${DECISION_LABELS[decision.kind] ?? decision.kind}`} sub={decision.decisionId} depth={depth} onBack={onBack} />
+      <Header title={t("决定 · {kind}", { kind: decisionLabel(decision.kind) })} sub={decision.decisionId} depth={depth} onBack={onBack} />
       <p className="px-0.5 text-[12px] text-fg-2">{decisionSummary(decision)}</p>
       <Facts rows={rows} />
       <DetailFields decision={decision} />
       <div className="flex flex-col gap-1.5">
-        {decision.parentRequestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.parentRequestId ?? "" })}>来源请求</LinkButton>}
-        {decision.requestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.requestId ?? "" })}>它发出的请求</LinkButton>}
-        {target && <LinkButton onClick={() => onConfigure(target)}>在 Harness 中配置</LinkButton>}
+        {decision.parentRequestId && (
+          <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.parentRequestId ?? "" })}>{t("来源请求")}</LinkButton>
+        )}
+        {decision.requestId && <LinkButton onClick={() => onOpen({ type: "request", requestId: decision.requestId ?? "" })}>{t("它发出的请求")}</LinkButton>}
+        {decision.toolUseId && !decision.agent && (
+          <LinkButton onClick={() => useUi.getState().revealBlock(sessionId, decision.toolUseId ?? "")}>{t("在对话中查看")}</LinkButton>
+        )}
+        {target && <LinkButton onClick={() => onConfigure(target)}>{t("在 Harness 中配置")}</LinkButton>}
       </div>
     </div>
   );
@@ -720,7 +768,7 @@ function DetailFields({ decision }: { decision: DecisionRecord }) {
     <section>
       <h4 className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11.5px] font-medium text-fg-3">
         <History className="size-3" />
-        决定详情
+        {t("决定详情")}
       </h4>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-xl border border-line bg-canvas p-3 text-[11px]">
         {fields.map(([key, value]) => (

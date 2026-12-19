@@ -2,29 +2,35 @@ import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, S
 import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
 import type { HarnessSummary } from "../../../shared/agent";
+import { t, tc } from "../../../shared/i18n";
 import type { Effort, PermissionMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
+import { SHIFT } from "../../lib/platform";
 
 const pill =
   "no-drag inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg data-[state=open]:bg-surface-2 data-[state=open]:text-fg [&_svg]:size-[14px]";
 
-export const MODES: { id: PermissionMode; label: string; hint: string }[] = [
-  { id: "default", label: "默认", hint: "编辑文件和执行命令前先问你" },
-  { id: "plan", label: "计划", hint: "只读分析，先给出计划，批准后再动手" },
-  { id: "auto", label: "自动", hint: "安全的操作直接执行，有风险的才问你" },
-];
+export function modes(): { id: PermissionMode; label: string; hint: string }[] {
+  return [
+    { id: "default", label: t("默认"), hint: t("编辑文件和执行命令前先问你") },
+    { id: "plan", label: t("计划"), hint: t("只读分析，先给出计划，批准后再动手") },
+    { id: "auto", label: t("自动"), hint: t("安全的操作直接执行，有风险的才问你") },
+  ];
+}
 
-export const EFFORTS: { id: Effort; label: string; budget: string }[] = [
-  { id: "off", label: "关闭", budget: "不思考" },
-  { id: "default", label: "默认", budget: "由模型决定" },
-  { id: "low", label: "低", budget: "low" },
-  { id: "medium", label: "中", budget: "medium" },
-  { id: "high", label: "高", budget: "high" },
-  { id: "max", label: "最大", budget: "max" },
-];
+export function efforts(): { id: Effort; label: string; budget: string }[] {
+  return [
+    { id: "off", label: tc("关闭", "off"), budget: t("不思考") },
+    { id: "default", label: t("默认"), budget: t("由模型决定") },
+    { id: "low", label: t("低"), budget: "low" },
+    { id: "medium", label: t("中"), budget: "medium" },
+    { id: "high", label: t("高"), budget: "high" },
+    { id: "max", label: t("最大"), budget: "max" },
+  ];
+}
 
 export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: string }> = {
   default: { icon: ShieldCheck, className: "" },
@@ -33,11 +39,12 @@ export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: s
 };
 
 export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange: (m: PermissionMode) => void }) {
-  const current = MODES.find((m) => m.id === mode) ?? MODES[0]!;
+  const all = modes();
+  const current = all.find((m) => m.id === mode) ?? all[0]!;
   const Icon = MODE_STYLE[mode].icon;
   return (
     <Menu>
-      <Tooltip content="权限模式" keys={["⇧", "Tab"]} side="top">
+      <Tooltip content={t("权限模式")} keys={[SHIFT, "Tab"]} side="top">
         <MenuTrigger asChild>
           <button type="button" className={cn(pill, MODE_STYLE[mode].className)}>
             <Icon />
@@ -46,8 +53,8 @@ export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange:
         </MenuTrigger>
       </Tooltip>
       <MenuContent side="top" className="w-[300px]">
-        <MenuLabel>权限模式</MenuLabel>
-        {MODES.map((m) => {
+        <MenuLabel>{t("权限模式")}</MenuLabel>
+        {all.map((m) => {
           const MIcon = MODE_STYLE[m.id].icon;
           return (
             <MenuItem
@@ -64,9 +71,9 @@ export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange:
         })}
         <MenuSeparator />
         <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11.5px] text-fg-3">
-          <Kbd>⇧</Kbd>
+          <Kbd>{SHIFT}</Kbd>
           <Kbd>Tab</Kbd>
-          在模式之间切换
+          {t("在模式之间切换")}
         </div>
       </MenuContent>
     </Menu>
@@ -113,9 +120,10 @@ export function ModelPicker({
       }}
     >
       <Popover.Trigger asChild>
-        <button type="button" className={pill} aria-label="选择模型">
+        {/* The name keeps the visible model so speech input can target the button by what it shows. */}
+        <button type="button" className={pill} aria-label={t("选择模型：{model}", { model: model ?? t("默认模型") })}>
           <Cpu />
-          {model ?? "默认模型"}
+          {model ?? t("默认模型")}
           <ChevronDown className="!size-3 text-fg-3" />
         </button>
       </Popover.Trigger>
@@ -140,7 +148,7 @@ export function ModelPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索已配置的模型"
+              placeholder={t("搜索已配置的模型")}
               className="h-full flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-3"
             />
           </form>
@@ -164,11 +172,13 @@ export function ModelPicker({
                 </button>
               ))}
             {model && !models.some((m) => m.id === model) && (
-              <p className="px-2 py-2 text-[12px] leading-relaxed text-warning">当前 profile「{model}」未配置，请选择列表中的模型或打开模型设置。</p>
+              <p className="px-2 py-2 text-[12px] leading-relaxed text-warning">
+                {t("当前 profile「{model}」未配置，请选择列表中的模型或打开模型设置。", { model })}
+              </p>
             )}
             {typed && typed !== model && !models.some((m) => m.id === typed) && (
               <p role="alert" className="px-2 py-2 text-[12px] leading-relaxed text-fg-3">
-                没有这个 profile，请先到模型设置添加完整连接。
+                {t("没有这个 profile，请先到模型设置添加完整连接。")}
               </p>
             )}
           </div>
@@ -181,7 +191,7 @@ export function ModelPicker({
             className="flex h-9 w-full items-center gap-2 border-t border-line px-3 text-left text-[12px] text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <Settings2 className="size-3.5" />
-            管理服务商和模型
+            {t("管理服务商和模型")}
           </button>
         </Popover.Content>
       </Popover.Portal>
@@ -200,13 +210,14 @@ export function EffortPicker({
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const current = EFFORTS.find((e) => e.id === effort) ?? EFFORTS[1]!;
+  const levels = efforts();
+  const current = levels.find((e) => e.id === effort) ?? levels[1]!;
   const level = effort === "off" ? 0 : effort === "default" ? 2 : ["low", "medium", "high", "max"].indexOf(effort) + 1;
   return (
     <Menu {...(open !== undefined ? { open } : {})} {...(onOpenChange ? { onOpenChange } : {})}>
-      <Tooltip content={`思考强度：${current.label}`} side="top">
+      <Tooltip content={t("思考强度：{level}", { level: current.label })} side="top">
         <MenuTrigger asChild>
-          <button type="button" className={cn(pill, effort === "off" && "text-fg-3")}>
+          <button type="button" aria-label={t("思考强度：{level}", { level: current.label })} className={cn(pill, effort === "off" && "text-fg-3")}>
             <Lightbulb className={cn(effort !== "off" && effort !== "low" && "text-accent")} />
             <span className="flex h-3 items-end gap-[2px]">
               {[1, 2, 3, 4].map((n) => (
@@ -221,8 +232,8 @@ export function EffortPicker({
         </MenuTrigger>
       </Tooltip>
       <MenuContent side="top" className="w-[220px]">
-        <MenuLabel>思考强度</MenuLabel>
-        {EFFORTS.map((e) => (
+        <MenuLabel>{t("思考强度")}</MenuLabel>
+        {levels.map((e) => (
           <MenuItem key={e.id} onSelect={() => onChange(e.id)} hint={e.budget} selected={e.id === effort}>
             {e.label}
           </MenuItem>
@@ -255,7 +266,7 @@ export function AgentPicker({
   if (locked) {
     if (current === fallback) return null;
     return (
-      <Tooltip content="会话创建时选定 Agent，之后不能更换" side="top">
+      <Tooltip content={t("会话创建时选定 Agent，之后不能更换")} side="top">
         <span className={cn(pill, "cursor-default hover:bg-transparent hover:text-fg-2")}>
           <Bot />
           {current}
@@ -267,11 +278,11 @@ export function AgentPicker({
   if (agents.length < 2) return null;
   return (
     <Menu>
-      <Tooltip content="这个会话用哪个 Agent" side="top">
+      <Tooltip content={t("这个会话用哪个 Agent")} side="top">
         <MenuTrigger asChild>
           <button
             type="button"
-            aria-label={`Agent：${current}`}
+            aria-label={t("Agent：{name}", { name: current })}
             className={cn(pill, current !== fallback && "!text-accent bg-accent-soft hover:!bg-accent-soft")}
           >
             <Bot />
@@ -295,10 +306,10 @@ export function AgentPicker({
             >
               <span className="flex items-center gap-1.5 font-medium">
                 {a.name}
-                {a.name === fallback && <span className="rounded-md bg-surface-3 px-1.5 py-px text-[10.5px] font-medium text-fg-3">项目默认</span>}
+                {a.name === fallback && <span className="rounded-md bg-surface-3 px-1.5 py-px text-[10.5px] font-medium text-fg-3">{t("项目默认")}</span>}
               </span>
               {broken ? (
-                <span className="block whitespace-normal text-[12px] text-danger">不可用：{a.errors[0]}</span>
+                <span className="block whitespace-normal text-[12px] text-danger">{t("不可用：{error}", { error: a.errors[0] ?? "" })}</span>
               ) : (
                 a.description && <span className="block whitespace-normal text-[12px] text-fg-3">{a.description}</span>
               )}
@@ -307,9 +318,9 @@ export function AgentPicker({
         })}
         <MenuSeparator />
         <MenuItem icon={<Settings2 />} onSelect={() => void import("../../state/agents").then(({ useAgents }) => useAgents.getState().openAgents(current))}>
-          管理 Agent…
+          {t("管理 Agent…")}
         </MenuItem>
-        <div className="px-2 py-1.5 text-[11.5px] text-fg-3">会话创建后不能更换 Agent</div>
+        <div className="px-2 py-1.5 text-[11.5px] text-fg-3">{t("会话创建后不能更换 Agent")}</div>
       </MenuContent>
     </Menu>
   );

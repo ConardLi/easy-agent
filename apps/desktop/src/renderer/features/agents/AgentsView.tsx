@@ -1,5 +1,6 @@
 import { Bot, Download, FileJson, GitCompareArrows, PanelLeftOpen, Plus, Star, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { t } from "../../../shared/i18n";
 import { Button, cn, IconButton, MOD, Spinner, Tooltip } from "../../design/primitives";
 import { keyOf, loadAgent, pickImport, useAgents } from "../../state/agents";
 import { usePrefs } from "../../state/prefs";
@@ -39,12 +40,12 @@ export function AgentsView() {
   if (!workspace) return null;
   return (
     <section className="flex min-w-0 flex-1 flex-col">
-      <header className="drag flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
+      <header className="drag titlebar-end flex h-[52px] shrink-0 items-center gap-3 border-b border-line px-3">
         {!sidebarOpen && (
           <div className="flex items-center gap-2 pl-1.5">
             <WindowControls />
-            <Tooltip content="展开侧边栏" keys={[MOD, "B"]}>
-              <IconButton onClick={toggleSidebar} className="ml-2" aria-label="展开侧边栏">
+            <Tooltip content={t("展开侧边栏")} keys={[MOD, "B"]}>
+              <IconButton onClick={toggleSidebar} className="ml-2" aria-label={t("展开侧边栏")}>
                 <PanelLeftOpen />
               </IconButton>
             </Tooltip>
@@ -56,7 +57,7 @@ export function AgentsView() {
             <WorkspaceAvatar name={workspace.name} color={workspace.color} size={14} />
             {workspace.name}
           </span>
-          <span className="hidden text-[11.5px] text-fg-3 md:inline">Agent 对所有工作区生效，每个工作区选一个默认 Agent</span>
+          <span className="hidden text-[11.5px] text-fg-3 md:inline">{t("Agent 对所有工作区生效，每个工作区选一个默认 Agent")}</span>
         </div>
         <Button
           size="sm"
@@ -65,10 +66,10 @@ export function AgentsView() {
           onClick={() => selected && useRequests.getState().openComparison(workspace.id, selected.name)}
         >
           <GitCompareArrows />
-          请求对比
+          {t("请求对比")}
         </Button>
-        <Tooltip content="返回对话">
-          <IconButton onClick={closeAgents} aria-label="返回对话">
+        <Tooltip content={t("返回对话")}>
+          <IconButton onClick={closeAgents} aria-label={t("返回对话")}>
             <X />
           </IconButton>
         </Tooltip>
@@ -79,10 +80,10 @@ export function AgentsView() {
           <div className="mb-2 flex items-center gap-1.5 px-1">
             <Button size="sm" variant="secondary" className="flex-1" disabled={!ready} onClick={() => setDialog({ kind: "create" })}>
               <Plus />
-              新建 Agent
+              {t("新建 Agent")}
             </Button>
-            <Tooltip content="导入 Agent 文件">
-              <IconButton onClick={() => void pickImport()} disabled={!ready} aria-label="导入 Agent">
+            <Tooltip content={t("导入 Agent 文件")}>
+              <IconButton onClick={() => void pickImport()} disabled={!ready} aria-label={t("导入 Agent")}>
                 <Download />
               </IconButton>
             </Tooltip>
@@ -114,15 +115,15 @@ export function AgentsView() {
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-[13px] font-medium">{a.name}</span>
                       {a.projectDefault && (
-                        <Tooltip content="这个工作区默认用它">
+                        <Tooltip content={t("这个工作区默认用它")}>
                           <Star className="size-3 shrink-0 fill-accent text-accent" />
                         </Tooltip>
                       )}
-                      {a.builtIn && <span className="rounded-[5px] bg-surface-3 px-1 text-[10px] font-medium leading-4 text-fg-3">内置</span>}
-                      {a.builtIn && a.defined && <span className="rounded-[5px] bg-info/10 px-1 text-[10px] font-medium leading-4 text-info">改过</span>}
+                      {a.builtIn && <span className="rounded-[5px] bg-surface-3 px-1 text-[10px] font-medium leading-4 text-fg-3">{t("内置")}</span>}
+                      {a.builtIn && a.defined && <span className="rounded-[5px] bg-info/10 px-1 text-[10px] font-medium leading-4 text-info">{t("改过")}</span>}
                     </span>
                     <span className={cn("block truncate text-[11.5px]", broken ? "text-danger" : "text-fg-3")}>
-                      {broken ? a.errors[0] : a.extends ? `继承 ${a.extends}` : "Easy Agent 的默认行为"}
+                      {broken ? a.errors[0] : a.extends ? t("继承 {name}", { name: a.extends }) : t("Easy Agent 的默认行为")}
                     </span>
                   </span>
                 </button>
@@ -134,7 +135,7 @@ export function AgentsView() {
               <FileJson className="size-3 shrink-0" />
               <span className="truncate font-mono">{SETTINGS_FILE}</span>
             </div>
-            <div className="mt-0.5 text-fg-4">Agent 存在 harnesses 里，长文本放在 prompts/ 目录</div>
+            <div className="mt-0.5 text-fg-4">{t("Agent 存在 harnesses 里，长文本放在 prompts/ 目录")}</div>
           </div>
         </nav>
 
@@ -143,7 +144,7 @@ export function AgentsView() {
             <HarnessView summary={selected} data={data} onDialog={setDialog} />
           ) : (
             <div className="flex h-full items-center justify-center gap-2 text-[13px] text-fg-3">
-              {error ? <span className="text-danger">{error}</span> : ready ? <Spinner /> : "Agent 进程还没有就绪"}
+              {error ? <span className="text-danger">{error}</span> : ready ? <Spinner /> : t("Agent 进程还没有就绪")}
             </div>
           )}
         </div>

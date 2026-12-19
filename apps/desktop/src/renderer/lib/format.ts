@@ -1,3 +1,4 @@
+import { getLocale, t } from "../../shared/i18n";
 import type { DiffLine } from "../agent/viewModel";
 
 let counter = 0;
@@ -6,15 +7,14 @@ export const uid = (prefix = "id"): string => `${prefix}_${Date.now().toString(3
 export function relativeTime(at: number, now = Date.now()): string {
   const diff = Math.max(0, now - at);
   const min = Math.floor(diff / 60_000);
-  if (min < 1) return "刚刚";
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 1) return t("刚刚");
+  if (min < 60) return t("{count} 分钟前", { count: min });
   const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours} 小时前`;
+  if (hours < 24) return t("{count} 小时前", { count: hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return "昨天";
-  if (days < 7) return `${days} 天前`;
-  const d = new Date(at);
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  if (days === 1) return t("昨天");
+  if (days < 7) return t("{count} 天前", { count: days });
+  return new Intl.DateTimeFormat(getLocale(), { month: "short", day: "numeric" }).format(at);
 }
 
 export function shortTime(at: number, now = Date.now()): string {
@@ -28,16 +28,21 @@ export function shortTime(at: number, now = Date.now()): string {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
-export type DayBucket = "置顶" | "今天" | "昨天" | "过去 7 天" | "更早";
+export type DayBucket = "pinned" | "today" | "yesterday" | "week" | "earlier";
 
-export function dayBucket(at: number, now = Date.now()): Exclude<DayBucket, "置顶"> {
+export function dayBucket(at: number, now = Date.now()): Exclude<DayBucket, "pinned"> {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
-  const t = startOfToday.getTime();
-  if (at >= t) return "今天";
-  if (at >= t - 86_400_000) return "昨天";
-  if (at >= t - 7 * 86_400_000) return "过去 7 天";
-  return "更早";
+  const today = startOfToday.getTime();
+  if (at >= today) return "today";
+  if (at >= today - 86_400_000) return "yesterday";
+  if (at >= today - 7 * 86_400_000) return "week";
+  return "earlier";
+}
+
+/** The heading of a group of sessions in the sidebar. */
+export function dayBucketLabel(bucket: DayBucket): string {
+  return { pinned: t("置顶"), today: t("今天"), yesterday: t("昨天"), week: t("过去 7 天"), earlier: t("更早") }[bucket];
 }
 
 export function tokens(n: number): string {
@@ -86,8 +91,28 @@ export function parsePatch(patch: string): { lines: DiffLine[]; added: number; r
   return { lines, added, removed };
 }
 
-export const basename = (p: string): string => p.split("/").pop() ?? p;
-export const dirname = (p: string): string => p.split("/").slice(0, -1).join("/");
+/** Paths come from the Agent as the platform writes them: `/` on macOS and Linux, `\\` (or `/`) on Windows. */
+const SEPARATOR = /[\\/]/;
+
+export const basename = (p: string): string => p.split(SEPARATOR).pop() ?? p;
+
+/** Everything before the last separator, with the separators as written. */
+export function dirname(p: string): string {
+  const cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
+  return cut < 0 ? "" : p.slice(0, cut);
+}
+
+/** `path` relative to `root` with `/` between the parts, or null when it is not inside `root`. Windows drive letters and separators compare loosely. */
+export function relativeTo(path: string, root: string): string | null {
+  if (!root) return null;
+  const windows = /^[A-Za-z]:[\\/]/.test(root) || root.startsWith("\\\\");
+  const norm = (p: string) => (windows ? p.replace(/\\/g, "/").toLowerCase() : p);
+  const base = norm(root).replace(/\/+$/, "");
+  const full = norm(path);
+  if (full === base) return "";
+  if (!full.startsWith(`${base}/`)) return null;
+  return path.slice(base.length + 1).replace(/\\/g, "/");
+}
 
 export function languageOf(path: string): string {
   const ext = path.split(".").pop() ?? "";

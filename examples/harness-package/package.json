@@ -1,0 +1,20 @@
+{
+  "name": "expense-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An Agent for Easy Agent that checks travel expenses against a policy and files claims.",
+  "eagent": {
+    "harness": "./agent.mjs"
+  },
+  "files": [
+    "agent.mjs",
+    "policy.md"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "peerDependencies": {
+    "eagent": ">=0.2.0"
+  }
+}

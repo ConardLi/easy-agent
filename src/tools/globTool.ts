@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { resolveSafePath, withValidatedWorkspacePath, WorkspacePathError } from "./pathUtils.js";
 import { harnessSettingFor } from "../harness/active.js";
+import { childProcessEnvironment } from "../config/environment.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -13,9 +14,14 @@ interface GlobInput {
   path?: string;
 }
 
+/**
+ * Whether `command` runs from this process's PATH, the same lookup `execFile`
+ * uses below. A login shell would reset PATH on some systems (and Windows has
+ * no `sh`), hiding an `rg` the process itself can run.
+ */
 async function hasCommand(command: string): Promise<boolean> {
   try {
-    await execFileAsync("sh", ["-lc", `command -v ${command}`]);
+    await execFileAsync(command, ["--version"], { windowsHide: true, env: childProcessEnvironment() });
     return true;
   } catch {
     return false;
@@ -74,7 +80,12 @@ export const globTool: Tool = {
           if (!respectGitignore) rgArgs.push("--no-ignore");
           const { stdout } = await execFileAsync("rg", rgArgs, {
             cwd: basePath,
+            env: childProcessEnvironment(),
             maxBuffer: 1024 * 1024,
+          }).catch((error: unknown) => {
+            // rg exits with 1 when no file matches.
+            if ((error as { code?: unknown })?.code === 1) return { stdout: "" };
+            throw error;
           });
           const output = stdout.trim();
           return {

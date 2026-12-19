@@ -24,6 +24,8 @@ export function applyWindowTheme(win: BrowserWindow): void {
 
 export function createMainWindow(): BrowserWindow {
   const { background, symbols } = chrome();
+  // Test runs set this so their windows never take focus from the developer's.
+  const showInactive = process.env.EASY_AGENT_DESKTOP_SHOW_INACTIVE === "1";
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -41,10 +43,12 @@ export function createMainWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       spellcheck: false,
+      // A test window behind other windows must keep drawing frames: events reach the page once per animation frame.
+      ...(showInactive ? { backgroundThrottling: false } : {}),
     },
   });
 
-  win.once("ready-to-show", () => win.show());
+  win.once("ready-to-show", () => (showInactive ? win.showInactive() : win.show()));
 
   // The window only ever shows the bundled renderer; links open in the browser.
   win.webContents.setWindowOpenHandler(({ url }) => {

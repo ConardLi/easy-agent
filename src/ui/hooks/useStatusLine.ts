@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { readStatusLineConfig, type StatusLineCommandConfig } from "../../utils/settings.js";
 import { runControlledProcess } from "../../utils/controlledProcess.js";
+import { childProcessEnvironment, runtimeShell } from "../../config/environment.js";
 
 /**
  * Context handed to a user-configured status-line command on stdin (as JSON).
@@ -66,10 +67,10 @@ export function useStatusLine(context: StatusLineContext): { custom: string | nu
     let cancelled = false;
     timerRef.current = setTimeout(() => {
       void runControlledProcess({
-        executable: process.env.SHELL || "bash",
+        executable: runtimeShell("bash"),
         args: ["-lc", config.command],
         cwd: context.cwd,
-        env: process.env,
+        env: childProcessEnvironment(),
         stdin: contextKey,
         signal: controller.signal,
         timeoutMs: RUN_TIMEOUT_MS,

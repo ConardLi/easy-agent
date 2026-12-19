@@ -34,6 +34,7 @@ import { ensurePrivateDirectory } from "../utils/privateData.js";
 import { setPluginEnabled } from "./enable.js";
 import type { InstalledPluginRecord, PluginScope } from "./schemas.js";
 import type { LoadedPlugin } from "./loadedTypes.js";
+import { runtimeWorkspace } from "../state/workspace.js";
 
 export interface InstallResult {
   record: InstalledPluginRecord;
@@ -214,7 +215,7 @@ async function inspectPluginUnlocked(pluginRef: string): Promise<PluginInstallPr
 export async function installPlugin(
   pluginRef: string,
   scope: PluginScope = "user",
-  cwd: string = process.cwd(),
+  cwd: string = runtimeWorkspace(),
   options: InstallOptions = {},
 ): Promise<InstallResult> {
   return withPluginOperationLock(() => installPluginUnlocked(pluginRef, scope, cwd, options));
@@ -366,7 +367,7 @@ async function installPluginUnlocked(
 export async function updatePlugin(
   pluginId: string,
   scope: PluginScope = "user",
-  cwd: string = process.cwd(),
+  cwd: string = runtimeWorkspace(),
   options: InstallOptions = {},
 ): Promise<InstallResult> {
   const installed = (await readInstalledPlugins()).plugins[pluginId];
@@ -393,7 +394,7 @@ async function uninstallPluginUnlocked(pluginId: string, opts: UninstallOptions)
   const installed = (await readInstalledPlugins()).plugins[pluginId];
   if (!installed) throw new Error(`plugin not installed: ${pluginId}`);
 
-  const cwd = opts.cwd ?? process.cwd();
+  const cwd = opts.cwd ?? runtimeWorkspace();
   const scope = opts.scope ?? "user";
   const installations = installed.installations ?? legacyInstallations(installed);
   const remaining = removeInstallationScope(installations, scope, cwd);

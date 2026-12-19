@@ -1,8 +1,8 @@
 /**
  * In-process active-team registry.
  *
- * A single object that encodes "this Easy Agent process is currently
- * leading team X". The constraint of one team per process is intentional
+ * A single object per runtime that encodes "this runtime is currently
+ * leading team X". The constraint of one team per runtime is intentional
  * (TeamCreate refuses while a teamContext is set).
  *
  * The team metadata itself lives on disk (TeamFile, see
@@ -10,20 +10,20 @@
  * tools — SendMessage, AgentTool, the QueryEngine inbox poller —
  * answer "what team am I in?" without a disk read per call.
  *
- * Why a module-level singleton:
+ * Why runtime state rather than session state:
  *   The team lead IS the main session. Wiring this through app state
  *   would force every tool to thread state through ToolContext, which is
- *   deliberately kept small. A module-level Map matches the shape we use
- *   for asyncAgentStore / todoStore / etc.
+ *   deliberately kept small.
  *
  * Ownership:
  *   The team belongs to the session scope that created it (see
- *   sessionScope.ts). Other sessions in the same process see no active team
+ *   sessionScope.ts). Other sessions in the same runtime see no active team
  *   and cannot create one until the owner disbands it, so mailbox draining
  *   and team tools never act on another session's team.
  */
 
 import { touchTeamHeartbeat } from "../utils/teamHelpers.js";
+import { defineRuntimeState } from "./runtimeScope.js";
 import { currentSessionScope } from "./sessionScope.js";
 
 export interface TeamContext {
@@ -37,17 +37,35 @@ export interface TeamContext {
   createdAt: number;
 }
 
-let current: TeamContext | null = null;
-let ownerScopeId: string | null = null;
-let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
 type Listener = (ctx: TeamContext | null) => void;
-const listeners = new Set<Listener>();
+
+/**
+ * Each runtime leads at most one team, from one of its sessions. Team files
+ * are on disk under the team's unique name, so two runtimes can each lead
+ * their own team; disposing a runtime stops its heartbeat.
+ */
+const teamState = defineRuntimeState(
+  "activeTeam",
+  () => ({
+    current: null as TeamContext | null,
+    ownerScopeId: null as string | null,
+    heartbeatTimer: null as ReturnType<typeof setInterval> | null,
+    listeners: new Set<Listener>(),
+  }),
+  (owner) => {
+    if (owner.heartbeatTimer) clearInterval(owner.heartbeatTimer);
+    owner.heartbeatTimer = null;
+    owner.current = null;
+    owner.ownerScopeId = null;
+    owner.listeners.clear();
+  },
+);
 
 function notify(): void {
-  for (const l of listeners) {
+  const owner = teamState();
+  for (const l of owner.listeners) {
     try {
-      l(current);
+      l(owner.current);
     } catch {
       // Never let a UI subscriber break a state transition.
     }
@@ -55,43 +73,44 @@ function notify(): void {
 }
 
 /**
- * Set the active team. Returns the previous context (if any) so a
- * future TeamUpdate can detect "team replaced" cleanly. Throws when a
- * team is already active — TeamCreate enforces the "one team per
- * process" rule by checking with `getActiveTeam()` first; this throw
- * is the defense-in-depth backup.
+ * Set the active team. Throws when a team is already active — TeamCreate
+ * enforces the "one team per runtime" rule by checking with
+ * `getActiveTeam()` first; this throw is the defense-in-depth backup.
  */
 export function setActiveTeam(ctx: TeamContext): void {
+  const owner = teamState();
   const scopeId = currentSessionScope().id;
-  if (current !== null && ownerScopeId !== scopeId) {
-    throw new Error(`Another session in this process is leading team "${current.teamName}".`);
+  if (owner.current !== null && owner.ownerScopeId !== scopeId) {
+    throw new Error(`Another session in this runtime is leading team "${owner.current.teamName}".`);
   }
-  if (current !== null && current.teamName !== ctx.teamName) {
-    throw new Error(`Already in team "${current.teamName}". Run TeamDelete before creating a new team.`);
+  if (owner.current !== null && owner.current.teamName !== ctx.teamName) {
+    throw new Error(`Already in team "${owner.current.teamName}". Run TeamDelete before creating a new team.`);
   }
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  current = ctx;
-  ownerScopeId = scopeId;
-  heartbeatTimer = setInterval(() => {
-    if (current?.teamName === ctx.teamName) void touchTeamHeartbeat(ctx.teamName).catch(() => {});
+  if (owner.heartbeatTimer) clearInterval(owner.heartbeatTimer);
+  owner.current = ctx;
+  owner.ownerScopeId = scopeId;
+  owner.heartbeatTimer = setInterval(() => {
+    if (owner.current?.teamName === ctx.teamName) void touchTeamHeartbeat(ctx.teamName).catch(() => {});
   }, 30_000);
-  heartbeatTimer.unref();
+  owner.heartbeatTimer.unref();
   notify();
 }
 
 /** Disband the active team. A no-op for sessions that do not own it. */
 export function clearActiveTeam(): void {
-  if (current === null || ownerScopeId !== currentSessionScope().id) return;
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  heartbeatTimer = null;
-  current = null;
-  ownerScopeId = null;
+  const owner = teamState();
+  if (owner.current === null || owner.ownerScopeId !== currentSessionScope().id) return;
+  if (owner.heartbeatTimer) clearInterval(owner.heartbeatTimer);
+  owner.heartbeatTimer = null;
+  owner.current = null;
+  owner.ownerScopeId = null;
   notify();
 }
 
 /** The team led by the current session scope, if any. */
 export function getActiveTeam(): TeamContext | null {
-  return current !== null && ownerScopeId === currentSessionScope().id ? current : null;
+  const owner = teamState();
+  return owner.current !== null && owner.ownerScopeId === currentSessionScope().id ? owner.current : null;
 }
 
 export function isInActiveTeam(): boolean {
@@ -99,6 +118,7 @@ export function isInActiveTeam(): boolean {
 }
 
 export function subscribeActiveTeam(listener: Listener): () => void {
+  const { listeners } = teamState();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

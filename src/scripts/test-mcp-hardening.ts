@@ -22,6 +22,7 @@ import {
 import { getMcpRegistryEntry } from "../services/mcp/registry.js";
 import { createMcpFetch } from "../services/mcp/remoteHeaders.js";
 import { resolveMcpHeaders } from "../services/mcp/remoteHeaders.js";
+import { upperCaseNamesOnWindows } from "../config/environment.js";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { createMcpAuthSession } from "../services/mcp/oauth.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
@@ -196,6 +197,16 @@ try {
     },
   });
   assert.equal(helperHeaders.get("Authorization"), "Bearer helper-token");
+
+  // The MCP SDK adds PATH and others from process.env before the environment it is given; on Windows
+  // the child keeps the first of names that differ in case, so the runtime's names are upper-cased there.
+  assert.deepEqual(upperCaseNamesOnWindows({ Path: "runtime", SystemRoot: "C:\\Windows", PATH_EXTRA: "x" }, "win32"), {
+    PATH: "runtime",
+    SYSTEMROOT: "C:\\Windows",
+    PATH_EXTRA: "x",
+  });
+  assert.deepEqual(upperCaseNamesOnWindows({ Path: "inherited", PATH: "configured" }, "win32"), { PATH: "configured" });
+  assert.deepEqual(upperCaseNamesOnWindows({ Path: "kept" }, "linux"), { Path: "kept" });
 
   const sessions = new Map<string, { server: Server; transport: StreamableHTTPServerTransport }>();
   let serverInstances = 0;
