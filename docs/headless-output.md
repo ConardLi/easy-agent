@@ -26,7 +26,15 @@ Both structured formats end with a `type: "result"` object. Its stable fields ar
 - `total_cost_usd`
 - `usage`
 
-`total_cost_usd` is `null` when cost accounting is unavailable. Consumers must distinguish `null` (unknown) from `0` (measured zero cost).
+`usage` adds up the tokens the session's own model requests reported. `total_cost_usd` prices that usage in US dollars with the selected profile's `capabilities.pricing`, or the catalog price of a known model; cache reads and writes use their own price where one is declared and the input price otherwise. It is `null` when the model has no price. Consumers must distinguish `null` (unknown) from `0` (measured zero cost). Requests made by sub-agents and by model roles (the Auto Mode classifier, compaction, web fetch) are not part of `usage` or the cost.
+
+A configuration error that stops the run before any request (no model configured, several models and none selected, an unknown profile ID) ends with a result whose `error` object says why:
+
+```json
+{"type":"result","subtype":"error_during_execution","is_error":true,"result":"multiple profiles are available (a, b); choose one with --model <id> or set \"model\" in settings.","total_cost_usd":null,"error":{"code":"configuration","field":"model","reason":"model_selection_required","profiles":["a","b"]},"...":"..."}
+```
+
+`error.code` is `configuration`; `field` names the setting; `source` the settings layer, when one is known; `reason` is `model_not_configured`, `model_selection_required` or `profile_not_found` when the problem is the model choice; `profiles` lists the profile IDs that can be chosen.
 
 Optional fields, which older releases omit:
 
@@ -39,6 +47,10 @@ eagent -p "Review the change" --harness ./ci/reviewer.json --output-format json
 ```
 
 A `--harness` name that no Agent has, a file that cannot be read or is not JSON, or a spec that does not resolve is a startup failure: exit code 1, the reason on stderr, and no result message.
+
+## Keeping a run's records
+
+A headless run does not save a session by default. With `--save-session` it is saved like an interactive session: the transcript and the request records (per `trace.level`) go to the workspace's session directory under `~/.easy-agent/projects/`, named by the `session_id` of the result. `eagent trace <session_id>` then shows the run's requests and decisions, and `--resume <session_id>` continues it. Saved sessions follow `cleanupPeriodDays`. The flag does not change what project files tools can write.
 
 ## Stream messages
 

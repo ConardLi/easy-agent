@@ -1,0 +1,13 @@
+diff --git a/config/importer.ini b/config/importer.ini
+index d4c0f8a..6746d80 100644
+--- a/config/importer.ini
++++ b/config/importer.ini
+@@ -1,6 +1,6 @@
+ [batch]
+-size = 25
+-flush = end
++size = 50
++flush = page
+ 
+ [display]
+ units = metric

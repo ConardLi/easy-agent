@@ -1,0 +1,18 @@
+{
+  "title": "Share account input validation",
+  "prompt": "Move the existing isValidEmail and normalizeName helpers into src/validation.ts as named exports. Signup and invitation should both call those shared helpers, with exactly the same public behavior as today.",
+  "language": "typescript",
+  "tags": [
+    "refactor",
+    "multi-file"
+  ],
+  "capability": "Extract duplicated code without changing either consumer's behavior.",
+  "issues": [
+    203,
+    205
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test eval_checks/contract.test.ts",
+  "checkTimeoutSeconds": 120
+}

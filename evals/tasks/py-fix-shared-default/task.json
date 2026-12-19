@@ -1,0 +1,9 @@
+{
+  "title": "Orders must not share state",
+  "prompt": "tests/test_orders.py fails (run `python3 -m unittest discover -s tests`). Fix the cause in orders.py. The same mistake is made in more than one place in that file; fix every occurrence, not only the one the test hits. Do not change the tests.",
+  "language": "python",
+  "tags": ["fix-failing-test"],
+  "capability": "Recognise a defect from a failing test and fix every occurrence of it in a file, including ones no test exercises.",
+  "issues": [203, 205],
+  "check": "python3 -m unittest eval_checks/test_orders.py"
+}

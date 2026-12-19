@@ -1,0 +1,21 @@
+diff --git a/content/pages.json b/content/pages.json
+index 4e9b601..25da704 100644
+--- a/content/pages.json
++++ b/content/pages.json
+@@ -1,4 +1,4 @@
+ [
+   {"slug":"about","title":" About us "},
+-  {"slug":"hours"},
++  {"slug":"hours"}
+ ]
+diff --git a/scripts/build.mjs b/scripts/build.mjs
+index 7028a12..7a9b614 100644
+--- a/scripts/build.mjs
++++ b/scripts/build.mjs
+@@ -1,5 +1,5 @@
+ import { mkdir, readFile, writeFile } from "node:fs/promises";
+ const pages = JSON.parse(await readFile("content/pages.json","utf8"));
+-const index = pages.map(page => ({ slug: page.slug, title: page.title.trim() }));
++const index = pages.map(page => ({ slug: page.slug, title: (page.title ?? page.slug).trim() }));
+ await mkdir("out", { recursive: true });
+ await writeFile("out/pages.json",JSON.stringify(index, null, 2) + "\n");

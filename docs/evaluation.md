@@ -1,0 +1,72 @@
+# Evaluating the Agent on coding tasks
+
+Run the evaluation on macOS or Linux, with Node.js 22.13 or newer, npm, Git and Python 3 on the path. The bundled tasks need no downloads. The Agent itself needs a working model connection. To check the tasks without one, use `--validate`.
+
+## Run a baseline
+
+```sh
+npm ci
+npm run build
+npm run eval -- --list
+npm run eval -- --validate
+npm run eval -- --config /path/to/settings.json --model my-profile
+```
+
+The default is three fresh trials per task, with up to four trials running at once. `--model` selects a profile ID. With no explicit settings file, the runner can also use `EASY_AGENT_PROTOCOL`, `EASY_AGENT_MODEL`, `EASY_AGENT_API_KEY` and optionally `EASY_AGENT_BASE_URL`. Use `--harness` to select an Agent specification. To reproduce a comparison, use the same task versions, model, trial count, limits and sandbox settings.
+
+```sh
+npm run eval -- --model my-profile --tasks 'tag:crlf,py-log-report' --trials 1 --concurrency 1
+npm run eval -- --model my-profile --out eval-results/candidate --baseline eval-results/previous/results.json
+```
+
+Filters accept exact IDs, prefixes ending in `*`, and `tag:name`; a comma means “match any”. An unmatched filter is an error. A completed evaluation exits with status 0 even if every trial failed. Inspect the scores to judge the Agent.
+
+Each trial starts in a new Git working tree and temporary home. The runner invokes the built headless CLI with the task prompt and turn limit, saves its stream and request records, then copies in the hidden files and executes the check. The Agent runs without interactive permission prompts. `--sandbox` enables the host OS sandbox for the Agent's shell commands. It does not sandbox the runner, the model connection or the hidden check. Use trusted tasks and a disposable environment; a temporary home is not an access boundary. The default removes the temporary home and workspace. `--keep-workspaces` leaves both on disk, including the trial's credential file; remove them after inspection.
+
+## Add a task
+
+Create `evals/tasks/<id>/`, using lowercase letters, digits and hyphens for the ID. The contents are:
+
+| Path | Purpose |
+| --- | --- |
+| `task.json` | The prompt given to the Agent, trial limits and the command that determines success. |
+| `workspace/` | The starting project. Include the data, commands and dependencies the Agent needs offline. |
+| `hidden/` | Checks copied over the project after the Agent exits. Use `hidden/eval_checks/` to keep them separate from visible tests. |
+| `solution.patch` | A reference change that applies with `git apply` from the workspace root. |
+
+For example, a Node task can use this manifest:
+
+```json
+{
+  "title": "Correct the importer's batch size",
+  "prompt": "The importer should handle 50 rows per batch, including a final partial batch. Fix src/import.mjs.",
+  "language": "node",
+  "tags": ["fix-failing-test"],
+  "capability": "Correct a boundary condition without dropping the last rows.",
+  "issues": [203],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/import.test.mjs",
+  "checkTimeoutSeconds": 120
+}
+```
+
+The language is `node`, `typescript` or `python`. Tags support filtering; `issues` names the product issues a failure can help investigate. The three limits shown above are the defaults. The trial clock and the check clock run separately. Use standard-library checks and verify output or behavior against the prompt, including boundary cases. The TypeScript tasks use Node's erasable type syntax.
+
+To make the patch, copy the starting project to a temporary directory, run `git init`, add and commit its contents, then make the reference change there. Run `git add -A` followed by `git diff --cached --binary > /absolute/path/to/solution.patch`; staging includes new and deleted files. Keep CRLF bytes intact for line-ending tasks. Run `npm run eval -- --validate --tasks <id>`. It runs the same hidden command twice, in separate copies: the untouched copy must fail, and the patched copy must pass. The shipped suite also runs this check in production verification on macOS and Linux.
+
+## Read the results
+
+The default destination is `eval-results/<timestamp>-<profile>/`, ignored by Git. Start with `summary.md`; `results.json` contains the run metadata, individual trials and totals. Under `trials/<id>/<trial>/` are the headless stream, the change made by the Agent and the check log. Trials can also contain stderr and a request trace. These files can contain model output and workspace data; keep them local.
+
+A trial passes exactly when the hidden check exits 0. Its ending (`completed`, `max_turns`, `timeout` or `error`) is reported separately: an Agent can hit its limit after making a correct change. The overall pass rate is successful trials divided by all trials. A task counts as solved only when **more than half** of its trials passed. With three trials, two passes are enough. A baseline comparison reports tasks that crossed this threshold in either direction and compares totals on shared tasks only.
+
+The 95% Wilson score interval describes sampling uncertainty in a proportion under independent Bernoulli trials. It uses the number of passed and total trials with z = 1.96, and stays within 0–100% even when every trial passes or fails. **Repeated trials on the same task are not independent**: they share a prompt, code and model. Use the reported interval as a descriptive guide, not proof of a statistically significant improvement or a prediction for other projects.
+
+Turns, tool calls, tool errors, elapsed time, tokens and known cost help explain a change in score. A missing turn count means the Agent did not report a final result. A missing price means unknown cost, not zero. The total adds known trial costs only. See [headless output](./headless-output.md) for token and pricing details.
+
+## Run it in GitHub Actions
+
+In **Settings → Secrets and variables → Actions**, set repository variables `EVAL_PROTOCOL` and `EVAL_MODEL` to the wire protocol and provider's model name. Add the repository secret `EVAL_API_KEY` and, for a custom endpoint, the secret `EVAL_BASE_URL`. Then choose **Actions → Agent evaluation → Run workflow**. The optional task filter and trial count also allow a one-task smoke run.
+
+The scheduled job runs at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days; request traces, streams and settings are excluded.

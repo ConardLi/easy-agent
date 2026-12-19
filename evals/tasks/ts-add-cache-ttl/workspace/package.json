@@ -1,0 +1,6 @@
+{
+  "name": "lru",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --experimental-strip-types --test test/lru.test.ts" }
+}

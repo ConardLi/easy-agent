@@ -1,0 +1,13 @@
+diff --git a/src/rates.mjs b/src/rates.mjs
+index 71e5bd9..20c26d1 100644
+--- a/src/rates.mjs
++++ b/src/rates.mjs
+@@ -2185,7 +2185,7 @@ export function region436(units) {
+ 
+ export function region437(units) {
+   const base = 39;
+-  return base + units * 91;
++  return base + units * 19;
+ }
+ 
+ export function region438(units) {

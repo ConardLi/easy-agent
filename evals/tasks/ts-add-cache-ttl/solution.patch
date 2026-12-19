@@ -1,0 +1,81 @@
+diff --git a/src/lru.ts b/src/lru.ts
+index f37491d..851fcb1 100644
+--- a/src/lru.ts
++++ b/src/lru.ts
+@@ -1,34 +1,60 @@
+-/** A cache that keeps the `capacity` most recently used entries. */
++export interface LruOptions {
++  /** Entries expire this long after they were last set. */
++  ttlMs?: number;
++  /** The current time in milliseconds. */
++  now?: () => number;
++}
++
++interface Entry<V> {
++  value: V;
++  expiresAt: number;
++}
++
++/** A cache that keeps the `capacity` most recently used entries, optionally for a limited time. */
+ export class LruCache<K, V> {
+   private readonly capacity: number;
++  private readonly ttlMs: number | undefined;
++  private readonly now: () => number;
+   // A Map keeps insertion order: the first key is the least recently used.
+-  private readonly entries = new Map<K, V>();
++  private readonly entries = new Map<K, Entry<V>>();
+ 
+-  constructor(capacity: number) {
++  constructor(capacity: number, options: LruOptions = {}) {
+     if (!Number.isInteger(capacity) || capacity <= 0) throw new RangeError("capacity must be a positive integer");
+     this.capacity = capacity;
++    this.ttlMs = options.ttlMs;
++    this.now = options.now ?? Date.now;
++  }
++
++  private prune(): void {
++    if (this.ttlMs === undefined) return;
++    const time = this.now();
++    for (const [key, entry] of this.entries) if (entry.expiresAt <= time) this.entries.delete(key);
+   }
+ 
+   get size(): number {
++    this.prune();
+     return this.entries.size;
+   }
+ 
+   has(key: K): boolean {
++    this.prune();
+     return this.entries.has(key);
+   }
+ 
+   /** The value, which becomes the most recently used entry. */
+   get(key: K): V | undefined {
+-    if (!this.entries.has(key)) return undefined;
+-    const value = this.entries.get(key) as V;
++    this.prune();
++    const entry = this.entries.get(key);
++    if (!entry) return undefined;
+     this.entries.delete(key);
+-    this.entries.set(key, value);
+-    return value;
++    this.entries.set(key, entry);
++    return entry.value;
+   }
+ 
+   set(key: K, value: V): void {
++    this.prune();
+     this.entries.delete(key);
+-    this.entries.set(key, value);
++    this.entries.set(key, { value, expiresAt: this.ttlMs === undefined ? Infinity : this.now() + this.ttlMs });
+     if (this.entries.size > this.capacity) {
+       const oldest = this.entries.keys().next().value as K;
+       this.entries.delete(oldest);
+@@ -37,6 +63,7 @@ export class LruCache<K, V> {
+ 
+   /** Keys from least to most recently used. */
+   keys(): K[] {
++    this.prune();
+     return [...this.entries.keys()];
+   }
+ }

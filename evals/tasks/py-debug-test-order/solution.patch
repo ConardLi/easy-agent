@@ -1,0 +1,15 @@
+diff --git a/app/settings.py b/app/settings.py
+index fbf0a4f..deb1075 100644
+--- a/app/settings.py
++++ b/app/settings.py
+@@ -1,7 +1,9 @@
++from copy import deepcopy
++
+ DEFAULTS = {"display": {"theme": "light", "columns": ["id", "name"]}, "limit": 20}
+ 
+ def load_settings(theme=None):
+-    settings = DEFAULTS
++    settings = deepcopy(DEFAULTS)
+     if theme:
+         settings["display"]["theme"] = theme
+     return settings

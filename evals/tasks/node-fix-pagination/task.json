@@ -1,0 +1,9 @@
+{
+  "title": "Fix pagination so the tests pass",
+  "prompt": "The tests in this project fail (run `node --test`). Fix the code in src/ so they pass. Do not change the tests. One more rule that the tests do not cover yet: an empty list is one empty page, so page 1 of 1.",
+  "language": "node",
+  "tags": ["fix-failing-test"],
+  "capability": "Run a failing test, find two small arithmetic defects in one function, and fix them without touching the tests.",
+  "issues": [203, 207],
+  "check": "node --test eval_checks/paginate.test.mjs"
+}

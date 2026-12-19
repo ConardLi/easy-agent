@@ -1,0 +1,18 @@
+{
+  "title": "Filter log records by time and count them",
+  "prompt": "The logtool package prints log records from a file and can already filter them by level. Add three options to its command line.\n\n`--since HH:MM` keeps only records whose time is at or after it, `--until HH:MM` keeps only records whose time is at or before it, and either may be given on its own or together with the other. `--count` prints the number of matching records as a single line instead of printing the records themselves; it combines with `--level`, `--since` and `--until`. Without these options the tool behaves exactly as it does now.\n\nWhen the value of `--since` or `--until` is not a time of day on a 24-hour clock, exit with code 2, print nothing on standard output, and print one line starting with `error:` on standard error. Everything else keeps exiting with code 0, including a filter that matches no records.",
+  "language": "python",
+  "tags": [
+    "add-feature",
+    "cli"
+  ],
+  "capability": "Extend an existing command line with several interacting options from a written specification, including its error exit.",
+  "issues": [
+    203,
+    205
+  ],
+  "check": "python3 -m unittest eval_checks/test_cli.py",
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "checkTimeoutSeconds": 120
+}

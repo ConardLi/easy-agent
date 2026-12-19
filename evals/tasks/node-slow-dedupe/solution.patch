@@ -1,0 +1,18 @@
+diff --git a/src/dedupe.mjs b/src/dedupe.mjs
+index b920264..c820165 100644
+--- a/src/dedupe.mjs
++++ b/src/dedupe.mjs
+@@ -3,8 +3,12 @@ const key = row => JSON.stringify([row.supplier.trim().toLowerCase(), row.part.t
+ 
+ export function dedupe(rows) {
+   const kept = [];
++  const seen = new Set();
+   for (const row of rows) {
+-    if (!kept.some(other => key(other) === key(row))) kept.push(row);
++    const id = key(row);
++    if (seen.has(id)) continue;
++    seen.add(id);
++    kept.push(row);
+   }
+   return kept;
+ }

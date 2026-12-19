@@ -1,0 +1,21 @@
+diff --git a/durations.py b/durations.py
+index a627c45..0f803f4 100644
+--- a/durations.py
++++ b/durations.py
+@@ -12,10 +12,13 @@ Rules:
+ import re
+ 
+ UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
++_PART = re.compile(r"([0-9]+)([smhd])")
+ 
+ 
+ def parse_duration(text):
+-    match = re.match(r"(\d+)([smhd])", text.strip())
+-    if not match:
++    stripped = text.strip()
++    if re.fullmatch(r"[0-9]+", stripped):
++        return int(stripped)
++    if not re.fullmatch(r"(?:[0-9]+[smhd])+", stripped):
+         raise ValueError("not a duration: %r" % text)
+-    return int(match.group(1)) * UNITS[match.group(2)]
++    return sum(int(number) * UNITS[unit] for number, unit in _PART.findall(stripped))

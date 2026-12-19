@@ -1,0 +1,18 @@
+{
+  "title": "Refund eligible delivered orders",
+  "prompt": "Extend orders.workflow.apply with a refund event. A delivered, paid order with a delivery date 0 to 30 calendar days before today (inclusive) may transition to refunded, clearing paid and keeping delivered_on. Other refund attempts raise ValueError. Existing transitions and input orders must stay unchanged.",
+  "language": "python",
+  "tags": [
+    "unfamiliar-code",
+    "state-machine"
+  ],
+  "capability": "Fit a guarded transition into an immutable order workflow.",
+  "issues": [
+    202,
+    203
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

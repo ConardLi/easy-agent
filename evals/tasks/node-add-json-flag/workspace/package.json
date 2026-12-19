@@ -1,0 +1,6 @@
+{
+  "name": "count",
+  "private": true,
+  "type": "module",
+  "bin": { "count": "bin/count.mjs" }
+}

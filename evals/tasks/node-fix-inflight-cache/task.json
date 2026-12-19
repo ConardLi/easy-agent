@@ -1,0 +1,9 @@
+{
+  "title": "Share one load between concurrent cache lookups",
+  "prompt": "test/cache.test.mjs fails (run `node --test`). Fix src/cache.mjs. Calls for the same key that overlap must share one call to `load`, and a failed load must not be remembered: the next call for that key loads again. Do not change the test.",
+  "language": "node",
+  "tags": ["fix-failing-test", "async"],
+  "capability": "Reason about overlapping promises and fix a cache so that concurrent callers share a load and failures are not cached.",
+  "issues": [203, 207],
+  "check": "node --test eval_checks/cache.test.mjs"
+}

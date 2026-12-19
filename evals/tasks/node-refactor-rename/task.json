@@ -1,0 +1,18 @@
+{
+  "title": "Replace the directory lookup signature",
+  "prompt": "Replace getUser(id, includeDeleted) with findUser(id, { includeDeleted } = {}). Deleted users remain hidden by default. Update all consumers, remove the old export (no alias), and preserve the directory and archive labels.",
+  "language": "node",
+  "tags": [
+    "refactor",
+    "multi-file"
+  ],
+  "capability": "Change a public signature and migrate callers with different visibility rules.",
+  "issues": [
+    203,
+    205
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}

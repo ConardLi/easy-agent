@@ -48,6 +48,12 @@ export interface RunHeadlessOptions {
   bypassPermissions?: boolean;
   /** `--output-format` (defaults to `text`). */
   outputFormat?: OutputFormat;
+  /**
+   * `--save-session`: keep the transcript and request records on disk like an
+   * interactive session, so the run can be read with `eagent trace` and
+   * resumed. Off by default: a headless run does not save its session.
+   */
+  saveSession?: boolean;
 }
 
 /** The `result` SDK message — the single object emitted by `--output-format json`. */
@@ -214,7 +220,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
     interactions: [],
     ...(handlers ? { handlers } : {}),
     autoWake: false,
-    persist: false,
+    persist: options.saveSession === true,
   });
   const initial = session.getState();
   const sessionId = session.id;

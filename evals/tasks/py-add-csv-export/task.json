@@ -1,0 +1,9 @@
+{
+  "title": "Export a report as CSV",
+  "prompt": "Add a method `to_csv(columns=None)` to the `Report` class in report.py. It returns the report as CSV text: a header line with the column names, then one line per row, each line ending with \"\\n\". `columns` chooses the columns and their order; without it, use every key that appears in the rows, in the order first seen. A value that is missing from a row or is None becomes an empty field; other values are written with str(). A field that contains a comma, a double quote or a line break is wrapped in double quotes, with each double quote inside it doubled; other fields are not quoted. With no rows, the result is just the header line when `columns` is given and an empty string otherwise.",
+  "language": "python",
+  "tags": ["add-feature"],
+  "capability": "Implement a method from a precise written specification, including its quoting and empty-input rules.",
+  "issues": [202, 203],
+  "check": "python3 -m unittest eval_checks/test_report.py"
+}

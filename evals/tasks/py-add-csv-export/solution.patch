@@ -1,0 +1,35 @@
+diff --git a/report.py b/report.py
+index 4d2b9ff..70d5e07 100644
+--- a/report.py
++++ b/report.py
+@@ -1,6 +1,15 @@
+ """A small tabular report."""
+ 
+ 
++def _field(value):
++    if value is None:
++        return ""
++    text = str(value)
++    if any(mark in text for mark in (",", '"', "\n", "\r")):
++        return '"' + text.replace('"', '""') + '"'
++    return text
++
++
+ class Report:
+     def __init__(self, title):
+         self.title = title
+@@ -24,3 +33,14 @@ class Report:
+         for row in self.rows:
+             lines.append(", ".join("%s=%s" % (key, value) for key, value in row.items()))
+         return "\n".join(lines) + "\n"
++
++    def to_csv(self, columns=None):
++        """The report as CSV text: a header line, then one line per row."""
++        if columns is None:
++            columns = self.columns()
++            if not columns:
++                return ""
++        lines = [",".join(_field(name) for name in columns)]
++        for row in self.rows:
++            lines.append(",".join(_field(row.get(name)) for name in columns))
++        return "\n".join(lines) + "\n"

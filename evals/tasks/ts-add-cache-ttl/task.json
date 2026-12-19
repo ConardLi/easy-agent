@@ -1,0 +1,9 @@
+{
+  "title": "Add expiry to the LRU cache",
+  "prompt": "src/lru.ts is an LRU cache. Add optional expiry: the constructor takes a second argument `options?: { ttlMs?: number; now?: () => number }`. With `ttlMs`, an entry expires `ttlMs` milliseconds after it was last `set`; reading it does not extend its life. An expired entry behaves as if it were absent everywhere (`get`, `has`, `size`, `keys`) and no longer counts toward the capacity. `now` returns the current time in milliseconds and defaults to `Date.now`; tests use it as a clock. Without `ttlMs` nothing expires and the cache behaves as before. The project runs TypeScript directly with Node (`node --test test/`), so keep to syntax Node can strip (no enums or parameter properties).",
+  "language": "typescript",
+  "tags": ["add-feature"],
+  "capability": "Add a feature with several interacting rules to an existing TypeScript class while keeping its current behaviour.",
+  "issues": [202, 203],
+  "check": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test eval_checks/lru.test.ts"
+}

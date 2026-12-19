@@ -73,6 +73,9 @@ Options:
                               Headless mode only: auto-approve tool calls that
                               would otherwise prompt (deny rules still apply).
                               Without it, -p denies such calls by default.
+  --save-session              Headless mode only: keep the transcript and request
+                              records of the run (read them with eagent trace).
+                              By default, -p does not save the session.
   --settings <path>           Load an external settings.json as the flag layer
                               (inline --model / --permission-mode still win)
   --trust-project-config      Trust project/local settings and .env for this
@@ -436,6 +439,7 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
       promptArg: printPrompt,
       permissionMode,
       bypassPermissions,
+      saveSession: process.argv.includes("--save-session"),
       outputFormat: outputFormat === "json" ? "json" : outputFormat === "stream-json" ? "stream-json" : "text",
     });
     return;

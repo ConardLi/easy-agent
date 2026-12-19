@@ -1,0 +1,18 @@
+{
+  "title": "Add an unless block to the message template",
+  "prompt": "Add {{#unless key}}...{{else}}...{{/unless}} to render(). Render the first branch for a missing or falsy key and the optional else branch otherwise. Allow nesting with if and unless, preserve interpolation, and reject mismatched or unclosed blocks as for if.",
+  "language": "node",
+  "tags": [
+    "unfamiliar-code",
+    "parser"
+  ],
+  "capability": "Extend both compilation and evaluation of a nested template language.",
+  "issues": [
+    202,
+    203
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}
