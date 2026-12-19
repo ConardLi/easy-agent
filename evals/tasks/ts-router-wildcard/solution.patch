@@ -1,0 +1,27 @@
+diff --git a/src/router.ts b/src/router.ts
+index 97a2da8..fe4ea20 100644
+--- a/src/router.ts
++++ b/src/router.ts
+@@ -6,16 +6,20 @@ export class Router {
+   private routes: Route[] = [];
+   add(pattern: string, name: string) {
+     const parts = segments(pattern);
+-    const score = parts.filter(p => !p.startsWith(":")).length;
++    const star = parts.findIndex(p => p.startsWith("*"));
++    if (star >= 0 && (star !== parts.length - 1 || parts[star].length === 1)) throw new Error("invalid wildcard");
++    const score = star >= 0 ? -1 : parts.filter(p => !p.startsWith(":")).length;
+     this.routes.push({name, parts, score});
+     this.routes.sort((a, b) => b.score - a.score);
+   }
+   match(path: string): Match | null {
+     const input = segments(path);
+     for (const route of this.routes) {
+-      if (route.parts.length !== input.length) continue;
++      const wildcard = route.parts.at(-1)?.startsWith("*");
++      if (wildcard ? input.length < route.parts.length - 1 : route.parts.length !== input.length) continue;
+       const params: Record<string,string> = {};
+       if (route.parts.every((part, i) => {
++        if (part.startsWith("*")) { params[part.slice(1)] = input.slice(i).join("/"); return true; }
+         if (part.startsWith(":")) { params[part.slice(1)] = input[i]; return true; }
+         return part === input[i];
+       })) return { name: route.name, params };

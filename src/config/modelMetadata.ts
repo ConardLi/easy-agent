@@ -144,3 +144,26 @@ export function getModelMetadata(id: string): EffectiveModelMetadata {
     ...(known.pricing ? { pricing: known.pricing } : {}),
   };
 }
+
+/**
+ * The cost of `usage` at `pricing` (US dollars per million tokens), or null
+ * when the model has no price. Cache reads and writes use their own price
+ * where one is declared and the input price otherwise.
+ */
+export function usageCostUsd(
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  },
+  pricing: EffectiveModelMetadata["pricing"],
+): number | null {
+  if (!pricing) return null;
+  const dollars =
+    usage.input_tokens * pricing.input +
+    usage.output_tokens * pricing.output +
+    (usage.cache_read_input_tokens ?? 0) * (pricing.cacheRead ?? pricing.input) +
+    (usage.cache_creation_input_tokens ?? 0) * (pricing.cacheWrite ?? pricing.input);
+  return Math.round((dollars / 1_000_000) * 1e8) / 1e8;
+}

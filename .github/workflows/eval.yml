@@ -1,0 +1,61 @@
+name: Agent evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Task IDs, prefixes or tags (empty runs all tasks)"
+        required: false
+        type: string
+      trials:
+        description: "Runs per task"
+        type: number
+        default: 3
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    if: github.event_name == 'workflow_dispatch' || vars.EVAL_NIGHTLY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: npm ci && npm run build
+      - name: Run the selected tasks
+        env:
+          EASY_AGENT_CREDENTIAL_STORE: file
+          EASY_AGENT_PROTOCOL: ${{ vars.EVAL_PROTOCOL }}
+          EASY_AGENT_MODEL: ${{ vars.EVAL_MODEL }}
+          EASY_AGENT_BASE_URL: ${{ secrets.EVAL_BASE_URL }}
+          EASY_AGENT_API_KEY: ${{ secrets.EVAL_API_KEY }}
+          TASKS: ${{ inputs.tasks }}
+          TRIALS: ${{ inputs.trials }}
+        run: |
+          : "${EASY_AGENT_PROTOCOL:?Set the EVAL_PROTOCOL repository variable}"
+          : "${EASY_AGENT_MODEL:?Set the EVAL_MODEL repository variable}"
+          : "${EASY_AGENT_API_KEY:?Set the EVAL_API_KEY repository secret}"
+          args=(--model "$EASY_AGENT_MODEL" --trials "${TRIALS:-3}" --out eval-results/ci)
+          if [[ -n "$TASKS" ]]; then args+=(--tasks "$TASKS"); fi
+          npm run -s eval -- "${args[@]}" > "$RUNNER_TEMP/evaluation.log" 2>&1
+      - name: Upload scores
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            eval-results/ci/results.json
+            eval-results/ci/summary.md
+          if-no-files-found: error
+          retention-days: 14

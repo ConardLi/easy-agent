@@ -1,0 +1,37 @@
+diff --git a/billing/export.py b/billing/export.py
+index dd047e2..d4118fa 100644
+--- a/billing/export.py
++++ b/billing/export.py
+@@ -1,4 +1,5 @@
+ from .labels import label
++from .settings import Settings
+ 
+-def rows(numbers):
+-    return [label(n) for n in numbers]
++def rows(numbers, settings: Settings = Settings()):
++    return [label(n, settings) for n in numbers]
+diff --git a/billing/labels.py b/billing/labels.py
+index 3c0f546..8811d1d 100644
+--- a/billing/labels.py
++++ b/billing/labels.py
+@@ -1,4 +1,4 @@
+-from . import settings
++from .settings import Settings
+ 
+-def label(number):
+-    return f"{settings.PREFIX}-{number:0{settings.WIDTH}d}"
++def label(number, settings: Settings = Settings()):
++    return f"{settings.prefix}-{number:0{settings.width}d}"
+diff --git a/billing/settings.py b/billing/settings.py
+index 0b55d0d..79379f7 100644
+--- a/billing/settings.py
++++ b/billing/settings.py
+@@ -1,2 +1,6 @@
+-PREFIX = "INV"
+-WIDTH = 4
++from dataclasses import dataclass
++
++@dataclass(frozen=True)
++class Settings:
++    prefix: str = "INV"
++    width: int = 4

@@ -1,0 +1,38 @@
+diff --git a/src/archive.mjs b/src/archive.mjs
+index 270cc39..e498616 100644
+--- a/src/archive.mjs
++++ b/src/archive.mjs
+@@ -1,6 +1,6 @@
+-import { getUser } from "./users.mjs";
++import { findUser } from "./users.mjs";
+ 
+ export function archiveLabel(id) {
+-  const user = getUser(id, true);
++  const user = findUser(id, { includeDeleted: true });
+   return user ? user.name + (user.deleted ? " (archived)" : "") : "missing";
+ }
+diff --git a/src/directory.mjs b/src/directory.mjs
+index ada77ae..15007ab 100644
+--- a/src/directory.mjs
++++ b/src/directory.mjs
+@@ -1,5 +1,5 @@
+-import { getUser } from "./users.mjs";
++import { findUser } from "./users.mjs";
+ 
+ export function displayName(id) {
+-  return getUser(id, false)?.name ?? "unknown";
++  return findUser(id)?.name ?? "unknown";
+ }
+diff --git a/src/users.mjs b/src/users.mjs
+index 0931498..21a1c60 100644
+--- a/src/users.mjs
++++ b/src/users.mjs
+@@ -3,7 +3,7 @@ const users = new Map([
+   ["b", { id: "b", name: "Bea", deleted: true }],
+ ]);
+ 
+-export function getUser(id, includeDeleted = false) {
++export function findUser(id, { includeDeleted = false } = {}) {
+   const user = users.get(id);
+   return user && (!user.deleted || includeDeleted) ? user : null;
+ }

@@ -1,0 +1,37 @@
+diff --git a/src/parser.mjs b/src/parser.mjs
+index 081d043..3842395 100644
+--- a/src/parser.mjs
++++ b/src/parser.mjs
+@@ -6,15 +6,15 @@ export function parse(source) {
+   for (const part of source.split(/(\{\{.*?\}\})/s)) {
+     if (!part.startsWith("{{")) { if (part) body.push({ text: part }); continue; }
+     const tag = part.slice(2, -2).trim();
+-    if (tag.startsWith("#if ")) {
+-      const block = { kind: "if", key: tag.slice(4).trim(), yes: [], no: [] };
++    if (tag.startsWith("#if ") || tag.startsWith("#unless ")) {
++      const block = { kind: tag.slice(1, tag.indexOf(" ")), key: tag.slice(tag.indexOf(" ") + 1).trim(), yes: [], no: [] };
+       body.push(block);
+       stack.push({ block, parent: body });
+       body = block.yes;
+     } else if (tag === "else") {
+       if (!stack.length) throw new Error("unexpected else");
+       body = stack.at(-1).block.no;
+-    } else if (tag === "/if") {
++    } else if (tag === "/if" || tag === "/unless") {
+       const frame = stack.pop();
+       if (!frame || frame.block.kind !== tag.slice(1)) throw new Error("mismatched closing tag");
+       body = frame.parent;
+diff --git a/src/render.mjs b/src/render.mjs
+index c2cb61a..f07bd38 100644
+--- a/src/render.mjs
++++ b/src/render.mjs
+@@ -4,7 +4,8 @@ function expand(nodes, data) {
+   return nodes.map(n => {
+     if ("text" in n) return n.text;
+     if (!n.kind) return String(data[n.key] ?? "");
+-    return expand(data[n.key] ? n.yes : n.no, data);
++    const active = n.kind === "unless" ? !data[n.key] : Boolean(data[n.key]);
++    return expand(active ? n.yes : n.no, data);
+   }).join("");
+ }
+ 

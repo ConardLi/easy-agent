@@ -1,10 +1,11 @@
 /**
- * `eagent --login`: save a model provider API key in the user settings.
+ * `eagent --login`: save a model profile and its API Key.
  *
  * Editors that speak ACP run this in a terminal when the agent reports that
- * it has no credentials; it also works on its own. The key goes into the
- * `env` block of `~/.easy-agent/settings.json`, which only the user can read,
- * and applies to every workspace. Entering nothing keeps the current value.
+ * it has no credentials; it also works on its own. The profile goes into
+ * `~/.easy-agent/settings.json` with a `${PROFILE_<ID>_API_KEY}` reference;
+ * the key itself goes into the credential store (`eagent credentials`), so
+ * no settings file holds it. Entering nothing keeps the current value.
  */
 
 import * as readline from "node:readline";
@@ -13,6 +14,7 @@ import { readJsonSettingsFile, updateUserSettings } from "../utils/settings.js";
 import { validateSettings } from "../config/schema.js";
 import { MODEL_PROTOCOLS, ModelProfileSchema, type ModelProfileConfig } from "../config/modelSchema.js";
 import { configEnum, ConfigurationError } from "../config/values.js";
+import { CredentialStoreError, credentialStore, maskCredential } from "../config/credentials.js";
 
 export async function runLogin(): Promise<number> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -34,10 +36,12 @@ export async function runLogin(): Promise<number> {
   const savedEnv = { ...((saved.env ?? {}) as Record<string, string>) };
   const models = { ...((saved.models ?? {}) as Record<string, ModelProfileConfig>) };
 
+  const store = credentialStore();
   process.stdout.write(
     "Easy Agent setup\n\n" +
       "Create a model profile with an explicit protocol and one API Key.\n" +
-      `It is saved to ${settingsPath}, readable only by you. Press Enter to keep a current value.\n\n`,
+      `The profile is saved to ${settingsPath} and the key in ${store.location}.\n` +
+      "Press Enter to keep a current value.\n\n",
   );
   try {
     const id = (await ask("Profile ID [main]: ")).trim() || "main";
@@ -68,6 +72,7 @@ export async function runLogin(): Promise<number> {
     if (!["key", "none"].includes(authentication))
       throw new ConfigurationError("authentication", "choose key or none.");
     let apiKey: ModelProfileConfig["apiKey"];
+    let savedKey: { variable: string; preview: string } | undefined;
     if (authentication === "key") {
       const key = (
         await askHidden(`API Key${existing?.apiKey ? " (Enter to retain this profile's existing source)" : ""}: `)
@@ -76,7 +81,10 @@ export async function runLogin(): Promise<number> {
         // A distinct reference prevents adding one provider from replacing
         // the credentials of any previously saved profile.
         const variable = `PROFILE_${id.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}_API_KEY`;
-        savedEnv[variable] = key;
+        await store.set(variable, key);
+        // A value in the settings env block would win over the stored key.
+        delete savedEnv[variable];
+        savedKey = { variable, preview: maskCredential(key) };
         apiKey = `\${${variable}}`;
       } else if (existing?.apiKey && existing.protocol === protocol && existing.baseURL === endpoint) {
         apiKey = existing.apiKey;
@@ -97,12 +105,31 @@ export async function runLogin(): Promise<number> {
             ? existing.authentication
             : { type: "default" },
     });
-    await updateUserSettings({ model: id, models: { ...models, [id]: profile }, env: savedEnv });
-    process.stdout.write(`\nSaved profile "${id}" as the default. Reopen the runtime to load its environment.\n`);
+    await updateUserSettings({
+      model: id,
+      models: { ...models, [id]: profile },
+      ...(saved.env !== undefined ? { env: savedEnv } : {}),
+    });
+    process.stdout.write(
+      `\nSaved profile "${id}" as the default` +
+        (savedKey ? `, with its key ${savedKey.variable} (${savedKey.preview}) in ${store.location}` : "") +
+        ". Sessions started from now on use it.\n",
+    );
+    const plaintext = Object.keys(savedEnv).filter((name) => /(API_KEY|TOKEN|SECRET)$/i.test(name));
+    if (plaintext.length) {
+      process.stdout.write(
+        `\n${settingsPath} still holds ${plaintext.join(", ")} in its env block. To keep keys out of settings files,\n` +
+          `save each with "eagent credentials set <NAME>" and remove it from env.\n`,
+      );
+    }
     return 0;
   } catch (error) {
     process.stderr.write(
-      `${error instanceof ConfigurationError ? error.message : "Invalid model configuration; check the profile fields."}\n`,
+      `${
+        error instanceof ConfigurationError || error instanceof CredentialStoreError
+          ? error.message
+          : "Invalid model configuration; check the profile fields."
+      }\n`,
     );
     return 1;
   }
@@ -119,7 +146,7 @@ function ask(question: string): Promise<string> {
 }
 
 /** Read a line without echoing it. */
-function askHidden(question: string): Promise<string> {
+export function askHidden(question: string): Promise<string> {
   process.stdout.write(question);
   const stdin = process.stdin;
   stdin.setRawMode(true);

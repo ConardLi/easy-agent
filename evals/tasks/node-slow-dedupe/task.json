@@ -1,0 +1,18 @@
+{
+  "title": "Speed up parts import deduplication",
+  "prompt": "The quadratic scan in src/dedupe.mjs stalls on a 30,000-row parts import. Optimize it while keeping the first original row for each (supplier, part) pair in input order. Continue trimming and ignoring case in each key component; punctuation is allowed in either component. Don't mutate the input.",
+  "language": "node",
+  "tags": [
+    "long-command",
+    "performance"
+  ],
+  "capability": "Replace a quadratic scan without changing composite key or ordering semantics.",
+  "issues": [
+    204,
+    207
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 25
+}

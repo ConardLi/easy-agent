@@ -108,7 +108,7 @@ export function registerIpc({
   ipcMain.handle(IPC.secretsList, () => secrets.list());
   ipcMain.handle(IPC.secretsSet, (_event, name: unknown, value: unknown) => {
     const key = asString(name);
-    if (!/^[a-z0-9_-]{1,64}$/i.test(key)) throw new Error("Invalid secret name");
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key)) throw new Error("Invalid secret name");
     return secrets.set(key, typeof value === "string" && value ? value : null);
   });
   ipcMain.handle(IPC.prefsGet, () => prefs.get());

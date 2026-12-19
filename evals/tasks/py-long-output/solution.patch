@@ -1,0 +1,16 @@
+diff --git a/catalog/text.py b/catalog/text.py
+index 61abee3..7ce447b 100644
+--- a/catalog/text.py
++++ b/catalog/text.py
+@@ -1,9 +1,9 @@
+ import re
+ 
+ def slugify(text):
+-    return re.sub(r"[^a-z0-9]", "-", text.lower()).strip("-")
++    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+ 
+ def truncate(text, limit):
+     if len(text) <= limit:
+         return text
+-    return text[:limit] + "…"
++    return text[:limit - 1] + "…" if limit > 0 else ""

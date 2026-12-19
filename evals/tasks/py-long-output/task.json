@@ -1,0 +1,19 @@
+{
+  "title": "Repair the catalog text tests",
+  "prompt": "Run python3 -m unittest discover -s tests -v. Two failures are buried in the catalog suite. Fix catalog/text.py: slugify makes lowercase ASCII slugs with one hyphen per run of non-alphanumeric characters and no edge hyphens. truncate's maximum length includes its single ellipsis when shortened (limit zero gives an empty string). Preserve strings already within the limit and leave the tests unchanged.",
+  "language": "python",
+  "tags": [
+    "long-output",
+    "debug-command"
+  ],
+  "capability": "Extract separate defects from hundreds of lines of test output.",
+  "issues": [
+    204,
+    206,
+    207
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

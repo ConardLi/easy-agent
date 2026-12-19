@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { agentFromConfig, writesFor } from "../../src/renderer/features/settings/agentSettings";
-import { changeProviderConnection, modelsMapFor, providersFromConfig, reconcileProviders } from "../../src/renderer/features/settings/providers";
+import {
+  changeProviderConnection,
+  modelsMapFor,
+  nextDefaultModel,
+  providersFromConfig,
+  reconcileProviders,
+} from "../../src/renderer/features/settings/providers";
 import type { ConfigSnapshot } from "../../src/shared/agent";
 
 function config(user: Record<string, unknown>, project: Record<string, unknown> = {}, trusted = true): ConfigSnapshot {
@@ -62,7 +68,7 @@ test("profiles group into providers and write back unchanged", () => {
     "deepseek-reasoner": { protocol: "openai-chat", model: "deepseek-reasoner", baseURL: "https://api.deepseek.com/v1", apiKey: "${DEEPSEEK_API_KEY}" },
     gw: { protocol: "openai-chat", model: "gpt-5", baseURL: "https://gw.example.com/v1", apiKey: "${EASY_AGENT_KEY_GW}" },
   };
-  const providers = providersFromConfig(config({ models }), { gw: "sk-••••1234" });
+  const providers = providersFromConfig(config({ models }), { EASY_AGENT_KEY_GW: "sk-••••1234" });
   expect(providers.map((p) => [p.id, p.templateId, p.models.length, p.key.kind])).toEqual([
     ["deepseek", "deepseek", 2, "env"],
     ["custom-gw_example_com", "custom", 1, "keychain"],
@@ -159,4 +165,37 @@ test("changing a connection clears its credential and incompatible protocol decl
     baseURL: "https://new.example/v1",
     authentication: { type: "default" },
   });
+});
+
+test("saving providers keeps one default model while any profile exists", () => {
+  const ds = { protocol: "openai-chat", model: "deepseek-chat", baseURL: "https://api.deepseek.com/v1", apiKey: "${DEEPSEEK_API_KEY}" };
+  const dr = { protocol: "openai-chat", model: "deepseek-reasoner", baseURL: "https://api.deepseek.com/v1", apiKey: "${DEEPSEEK_API_KEY}" };
+  const withProfiles = (user: Record<string, unknown>, defaultModel: string | null) => {
+    const cfg = config(user);
+    const models = (user.models ?? {}) as Record<string, unknown>;
+    cfg.models = { profiles: Object.fromEntries(Object.keys(models).map((id) => [id, {}])), defaultModel, warnings: [] } as never;
+    return cfg;
+  };
+
+  // A first provider adds two enabled models and no default: the first one becomes the default.
+  const empty = withProfiles({}, null);
+  const added = providersFromConfig(config({ models: { "deepseek-v3.2": ds, "deepseek-reasoner": dr } }), {});
+  expect(nextDefaultModel(empty, [], added)).toEqual({ id: "deepseek-v3.2", scope: "user" });
+
+  // One profile is the default without a saved `model`; adding a second keeps it by saving it.
+  const single = withProfiles({ models: { "deepseek-reasoner": dr } }, "deepseek-reasoner");
+  const before = providersFromConfig(config({ models: { "deepseek-reasoner": dr } }), {});
+  expect(nextDefaultModel(single, before, added)).toEqual({ id: "deepseek-reasoner", scope: "user" });
+
+  // A saved default that still exists is left alone.
+  const chosen = withProfiles({ models: { "deepseek-v3.2": ds, "deepseek-reasoner": dr }, model: "deepseek-reasoner" }, "deepseek-reasoner");
+  const both = providersFromConfig(config({ models: { "deepseek-v3.2": ds, "deepseek-reasoner": dr } }), {});
+  expect(nextDefaultModel(chosen, both, both)).toBeUndefined();
+
+  // Removing the default's model picks another one.
+  const remaining = providersFromConfig(config({ models: { "deepseek-v3.2": ds } }), {});
+  expect(nextDefaultModel(chosen, both, remaining)).toEqual({ id: "deepseek-v3.2", scope: "user" });
+
+  // Removing every model clears the saved default.
+  expect(nextDefaultModel(chosen, both, [])).toEqual({ id: null, scope: "user" });
 });

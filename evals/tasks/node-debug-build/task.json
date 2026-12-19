@@ -1,0 +1,18 @@
+{
+  "title": "Get the page index build working",
+  "prompt": "Run npm run build and fix the failures in this project. It should compile the supplied pages as listed, trimming explicit titles and falling back to the slug when a title is absent. Keep the source page records; don't fill in a title to work around a build error.",
+  "language": "node",
+  "tags": [
+    "debug-command",
+    "build"
+  ],
+  "capability": "Follow successive build errors through a content file and the build script.",
+  "issues": [
+    204,
+    207
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}

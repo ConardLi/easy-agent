@@ -1,0 +1,21 @@
+diff --git a/orders/workflow.py b/orders/workflow.py
+index 9f5ed69..96c2c46 100644
+--- a/orders/workflow.py
++++ b/orders/workflow.py
+@@ -9,6 +9,7 @@ class Order:
+     delivered_on: Optional[date] = None
+ 
+ TRANSITIONS = {
++    ("delivered", "refund"): ("refunded", {"paid": False}),
+     ("created", "pay"): ("paid", {"paid": True}),
+     ("paid", "ship"): ("shipped", {}),
+     ("shipped", "deliver"): ("delivered", {}),
+@@ -18,6 +19,8 @@ def apply(order, event, today):
+     rule = TRANSITIONS.get((order.state, event))
+     if rule is None:
+         raise ValueError("event not allowed")
++    if event == "refund" and (not order.paid or order.delivered_on is None or not 0 <= (today - order.delivered_on).days <= 30):
++        raise ValueError("refund not allowed")
+     state, changes = rule
+     if event == "deliver":
+         changes = dict(changes, delivered_on=today)

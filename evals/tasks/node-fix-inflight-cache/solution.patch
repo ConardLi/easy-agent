@@ -1,0 +1,27 @@
+diff --git a/src/cache.mjs b/src/cache.mjs
+index b479f4a..f9afa63 100644
+--- a/src/cache.mjs
++++ b/src/cache.mjs
+@@ -1,10 +1,16 @@
+ // Wrap an async `load(key)` so each key is loaded once and then served from memory.
++// The promise is stored, so calls that overlap share one load; a failed load is forgotten.
+ export function createCachedFetcher(load) {
+-  const values = new Map();
+-  return async function get(key) {
+-    if (values.has(key)) return values.get(key);
+-    const value = await load(key);
+-    values.set(key, value);
+-    return value;
++  const pending = new Map();
++  return function get(key) {
++    if (pending.has(key)) return pending.get(key);
++    const promise = Promise.resolve()
++      .then(() => load(key))
++      .catch((error) => {
++        pending.delete(key);
++        throw error;
++      });
++    pending.set(key, promise);
++    return promise;
+   };
+ }

@@ -142,7 +142,7 @@ eagent
 }
 ```
 
-用 `EASY_AGENT_PROFILE=gpt`、`eagent --model gpt` 或 `/model gpt` 选择已保存的 Profile。Profile ID 与上游模型名分开；未知 ID 会报错，不猜测协议。多个 Profile 时需要选定默认值。`eagent --login` 可为四种协议创建 Profile，只输入一个 API Key。
+用 `EASY_AGENT_PROFILE=gpt`、`eagent --model gpt` 或 `/model gpt` 选择已保存的 Profile。Profile ID 与上游模型名分开；未知 ID 会报错，不猜测协议。多个 Profile 时需要选定默认值。`eagent --login` 可为四种协议创建 Profile，只输入一个 API Key，密钥存进系统凭据存储（`eagent credentials`，见 [模型 Profile](docs/model-profiles.md#credential-store)）。
 
 | 环境变量 | 用途 |
 |---|---|
@@ -195,6 +195,8 @@ git diff | eagent -p "审查这个补丁"              # 合并 stdin 与 Prompt
 ```
 
 结构化 JSON 与 NDJSON 消息遵循带版本号的 [Headless 输出 Schema](./docs/headless-output.md)。成本算不出来时返回 `null`，不会当成零成本。
+
+要测一个模型能帮 Agent 完成多少编程任务，见[评测指南](./docs/evaluation.md)。
 
 运行 `eagent --help` 查看全部启动参数。常用的 REPL 命令：
 

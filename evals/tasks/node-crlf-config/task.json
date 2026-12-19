@@ -1,0 +1,17 @@
+{
+  "title": "Update delivery retry settings",
+  "prompt": "In src/delivery.mjs set retries to 3 and append 400 to delays. Keep the region and the file's existing CRLF line endings, including the final newline.",
+  "language": "node",
+  "tags": [
+    "crlf",
+    "edit"
+  ],
+  "capability": "Make a small configuration edit without converting line endings.",
+  "issues": [
+    203
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}

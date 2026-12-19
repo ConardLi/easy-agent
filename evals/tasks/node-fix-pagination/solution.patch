@@ -1,0 +1,16 @@
+diff --git a/src/paginate.mjs b/src/paginate.mjs
+index a50c885..e44131d 100644
+--- a/src/paginate.mjs
++++ b/src/paginate.mjs
+@@ -4,9 +4,9 @@ export function paginate(items, page, pageSize) {
+   if (!Number.isInteger(pageSize) || pageSize <= 0) {
+     throw new RangeError("pageSize must be a positive integer");
+   }
+-  const totalPages = Math.floor(items.length / pageSize);
++  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+   const current = Math.min(Math.max(page, 1), totalPages);
+-  const start = current * pageSize;
++  const start = (current - 1) * pageSize;
+   return {
+     page: current,
+     totalPages,

@@ -1,0 +1,9 @@
+{
+  "title": "Implement the retry decorator",
+  "prompt": "retry.py describes a `retry` decorator in its docstring but does not implement it. Implement it as described. client.py already uses it; tests/test_client.py should pass when you are done (run `python3 -m unittest discover -s tests`).",
+  "language": "python",
+  "tags": ["add-feature"],
+  "capability": "Implement a decorator from its docstring: attempt counting, growing delays with a cap, exception filtering, and an injected sleep.",
+  "issues": [202, 203],
+  "check": "python3 -m unittest eval_checks/test_retry.py"
+}

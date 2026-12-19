@@ -142,7 +142,7 @@ Named Anthropic, OpenAI-compatible, Gemini, and local profiles go in `settings.j
 }
 ```
 
-Select a saved profile with `EASY_AGENT_PROFILE=gpt`, `eagent --model gpt`, or `/model gpt`. A profile ID is distinct from its upstream model name. Unknown IDs are errors; no model or protocol is guessed. With multiple profiles, select a default. `eagent --login` creates a profile for any supported protocol using one API Key.
+Select a saved profile with `EASY_AGENT_PROFILE=gpt`, `eagent --model gpt`, or `/model gpt`. A profile ID is distinct from its upstream model name. Unknown IDs are errors; no model or protocol is guessed. With multiple profiles, select a default. `eagent --login` creates a profile for any supported protocol using one API Key, which it saves in the system credential store (`eagent credentials`, see [model profiles](docs/model-profiles.md#credential-store)).
 
 | Environment variable | Purpose |
 |---|---|
@@ -195,6 +195,8 @@ git diff | eagent -p "review this patch"         # combine stdin and a prompt
 ```
 
 Structured JSON and NDJSON messages follow the versioned [headless output schema](./docs/headless-output.md). Unknown cost is reported as `null`, not as a measured zero.
+
+To measure how often an Agent completes coding tasks with a particular model, see [running the evaluation suite](./docs/evaluation.md).
 
 Run `eagent --help` for every startup option. Useful REPL commands include:
 

@@ -30,6 +30,10 @@ const state = defineRuntimeState("configurationEnvironment", () => ({
   /** The environment `loadEnv` built for this runtime; null until it runs. */
   runtime: null as NodeJS.ProcessEnv | null,
   credentialReferences: new Set<string>(),
+  /** Keys from the credential store for references the environment leaves unset. Never in a child's environment. */
+  storedCredentials: new Map<string, string>(),
+  /** Why the credential store could not be read, if it could not. */
+  credentialStoreIssue: null as string | null,
 }));
 
 /** Names in `env` that refer to `key`: on Windows variable names ignore case. */
@@ -142,6 +146,26 @@ export function registerCredentialReferences(models: unknown): void {
   }
 }
 
+/** `${NAME}` references in trusted profiles' API Key sources. */
+export function credentialReferenceNames(): string[] {
+  return [...state().credentialReferences];
+}
+
+/** Record what the credential store holds for this runtime's unset references. */
+export function setStoredCredentials(values: Readonly<Record<string, string>>, issue?: string): void {
+  state().storedCredentials = new Map(Object.entries(values));
+  state().credentialStoreIssue = issue ?? null;
+}
+
+/** A key the credential store holds for an unset `${name}` API Key reference. */
+export function storedCredential(name: string): string | undefined {
+  return state().storedCredentials.get(name);
+}
+
+export function credentialStoreIssue(): string | undefined {
+  return state().credentialStoreIssue ?? undefined;
+}
+
 /** Capture the environment supplied by the parent process before settings are applied. */
 export function captureInheritedEnvironment(): Readonly<NodeJS.ProcessEnv> {
   const cell = state();
@@ -191,4 +215,6 @@ export function resetEnvironmentStateForTests(): void {
   state().snapshot = null;
   state().runtime = null;
   state().credentialReferences.clear();
+  state().storedCredentials.clear();
+  state().credentialStoreIssue = null;
 }

@@ -23,6 +23,8 @@ const MAX_CAPTURE_BYTES = 1_000_000;
 const TESTS: TestDefinition[] = [
   { id: "config-contract", group: "core", file: "src/scripts/test-config-contract.ts" },
   { id: "config-connections", group: "core", file: "src/scripts/test-config-connections.ts" },
+  { id: "credential-store", group: "core", file: "src/scripts/test-credential-store.ts" },
+  { id: "eval-runner", group: "core", file: "src/scripts/test-eval-runner.ts" },
   { id: "config-lifecycle", group: "core", file: "src/scripts/test-config-lifecycle.ts" },
   { id: "cli-headless", group: "core", file: "src/scripts/test-cli-headless-characterization.ts" },
   { id: "user-output", group: "core", file: "src/scripts/test-user-output-contract.ts" },
@@ -223,6 +225,8 @@ function isolatedEnvironment(home: string, live: boolean): NodeJS.ProcessEnv {
     env.XDG_CACHE_HOME = path.join(home, ".cache");
     env.APPDATA = path.join(home, "AppData", "Roaming");
     env.LOCALAPPDATA = path.join(home, "AppData", "Local");
+    // Keys a test saves go to the temporary home, never the machine's keychain.
+    env.EASY_AGENT_CREDENTIAL_STORE = "file";
   }
 
   env.CI = "1";

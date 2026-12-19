@@ -56,6 +56,17 @@
             "cache_read_input_tokens": {"type": "integer", "minimum": 0}
           }
         },
+        "error": {
+          "type": "object",
+          "required": ["code", "field"],
+          "properties": {
+            "code": {"const": "configuration"},
+            "field": {"type": "string"},
+            "source": {"type": "string"},
+            "reason": {"enum": ["model_not_configured", "model_selection_required", "profile_not_found"]},
+            "profiles": {"type": "array", "items": {"type": "string"}}
+          }
+        },
         "harness": {
           "type": "object",
           "required": ["name", "hash"],

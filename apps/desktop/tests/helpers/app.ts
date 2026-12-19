@@ -56,7 +56,13 @@ export async function launchApp(
   const app = await electron.launch({
     args: [...ELECTRON_FLAGS, ...lang, APP_DIR],
     // The window opens without taking focus, so a test run does not interrupt the developer.
-    env: electronEnv({ EASY_AGENT_DESKTOP_USER_DATA: userData, EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1", ...options.env }),
+    env: electronEnv({
+      EASY_AGENT_DESKTOP_USER_DATA: userData,
+      EASY_AGENT_DESKTOP_SHOW_INACTIVE: "1",
+      // Keys a test saves go to a file in the test's home, never the machine's keychain.
+      EASY_AGENT_CREDENTIAL_STORE: "file",
+      ...options.env,
+    }),
   });
   const page = await app.firstWindow();
   await page.locator("aside, main").first().waitFor();

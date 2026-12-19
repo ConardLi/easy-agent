@@ -17,7 +17,7 @@
 export { AgentRuntime, createAgentRuntime, INTERACTIVE_DEFAULT_MAX_TURNS } from "./runtime.js";
 export { AgentSession } from "./session.js";
 export { AgentSdkError, isAgentSdkError, type AgentSdkErrorCode } from "./errors.js";
-export { ConfigurationError } from "../config/values.js";
+export { ConfigurationError, type ConfigurationReason } from "../config/values.js";
 export type { WorkspaceReport } from "./bootstrap.js";
 export * from "./types.js";
 export type {

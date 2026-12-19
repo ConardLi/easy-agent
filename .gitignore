@@ -8,3 +8,5 @@ dist/
 .easy-agent
 debug.err
 .acp-registry/
+# Output of npm run eval
+eval-results/

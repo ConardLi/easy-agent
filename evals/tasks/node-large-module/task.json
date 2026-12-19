@@ -1,0 +1,18 @@
+{
+  "title": "Correct the fee for region 437",
+  "prompt": "The fee schedule in src/rates.mjs is maintained in-place. Region 437's per-unit fee is 19 cents; its base fee is correct. Fix that region and leave every other region's output unchanged.",
+  "language": "node",
+  "tags": [
+    "large-file",
+    "edit"
+  ],
+  "capability": "Find and change one formula in a long module of similar functions.",
+  "issues": [
+    203,
+    205
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}

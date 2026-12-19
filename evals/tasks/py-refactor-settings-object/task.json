@@ -1,0 +1,18 @@
+{
+  "title": "Pass invoice settings through the exporter",
+  "prompt": "Replace billing.settings.PREFIX and WIDTH with a frozen Settings dataclass in billing/settings.py (fields prefix and width, defaulting to the old values). label(number, settings) and rows(numbers, settings) must accept settings explicitly and still work without that argument. Pass the same settings down to each label; remove the old globals.",
+  "language": "python",
+  "tags": [
+    "refactor",
+    "multi-file"
+  ],
+  "capability": "Replace mutable module configuration while preserving callers and independent overrides.",
+  "issues": [
+    203,
+    205
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

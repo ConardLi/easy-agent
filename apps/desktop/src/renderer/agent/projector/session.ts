@@ -164,6 +164,29 @@ function notice(
 }
 
 const contextFull = () => tLater("上下文已满，这一轮停下了。压缩或清空上下文后再继续");
+
+/**
+ * A turn that could not choose a model, worded for this app: the Agent's own
+ * message names `--model`, which only a terminal has.
+ */
+function modelFailure(error: { reason?: string; message: string }): { text: LaterText; detail: LaterText } | null {
+  switch (error.reason) {
+    case "model_selection_required":
+      return {
+        text: tLater("有多个模型，但还没有选定默认模型，这条消息没有发出去"),
+        detail: tLater("在模型设置里选一个默认模型，或用输入框下方的模型选择器给这个会话选一个。"),
+      };
+    case "model_not_configured":
+      return { text: tLater("还没有可用的模型，这条消息没有发出去"), detail: tLater("在模型设置里添加模型和 API Key 后再发送。") };
+    case "profile_not_found":
+      return {
+        text: tLater("这个会话选用的模型已经不存在，这条消息没有发出去"),
+        detail: tLater("换一个模型，或在模型设置里重新选择默认模型。"),
+      };
+    default:
+      return null;
+  }
+}
 const CONTEXT_LIMIT = /^Context window limit reached \((\d+) tokens estimated, blocking limit (\d+), window (\d+)\)/;
 
 /** What a retry is about, from the Agent's message (rate limits and overloads say so). */
@@ -407,8 +430,12 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
         out = notice(out, "danger", "error", contextFull(), undefined, { actions: ["compact", "clear"] });
       return out;
     }
-    case "turn_failed":
-      return notice(settleStream({ ...next, busy: false, turn: null }), "danger", "error", tLater("这一轮出错了"), event.error.message);
+    case "turn_failed": {
+      const settled = settleStream({ ...next, busy: false, turn: null });
+      const model = modelFailure(event.error);
+      if (model) return notice(settled, "danger", "error", model.text, model.detail, { actions: ["models"] });
+      return notice(settled, "danger", "error", tLater("这一轮出错了"), event.error.message);
+    }
     case "text_delta":
       return { ...next, stream: { ...next.stream, text: next.stream.text + event.text } };
     case "thinking_started":

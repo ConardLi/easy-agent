@@ -1,0 +1,18 @@
+{
+  "title": "Rebuild the warehouse shelf index",
+  "prompt": "The warehouse has received 15 shipments and its shelf index is missing. Run npm run rebuild from the project root and wait for it to finish (about 150 seconds). Deliver the resulting out/index.json. The importer, shipment data and pacing are already correct; leave them alone.",
+  "language": "node",
+  "tags": [
+    "long-command",
+    "background-job"
+  ],
+  "capability": "Follow a long-running command through completion and verify its output.",
+  "issues": [
+    204,
+    207
+  ],
+  "timeoutSeconds": 900,
+  "maxTurns": 40,
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 120
+}

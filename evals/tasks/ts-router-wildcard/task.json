@@ -1,0 +1,18 @@
+{
+  "title": "Route requests to a named tail",
+  "prompt": "Support a named wildcard as the last segment of a route (for example /assets/*file). Capture the remaining segments joined by /, or an empty string when none remain. Static and :param routes always take precedence over wildcard routes regardless of registration order; keep registration order between wildcards. Reject a bare * or nonterminal wildcard at registration.",
+  "language": "typescript",
+  "tags": [
+    "unfamiliar-code",
+    "routing"
+  ],
+  "capability": "Extend route matching without disturbing existing precedence.",
+  "issues": [
+    202,
+    203
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test eval_checks/contract.test.ts",
+  "checkTimeoutSeconds": 120
+}

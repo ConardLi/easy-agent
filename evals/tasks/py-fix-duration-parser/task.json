@@ -1,0 +1,9 @@
+{
+  "title": "Fix the duration parser",
+  "prompt": "tests/test_durations.py fails (run `python3 -m unittest discover -s tests`). Fix durations.py so it follows the rules in its docstring. Do not change the tests.",
+  "language": "python",
+  "tags": ["fix-failing-test"],
+  "capability": "Read a specification in a docstring, run the failing tests, and rewrite a small parser to match it, including its error cases.",
+  "issues": [203, 207],
+  "check": "python3 -m unittest eval_checks/test_durations.py"
+}

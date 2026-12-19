@@ -1,0 +1,31 @@
+diff --git a/report.py b/report.py
+new file mode 100644
+index 0000000..abdedfd
+--- /dev/null
++++ b/report.py
+@@ -0,0 +1,25 @@
++import json
++import sys
++
++def summarize(lines):
++    requests = []
++    for line in lines:
++        fields = line.split()
++        if len(fields) != 3 or not fields[0].startswith("/"):
++            continue
++        path, status, ms = fields
++        if not (status.isascii() and status.isdecimal() and ms.isascii() and ms.isdecimal()):
++            continue
++        if 100 <= int(status) <= 599:
++            requests.append((path, int(status), int(ms)))
++    durations = sorted(r[2] for r in requests)
++    return {
++        "requests": len(requests),
++        "errors_5xx": sum(r[1] >= 500 for r in requests),
++        "slowest": min((r[0] for r in requests if r[2] == durations[-1]), default=None),
++        "p95": durations[(95 * len(requests) + 99) // 100 - 1] if requests else None,
++    }
++
++if __name__ == "__main__":
++    with open(sys.argv[1], encoding="utf-8") as stream:
++        print(json.dumps(summarize(stream)))

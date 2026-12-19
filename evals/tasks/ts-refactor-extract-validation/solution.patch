@@ -1,0 +1,45 @@
+diff --git a/src/invite.ts b/src/invite.ts
+index fe06657..4661720 100644
+--- a/src/invite.ts
++++ b/src/invite.ts
+@@ -1,10 +1,4 @@
+-function isValidEmail(value: string): boolean {
+-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+-}
+-
+-function normalizeName(value: string): string {
+-  return value.trim().replace(/\s+/g, " ");
+-}
++import { isValidEmail, normalizeName } from "./validation.ts";
+ 
+ export function invitation(name: string, email: string) {
+   return isValidEmail(email) ? normalizeName(name) + " <" + email + ">" : null;
+diff --git a/src/signup.ts b/src/signup.ts
+index cefab05..2d50c2b 100644
+--- a/src/signup.ts
++++ b/src/signup.ts
+@@ -1,10 +1,4 @@
+-function isValidEmail(value: string): boolean {
+-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+-}
+-
+-function normalizeName(value: string): string {
+-  return value.trim().replace(/\s+/g, " ");
+-}
++import { isValidEmail, normalizeName } from "./validation.ts";
+ 
+ export function signup(name: string, email: string) {
+   if (!isValidEmail(email)) throw new Error("invalid email");
+diff --git a/src/validation.ts b/src/validation.ts
+new file mode 100644
+index 0000000..819d08a
+--- /dev/null
++++ b/src/validation.ts
+@@ -0,0 +1,7 @@
++export function isValidEmail(value: string): boolean {
++  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
++}
++
++export function normalizeName(value: string): string {
++  return value.trim().replace(/\s+/g, " ");
++}

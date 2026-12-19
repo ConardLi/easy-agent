@@ -1,0 +1,18 @@
+{
+  "title": "Fix order-dependent settings tests",
+  "prompt": "The tests in tests/test_settings.py pass separately but fail together under python3 -m unittest discover -s tests. Find and fix the cause in load_settings. Every call should return an independent settings object, including nested lists; the defaults must remain unchanged. Leave the tests intact.",
+  "language": "python",
+  "tags": [
+    "debug-command",
+    "test-order"
+  ],
+  "capability": "Diagnose shared state by comparing isolated and combined test runs.",
+  "issues": [
+    204,
+    207
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

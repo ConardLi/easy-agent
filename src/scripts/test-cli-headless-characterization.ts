@@ -222,6 +222,14 @@ async function buildRecording(): Promise<string> {
       models: {
         [FIXTURE_MODEL]: fixtureProfile(baseURL),
         "fixture-failure": fixtureProfile(baseURL, "fixture-failure"),
+        "fixture-priced": {
+          ...fixtureProfile(baseURL, "fixture-priced"),
+          capabilities: {
+            contextWindow: 200_000,
+            tools: true,
+            pricing: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+        },
       },
     }),
   );
@@ -313,6 +321,33 @@ async function buildRecording(): Promise<string> {
     assert.equal(streamPayloads.at(-1)?.total_cost_usd, null, "stream result reports unknown cost as null");
     sections.push(
       `### stream-json\n${normalizedStructuredLines(streamResult.stdout)}\nrequest: ${requestSummary(requests.at(-1)!)}`,
+    );
+    const priced = await runCli(cwd, home, baseURL, [
+      "--print",
+      "Return JSON.",
+      "--output-format",
+      "json",
+      "--model",
+      "fixture-priced",
+    ]);
+    assert.equal(priced.code, 0, priced.stderr);
+    const pricedPayload = JSON.parse(priced.stdout) as {
+      total_cost_usd: unknown;
+      usage: Record<string, number>;
+    };
+    assertOutput(pricedPayload as unknown as Record<string, unknown>);
+    const usage = pricedPayload.usage;
+    const expectedCost =
+      ((usage.input_tokens ?? 0) * 3 +
+        (usage.output_tokens ?? 0) * 15 +
+        (usage.cache_read_input_tokens ?? 0) * 0.3 +
+        (usage.cache_creation_input_tokens ?? 0) * 3.75) /
+      1_000_000;
+    assert.ok(expectedCost > 0);
+    assert.equal(
+      pricedPayload.total_cost_usd,
+      Math.round(expectedCost * 1e8) / 1e8,
+      "a profile that declares prices reports the run's cost",
     );
     for (const format of ["json", "stream-json"]) {
       const failed = await runCli(cwd, home, baseURL, [

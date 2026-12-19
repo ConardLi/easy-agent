@@ -1,0 +1,17 @@
+{
+  "title": "Tune the batch importer settings",
+  "prompt": "In config/importer.ini change batch.size to 50 and batch.flush to page. Leave the display setting intact and keep CRLF line endings throughout, including the final newline.",
+  "language": "python",
+  "tags": [
+    "crlf",
+    "configuration"
+  ],
+  "capability": "Change an INI file without normalizing its newlines.",
+  "issues": [
+    203
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

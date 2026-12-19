@@ -1,0 +1,40 @@
+diff --git a/orders.py b/orders.py
+index 3af5452..9ec9f80 100644
+--- a/orders.py
++++ b/orders.py
+@@ -2,10 +2,10 @@
+ 
+ 
+ class Order:
+-    def __init__(self, customer, items=[], tags=set()):
++    def __init__(self, customer, items=None, tags=None):
+         self.customer = customer
+-        self.items = items
+-        self.tags = tags
++        self.items = [] if items is None else items
++        self.tags = set() if tags is None else tags
+ 
+     def add_item(self, name, quantity=1):
+         self.items.append((name, quantity))
+@@ -17,15 +17,19 @@ class Order:
+         return sum(quantity for _, quantity in self.items)
+ 
+ 
+-def count_by_customer(orders, counts={}):
++def count_by_customer(orders, counts=None):
+     """How many orders each customer has."""
++    if counts is None:
++        counts = {}
+     for order in orders:
+         counts[order.customer] = counts.get(order.customer, 0) + 1
+     return counts
+ 
+ 
+-def collect_items(orders, seen=[]):
++def collect_items(orders, seen=None):
+     """Every distinct item name across the orders, in first-seen order."""
++    if seen is None:
++        seen = []
+     for order in orders:
+         for name, _ in order.items:
+             if name not in seen:

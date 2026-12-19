@@ -1,0 +1,6 @@
+# Evaluation task fixtures are kept byte for byte (some use CRLF line endings on purpose).
+evals/tasks/** -text
+# Unified diffs contain a single space for empty context lines.
+evals/tasks/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
+evals/tasks/node-crlf-config/workspace/src/delivery.mjs whitespace=cr-at-eol
+evals/tasks/py-crlf-ini/workspace/config/importer.ini whitespace=cr-at-eol

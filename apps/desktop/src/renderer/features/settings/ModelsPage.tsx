@@ -24,7 +24,7 @@ import { checkProvider, fetchProviderModels, updateAgent, updateProviders, useSe
 import { useUi } from "../../state/ui";
 import { CodeBlock } from "../session/Markdown";
 import { type AgentSettings, type SettingKey, TODO_SETTINGS } from "./agentSettings";
-import { changeProviderConnection, keyName } from "./providers";
+import { changeProviderConnection, keyName, keyVariable } from "./providers";
 import { AgentSettingRow } from "./AgentSettingRow";
 import { EnvOnlyBadge, NumberInput, ScopeTag, Select } from "./controls";
 
@@ -761,7 +761,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
       ...x,
       enabled: x.enabled || v.length > 0,
       authentication: v && x.authentication?.type === "none" ? { type: "default" } : x.authentication,
-      key: !v ? { kind: "none" } : isEnvRef(v) ? { kind: "env", name: v.slice(2, -1) } : { kind: "keychain", name: keyName(x.id), masked: "", value: v },
+      key: !v ? { kind: "none" } : isEnvRef(v) ? { kind: "env", name: v.slice(2, -1) } : { kind: "keychain", name: keyVariable(x.id), masked: "", value: v },
     }));
     if (v && !isEnvRef(v)) setKey(`${v.slice(0, 3)}••••••••${v.slice(-4)}`);
   };
@@ -881,7 +881,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                   ? t("每次连接时执行所属 profile 的辅助命令，不修改全局凭据")
                   : isEnvRef(key)
                     ? t("从环境变量读取，配置文件里只写这个引用")
-                    : t("API Key 存在系统钥匙串里；也可以填写环境变量引用")}
+                    : t("API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用")}
             </span>
           )}
         </div>

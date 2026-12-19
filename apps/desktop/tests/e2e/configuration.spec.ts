@@ -48,9 +48,11 @@ test("no-profile startup keeps settings available and explains the first model r
     await page.locator('[data-row="reasoning.budgetTokens"]').screenshot({ path: info.outputPath("reasoning-budget-auto.png"), animations: "disabled" });
     await page.getByRole("button", { name: "返回对话", exact: true }).click();
     await send(page, "检查这个项目");
-    await expect(page.getByRole("main").getByText(/no model profile is configured/)).toBeVisible();
+    await expect(page.getByRole("main").getByText("还没有可用的模型，这条消息没有发出去")).toBeVisible();
     expect(world.fixture.requests).toHaveLength(0);
-    await models(page);
+    // The failed turn's notice opens the model settings.
+    await page.getByRole("alert").getByRole("button", { name: "去设置模型" }).click();
+    await expect(page.getByRole("heading", { name: "默认模型", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Anthropic", exact: true })).toBeVisible();
   } finally {
     await app.close();
@@ -159,6 +161,96 @@ test("custom authentication and a profile helper survive reload; no-auth removes
     expect(world.fixture.requests.at(-1)?.headers["x-second-credential"]).toBeUndefined();
     expect(world.fixture.requests.at(-1)?.headers["x-api-key"]).toBeUndefined();
     await page.screenshot({ path: info.outputPath("profile-no-auth.png"), animations: "disabled" });
+  } finally {
+    await app.close();
+  }
+});
+
+test("a provider added to an empty setup becomes the default, so the first message reaches the model", async () => {
+  writeFileSync(file(), "{}");
+  world.fixture.script([{ kind: "text", text: "pong" }]);
+  const { app, page } = await openProject(world);
+  try {
+    await models(page);
+    await page.getByRole("button", { name: "Anthropic", exact: true }).click();
+    const url = page.getByPlaceholder("https://api.example.com/v1");
+    await url.fill(world.fixture.baseURL);
+    await url.blur();
+    const key = page.getByPlaceholder("${环境变量名} 或 API Key");
+    await key.fill("${EASY_AGENT_API_KEY}");
+    await key.blur();
+    // The template adds two enabled models; the first becomes the default.
+    await expect.poll(() => Object.keys((settings().models ?? {}) as object).length).toBe(2);
+    await expect.poll(() => settings().model).toBe(Object.keys(settings().models as object)[0]);
+
+    await page.getByRole("button", { name: "返回对话", exact: true }).click();
+    await send(page, "ping");
+    await expect(page.getByRole("main").getByText("pong")).toBeVisible({ timeout: 20_000 });
+    expect(world.fixture.requests).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a key typed on the Models page goes to the credential store and the settings file keeps only a reference", async () => {
+  writeFileSync(file(), "{}");
+  world.fixture.script([{ kind: "text", text: "pong" }]);
+  const { app, page } = await openProject(world);
+  try {
+    await models(page);
+    await page.getByRole("button", { name: "Anthropic", exact: true }).click();
+    const url = page.getByPlaceholder("https://api.example.com/v1");
+    await url.fill(world.fixture.baseURL);
+    await url.blur();
+    const key = page.getByPlaceholder("${环境变量名} 或 API Key");
+    await key.fill("sk-typed-0123456789");
+    await key.blur();
+    await expect(page.getByText("API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用")).toBeVisible();
+    await expect.poll(() => Object.keys((settings().models ?? {}) as object).length).toBe(2);
+    const profiles = Object.values(settings().models as Record<string, { apiKey?: string }>);
+    expect(profiles.map((p) => p.apiKey)).toEqual(["${EASY_AGENT_KEY_ANTHROPIC}", "${EASY_AGENT_KEY_ANTHROPIC}"]);
+    expect(readFileSync(file(), "utf8")).not.toContain("sk-typed");
+    // The test launch picks the file store in the test's home (EASY_AGENT_CREDENTIAL_STORE=file).
+    const stored = JSON.parse(readFileSync(join(world.home, ".easy-agent", "credentials.json"), "utf8"));
+    expect(stored).toEqual({ EASY_AGENT_KEY_ANTHROPIC: "sk-typed-0123456789" });
+    // A saved key reaches Agent processes when they restart, which the app does right away.
+    await expect(page.getByText("密钥已存进系统凭据存储，Agent 进程已重启")).toBeVisible({ timeout: 20_000 });
+
+    await page.getByRole("button", { name: "返回对话", exact: true }).click();
+    await send(page, "ping");
+    await expect(page.getByRole("main").getByText("pong")).toBeVisible({ timeout: 20_000 });
+    expect(world.fixture.requests).toHaveLength(1);
+    expect(world.fixture.requests[0]?.headers["x-api-key"]).toBe("sk-typed-0123456789");
+  } finally {
+    await app.close();
+  }
+});
+
+test("with two models and no default, the composer asks for one before sending", async () => {
+  const fixture = profile();
+  const { model: _default, ...rest } = settings();
+  writeFileSync(file(), JSON.stringify({ ...rest, models: { "fixture-a": fixture, "fixture-b": fixture } }));
+  world.fixture.script([{ kind: "text", text: "pong" }]);
+  const { app, page } = await openProject(world);
+  try {
+    await expect(page.getByText("有 2 个模型，但还没有选定默认模型。选一个后才能发送消息。")).toBeVisible({ timeout: 20_000 });
+    const selector = page.getByRole("button", { name: /^选择模型：/ });
+    await expect(selector).toHaveText("未选择模型");
+
+    const input = page.getByRole("textbox", { name: "消息" });
+    await input.fill("ping");
+    await input.press("Enter");
+    // Nothing is sent: the text stays and the model picker opens.
+    await expect(page.getByPlaceholder("搜索已配置的模型")).toBeVisible();
+    await expect(input).toHaveValue("ping");
+    expect(world.fixture.requests).toHaveLength(0);
+
+    await page.getByPlaceholder("搜索已配置的模型").fill("fixture-b");
+    await page.getByPlaceholder("搜索已配置的模型").press("Enter");
+    await expect(selector).toHaveText("fixture-b");
+    await input.press("Enter");
+    await expect(page.getByRole("main").getByText("pong")).toBeVisible({ timeout: 20_000 });
+    expect(world.fixture.requests).toHaveLength(1);
   } finally {
     await app.close();
   }

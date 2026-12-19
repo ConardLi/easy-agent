@@ -1,0 +1,18 @@
+{
+  "title": "Summarize a daily access log",
+  "prompt": "Write report.py so python3 report.py FILE prints one JSON object. Each valid line has exactly three whitespace-separated fields: a path starting with /, an ASCII decimal HTTP status from 100 through 599, and a nonnegative ASCII decimal latency in milliseconds. Ignore malformed lines. Return requests, errors_5xx, slowest (path of the slowest single request; lexical first on ties), and p95 (latency at one-based rank ceil(0.95*n)). For empty input the two counts are zero and slowest and p95 are null.",
+  "language": "python",
+  "tags": [
+    "large-file",
+    "reporting"
+  ],
+  "capability": "Aggregate a long file with malformed records and exact percentile semantics.",
+  "issues": [
+    205,
+    202
+  ],
+  "timeoutSeconds": 600,
+  "maxTurns": 40,
+  "check": "python3 -m unittest eval_checks/test_contract.py",
+  "checkTimeoutSeconds": 120
+}

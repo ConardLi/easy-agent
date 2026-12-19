@@ -1,0 +1,35 @@
+diff --git a/bin/count.mjs b/bin/count.mjs
+index 49a5bbc..d836c32 100644
+--- a/bin/count.mjs
++++ b/bin/count.mjs
+@@ -1,11 +1,13 @@
+ #!/usr/bin/env node
+-// count <file>...: lines, words and characters of each file, then a total when there are several.
++// count [--json] <file>...: lines, words and characters of each file, then a total when there are several.
+ import { readFileSync } from "node:fs";
+ import { countText } from "../src/count.mjs";
+ 
+-const files = process.argv.slice(2);
++const args = process.argv.slice(2);
++const json = args.includes("--json");
++const files = args.filter((arg) => arg !== "--json");
+ if (files.length === 0) {
+-  process.stderr.write("usage: count <file>...\n");
++  process.stderr.write("usage: count [--json] <file>...\n");
+   process.exit(2);
+ }
+ 
+@@ -26,6 +28,10 @@ for (const file of files) {
+   rows.push({ file, ...counts });
+ }
+ 
+-const format = (row, name) => `${String(row.lines).padStart(6)} ${String(row.words).padStart(6)} ${String(row.chars).padStart(6)} ${name}`;
+-for (const row of rows) console.log(format(row, row.file));
+-if (rows.length > 1) console.log(format(total, "total"));
++if (json) {
++  console.log(JSON.stringify({ files: rows, total }));
++} else {
++  const format = (row, name) => `${String(row.lines).padStart(6)} ${String(row.words).padStart(6)} ${String(row.chars).padStart(6)} ${name}`;
++  for (const row of rows) console.log(format(row, row.file));
++  if (rows.length > 1) console.log(format(total, "total"));
++}

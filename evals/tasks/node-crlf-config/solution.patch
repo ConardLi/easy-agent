@@ -1,0 +1,12 @@
+diff --git a/src/delivery.mjs b/src/delivery.mjs
+index 96f5a5e..372b62a 100644
+--- a/src/delivery.mjs
++++ b/src/delivery.mjs
+@@ -1,5 +1,5 @@
+ export const delivery = {
+-  retries: 2,
++  retries: 3,
+   region: "west",
+-  delays: [100, 200],
++  delays: [100, 200, 400],
+ };

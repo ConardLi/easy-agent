@@ -10,7 +10,13 @@ import { installConfigurationEnvironment } from "../config/environment.js";
 import { getAnthropicClientForProfile } from "../services/api/client.js";
 import { collectViaProvider, prepareRequest } from "../services/api/providers/providerStream.js";
 import { profileRequestHeaders } from "../services/api/providers/authentication.js";
-import { resolveProfile, loadProfiles, getProfileBaseURL } from "../services/api/providers/profile.js";
+import {
+  resolveProfile,
+  resolveProfileId,
+  loadProfiles,
+  getProfileBaseURL,
+} from "../services/api/providers/profile.js";
+import { ConfigurationError, configurationErrorData } from "../config/values.js";
 import type { ModelProfile, ModelProtocol } from "../services/api/providers/profile.js";
 import { effectiveModelMetadata } from "../config/modelMetadata.js";
 import { resolveRequestReasoning } from "../services/api/providers/reasoning.js";
@@ -382,6 +388,62 @@ test("profile resolution freezes environment, rejects missing IDs and never borr
     if (oldUserProfile === undefined) delete process.env.USERPROFILE;
     else process.env.USERPROFILE = oldUserProfile;
     delete process.env.UNUSUAL_NAME;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a model that cannot be chosen says why and lists the profiles to choose from", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-config-selection-"));
+  const oldHome = process.env.HOME;
+  const oldUserProfile = process.env.USERPROFILE;
+  process.env.HOME = root;
+  process.env.USERPROFILE = root;
+  const scope = createRuntimeScope();
+  const reasonOf = async (handle?: string) => {
+    try {
+      await resolveProfileId(handle, root);
+    } catch (error) {
+      assert.ok(error instanceof ConfigurationError);
+      return { message: error.message, ...configurationErrorData(error) };
+    }
+    assert.fail("expected a configuration error");
+  };
+  try {
+    await runInRuntimeScope(scope, async () => {
+      installConfigurationEnvironment({});
+      const user = path.join(root, ".easy-agent", "settings.json");
+      await mkdir(path.dirname(user), { recursive: true });
+      await writeFile(user, "{}");
+      resetSettingsCache();
+      assert.deepEqual(await reasonOf(), {
+        message: "model: no model profile is configured; add a profile with protocol, model and an API Key source.",
+        code: "configuration",
+        field: "model",
+        reason: "model_not_configured",
+        profiles: [],
+      });
+      const profile = { protocol: "anthropic", model: "m", authentication: { type: "none" } };
+      await writeFile(user, JSON.stringify({ models: { first: profile, second: profile } }));
+      resetSettingsCache();
+      const selection = await reasonOf();
+      assert.equal(selection.reason, "model_selection_required");
+      assert.deepEqual(selection.profiles, ["first", "second"]);
+      assert.match(
+        selection.message,
+        /multiple profiles are available \(first, second\); choose one with --model <id>/,
+      );
+      const missing = await reasonOf("third");
+      assert.equal(missing.reason, "profile_not_found");
+      assert.deepEqual(missing.profiles, ["first", "second"]);
+      assert.match(missing.message, /profile "third" does not exist; select a saved profile ID \(first, second\)/);
+      assert.equal(await resolveProfileId("second", root), "second");
+    });
+  } finally {
+    await disposeRuntimeScope(scope);
+    if (oldHome === undefined) delete process.env.HOME;
+    else process.env.HOME = oldHome;
+    if (oldUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = oldUserProfile;
     await rm(root, { recursive: true, force: true });
   }
 });

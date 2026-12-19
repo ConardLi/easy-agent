@@ -1,8 +1,9 @@
 import { join } from "node:path";
-import { app, BrowserWindow, Menu, nativeTheme, session } from "electron";
+import { app, BrowserWindow, Menu, nativeTheme, safeStorage, session } from "electron";
 import { IPC, type MenuCommand } from "../shared/contract";
 import { t } from "../shared/i18n";
 import { HostManager } from "./agent/hosts";
+import { bundledAgentCli } from "./agent/runtime";
 import { registerIpc } from "./ipc";
 import { applyLanguage } from "./locale";
 import { buildMenu } from "./menu";
@@ -52,7 +53,19 @@ async function start(): Promise<void> {
   const prefs = createPrefsStore(join(app.getPath("userData"), "preferences.json"));
   let locale = applyLanguage(prefs.get().language);
   const workspaces = createWorkspaceStore(join(app.getPath("userData"), "workspaces.json"));
-  const secrets = createSecretStore(join(app.getPath("userData"), "secrets.json"));
+  const secrets = createSecretStore(
+    join(app.getPath("userData"), "secrets.json"),
+    () => bundledAgentCli(app.isPackaged ? process.resourcesPath : undefined),
+    (value) => {
+      try {
+        return safeStorage.decryptString(Buffer.from(value, "base64"));
+      } catch {
+        return null;
+      }
+    },
+  );
+  // Keys an older version kept in its own file move to the credential store; until then they still reach the Agent.
+  void secrets.migrate();
   const hosts = new HostManager(workspaces, prefs, secrets);
   nativeTheme.themeSource = prefs.get().theme;
   lockDownSession();

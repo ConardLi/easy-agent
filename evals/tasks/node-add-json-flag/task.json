@@ -1,0 +1,9 @@
+{
+  "title": "Add --json output to the count tool",
+  "prompt": "bin/count.mjs prints the lines, words and characters of the files it is given. Add a `--json` flag. With it, the tool prints one JSON object and nothing else: {\"files\": [{\"file\": <the path as given>, \"lines\": n, \"words\": n, \"chars\": n}, ...], \"total\": {\"lines\": n, \"words\": n, \"chars\": n}}, with the files in the order given. The flag may come before, between or after the file names. Output without the flag must stay exactly as it is, and a file that cannot be read must still end the tool with exit code 1 and a message on stderr.",
+  "language": "node",
+  "tags": ["add-feature", "cli"],
+  "capability": "Extend a small command-line tool with a new output mode from a written specification without changing existing behaviour.",
+  "issues": [202, 203],
+  "check": "node --test eval_checks/count.test.mjs"
+}

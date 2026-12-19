@@ -14,8 +14,8 @@ export interface ModelProblem {
 
 /**
  * Why a message sent now would fail before reaching a model: nothing is
- * configured, or the profile it would use has no credential or does not
- * resolve. `model` is the session's profile, or the draft's; unset means the
+ * configured, several profiles are and none is chosen, or the profile it
+ * would use has no credential or does not resolve. `model` is the session's profile, or the draft's; unset means the
  * workspace default. Problems only the provider can see (a wrong key) are
  * reported when the request fails.
  */
@@ -27,7 +27,11 @@ export function modelProblem(config: ConfigSnapshot | undefined, model: string |
     return { title: t("还没有可用的模型。添加模型和 API Key 后才能开始对话。"), ...(warning ? { detail: warning } : {}) };
   }
   const id = model || defaultModel;
-  if (!id) return null;
+  if (!id)
+    return {
+      title: t("有 {count} 个模型，但还没有选定默认模型。选一个后才能发送消息。", { count: Object.keys(profiles).length }),
+      detail: t("在模型设置里设为默认，或用输入框下方的模型选择器给这个会话选一个。"),
+    };
   const profile = profiles[id];
   if (!profile) {
     const warning = warnings.find((w) => w.startsWith(`models.${id}`));

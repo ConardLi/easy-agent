@@ -6,7 +6,7 @@ The protocol is **experimental** in the 0.x releases. It carries a version (`pro
 
 The machine-readable definition is [rpc-protocol.schema.json](./rpc-protocol.schema.json). It is generated from `src/rpc/protocol.ts` (`npm run rpc:schema`), and the protocol tests validate every message the server sends against it.
 
-Configuration uses the shared [model profile contract](./model-profiles.md). `config/read` returns redacted values and diagnostics; `config/write` validates and saves a canonical setting. Configuration errors retain `data.code: "configuration"`, `field` and optional `source`. API Keys and helper output are not included in RPC state or request records.
+Configuration uses the shared [model profile contract](./model-profiles.md). `config/read` returns redacted values and diagnostics; `config/write` validates and saves a canonical setting. Configuration errors retain `data.code: "configuration"`, `field` and optional `source`. When no model can be chosen they add `reason` (`model_not_configured`, `model_selection_required`, or `profile_not_found`) and `profiles`, the profile IDs that can be selected, so a client can word the remedy its own way; a `turn_failed` event carries the same fields in its `error`. API Keys and helper output are not included in RPC state or request records.
 
 A complete client in about 80 lines of plain Node.js is in [examples/rpc-client.mjs](../examples/rpc-client.mjs).
 

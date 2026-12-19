@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"rebuild":"node scripts/rebuild.mjs"}}

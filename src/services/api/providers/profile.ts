@@ -13,7 +13,7 @@ import {
   type ModelProfileConfig,
   type ModelProtocol,
 } from "../../../config/modelSchema.js";
-import { configurationEnvironment } from "../../../config/environment.js";
+import { configurationEnvironment, credentialStoreIssue, storedCredential } from "../../../config/environment.js";
 import { ConfigurationError, configString, configEnum, resolveEnvironmentReferences } from "../../../config/values.js";
 import { resolveApiKeyFromHelper } from "../apiKeyHelper.js";
 import { replaceModelMetadata } from "../../../config/modelMetadata.js";
@@ -74,6 +74,8 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
   ];
   const configurationErrors = trustedSources.filter((source) => !source.usingLastValid).flatMap(diagnostics);
   warnings.push(...trustedSources.flatMap(diagnostics));
+  const storeIssue = credentialStoreIssue();
+  if (storeIssue) warnings.push(`credentials: ${storeIssue}`);
   const selectEnvironment = () => {
     if (environmentAdded) return;
     environmentAdded = true;
@@ -208,7 +210,8 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
           );
         }
       }
-      if (typeof apiKey === "string") profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`);
+      if (typeof apiKey === "string")
+        profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`, storedCredential);
       else if (apiKey) profile.apiKeyHelper = apiKey.helper;
       if (profile.headers) {
         profile.headers = Object.fromEntries(
@@ -252,17 +255,34 @@ function selectedProfileId(loaded: LoadedProfiles, handle: string | undefined): 
   if (loaded.configurationErrors?.length)
     throw new ConfigurationError("configuration", loaded.configurationErrors.join(" "));
   const id = configString(handle) ?? loaded.defaultModel;
+  const available = Object.keys(loaded.profiles);
   if (!id) {
+    if (available.length > 1) {
+      throw new ConfigurationError(
+        "model",
+        `multiple profiles are available (${available.join(", ")}); choose one with --model <id> or set "model" in settings.`,
+        undefined,
+        { reason: "model_selection_required", profiles: available },
+      );
+    }
     throw new ConfigurationError(
       "model",
-      Object.keys(loaded.profiles).length > 1
-        ? "multiple profiles are available; choose a profile ID with model or --model."
-        : "no model profile is configured; add a profile with protocol, model and an API Key source.",
+      "no model profile is configured; add a profile with protocol, model and an API Key source.",
+      undefined,
+      { reason: "model_not_configured", profiles: [] },
     );
   }
   if (loaded.errors?.[id]?.length) throw new ConfigurationError(`models.${id}`, loaded.errors[id]!.join(" "));
-  if (!loaded.profiles[id])
-    throw new ConfigurationError("model", `profile "${id}" does not exist; select a saved profile ID.`);
+  if (!loaded.profiles[id]) {
+    throw new ConfigurationError(
+      "model",
+      available.length
+        ? `profile "${id}" does not exist; select a saved profile ID (${available.join(", ")}).`
+        : `profile "${id}" does not exist; select a saved profile ID.`,
+      undefined,
+      { reason: "profile_not_found", profiles: available },
+    );
+  }
   return id;
 }
 

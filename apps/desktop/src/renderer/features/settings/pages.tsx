@@ -306,7 +306,7 @@ export function RuntimePage() {
   const version = status.state === "ready" ? status.init.serverInfo.version : null;
   const bin = prefs.agentRuntime === "bundled" ? t("<应用内置>/eagent") : prefs.agentPath || "eagent";
   const args = ["--rpc", prefs.extraSettingsFile && `--settings ${prefs.extraSettingsFile}`].filter(Boolean);
-  const env = [prefs.debugLogging && "EASY_AGENT_DEBUG=1", t("EASY_AGENT_KEY_*=<钥匙串里的密钥>")].filter(Boolean) as string[];
+  const env = [prefs.debugLogging && "EASY_AGENT_DEBUG=1"].filter(Boolean) as string[];
 
   return (
     <>
@@ -359,7 +359,7 @@ export function RuntimePage() {
         <div className="mb-2 flex items-end px-1">
           <div className="flex-1">
             <h3 className="text-[13px] font-semibold text-fg">{t("启动命令")}</h3>
-            <p className="mt-0.5 text-[12px] text-fg-3">{t("钥匙串里的密钥作为环境变量传给进程，settings.json 里只写 ${EASY_AGENT_KEY_…} 引用。")}</p>
+            <p className="mt-0.5 text-[12px] text-fg-3">{t("密钥存在系统凭据存储里，由 Agent 进程自己读取；settings.json 里只写 ${NAME} 引用。")}</p>
           </div>
           <Button size="sm" variant="ghost" onClick={() => void restartIdleAgents(t("已按新的设置启动"))}>
             {t("重启所有进程")}

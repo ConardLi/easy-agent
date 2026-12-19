@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import type { AgentCli } from "../services/secrets";
 import type { LaunchCommand } from "./host";
 
 /**
@@ -29,10 +30,19 @@ export interface RuntimePrefs {
   debugLogging: boolean;
 }
 
+/** The bundled `eagent` run with Electron's Node, for one-off commands such as `eagent credentials`. */
+export function bundledAgentCli(resourcesDir?: string): AgentCli {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+  return { command: process.execPath, args: [bundledAgentScript(resourcesDir)], env: { ...env, ELECTRON_RUN_AS_NODE: "1" } };
+}
+
 /**
  * The command line for one `eagent --rpc` process: the bundled build run with
- * Electron's Node, or an `eagent` the user installed. `secrets` become
- * environment variables, which `${VAR}` references in settings files resolve.
+ * Electron's Node, or an `eagent` the user installed. The Agent finds saved
+ * keys in the credential store itself; `secrets` are keys an older version of
+ * the app kept that are not there yet, passed as environment variables, which
+ * `${VAR}` references in settings files resolve.
  * `resourcesDir` is the packaged app's resources folder; there the bundled
  * Agent is the app's own copy, and the bundled ripgrep comes first on `PATH`
  * so the Grep tool finds it whichever Agent runs.

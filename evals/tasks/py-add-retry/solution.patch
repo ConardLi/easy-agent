@@ -1,0 +1,33 @@
+diff --git a/retry.py b/retry.py
+index 2527d32..dc6db54 100644
+--- a/retry.py
++++ b/retry.py
+@@ -20,8 +20,27 @@ retry(times, base_delay, factor=2, max_delay=None, exceptions=(Exception,), slee
+     return value pass through unchanged.
+ """
+ 
++import functools
+ import time
+ 
+ 
+ def retry(times, base_delay, factor=2, max_delay=None, exceptions=(Exception,), sleep=time.sleep):
+-    raise NotImplementedError("retry is not implemented yet")
++    if times < 1:
++        raise ValueError("times must be at least 1")
++
++    def decorate(function):
++        @functools.wraps(function)
++        def wrapper(*args, **kwargs):
++            delay = base_delay
++            for attempt in range(1, times + 1):
++                try:
++                    return function(*args, **kwargs)
++                except tuple(exceptions):
++                    if attempt == times:
++                        raise
++                    sleep(delay if max_delay is None else min(delay, max_delay))
++                    delay = delay * factor
++
++        return wrapper
++
++    return decorate

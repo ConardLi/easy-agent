@@ -1649,6 +1649,18 @@ try {
     await successor.close();
   });
 
+  await check("a turn whose model cannot be chosen fails with the reason and the profiles", async () => {
+    const session = await runtime.createSession({ model: "no-such-profile" });
+    const events = record(session);
+    await assert.rejects(session.send("Hi"), /profile "no-such-profile" does not exist/);
+    const failed = events.find((event) => event.type === "turn_failed");
+    assert.ok(failed && failed.type === "turn_failed");
+    assert.equal(failed.error.code, "configuration");
+    assert.equal(failed.error.reason, "profile_not_found");
+    assert.ok(failed.error.profiles?.includes(FIXTURE_MODEL));
+    await session.close();
+  });
+
   await check("closing ends event streams and rejects new turns", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL });
     const stream = session.events();
