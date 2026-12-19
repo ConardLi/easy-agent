@@ -96,7 +96,7 @@ export function createTraceReader(options: { cwd?: string } = {}): TraceReader {
   };
   return Object.freeze({
     cwd,
-    listSessions: (limit?: number) => listProjectSessions(cwd, limit),
+    listSessions: (limit?: number) => listProjectSessions(cwd, { limit, includeArchived: true }),
     async readTrace(sessionId: string, query?: TraceQuery) {
       assertSessionId(sessionId);
       return readSavedTrace(cwd, sessionId, traceQueryOf(query));

@@ -293,8 +293,10 @@ Each canonical switch resolves through the same priority order above. A process 
 | `features.maxTurns` | unset | `maxTurns`, `--max-turns` | project and local settings and the flag win |
 | `features.autoModeClassifier` | `true` | none | |
 | `session.checkpoints` | `true` | `checkpointingEnabled`, `EASY_AGENT_DISABLE_CHECKPOINTING` | environment, explicit overrides, then policy |
+| `session.autoTitle` | `true` | `autoTitle` | explicit overrides, then policy |
 
 - `features.tasks` is the task tracking a session starts with: `"task"`, the persistent task list (TaskCreate, TaskList, TaskGet, TaskUpdate), or `"todo"`, the session-only list (TodoWrite). `/tasks` marks the Agent's choice as the default.
+- `session.autoTitle` names a session after its first turn: the background model (`modelRoles.background`, else the session's model) reads the first prompt and answer and writes a short title, recorded in the trace as a `title` request. A title the user gave is never replaced, and a failed request leaves the session listed by its first prompt. It applies to sessions the terminal UI and the desktop client open, and to SDK and RPC sessions created with `autoTitle: true`.
 - `features.autoModeClassifier: false` keeps Auto Mode from calling the classifier. Deny rules, the blocked shell commands, read-only tools and commands, and `allow` rules decide as before, and an action none of them decides asks you instead of the classifier.
 - `eagent harness show` lists each switch with the layer its value came from.
 

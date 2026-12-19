@@ -6,7 +6,8 @@
  * a text reply, one tool call, several tool calls in one reply, or an API error. Requests are recorded so tests
  * can assert what reached the provider. `GET /v1/models` lists the fixture
  * model and consumes no step. `start(home)` installs an explicit profile in
- * the test's temporary home. It never relies on ambient provider credentials.
+ * the test's temporary home, with session titles off unless the home's
+ * settings turn them on. It never relies on ambient provider credentials.
  *
  * `POST /v1/messages/count_tokens` consumes no step and is recorded apart, in
  * `countRequests`. It answers 404 like most compatible gateways until
@@ -98,6 +99,8 @@ export async function installFixtureProfile(home: string, baseURL: string): Prom
     file,
     JSON.stringify({
       toolSearch: "off",
+      // A title request would take the next scripted reply; suites that test titles turn it back on.
+      autoTitle: false,
       ...settings,
       model: settings.model ?? FIXTURE_MODEL,
       models: { [FIXTURE_MODEL]: fixtureProfile(baseURL), ...(settings.models as object | undefined) },

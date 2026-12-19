@@ -31,7 +31,11 @@ await Promise.all([
   mkdir(path.join(cwd, ".easy-agent"), { recursive: true }),
 ]);
 // A user-level deny rule RPC clients must not be able to override.
-await writeFile(path.join(home, ".easy-agent", "settings.json"), JSON.stringify({ deny: ["WebFetch"] }));
+// Sessions that ask for a title get one; the fixture turns titles off otherwise.
+await writeFile(
+  path.join(home, ".easy-agent", "settings.json"),
+  JSON.stringify({ deny: ["WebFetch"], autoTitle: true }),
+);
 // Project config that only applies once the workspace is trusted.
 await writeFile(path.join(cwd, ".easy-agent", "settings.json"), JSON.stringify({ allow: ["Edit"] }));
 
@@ -74,6 +78,8 @@ class RpcClient {
   readonly child: ChildProcessWithoutNullStreams;
   readonly events: RpcEvent[] = [];
   readonly logs: Json[] = [];
+  /** Sessions from `session/updated` notifications, in order. */
+  readonly updates: Json[] = [];
   readonly lines: Json[] = [];
   stderr = "";
   readonly exited: Promise<number | null>;
@@ -105,6 +111,10 @@ class RpcClient {
     }
     if (message.method === "runtime/log") {
       this.logs.push(message.params as Json);
+      return;
+    }
+    if (message.method === "session/updated") {
+      this.updates.push((message.params as { session: Json }).session);
       return;
     }
     const pending = this.#pending.get(message.id as number);
@@ -863,12 +873,54 @@ try {
 
     await rpc.call("session/delete", { sessionId: forkId });
     await rejects(rpc.call("session/read", { sessionId: forkId }), protocol.RpcErrorCode.AgentError, "not_found");
+
+    const updates = rpc.updates.length;
+    const archived = await rpc.call<{ session: Json }>("session/archive", { sessionId, archived: true });
+    assert.equal(archived.session.archived, true);
+    const hidden = await rpc.call<{ sessions: Json[] }>("session/list");
+    assert.ok(!hidden.sessions.some((session) => session.sessionId === sessionId), "archived sessions are left out");
+    const all = await rpc.call<{ sessions: Json[] }>("session/list", { includeArchived: true });
+    assert.equal(all.sessions.find((session) => session.sessionId === sessionId)?.archived, true);
+    await rpc.call("session/archive", { sessionId, archived: false });
+    const back = await rpc.call<{ sessions: Json[] }>("session/list");
+    assert.ok(
+      back.sessions.some((session) => session.sessionId === sessionId),
+      "and come back",
+    );
+    await until("session/updated", () => rpc.updates.length >= updates + 2);
+    assert.deepEqual(
+      rpc.updates.slice(updates).map((session) => [session.sessionId, session.archived ?? false]),
+      [
+        [sessionId, true],
+        [sessionId, false],
+      ],
+    );
     await rejects(
       rpc.call("session/read", { sessionId: "../escape" }),
       protocol.RpcErrorCode.AgentError,
       "invalid_argument",
     );
   });
+
+  await check(
+    "a session opened with autoTitle gets a title after its first turn, reported as session/updated",
+    async () => {
+      const opened = await rpc.call<{ sessionId: string }>("session/create", { model: FIXTURE_MODEL, autoTitle: true });
+      const updates = rpc.updates.length;
+      fixture.script([
+        { kind: "text", text: "Counted three files." },
+        { kind: "text", text: "Count the project files" },
+      ]);
+      await rpc.call("session/send", { sessionId: opened.sessionId, input: "How many files are in this project?" });
+      await until("generated title", () => rpc.updates.length > updates);
+      const [update] = rpc.updates.slice(updates);
+      assert.equal(update?.sessionId, opened.sessionId);
+      assert.equal(update?.title, "Count the project files");
+      assert.equal(update?.titleSource, "generated");
+      await rpc.call("session/close", { sessionId: opened.sessionId });
+      await rpc.call("session/delete", { sessionId: opened.sessionId });
+    },
+  );
 
   console.log("\n[4] resume");
 

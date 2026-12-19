@@ -15,6 +15,8 @@ export interface SessionListItem {
   status: SessionStatus;
   pinned: boolean;
   unread: boolean;
+  /** Archived: kept apart in the sidebar and left out of the palette. */
+  archived: boolean;
   /** The Agent the session runs with (open) or last ran with (saved), when it is not the workspace's default. */
   agent?: string;
 }
@@ -58,6 +60,7 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
         status: view ? statusOf(view) : "idle",
         pinned: pinned?.includes(summary.sessionId) ?? false,
         unread: !!unread[summary.sessionId],
+        archived: summary.archived === true,
       });
     }
     const now = Date.now();
@@ -72,6 +75,7 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
         status: statusOf(view),
         pinned: pinned?.includes(view.id) ?? false,
         unread: !!unread[view.id],
+        archived: false,
       });
     }
     return items.sort((a, b) => b.updatedAt - a.updatedAt);

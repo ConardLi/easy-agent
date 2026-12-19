@@ -147,7 +147,12 @@ export class RpcServer {
       const session = await this.#requireRuntime().resumeSession(sessionId, this.#sessionOptions(open));
       return { ...this.#attach(session), ...(session.harnessCheck ? { harness: session.harnessCheck } : {}) };
     },
-    "session/list": async ({ limit }) => ({ sessions: await this.#requireRuntime().listSessions(limit) }),
+    "session/list": async ({ limit, includeArchived }) => ({
+      sessions: await this.#requireRuntime().listSessions({
+        ...(limit !== undefined ? { limit } : {}),
+        ...(includeArchived ? { includeArchived } : {}),
+      }),
+    }),
     "session/read": async ({ sessionId }) => this.#requireRuntime().readSession(sessionId),
     "session/rename": async ({ sessionId, title }) => ({
       session: await this.#requireRuntime().renameSession(sessionId, title),
@@ -156,6 +161,9 @@ export class RpcServer {
       await this.#requireRuntime().deleteSession(sessionId);
       return {};
     },
+    "session/archive": async ({ sessionId, archived }) => ({
+      session: await this.#requireRuntime().archiveSession(sessionId, archived),
+    }),
     "session/fork": async ({ sessionId, title, fromMessage }) => ({
       session: await this.#requireRuntime().forkSession(sessionId, {
         ...(title !== undefined ? { title } : {}),
@@ -303,6 +311,7 @@ export class RpcServer {
       },
     });
     this.#runtime = runtime;
+    runtime.subscribeSessions((event) => this.#notify("session/updated", { session: event.session }));
     this.#interactions = params.interactions;
     this.#traceEvents = params.traceEvents === true;
     await runtime.startServices({ mcpServers: true, wait: params.services === "wait" });
@@ -315,10 +324,11 @@ export class RpcServer {
     };
   }
 
-  #sessionOptions(open: { model?: string; permissionMode?: "default" | "plan" | "auto" }) {
+  #sessionOptions(open: { model?: string; permissionMode?: "default" | "plan" | "auto"; autoTitle?: boolean }) {
     return {
       ...(open.model ? { model: open.model } : {}),
       ...(open.permissionMode ? { permissionMode: open.permissionMode } : {}),
+      ...(open.autoTitle ? { autoTitle: true } : {}),
       ...(this.#interactions ? { interactions: this.#interactions } : {}),
       // A long-running client is interactive, so it gets the terminal's tool-turn budget.
       defaultMaxTurns: INTERACTIVE_DEFAULT_MAX_TURNS,

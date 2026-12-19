@@ -47,7 +47,7 @@ import { redactEndpoint, redactHeaders } from "./redact.js";
 import { addToJournal, type JournalState, publishTraceEvent, sessionJournal } from "./journal.js";
 import { summarizeRequest } from "./traceView.js";
 
-export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction";
+export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "webSearch" | "compaction" | "title";
 
 /**
  * The model role a request beside the main loop was made for, and where its
@@ -56,7 +56,7 @@ export type RequestPurpose = "main" | "subagent" | "classifier" | "webFetch" | "
  * session's model) or `main` (the Agent's main model).
  */
 export interface RequestRole {
-  name: "classifier" | "compaction" | "webFetch";
+  name: "classifier" | "compaction" | "webFetch" | "background";
   source: string;
 }
 

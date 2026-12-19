@@ -1,8 +1,11 @@
 import { Check, ChevronsUpDown, FolderOpen, FolderPlus, ShieldAlert } from "lucide-react";
+import { useMemo } from "react";
 import { t } from "../../../shared/i18n";
+import { statusOf } from "../../agent/projector/session";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, MOD } from "../../design/primitives";
 import { openFolder, switchWorkspace } from "../../state/actions";
 import { shortPath } from "../../lib/format";
+import { useSessions } from "../../state/sessions";
 import { useUi } from "../../state/ui";
 import { useActiveWorkspace, useWorkspaces } from "../../state/workspaces";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
@@ -37,10 +40,22 @@ function PathLabel({ path }: { path: string }) {
   );
 }
 
+/** Open sessions waiting for an approval or an answer, by workspace. */
+function useWaiting(): Record<string, number> {
+  const views = useSessions((s) => s.views);
+  return useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const view of Object.values(views)) if (statusOf(view) === "waiting") counts[view.workspaceId] = (counts[view.workspaceId] ?? 0) + 1;
+    return counts;
+  }, [views]);
+}
+
 export function WorkspaceSwitcher() {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const runtime = useWorkspaces((s) => s.runtime);
   const active = useActiveWorkspace();
+  const waiting = useWaiting();
+  const elsewhere = Object.entries(waiting).reduce((sum, [id, count]) => (id === active?.id ? sum : sum + count), 0);
 
   if (!active)
     return (
@@ -78,6 +93,16 @@ export function WorkspaceSwitcher() {
             <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em] text-fg">{active.name}</span>
             <PathLabel path={active.path} />
           </span>
+          {elsewhere > 0 && (
+            <span
+              role="status"
+              aria-label={t("其他工作区有 {count} 个会话在等你", { count: elsewhere })}
+              title={t("其他工作区有 {count} 个会话在等你", { count: elsewhere })}
+              className="tabular flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-warning px-1 text-[10.5px] font-semibold text-canvas"
+            >
+              {elsewhere}
+            </span>
+          )}
           <ChevronsUpDown className="size-3.5 text-fg-3 transition-colors group-hover:text-fg-2" />
         </button>
       </MenuTrigger>
@@ -95,6 +120,8 @@ export function WorkspaceSwitcher() {
               hint={
                 w.id === active.id ? (
                   <Check className="size-3.5 text-accent" />
+                ) : waiting[w.id] ? (
+                  <span className="text-[11px] font-medium text-warning">{t("{count} 个待确认", { count: waiting[w.id] })}</span>
                 ) : untrusted ? (
                   <span className="flex items-center gap-1 text-[11px] text-fg-3">
                     <ShieldAlert className="size-3" />

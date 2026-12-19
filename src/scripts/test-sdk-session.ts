@@ -32,7 +32,11 @@ process.env.USERPROFILE = home;
 process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.chdir(cwd);
 // A user-level deny rule the SDK must never let a handler override.
-await writeFile(path.join(home, ".easy-agent", "settings.json"), JSON.stringify({ deny: ["WebFetch"] }));
+// Sessions that ask for a title get one; the fixture turns titles off otherwise.
+await writeFile(
+  path.join(home, ".easy-agent", "settings.json"),
+  JSON.stringify({ deny: ["WebFetch"], autoTitle: true }),
+);
 // Project config that only applies once the workspace is trusted.
 await writeFile(path.join(cwd, ".easy-agent", "settings.json"), JSON.stringify({ allow: ["Write"] }));
 
@@ -920,6 +924,166 @@ try {
       "latest moves off the deleted session",
     );
     await assert.rejects(runtime.deleteSession(fork.sessionId), (error: unknown) =>
+      sdk.isAgentSdkError(error, "not_found"),
+    );
+  });
+
+  /** Session-list events of the runtime, until `stop()`. */
+  const sessionEvents = () => {
+    const seen: import("../sdk/index.js").SessionListEvent[] = [];
+    const stop = runtime.subscribeSessions((event) => seen.push(event));
+    return { seen, stop };
+  };
+  const summaryOf = async (id: string) =>
+    (await runtime.listSessions({ includeArchived: true })).find((entry) => entry.sessionId === id);
+  const titleRequests = async (session: AgentSession) =>
+    (await session.getTrace({ kinds: ["request"], purposes: ["title"] })).entries.flatMap((entry) =>
+      entry.kind === "request" ? [entry.request] : [],
+    );
+
+  await check(
+    "a session asked to title itself gets a title from the background model after its first turn",
+    async () => {
+      const events = sessionEvents();
+      const session = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+      fixture.script([
+        { kind: "text", text: "The login page now redirects home." },
+        { kind: "text", text: ' "Fix the login redirect."\nBecause it was broken.' },
+      ]);
+      const requests = fixture.requests.length;
+      await session.send("The login page sends people to a 404 after signing in. Fix it.");
+      await until("title written", () => events.seen.length > 0);
+      events.stop();
+      assert.equal(fixture.requests.length, requests + 2, "one request for the title");
+      const sent = fixture.requests[requests + 1]!;
+      assert.match(JSON.stringify(sent.messages), /sends people to a 404/, "it reads the first prompt");
+      assert.match(JSON.stringify(sent.messages), /redirects home/, "and the answer");
+      assert.equal(sent.body.tools, undefined, "it offers no tools");
+      const [event] = events.seen;
+      assert.equal(event?.session.sessionId, session.id);
+      assert.equal(event?.session.title, "Fix the login redirect", "one line, without quotes or end punctuation");
+      assert.equal(event?.session.titleSource, "generated");
+      const [traced] = await titleRequests(session);
+      assert.equal(traced?.purpose, "title", "the trace records the request and what it was for");
+      assert.deepEqual(traced?.role, { name: "background", source: "session" });
+
+      fixture.script([{ kind: "text", text: "Also checked logout." }]);
+      await session.send("Check logout too.");
+      assert.equal(fixture.requests.length, requests + 3, "only the first turn is titled");
+      await session.close();
+      assert.equal((await summaryOf(session.id))?.title, "Fix the login redirect");
+    },
+  );
+
+  await check("a failed title request, a title the user set, and autoTitle: false leave the title alone", async () => {
+    // The request fails: the session stays untitled and listed by its first prompt.
+    const events = sessionEvents();
+    const failing = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    fixture.script([
+      { kind: "text", text: "Done." },
+      { kind: "error", status: 400, message: "title request rejected" },
+    ]);
+    let requests = fixture.requests.length;
+    await failing.send("Rename the config loader.");
+    await until("title request sent", () => fixture.requests.length === requests + 2);
+    await failing.close();
+    const failed = await summaryOf(failing.id);
+    assert.equal(failed?.title, undefined);
+    assert.equal(failed?.firstPrompt, "Rename the config loader.");
+
+    // The user renames it while the title request runs: the user's title stays.
+    const renamed = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    fixture.script([
+      { kind: "text", text: "Done." },
+      { kind: "text", text: "Generated title", delayMs: 300 },
+    ]);
+    requests = fixture.requests.length;
+    await renamed.send("Tidy the imports.");
+    await until("title request sent", () => fixture.requests.length === requests + 2);
+    await runtime.renameSession(renamed.id, "My imports");
+    await sleep(400);
+    const kept = await summaryOf(renamed.id);
+    assert.equal(kept?.title, "My imports");
+    assert.equal(kept?.titleSource, "user");
+    await renamed.close();
+
+    // A title set before the first turn ends means no request at all.
+    const titled = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    await runtime.renameSession(titled.id, "Named up front");
+    fixture.script([{ kind: "text", text: "Done." }]);
+    requests = fixture.requests.length;
+    await titled.send("Bump the version.");
+    await sleep(100);
+    await titled.close();
+    assert.equal(fixture.requests.length, requests + 1, "no title request");
+
+    // Without autoTitle, or with the Agent's session.autoTitle off, nothing is requested.
+    const plain = await runtime.createSession({ model: FIXTURE_MODEL });
+    fixture.script([{ kind: "text", text: "Done." }]);
+    requests = fixture.requests.length;
+    await plain.send("Update the changelog.");
+    await sleep(100);
+    await plain.close();
+    assert.equal(fixture.requests.length, requests + 1);
+    const saved = await readFile(initialSettingsFile, "utf8");
+    try {
+      await writeFile(initialSettingsFile, JSON.stringify({ ...JSON.parse(saved), autoTitle: false }));
+      const off = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+      fixture.script([{ kind: "text", text: "Done." }]);
+      requests = fixture.requests.length;
+      await off.send("Update the readme.");
+      await sleep(150);
+      await off.close();
+      assert.equal(fixture.requests.length, requests + 1, "session.autoTitle: false turns it off");
+      assert.equal((await summaryOf(off.id))?.title, undefined);
+    } finally {
+      await writeFile(initialSettingsFile, saved);
+    }
+    events.stop();
+    assert.deepEqual(
+      events.seen.map((event) => [event.session.title, event.session.titleSource]),
+      [
+        ["My imports", "user"],
+        ["Named up front", "user"],
+      ],
+      "renames are reported; no generated title was",
+    );
+  });
+
+  await check("archived sessions leave the list until asked for, and come back", async () => {
+    const session = await runtime.createSession({ model: FIXTURE_MODEL });
+    fixture.script([{ kind: "text", text: "Done." }]);
+    await session.send("Archive me later.");
+    await session.close();
+    const id = session.id;
+    await runtime.renameSession(id, "Old work");
+    const events = sessionEvents();
+    const archived = await runtime.archiveSession(id);
+    assert.equal(archived.archived, true);
+    assert.equal(archived.title, "Old work", "archiving keeps the title");
+    assert.ok(!(await runtime.listSessions()).some((entry) => entry.sessionId === id), "left out by default");
+    assert.ok(!(await runtime.listSessions(50)).some((entry) => entry.sessionId === id), "also with a limit");
+    assert.equal((await summaryOf(id))?.archived, true, "listed with includeArchived");
+    assert.equal((await runtime.readSession(id)).summary.archived, true, "still readable");
+    await runtime.renameSession(id, "Older work");
+    assert.equal((await summaryOf(id))?.archived, true, "renaming keeps it archived");
+    const back = await runtime.archiveSession(id, false);
+    assert.equal(back.archived, undefined);
+    assert.equal(back.title, "Older work");
+    assert.ok(
+      (await runtime.listSessions()).some((entry) => entry.sessionId === id),
+      "back in the list",
+    );
+    events.stop();
+    assert.deepEqual(
+      events.seen.map((event) => [event.session.sessionId, event.session.archived ?? false]),
+      [
+        [id, true],
+        [id, true],
+        [id, false],
+      ],
+    );
+    await assert.rejects(runtime.archiveSession("not-a-session"), (error: unknown) =>
       sdk.isAgentSdkError(error, "not_found"),
     );
   });

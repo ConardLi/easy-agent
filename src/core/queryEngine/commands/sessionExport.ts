@@ -236,8 +236,10 @@ export async function* handleResumeCommand(
   if (Number.isInteger(asIndex) && asIndex >= 1 && asIndex <= sessions.length) {
     targetId = sessions[asIndex - 1]!.sessionId;
   } else {
-    const exact = sessions.find((s) => s.sessionId === arg);
-    const prefix = sessions.find((s) => s.sessionId.startsWith(arg));
+    // An id finds archived sessions too; the list and its numbers leave them out.
+    const all = await listProjectSessions(cwd, { includeArchived: true }).catch(() => sessions);
+    const exact = all.find((s) => s.sessionId === arg);
+    const prefix = all.find((s) => s.sessionId.startsWith(arg));
     targetId = exact?.sessionId ?? prefix?.sessionId;
   }
 

@@ -150,7 +150,7 @@ export const HarnessSpecSchema = z.strictObject({
       maxTurns: z.number().int().positive().optional(),
     })
     .optional(),
-  session: z.strictObject({ checkpoints: z.boolean().optional() }).optional(),
+  session: z.strictObject({ checkpoints: z.boolean().optional(), autoTitle: z.boolean().optional() }).optional(),
   trace: z.strictObject({ level: z.enum(["off", "summary", "full"]).optional() }).optional(),
 });
 

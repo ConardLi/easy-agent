@@ -72,6 +72,8 @@ interface UseAgentSessionOptions {
    * `editor_requested` event with the resolved path. Returns whether the editor ran.
    */
   openEditor?: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
+  /** Title the session after its first turn (see `AgentSessionOptions.autoTitle`). */
+  autoTitle?: boolean;
 }
 
 interface SubmitResult {
@@ -133,6 +135,7 @@ export function useAgentSession({
   shouldResume,
   resumeSessionId,
   openEditor,
+  autoTitle,
 }: UseAgentSessionOptions) {
   const [messages, setMessages] = useState<MessageParam[]>([]);
   const [toolDisplay, setToolDisplay] = useState<Record<string, ToolRenderMetadata>>({});
@@ -591,6 +594,7 @@ export function useAgentSession({
       model,
       defaultMaxTurns: INTERACTIVE_DEFAULT_MAX_TURNS,
       ...(permissionMode ? { permissionMode } : {}),
+      ...(autoTitle ? { autoTitle } : {}),
     };
 
     void (async () => {
@@ -635,7 +639,7 @@ export function useAgentSession({
       if (current && opened) void current.close();
       sessionRef.current = null;
     };
-  }, [runtime, model, permissionMode, resumeSessionId, shouldResume, handleEvent]);
+  }, [runtime, model, permissionMode, resumeSessionId, shouldResume, handleEvent, autoTitle]);
 
   // ─── Actions ────────────────────────────────────────────────────────────
 

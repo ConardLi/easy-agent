@@ -7,6 +7,7 @@
 import type {
   AgentEventMessage,
   AgentLogMessage,
+  AgentSessionUpdatedMessage,
   AgentMethod,
   AgentTraceMessage,
   CallOutcome,
@@ -202,6 +203,8 @@ export const IPC = {
   agentEvent: "agent:event",
   agentTraceEvent: "agent:trace-event",
   agentLog: "agent:log",
+  agentSessionUpdated: "agent:session-updated",
+  appSetBadge: "app:set-badge",
   customizeRead: "customize:read",
   customizeWrite: "customize:write",
   customizeList: "customize:list",
@@ -242,6 +245,8 @@ export interface DesktopApi {
     pickEditor(): Promise<EditorInfo | null>;
     /** Open a workspace in the preferred editor; false when no editor is installed or picked. */
     openInEditor(workspaceId: string): Promise<boolean>;
+    /** Show how many sessions wait for the user on the Dock or taskbar icon; 0 clears it. */
+    setBadge(count: number): Promise<void>;
   };
   /** API keys kept in the OS keychain; the Agent gets each as `${EASY_AGENT_KEY_<NAME>}`. */
   secrets: {
@@ -313,6 +318,8 @@ export interface DesktopApi {
     /** Requests and decisions as they are recorded, for the timeline; never part of the conversation. */
     onTraceEvent(listener: (message: AgentTraceMessage) => void): () => void;
     onLog(listener: (message: AgentLogMessage) => void): () => void;
+    /** A saved session was renamed, archived, brought back, or titled after its first turn. */
+    onSessionUpdated(listener: (message: AgentSessionUpdatedMessage) => void): () => void;
   };
   /**
    * Files behind the customize pages. Paths must be inside the workspace or

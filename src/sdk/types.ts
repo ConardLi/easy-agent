@@ -297,8 +297,30 @@ export interface StoredSessionSummary {
   totalUsage: Usage;
   /** First prompt the user typed; context the engine adds is skipped. */
   firstPrompt: string;
-  /** Title set with `renameSession()`. */
+  /** Title set with `renameSession()`, or written by the model after the first turn. */
   title?: string;
+  /** `user` for a title set with `renameSession()`, `generated` for one the model wrote. */
+  titleSource?: "user" | "generated";
+  /** Set with `archiveSession()`; `listSessions()` leaves archived sessions out unless asked. */
+  archived?: boolean;
+}
+
+/** Options of `runtime.listSessions()`. */
+export interface ListSessionsOptions {
+  /** At most this many, most recent first. */
+  limit?: number;
+  /** Also list archived sessions. Default false. */
+  includeArchived?: boolean;
+}
+
+/**
+ * A saved session of the workspace changed: renamed, archived or brought
+ * back, or titled after its first turn. From `runtime.subscribeSessions()`.
+ */
+export interface SessionListEvent {
+  type: "session_updated";
+  /** The session as `listSessions()` now reports it. */
+  session: StoredSessionSummary;
 }
 
 /** A saved session read without opening it. */
@@ -657,6 +679,13 @@ export interface AgentSessionOptions {
   autoWake?: boolean;
   /** Write the session transcript and file-history checkpoints. Default true. */
   persist?: boolean;
+  /**
+   * After the first turn, have the background model (`modelRoles.background`,
+   * else the session's model) write a short title for a session that has
+   * none; `runtime.subscribeSessions()` reports it. The Agent's
+   * `session.autoTitle: false` turns it off. Default false.
+   */
+  autoTitle?: boolean;
 }
 
 // ─── Interactions ─────────────────────────────────────────────────────────

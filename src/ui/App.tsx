@@ -100,6 +100,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
     shouldResume,
     resumeSessionId,
     openEditor,
+    autoTitle: true,
   });
   const isPlanExitActive = Boolean(state.permissionPrompt?.isPlanExit);
   // A permission or question dialog the turn waits on shows over `/trace`.

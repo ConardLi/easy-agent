@@ -202,6 +202,7 @@ export class HostManager {
       onEvent: (event) => broadcast(IPC.agentEvent, { workspaceId, event }),
       onTraceEvent: (event) => broadcast(IPC.agentTraceEvent, { workspaceId, event }),
       onLog: (level, message) => broadcast(IPC.agentLog, { workspaceId, level, message }),
+      onSessionUpdated: (session) => broadcast(IPC.agentSessionUpdated, { workspaceId, session }),
     });
     this.#hosts.set(keyOf(workspaceId, agent), { workspaceId, agent, host });
     return host;

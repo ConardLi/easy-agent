@@ -1,5 +1,15 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import type { AgentMethod, HostStatus, InitializeResult, ParamsOf, ResultOf, SessionEvent, SessionState, TraceEvent } from "../../shared/agent";
+import type {
+  AgentMethod,
+  HostStatus,
+  InitializeResult,
+  ParamsOf,
+  ResultOf,
+  SessionEvent,
+  SessionState,
+  StoredSessionSummary,
+  TraceEvent,
+} from "../../shared/agent";
 import { RPC_PROTOCOL_VERSION } from "../../shared/agent";
 import { type LaterText, shown, t, tLater, type Wording } from "../../shared/i18n";
 import { RpcClient, RpcError } from "./rpc";
@@ -23,6 +33,7 @@ export interface HostOptions {
   /** Requests and decisions of the sessions the process has open. */
   onTraceEvent(event: TraceEvent): void;
   onLog(level: "warn" | "error", message: string): void;
+  onSessionUpdated(session: StoredSessionSummary): void;
 }
 
 type Trust = "persisted" | "session";
@@ -236,6 +247,8 @@ export class AgentHost {
     } else if (method === "runtime/log") {
       const { level, message } = params as { level: "warn" | "error"; message: string };
       this.#options.onLog(level, message);
+    } else if (method === "session/updated") {
+      this.#options.onSessionUpdated((params as { session: StoredSessionSummary }).session);
     }
   }
 

@@ -83,6 +83,7 @@ export const REQUEST_PURPOSES = [
   "webFetch",
   "webSearch",
   "compaction",
+  "title",
 ] as const satisfies readonly RequestPurpose[];
 
 export interface TraceQuery {

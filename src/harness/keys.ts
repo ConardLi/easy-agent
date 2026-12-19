@@ -483,6 +483,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   },
 
   {
+    path: "session.autoTitle",
+    component: "session",
+    summary: "After a session's first turn, the background model writes it a short title, unless it has one.",
+    defaultValue: true,
+    merge: "replace",
+    settings: { key: "autoTitle", read: boolean("autoTitle"), scope: "trusted" },
+    applied: true,
+  },
+  {
     path: "session.checkpoints",
     component: "session",
     summary: "File checkpoints before Write, Edit, and MultiEdit.",

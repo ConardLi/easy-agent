@@ -79,12 +79,13 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `workspace/trust` | `trusted` | `trusted`; saved trust applies when the next process starts |
 | `models/check` | `model` (profile id or model name) | `ok`, `protocol`, `model`, `latencyMs`, and `error` without credentials |
 | `models/list` | `model` | `models`: ids from the provider's model list |
-| `session/create` | `model?`, `permissionMode?`, `persist?` | `sessionId`, `state` |
-| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
-| `session/list` | `limit?` | `sessions`: saved sessions, most recent first; each has `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
+| `session/create` | `model?`, `permissionMode?`, `persist?`, `autoTitle?` | `sessionId`, `state` |
+| `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?`, `autoTitle?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
+| `session/list` | `limit?`, `includeArchived?` | `sessions`: saved sessions, most recent first, archived ones only with `includeArchived: true`; each has `title?` with `titleSource?` (`user` or `generated`), `archived?`, and `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
 | `session/read` | `sessionId` | `summary`, `messages` of a saved session, without opening it |
 | `session/rename` | `sessionId`, `title` (empty clears it) | `session`: the updated summary |
 | `session/fork` | `sessionId`, `title?`, `fromMessage?` (a checkpoint id: the copy ends just before that prompt) | `session`: summary of the copy, which keeps the file checkpoints of its turns |
+| `session/archive` | `sessionId`, `archived` (`false` brings it back) | `session`: the updated summary; an archived session can still be read, resumed, and opened |
 | `session/delete` | `sessionId` | `{}`; the session must not be open |
 | `session/send` | `sessionId`, `input`, `queue?`, `images?` | `TurnResult`, once the turn and its follow-up turns end |
 | `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook's `reason`) |
@@ -125,6 +126,8 @@ Sessions opened on a connection run in this process. Tool-turn budgets follow th
 ## Events
 
 The server sends `session/event` notifications; `params` is one session event exactly as the SDK produces it, with `type`, `sessionId`, and a per-session sequence number `seq`. Each session's events start with a `state_snapshot`, sent before the response that opened the session. The event types and their fields are listed in the [SDK documentation](./sdk.md#events).
+
+`session/updated` notifications carry `{ session }`, a saved session's summary as `session/list` reports it, after it was renamed, archived, brought back, or titled. A session opened with `autoTitle: true` gets a title from the background model after its first turn (see [`session.autoTitle`](./configuration.md)), unless it has one; the request is recorded with the purpose `title`.
 
 `runtime/log` notifications carry startup warnings and errors: `{ level: "warn" | "error", message }`. They are also written to stderr.
 

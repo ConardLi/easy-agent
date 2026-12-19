@@ -91,7 +91,7 @@ function useItems(): Item[] {
   return useMemo(() => {
     const items: Item[] = [];
     const sessionGroup = t("会话");
-    for (const session of [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    for (const session of sessions.filter((s) => !s.archived).sort((a, b) => b.updatedAt - a.updatedAt)) {
       items.push({
         id: `session:${session.id}`,
         group: sessionGroup,

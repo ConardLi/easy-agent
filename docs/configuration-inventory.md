@@ -23,6 +23,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `allow` | agent | yes | all; project and local need trust | config command | `[]` | Permission rules that skip confirmation. |
 | `ask` | agent | yes | all; project and local need trust | config command | `[]` | Accepted and listed by /config; permission checks do not apply these rules. |
 | `autoMode` | agent | yes | user, flag, policy | config command | `false` | Same as `mode: "auto"` when true. |
+| `autoTitle` | agent |  | all; project and local need trust | next turn | `true` | After a session's first turn, the background model writes it a short title, unless it has one. |
 | `checkpointingEnabled` | agent |  | all; project and local need trust | next session | `true` | File checkpoints before Write, Edit, and MultiEdit. |
 | `cleanupPeriodDays` | environment |  | all; project and local need trust | restart |  | Days to keep session transcripts; 0 stops writing them. |
 | `deny` | agent | yes | all, also untrusted | config command | `[]` | Permission rules that reject a call. |

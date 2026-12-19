@@ -9,7 +9,7 @@ import { t, tc } from "../../shared/i18n";
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
 import { promptOf } from "../agent/projector/messages";
-import { blocksOf, endedByExit, viewFromState } from "../agent/projector/session";
+import { blocksOf, endedByExit, statusOf, viewFromState } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
 import { modes, nextMode } from "../lib/modes";
 import type { UiAction } from "../lib/slash";
@@ -90,6 +90,9 @@ export async function bootstrap(): Promise<void> {
       if (workspaceId === useWorkspaces.getState().activeId) void import("./settings").then((m) => m.loadConfig());
     }
   });
+  // A rename, archive, or title written after a first turn: list the sessions again.
+  desktop.agent.onSessionUpdated(({ workspaceId }) => scheduleRefresh(workspaceId));
+  followWaiting();
   desktop.agent.onLog(({ level, message }) => {
     if (level === "error") toast(message, "danger");
     else console.warn(message);
@@ -160,9 +163,10 @@ async function adoptOpenSessions(workspaceId: string): Promise<void> {
   }
 }
 
+/** The workspace's saved sessions, archived ones included; the sidebar keeps those apart. */
 export async function refreshSessions(workspaceId: string): Promise<void> {
   try {
-    const { sessions } = await agent.call(workspaceId, "session/list", {});
+    const { sessions } = await agent.call(workspaceId, "session/list", { includeArchived: true });
     useWorkspaces.getState().patchRuntime(workspaceId, { sessions });
   } catch (error) {
     console.warn(describeError(error));
@@ -283,6 +287,7 @@ async function openSavedSession(workspaceId: string, sessionId: string, model?: 
     const picked = resumeAgentOf(workspaceId, sessionId);
     const { state, harness } = await agent.call(workspaceId, "session/resume", {
       sessionId,
+      autoTitle: true,
       ...(picked ? { agent: picked } : {}),
       ...(model ? { model } : {}),
     });
@@ -353,6 +358,7 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
       const runsWith = draft.agent ?? defaultAgentOf(runtime);
       const created = await agent.call(workspaceId, "session/create", {
         permissionMode: draft.mode,
+        autoTitle: true,
         ...(draft.model ? { model: draft.model } : {}),
         ...(runsWith !== primaryAgentOf(runtime) ? { agent: runsWith } : {}),
       });
@@ -459,6 +465,34 @@ export async function renameSession(workspaceId: string, sessionId: string, titl
   } catch (error) {
     fail(error);
   }
+}
+
+/**
+ * Archive a session, or bring it back. Archiving the session on screen
+ * leaves it for a new one; it stays open and can be found under 已归档.
+ */
+export async function archiveSession(workspaceId: string, sessionId: string, archived: boolean): Promise<void> {
+  try {
+    await agent.call(workspaceId, "session/archive", { sessionId, archived });
+    await refreshSessions(workspaceId);
+    if (archived && useSessions.getState().activeId === sessionId) newSession();
+    toast(archived ? t("会话已归档") : t("会话已恢复"), "success");
+  } catch (error) {
+    fail(error);
+  }
+}
+
+/** Sessions that wait for the user's approval or answer, on the Dock or taskbar icon. */
+function followWaiting(): void {
+  let shown = 0;
+  const update = () => {
+    const count = Object.values(useSessions.getState().views).filter((view) => statusOf(view) === "waiting").length;
+    if (count === shown) return;
+    shown = count;
+    void desktop.app.setBadge(count).catch(() => {});
+  };
+  useSessions.subscribe(update);
+  update();
 }
 
 export async function forkSession(workspaceId: string, sessionId: string, title?: string): Promise<void> {

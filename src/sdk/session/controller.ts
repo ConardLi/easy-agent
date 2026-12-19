@@ -38,8 +38,13 @@ import {
   type FileHistorySnapshotRecord,
   getTracePath,
   isSessionPersistenceEnabled,
+  readSessionTitle,
   toolUseIdsOf,
+  writeGeneratedSessionTitle,
 } from "../../session/storage.js";
+import { generateSessionTitle, titleSourceOf } from "../../session/autoTitle.js";
+import { harnessSettingFor } from "../../harness/active.js";
+import { debugLog } from "../../utils/log.js";
 import { getAsyncAgentsForScope, killAsyncAgent, subscribeAsyncAgents } from "../../state/asyncAgentStore.js";
 import { clearAllBashProgress, subscribeBashProgress } from "../../state/bashProgressStore.js";
 import { clearAllMcpProgress, subscribeMcpProgress } from "../../state/mcpProgressStore.js";
@@ -141,6 +146,8 @@ export interface SessionControllerInit {
   /** Called after `/resume` switched the conversation to `newSessionId`. */
   onSessionReplaced(previousSessionId: string, newSessionId: string): void;
   onClosed(sessionId: string): void;
+  /** Called after the session got a generated title. */
+  onTitled?(sessionId: string): void;
 }
 
 type PendingContinuation = { kind: "plan_followup" } | { kind: "feedback_followup"; feedback: string };
@@ -178,6 +185,8 @@ export class SessionController {
   #turnId: string | null = null;
   #continuation: PendingContinuation | null = null;
   #closed = false;
+  /** The title request after the first turn, once started; at most one per conversation. */
+  #titling: { abort: AbortController; done: Promise<void> } | null = null;
 
   private constructor(init: SessionControllerInit) {
     this.#init = init;
@@ -708,10 +717,12 @@ export class SessionController {
     }
     this.#broker.dismissAll("closed");
     this.#engine.interrupt();
+    this.#titling?.abort.abort();
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.hub.close();
     this.#init.onClosed(this.#sessionId);
     this.#inScope(() => emitLifecycleEvent("session.end", () => ({})));
+    await this.#titling?.done;
     await flushRequestTraces();
   }
 
@@ -772,9 +783,36 @@ export class SessionController {
       ...(toolTurns !== undefined ? { toolTurns } : {}),
       followUps: [],
     };
+    if (outcome.reason === "completed") this.#startTitle();
     const followUp = await this.#runContinuation(continuation);
     if (followUp) result.followUps.push(followUp);
     return result;
+  }
+
+  /**
+   * After the first turn that reached the model, have the background model
+   * name the session, when the session asked for it, keeps a transcript, has
+   * no title yet, and the Agent's `session.autoTitle` is on. It runs beside
+   * the next turns; a failure leaves the session untitled.
+   */
+  #startTitle(): void {
+    if (this.#titling || this.#closed || this.#init.options.autoTitle !== true || !this.#persist) return;
+    if (!titleSourceOf(this.#messages)) return;
+    const sessionId = this.#sessionId;
+    const messages = [...this.#messages];
+    const abort = new AbortController();
+    const run = async (): Promise<void> => {
+      if (!isSessionPersistenceEnabled()) return;
+      if (!(await harnessSettingFor<boolean>(this.cwd, "session.autoTitle", { current: true }))) return;
+      if (await readSessionTitle(this.cwd, sessionId)) return;
+      const title = await generateSessionTitle({ messages, model: this.#model, cwd: this.cwd, signal: abort.signal });
+      if (!title || abort.signal.aborted || sessionId !== this.#sessionId) return;
+      if (await writeGeneratedSessionTitle(this.cwd, sessionId, title)) this.#init.onTitled?.(sessionId);
+    };
+    const done = this.#inScope(run).catch((error: unknown) => {
+      debugLog("session", "title-failed", { message: error instanceof Error ? error.message : String(error) });
+    });
+    this.#titling = { abort, done };
   }
 
   /** Settle the turn's leftover requests. */
@@ -1013,6 +1051,9 @@ export class SessionController {
       }
     }
     this.#init.onSessionReplaced(previous, sessionId);
+    // The conversation it switched to gets its own chance at a title.
+    this.#titling?.abort.abort();
+    this.#titling = null;
     this.#emit({ type: "session_replaced", sessionId, messages: [...messages], totalUsage: { ...totalUsage } });
     this.#emit({ type: "todos_changed", todos: getTodos(sessionId) });
     void this.#refreshTasks();

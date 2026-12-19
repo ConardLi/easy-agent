@@ -1,5 +1,5 @@
 import { contextBridge, type IpcRendererEvent, ipcRenderer, webUtils } from "electron";
-import type { AgentEventMessage, AgentLogMessage, AgentTraceMessage, HostStatus } from "../shared/agent";
+import type { AgentEventMessage, AgentLogMessage, AgentSessionUpdatedMessage, AgentTraceMessage, HostStatus } from "../shared/agent";
 import { type CloneProgress, type DesktopApi, IPC, type MenuCommand, type Prefs, type UpdateStatus, type WorkspacesState } from "../shared/contract";
 
 function subscribe<A extends unknown[]>(channel: string, listener: (...args: A) => void): () => void {
@@ -19,6 +19,7 @@ const api: DesktopApi = {
     editors: () => ipcRenderer.invoke(IPC.appEditors),
     pickEditor: () => ipcRenderer.invoke(IPC.appPickEditor),
     openInEditor: (workspaceId) => ipcRenderer.invoke(IPC.appOpenInEditor, workspaceId),
+    setBadge: (count) => ipcRenderer.invoke(IPC.appSetBadge, count),
   },
   secrets: {
     list: () => ipcRenderer.invoke(IPC.secretsList),
@@ -63,6 +64,7 @@ const api: DesktopApi = {
     onEvent: (listener) => subscribe<[AgentEventMessage]>(IPC.agentEvent, listener),
     onTraceEvent: (listener) => subscribe<[AgentTraceMessage]>(IPC.agentTraceEvent, listener),
     onLog: (listener) => subscribe<[AgentLogMessage]>(IPC.agentLog, listener),
+    onSessionUpdated: (listener) => subscribe<[AgentSessionUpdatedMessage]>(IPC.agentSessionUpdated, listener),
   },
   customize: {
     readText: (workspaceId, path) => ipcRenderer.invoke(IPC.customizeRead, workspaceId, path),

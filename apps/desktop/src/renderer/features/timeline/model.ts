@@ -35,7 +35,7 @@ export interface TimelineFilter {
 
 export const PAGE_SIZE = 100;
 
-export const PURPOSES: readonly RequestPurpose[] = ["main", "subagent", "classifier", "webFetch", "webSearch", "compaction"];
+export const PURPOSES: readonly RequestPurpose[] = ["main", "subagent", "classifier", "webFetch", "webSearch", "compaction", "title"];
 
 /** A request purpose's name; one the client doesn't know is shown as sent. */
 export function purposeLabel(purpose: string): string {
@@ -46,6 +46,7 @@ export function purposeLabel(purpose: string): string {
     webFetch: t("网页读取"),
     webSearch: t("网页搜索"),
     compaction: t("压缩摘要"),
+    title: t("会话标题"),
   };
   return labels[purpose as RequestPurpose] ?? purpose;
 }
@@ -350,6 +351,8 @@ export function requestTarget(request: TraceRequestSummary): ConfigureTarget | u
       return { tab: "tools", row: "tools:WebSearch" };
     case "compaction":
       return { tab: "compaction", row: "compaction.auto" };
+    case "title":
+      return { tab: "other", row: "model.roles.background" };
     default:
       return undefined;
   }

@@ -15,6 +15,7 @@ import { searchFiles } from "./services/files";
 import { type CloneJob, cloneRepository } from "./services/clone";
 import { customEditor, findEditors, openInEditor, resolveEditor } from "./services/editors";
 import { currentBranch } from "./services/git";
+import { setWaitingBadge } from "./services/badge";
 import type { PrefsStore } from "./services/prefs";
 import type { SecretStore } from "./services/secrets";
 import type { UpdateService } from "./services/updates";
@@ -96,6 +97,10 @@ export function registerIpc({
     if (!editor) return false;
     await openInEditor(editor, workspace.path);
     return true;
+  });
+  ipcMain.handle(IPC.appSetBadge, (event, count: unknown) => {
+    const value = typeof count === "number" && Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+    setWaitingBadge(BrowserWindow.fromWebContents(event.sender), value);
   });
   ipcMain.handle(IPC.updatesStatus, () => updates.status);
   ipcMain.handle(IPC.updatesCheck, () => updates.check());

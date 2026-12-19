@@ -84,8 +84,10 @@ const runtime = await createAgentRuntime({
 | --- | --- |
 | `createSession(options?)` | Start a new conversation |
 | `resumeSession(sessionId?, options?)` | Reopen a saved conversation; without an id, the most recent one. It runs with this runtime's Agent; `session.harnessCheck` compares that with the Agent it last ran with (see [Sessions and Agents](#sessions-and-agents)) |
-| `listSessions(limit?)` / `readSession(id)` | Saved conversations of the workspace, without opening them. Summaries carry the first prompt the user typed, the title, if set, and the Agent the session last ran with (`harness: { name, hash? }`, experimental) |
-| `renameSession(id, title)` | Set a saved session's title; an empty title clears it |
+| `listSessions(options?)` / `readSession(id)` | Saved conversations of the workspace, without opening them; `options` is `{ limit?, includeArchived? }` or a limit. Archived sessions are listed only with `includeArchived: true`. Summaries carry the first prompt the user typed, the title, if set, with `titleSource` (`user` or `generated`), `archived`, and the Agent the session last ran with (`harness: { name, hash? }`, experimental) |
+| `renameSession(id, title)` | Set a saved session's title; an empty title clears it. A title the user set is never replaced by a generated one |
+| `archiveSession(id, archived?)` | Archive a saved session, or with `false` bring it back. It keeps its transcript and can still be read, resumed, and opened |
+| `subscribeSessions(listener)` | Called with `{ type: "session_updated", session }` after this runtime renamed, archived, brought back, or titled a saved session. Returns the function that stops listening |
 | `forkSession(id, { title?, fromMessage? })` | Copy a saved conversation into a new session. With `fromMessage`, a checkpoint id from `listCheckpoints()`, the copy ends just before that prompt. The copy keeps the file checkpoints of the turns it holds; the files on disk are not touched |
 | `deleteSession(id)` | Delete a saved session's transcript, title, file checkpoints, and task list; close it first |
 | `getSession(id)` / `listOpenSessions()` | Sessions currently open |
@@ -709,6 +711,10 @@ A request is answered in one of three ways:
 3. Otherwise the safe default applies at once: permission and plan approval are **denied**, questions are **cancelled**.
 
 Approving a plan with `clearContext` stops the planning turn and starts a fresh turn that implements the plan; it also allows Write, Edit, and npm/npx commands for the rest of the session unless `acceptEdits: false`. Rejecting with `feedback` starts a turn that asks the model to revise the plan.
+
+### Session titles
+
+A session created or resumed with `autoTitle: true` gets a title after its first turn that reached the model: the background model (`modelRoles.background`, else the session's model) reads the first prompt and the answer and writes a few words. The request runs beside the next turn and is recorded with the purpose `title`. A session that already has a title, one that keeps no transcript, and an Agent with `session.autoTitle: false` get none; a failed request leaves the session untitled, listed by its first prompt. `subscribeSessions()` reports the new title.
 
 ### Transcripts
 

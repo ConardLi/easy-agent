@@ -1,7 +1,8 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { type AgentWorld, createAgentWorld, killProcess, openProject as open, rpcChildren, send, sessionRow } from "../helpers/agent";
-import { launchApp } from "../helpers/app";
+import { answerFolderDialog, launchApp } from "../helpers/app";
 
 let world: AgentWorld;
 const openProject = () => open(world);
@@ -107,6 +108,100 @@ test("sessions can be renamed, forked, and deleted", async () => {
     await expect(page.getByText("会话已删除")).toBeVisible();
     await expect(fork).toHaveCount(0);
     await expect(sessionRow(page, "新的标题")).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test("an archived session leaves the list and comes back when restored", async () => {
+  world.fixture.script([{ kind: "text", text: "好的。" }]);
+  const { app, page } = await openProject();
+  try {
+    await send(page, "要归档的会话");
+    await expect(page.getByText("好的。")).toBeVisible({ timeout: 20_000 });
+    const row = sessionRow(page, "要归档的会话");
+    await expect(row).toBeVisible();
+
+    await row.hover();
+    await row.locator("xpath=..").getByRole("button", { name: "更多" }).click();
+    await page.getByRole("menuitem", { name: "归档" }).click();
+    await expect(page.getByText("会话已归档", { exact: true })).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByPlaceholder("在 demo-project 里想做点什么？")).toBeVisible();
+
+    const archived = page.locator("nav").getByRole("region", { name: "已归档" });
+    const heading = archived.getByRole("button", { name: /已归档/ });
+    await expect(heading).toHaveAttribute("aria-expanded", "false");
+    await expect(heading).toContainText("1");
+    await heading.click();
+    const kept = archived.getByRole("button", { name: "要归档的会话", exact: true });
+    await expect(kept).toBeVisible();
+    await kept.hover();
+    await kept.locator("xpath=..").getByRole("button", { name: "更多" }).click();
+    await expect(page.getByRole("menuitem", { name: "置顶" })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "恢复到列表" }).click();
+    await expect(page.getByText("会话已恢复", { exact: true })).toBeVisible();
+    await expect(archived).toHaveCount(0);
+    await expect(row).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test("after the first turn the session gets a title from the background model", async () => {
+  // The fixture world turns titles off so scripted replies stay in order; this test wants them.
+  const settingsFile = join(world.home, ".easy-agent", "settings.json");
+  writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, "utf8")), autoTitle: true }));
+  world.fixture.script([
+    { kind: "text", text: "跳转修好了。" },
+    { kind: "text", text: "修复登录后的跳转" },
+  ]);
+  const { app, page } = await openProject();
+  try {
+    await send(page, "登录以后跳到了 404，帮我修一下");
+    await expect(page.getByText("跳转修好了。")).toBeVisible({ timeout: 20_000 });
+    await expect(sessionRow(page, "修复登录后的跳转")).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("header h1")).toHaveText("修复登录后的跳转");
+    expect(world.fixture.requests).toHaveLength(2);
+    expect(JSON.stringify(world.fixture.requests[1]?.messages)).toContain("跳到了 404");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a session waiting for approval in another workspace shows on the workspace switcher", async () => {
+  world.fixture.script([
+    { kind: "tool", name: "Write", input: { file_path: join(world.project, "notes.md"), content: "x\n" } },
+    { kind: "text", text: "写好了。" },
+  ]);
+  const other = join(world.home, "other-project");
+  mkdirSync(other, { recursive: true });
+  const { app, page } = await openProject();
+  try {
+    await send(page, "写一个文件");
+    await expect(page.getByRole("button", { name: "允许一次" })).toBeVisible({ timeout: 20_000 });
+    if (process.platform === "darwin") await expect.poll(() => app.evaluate(({ app }) => app.getBadgeCount())).toBe(1);
+
+    const switcher = page.locator("aside").getByRole("button", { name: /demo-project/ });
+    await switcher.click();
+    await answerFolderDialog(app, other);
+    await page.getByRole("menuitem", { name: /打开文件夹/ }).click();
+    await expect(page.getByPlaceholder("在 other-project 里想做点什么？")).toBeVisible({ timeout: 20_000 });
+    const badge = page.locator("aside").getByRole("status", { name: "其他工作区有 1 个会话在等你" });
+    await expect(badge).toHaveText("1");
+
+    await page
+      .locator("aside")
+      .getByRole("button", { name: /other-project/ })
+      .click();
+    const entry = page.getByRole("menuitem", { name: /demo-project/ });
+    await expect(entry).toContainText("1 个待确认");
+    await entry.click();
+    await expect(badge).toHaveCount(0);
+    await sessionRow(page, "写一个文件").click();
+    await page.getByRole("button", { name: "允许一次" }).click();
+    await expect(page.getByText("写好了。")).toBeVisible({ timeout: 20_000 });
+    if (process.platform === "darwin") await expect.poll(() => app.evaluate(({ app }) => app.getBadgeCount())).toBe(0);
   } finally {
     await app.close();
   }

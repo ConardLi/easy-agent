@@ -204,6 +204,7 @@ command[info]:
   |   additionalDirectories = [] [default; restart]
   |   disableAllHooks = false [default; next event]
   |   checkpointingEnabled = true [default; next session]
+  |   autoTitle = true [default; next turn]
   |   respectGitignore = true [default; next request]
   |   syntaxHighlightingDisabled = false [default; restart]
   |   prefersReducedMotion = false [default; restart]
