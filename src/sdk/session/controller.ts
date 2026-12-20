@@ -58,6 +58,7 @@ import {
 import { getTaskMode, subscribeTaskMode } from "../../state/taskModeStore.js";
 import { getTaskListId, getTeamTaskListId, listTasks, subscribeTasks } from "../../state/taskStore.js";
 import { getActiveTeam, subscribeActiveTeam } from "../../state/teamContext.js";
+import { FileReadLedger } from "../../tools/fileReads.js";
 import { clearTodos, getTodos, setTodos, subscribeTodos } from "../../state/todoStore.js";
 import { clearAllToolStatus, subscribeToolStatus } from "../../state/toolStatusStore.js";
 import { bashTool } from "../../tools/bashTool.js";
@@ -1059,6 +1060,7 @@ export class SessionController {
     const previous = this.#sessionId;
     this.#clearToolProgress();
     clearTodos(previous);
+    this.#toolContext.fileReads?.clear();
     this.#sessionId = sessionId;
     this.#messages = [...messages];
     this.#reverted = new Set(reverted);
@@ -1146,6 +1148,7 @@ export class SessionController {
     const controller = this;
     return {
       cwd: this.cwd,
+      fileReads: new FileReadLedger(),
       // A live getter: `/resume` changes the id after tools captured the context.
       get sessionId() {
         return controller.#sessionId;

@@ -994,7 +994,13 @@ try {
     assert.equal((init.workspace as Json).projectTrusted, true);
     const { sessionId: id } = await trusted.call<{ sessionId: string }>("session/create", { model: FIXTURE_MODEL });
     fixture.script([
-      { kind: "tool", name: "Edit", input: { file_path: "rpc-allowed.txt", old_string: "ok", new_string: "edited" } },
+      {
+        kind: "tools",
+        calls: [
+          { name: "Read", input: { file_path: "rpc-allowed.txt" } },
+          { name: "Edit", input: { file_path: "rpc-allowed.txt", old_string: "ok", new_string: "edited" } },
+        ],
+      },
       { kind: "text", text: "Edited." },
     ]);
     await trusted.call("session/send", { sessionId: id, input: "Edit it." });

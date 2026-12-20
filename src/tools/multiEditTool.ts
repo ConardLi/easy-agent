@@ -1,7 +1,9 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
-import { resolveSafePath, updateWorkspaceTextFile, WorkspacePathError } from "./pathUtils.js";
+import { resolveSafePath, updateWorkspaceFileData, WorkspacePathError } from "./pathUtils.js";
 import { ConcurrentFileModificationError } from "../utils/atomicFile.js";
-import { applyEditsToContent, EditError, type SingleEdit } from "./editCore.js";
+import { applyEditsToContent, describeMatch, EditError, type SingleEdit } from "./editCore.js";
+import { FileNotReadError, readBeforeEditActive, readBeforeEditEnabled, requireRead } from "./fileReads.js";
+import { decodeText, encodeText, UndecodableTextError } from "./textFormat.js";
 
 /**
  * MultiEdit — apply several find/replace edits to a single file in one call.
@@ -42,10 +44,16 @@ export const multiEditTool: Tool = {
     targets: { pathKeys: ["file_path"] },
   },
   render: { kind: "diff", summaryKey: "file_path" },
-  description:
-    "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, " +
-    "and follow Edit's matching rules (exact text, one match unless replace_all is true). " +
-    "If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
+  get description() {
+    return (
+      "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, " +
+      "and follow Edit's matching rules (exact text first, one match unless replace_all is true). " +
+      (readBeforeEditActive()
+        ? "As with Edit, the file must have been read in this session and be unchanged since. "
+        : "") +
+      "If any edit fails to match, nothing is written and the error names the edit and shows where the file differs."
+    );
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -81,16 +89,37 @@ export const multiEditTool: Tool = {
       };
     }
 
+    const ledger = context.fileReads && (await readBeforeEditEnabled(context.cwd)) ? context.fileReads : undefined;
     try {
-      const result = await updateWorkspaceTextFile(input.file_path, context.cwd, (original) => {
-        const edit = applyEditsToContent(original, input.edits);
-        return { content: edit.content, value: edit.totalReplacements };
+      const result = await updateWorkspaceFileData(input.file_path, context.cwd, (data, resolvedPath) => {
+        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit");
+        const decoded = decodeText(data, { strict: true });
+        const edit = applyEditsToContent(decoded.text, input.edits);
+        const bytes = encodeText(edit.content, decoded.format);
+        return {
+          data: bytes,
+          value: { bytes, resolvedPath, replacements: edit.totalReplacements, inexact: edit.inexact },
+        };
       });
+      context.fileReads?.record(result.value.resolvedPath, result.value.bytes);
 
+      const notes = result.value.inexact.map(
+        ({ index, kind }) =>
+          `\nedit #${index + 1}: old_string did not match exactly; it was matched where ${describeMatch(kind)}.`,
+      );
       return {
-        content: `Updated file: ${result.requestedPath} — applied ${input.edits.length} edit(s), ${result.value} replacement(s)`,
+        content: `Updated file: ${result.requestedPath} — applied ${input.edits.length} edit(s), ${result.value.replacements} replacement(s)${notes.join("")}`,
       };
     } catch (error: unknown) {
+      if (error instanceof FileNotReadError) {
+        return { content: `Error: ${error.message}`, isError: true };
+      }
+      if (error instanceof UndecodableTextError) {
+        return {
+          content: `Error: ${error.message}. Use Write to replace the whole file, or a shell command, instead.`,
+          isError: true,
+        };
+      }
       if (error instanceof EditError) {
         return {
           content: `Error: ${error.message} (no changes written to ${resolveSafePath(input.file_path, context.cwd)})`,

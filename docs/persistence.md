@@ -22,10 +22,10 @@ Private state continues to use `0600` files inside `0700` directories on macOS a
 | Agent Team mailboxes | Writers serialize the read-append-write sequence per inbox. Readers see the complete document from before or after a write. |
 | Sessions | Each JSONL record is appended under a cross-process lock and flushed before the operation returns. The `latest` pointer is replaced atomically. Concurrent processes cannot interleave records. |
 | Plugin registry state | Startup reads remain fail-soft and `/doctor` reports invalid files. Mutations run under the plugin state lock, reload the latest document and refuse to overwrite malformed or unsupported state. |
-| Workspace Write | The complete file is replaced atomically after path-boundary validation. |
+| Workspace Write | The complete file is replaced atomically after path-boundary validation. When it replaces an existing file, the tool locks the target and verifies its SHA-256 digest again immediately before replacement, as Edit does. |
 | Workspace Edit and MultiEdit | The tool locks the target, records a SHA-256 digest, prepares the edit and verifies the digest again immediately before replacement. A changed target causes the edit to fail and asks the caller to read and retry. |
 
-Locks coordinate Easy Agent processes. Programs that edit the same files without using these locks are detected by the digest check for Edit and MultiEdit, but they do not participate in settings or state locking.
+Locks coordinate Easy Agent processes. Programs that edit the same files without using these locks are detected by the digest check for Write, Edit, and MultiEdit, but they do not participate in settings or state locking.
 
 Task dependency and deletion operations may touch more than one task file. The list lock prevents concurrent Easy Agent graph operations from interleaving, and every individual file remains atomic. The filesystem is not treated as a transactional database, so a machine failure between two task-file commits can leave a stale reverse reference. Scheduling uses `blockedBy` as its authoritative constraint, and dependency creation commits that side first.
 

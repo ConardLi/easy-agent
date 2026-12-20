@@ -64,7 +64,14 @@ async function writeTask(root: string, id: string, overrides: Record<string, unk
   );
 }
 
-const writeFix = { kind: "tool" as const, name: "Write", input: { file_path: "greet.mjs", content: FIXED } };
+/** The Agent reads greet.mjs and writes the fix in one response. */
+const writeFix = {
+  kind: "tools" as const,
+  calls: [
+    { name: "Read", input: { file_path: "greet.mjs" } },
+    { name: "Write", input: { file_path: "greet.mjs", content: FIXED } },
+  ],
+};
 
 /** The Agent from this checkout's sources, so the test does not depend on a build. */
 const agent: AgentCommand = {
@@ -333,9 +340,9 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
     assert.equal(passed.result.passed, true);
     assert.equal(passed.result.outcome, "completed");
     assert.equal(passed.result.turns, 2, "the tool call and the closing reply");
-    assert.equal(passed.result.tool_calls, 1);
+    assert.equal(passed.result.tool_calls, 2);
     assert.equal(passed.result.tool_errors, 0);
-    assert.deepEqual(passed.result.tools, { Write: 1 });
+    assert.deepEqual(passed.result.tools, { Read: 1, Write: 1 });
     assert.ok(passed.result.usage && passed.result.usage.input_tokens > 0);
     assert.equal(passed.result.cost_usd, null, "the scripted model has no price");
     assert.equal(passed.result.check.exit_code, 0);

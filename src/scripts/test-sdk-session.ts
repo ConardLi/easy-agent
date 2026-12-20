@@ -1101,7 +1101,13 @@ try {
     const session = await runtime.createSession({ model: FIXTURE_MODEL, handlers: allow });
     const events = record(session);
     fixture.script([
-      { kind: "tool", name: "Write", input: { file_path: "rewind-a.txt", content: "one\n" } },
+      {
+        kind: "tools",
+        calls: [
+          { name: "Read", input: { file_path: "rewind-a.txt" } },
+          { name: "Write", input: { file_path: "rewind-a.txt", content: "one\n" } },
+        ],
+      },
       { kind: "text", text: "Wrote one." },
     ]);
     await session.send("First change.");
@@ -1243,8 +1249,20 @@ try {
     const session = await runtime.createSession({ model: FIXTURE_MODEL, handlers: allow });
     const events = record(session);
     fixture.script([
-      { kind: "tool", name: "Write", input: { file_path: "only-a.txt", content: "a1\n" } },
-      { kind: "tool", name: "Write", input: { file_path: "only-b.txt", content: "b1\n" } },
+      {
+        kind: "tools",
+        calls: [
+          { name: "Read", input: { file_path: "only-a.txt" } },
+          { name: "Write", input: { file_path: "only-a.txt", content: "a1\n" } },
+        ],
+      },
+      {
+        kind: "tools",
+        calls: [
+          { name: "Read", input: { file_path: "only-b.txt" } },
+          { name: "Write", input: { file_path: "only-b.txt", content: "b1\n" } },
+        ],
+      },
       { kind: "text", text: "Changed both." },
     ]);
     await session.send("Change both files.");

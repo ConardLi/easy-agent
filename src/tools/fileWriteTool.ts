@@ -1,5 +1,20 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
-import { WorkspacePathError, writeWorkspaceFile } from "./pathUtils.js";
+import { WorkspacePathError, writeWorkspaceFileFrom } from "./pathUtils.js";
+import { ConcurrentFileModificationError } from "../utils/atomicFile.js";
+import { FileNotReadError, readBeforeEditActive, readBeforeEditEnabled, requireRead } from "./fileReads.js";
+import { decodeText, encodeText, withEol } from "./textFormat.js";
+
+/**
+ * The bytes to write over `existing`: `content` in the existing file's
+ * encoding and byte-order mark, and with CRLF line breaks when the file
+ * used them.
+ */
+function bytesFor(content: string, existing: Buffer | null): Buffer {
+  if (!existing || existing.length === 0) return Buffer.from(content, "utf8");
+  const { format } = decodeText(existing);
+  const text = format.bom && content.startsWith("\uFEFF") ? content.slice(1) : content;
+  return encodeText(format.eol === "\r\n" ? withEol(text, "\r\n") : text, format);
+}
 
 interface FileWriteInput {
   file_path: string;
@@ -11,9 +26,16 @@ export const fileWriteTool: Tool = {
   searchHint: "create or overwrite files",
   capabilities: { writes: "workspace", planModeAllowed: "plan_file_only", targets: { pathKeys: ["file_path"] } },
   render: { kind: "diff", summaryKey: "file_path" },
-  description:
-    "Create a file, or replace a file's whole content; missing parent directories are created. " +
-    "To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
+  get description() {
+    return (
+      "Create a file, or replace a file's whole content; missing parent directories are created. " +
+      "To change part of an existing file, use Edit instead. " +
+      (readBeforeEditActive()
+        ? "Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. "
+        : "Before you overwrite an existing file, Read it so that nothing you need is lost. ") +
+      "An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks."
+    );
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -31,13 +53,24 @@ export const fileWriteTool: Tool = {
       return { content: "Error: content must be a string", isError: true };
     }
 
+    const ledger = context.fileReads && (await readBeforeEditEnabled(context.cwd)) ? context.fileReads : undefined;
     try {
-      const result = await writeWorkspaceFile(input.file_path, context.cwd, input.content);
+      const result = await writeWorkspaceFileFrom(input.file_path, context.cwd, (existing, resolvedPath) => {
+        // An empty file has nothing to lose.
+        if (ledger && existing && existing.length > 0) {
+          requireRead(ledger, resolvedPath, input.file_path, existing, "overwrite");
+        }
+        return bytesFor(input.content, existing);
+      });
+      context.fileReads?.record(result.resolvedPath, result.data);
 
       return {
         content: `${result.existed ? "Updated" : "Created"} file: ${result.requestedPath} (${input.content.length} chars)`,
       };
     } catch (error: unknown) {
+      if (error instanceof FileNotReadError || error instanceof ConcurrentFileModificationError) {
+        return { content: `Error: ${error.message}`, isError: true };
+      }
       if (error instanceof WorkspacePathError) {
         return { content: `Error: ${error.message}`, isError: true };
       }

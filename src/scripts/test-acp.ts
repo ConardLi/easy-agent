@@ -543,7 +543,13 @@ try {
     await trusted.initialize();
     const id = await trusted.newSession();
     fixture.script([
-      { kind: "tool", name: "Edit", input: { file_path: "notes.txt", old_string: "draft", new_string: "edited" } },
+      {
+        kind: "tools",
+        calls: [
+          { name: "Read", input: { file_path: "notes.txt" } },
+          { name: "Edit", input: { file_path: "notes.txt", old_string: "draft", new_string: "edited" } },
+        ],
+      },
       { kind: "text", text: "Edited." },
     ]);
     await trusted.prompt(id, "Edit it.");
