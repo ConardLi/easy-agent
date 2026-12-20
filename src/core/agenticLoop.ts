@@ -29,6 +29,7 @@ import { appendTextToContent, prependTextToContent } from "../tools/contentBlock
 import { resolveProfile, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
+import { PlanReminderTracker } from "./planReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -788,6 +789,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     ? { agent: { id: params.subagentInfo.agentId, type: params.subagentInfo.agentType } }
     : {};
   const turnId = params.toolContext.messageId;
+  const planReminder = new PlanReminderTracker({
+    cwd: params.toolContext.cwd,
+    sessionId: params.toolContext.sessionId ?? "default",
+  });
 
   while (state.turnCount < maxTurns) {
     if (params.abortSignal?.aborted) {
@@ -1258,6 +1263,15 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       aborted: false,
     };
     yield { type: "tool_result_message", message: toolResultsMessage };
+
+    const reminder = await planReminder.afterRound(
+      executions.map((execution) => execution.toolName),
+      currentTools,
+    );
+    if (reminder) {
+      state = { ...state, messages: [...state.messages, reminder] };
+      yield { type: "tool_result_message", message: reminder };
+    }
   }
 
   yield { type: "turn_complete", reason: "max_turns", turnCount: state.turnCount };

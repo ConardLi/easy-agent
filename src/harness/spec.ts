@@ -110,6 +110,10 @@ export const HarnessSpecSchema = z.strictObject({
       gitStatus: z.boolean().optional(),
       skills: z.boolean().optional(),
       agents: z.boolean().optional(),
+      /** Characters of AGENTS.md and AGENT.md content in the prompt. */
+      agentMdMaxChars: PositiveInteger.optional(),
+      /** Characters of the changed-file list in the git snapshot. */
+      gitStatusMaxChars: PositiveInteger.optional(),
     })
     .optional(),
   compaction: z
@@ -148,6 +152,8 @@ export const HarnessSpecSchema = z.strictObject({
       tasks: z.enum(["task", "todo"]).optional(),
       /** Auto Mode asks the classifier about actions no rule decides; false asks the user instead. */
       autoModeClassifier: z.boolean().optional(),
+      /** Remind the model of its unfinished plan after several tool rounds without a plan update. */
+      planReminder: z.boolean().optional(),
       toolSearch: z.enum(["off", "auto", "on"]).optional(),
       toolSearchAutoThreshold: z.number().min(0).max(100).optional(),
       promptCaching: z.boolean().optional(),

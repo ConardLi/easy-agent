@@ -53,11 +53,13 @@ export function readLimits(): ReadLimits {
 
 function readDescription(limits: ReadLimits): string {
   return (
-    "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. " +
+    "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); " +
+    "the prefix is not part of the file, so leave it out of Edit's old_string. " +
     `Without limit, up to ${limits.maxLines} lines (and about ${limits.maxChars} characters) are returned from offset; ` +
     "the result of a longer file says how many lines it has, " +
     "so read on with offset, or find the lines you need with Grep and read that range with offset and limit. " +
-    `A line longer than ${limits.maxLineChars} characters is cut, and the result says so.`
+    `A line longer than ${limits.maxLineChars} characters is cut, and the result says so. ` +
+    "Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image."
   );
 }
 

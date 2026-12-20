@@ -19,7 +19,7 @@ import { loadFeatureSettings } from "../config/features.js";
 import { isProjectTrusted } from "../config/globalState.js";
 import { redactUrlForDisplay } from "../config/redaction.js";
 import { isTrustedScopeForSensitiveKeys } from "../config/sources.js";
-import { listAgentMdFiles } from "../context/agentMd.js";
+import { type AgentMdFile, fitAgentMdFiles, listAgentMdFiles } from "../context/agentMd.js";
 import { getProjectMemoryDir, MEMORY_ENTRYPOINT, readMemoryEntrypoint } from "../context/memory/memdir.js";
 import { buildPluginView } from "../core/queryEngine/commands/pluginView.js";
 import { hooksGloballyDisabled, listConfiguredHooks, refreshHookDisableFromSettings } from "../hooks/settings.js";
@@ -45,6 +45,7 @@ import type { ScopedMcpServerConfig } from "../types/mcp.js";
 import { activeHarness, harnessOverridden } from "../harness/active.js";
 import { componentId, listBuiltInComponents, PROMPT_SECTIONS, toolOffReason } from "../harness/components.js";
 import {
+  agentMdMaxChars,
   contextSourceLoaded,
   contextSourceOffReason,
   identityText,
@@ -542,10 +543,23 @@ async function listRules(cwd: string): Promise<RuleInventoryItem[]> {
   const agentMdOff = contextSourceLoaded(harness, "agent_md")
     ? undefined
     : (contextSourceOffReason(harness, "agent_md") ?? promptSectionOffReason(harness, "agent_md") ?? REPLACED);
-  const items: RuleInventoryItem[] = (await listAgentMdFiles(cwd)).map((file) => {
+  const files = await listAgentMdFiles(cwd);
+  const maxChars = agentMdMaxChars(harness);
+  const fit = fitAgentMdFiles(
+    files.filter((file) => !file.excluded && !agentMdOff && !ruleOffByAgent(file.filePath, harness)),
+    maxChars,
+  );
+  const budgetReason = (file: AgentMdFile): string | undefined => {
+    const duplicate = fit.duplicates.find((entry) => entry.file === file);
+    if (duplicate) return `Same content as ${duplicate.sameAs}, which is loaded instead.`;
+    if (fit.omitted.includes(file))
+      return `Left out to keep project memory within context.agentMdMaxChars (${maxChars} characters).`;
+    return undefined;
+  };
+  const items: RuleInventoryItem[] = files.map((file) => {
     const reason = file.excluded
       ? "Matched by agentMdExcludes."
-      : (agentMdOff ?? ruleOffByAgent(file.filePath, harness));
+      : (agentMdOff ?? ruleOffByAgent(file.filePath, harness) ?? budgetReason(file));
     return {
       kind: "rule",
       id: componentId.rule(file.filePath),

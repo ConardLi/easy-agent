@@ -43,7 +43,9 @@ export const multiEditTool: Tool = {
   },
   render: { kind: "diff", summaryKey: "file_path" },
   description:
-    "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
+    "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, " +
+    "and follow Edit's matching rules (exact text, one match unless replace_all is true). " +
+    "If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
   inputSchema: {
     type: "object" as const,
     properties: {

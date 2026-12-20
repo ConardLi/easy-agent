@@ -177,11 +177,12 @@ An Agent is a Harness spec: the model, tools, prompt, context sources, compactio
 | Setting | `minimal` |
 | --- | --- |
 | `tools.include` | `["Read", "Write", "Edit", "Bash"]` (on Windows, add `PowerShell` in an Agent that extends it) |
-| `prompt.identity` | A short identity; the built-in coding instructions stay (set `prompt.instructions` in an Agent that extends it to replace them) |
+| `prompt.identity` | A short identity |
+| `prompt.instructions` | The coding instructions `default` had when `minimal` was introduced, so changes to the default instructions do not reach it (set `prompt.instructions` in an Agent that extends it to replace them) |
 | `prompt.sections` | `{ "memory": false }` |
-| `context` | `agentMd: true`, `memory: false`, `environment: true`, `gitStatus: false`, `skills: false`, `agents: false` |
+| `context` | `agentMd: true`, `agentMdMaxChars: 50000`, `memory: false`, `environment: true`, `gitStatus: false`, `skills: false`, `agents: false` |
 | `skills.include`, `agents.include`, `mcpServers.include` | `[]` |
-| `features` | `agentTeams: false`, `tasks: "todo"`, `autoModeClassifier: true`, `toolSearch: "off"`, `promptCaching: true`, `experimentalBetas: true` |
+| `features` | `agentTeams: false`, `tasks: "todo"`, `autoModeClassifier: true`, `planReminder: false`, `toolSearch: "off"`, `promptCaching: true`, `experimentalBetas: true` |
 | `compaction` | `auto: true`, `microcompact: true` |
 | `hooks.enabled`, `session.checkpoints` | `true` |
 
@@ -251,6 +252,8 @@ An Agent can start from it: `{ "extends": "minimal", "tools": { "exclude": ["Bas
 - A `prompt.sections` entry is `false` (leave the section out), `true` (keep it), or an object. In an object, `text` or `file` (not both) replaces a built-in section's text, or adds a section under a new name; `after` names the section it follows, and `"after": "instructions"` puts it first in the dynamic block. An added section without `after` goes last, and several sections after the same one keep the built-in order, then the order in the spec. `identity` and `instructions` cannot be listed here; set `prompt.identity` and `prompt.instructions` instead.
 - A name that is neither a built-in section nor an added one, an `after` that names no section or the section itself, and `after` entries that form a cycle are printed as warnings when the runtime starts; those sections keep their own place.
 - `context.agentMd`, `context.memory`, `context.environment`, `context.gitStatus`, `context.skills`, and `context.agents` (all `true` by default) turn off one source each: the AGENTS.md and AGENT.md files, the memory index (the memory instructions stay; turn the `memory` section off to drop both), the working directory, date, and operating system, the git branch, status, and latest commit, the skill listing, and the sub-agent listing. A section the Agent turns off or replaces does not read its source.
+- `context.agentMdMaxChars` (default `50000`) bounds the characters of AGENTS.md and AGENT.md content in the prompt. A file whose content repeats a file nearer the working directory loads once, as the nearer file. Files nearest the working directory are kept first; the first file that does not fit is cut, at a line break where possible, with a note naming the file, and the files beyond it are named as not loaded. The note tells the model to Read the rest only for files in the working directory; Read cannot reach the user-wide file or a parent directory's. `/context` and `runtime/inventory` follow the same limit, and the inventory gives the reason for a file left out.
+- `context.gitStatusMaxChars` (default `2000`) bounds the changed-file list of the git snapshot. A longer list is cut to whole lines and followed by the number of changed paths; the branch and the latest commit stay. A status too long for Easy Agent to read whole is reported as a lower bound.
 - `/context` and `runtime/inventory` leave out rule files and the memory index the Agent does not load, and the inventory gives the reason. `/harness` shows each section and source as on or off with the reason, and which text replaces a section.
 - The session builds its system prompt once and keeps it so the provider can cache it. A change to a dynamic section (an edit to the Agent, or to AGENTS.md or the memory index) reaches the model from the next turn as a context update at the end of the conversation, and the prompt itself stays. A change to `prompt.identity` or `prompt.instructions` rebuilds the prompt, so the next request writes the prompt cache again. A section whose text changes every turn would add an update every turn; text from `file` is read when the Agent is resolved, so edit the file and the next turn picks it up.
 - `--dump-system-prompt --harness <name|file>` prints the prompt an Agent sends.
@@ -292,10 +295,12 @@ Each canonical switch resolves through the same priority order above. A process 
 | `features.maxRetries` | `10` | `EASY_AGENT_MAX_RETRIES` | environment, explicit overrides, then policy; 0 disables retries |
 | `features.maxTurns` | unset | `maxTurns`, `--max-turns` | project and local settings and the flag win |
 | `features.autoModeClassifier` | `true` | none | |
+| `features.planReminder` | `true` | none | |
 | `session.checkpoints` | `true` | `checkpointingEnabled`, `EASY_AGENT_DISABLE_CHECKPOINTING` | environment, explicit overrides, then policy |
 | `session.autoTitle` | `true` | `autoTitle` | explicit overrides, then policy |
 
-- `features.tasks` is the task tracking a session starts with: `"task"`, the persistent task list (TaskCreate, TaskList, TaskGet, TaskUpdate), or `"todo"`, the session-only list (TodoWrite). `/tasks` marks the Agent's choice as the default.
+- `features.tasks` is the task tracking a session starts with: `"task"`, the persistent task list (TaskCreate, TaskList, TaskGet, TaskUpdate), or `"todo"`, the session-only list (TodoWrite). `/tasks` marks the Agent's choice as the default. TodoWrite, TaskCreate, and TaskUpdate are sent with every request, not loaded through ToolSearch; TaskList and TaskGet still are.
+- `features.planReminder` adds a hidden `[plan-reminder]` message after eight tool rounds in which the model did not update its plan while items are still open. It lists up to ten open items and names the tool that updates them. The count restarts after each plan update or reminder, it skips a team's shared task list, and `false` turns it off.
 - `session.autoTitle` names a session after its first turn: the background model (`modelRoles.background`, else the session's model) reads the first prompt and answer and writes a short title, recorded in the trace as a `title` request. A title the user gave is never replaced, and a failed request leaves the session listed by its first prompt. It applies to sessions the terminal UI and the desktop client open, and to SDK and RPC sessions created with `autoTitle: true`.
 - `features.autoModeClassifier: false` keeps Auto Mode from calling the classifier. Deny rules, the blocked shell commands, read-only tools and commands, and `allow` rules decide as before, and an action none of them decides asks you instead of the classifier.
 - `eagent harness show` lists each switch with the layer its value came from.

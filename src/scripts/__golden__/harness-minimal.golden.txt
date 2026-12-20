@@ -22,7 +22,7 @@
   "tools": [
     {
       "name": "Read",
-      "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
+      "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -46,7 +46,7 @@
     },
     {
       "name": "Write",
-      "description": "Create a file or overwrite an existing file with the provided content.",
+      "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -56,7 +56,7 @@
           },
           "content": {
             "type": "string",
-            "description": "Full file content to write"
+            "description": "The complete new content of the file"
           }
         },
         "required": [
@@ -67,7 +67,7 @@
     },
     {
       "name": "Edit",
-      "description": "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+      "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -77,11 +77,11 @@
           },
           "old_string": {
             "type": "string",
-            "description": "Existing text to replace; must match uniquely unless replace_all is true"
+            "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true"
           },
           "new_string": {
             "type": "string",
-            "description": "Replacement text"
+            "description": "Replacement text, with the indentation the file uses"
           },
           "replace_all": {
             "type": "boolean",
@@ -97,7 +97,7 @@
     },
     {
       "name": "Bash",
-      "description": "Execute a shell command in the current working directory and return stdout/stderr.",
+      "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -145,7 +145,7 @@ First request for "List the files in src.": default → minimal
   model: fixture-model (anthropic)
   tokens            default   minimal    change
   system prompt         <n>       <n>       <n>
-  tools                 <n>       <n>    -6,499
+  tools                 <n>       <n>    -7,245
   messages              <n>       <n>         0
   total                 <n>       <n>       <n>
   Token figures are estimated from sizes; nothing was sent.
@@ -156,6 +156,20 @@ Prompt sections
       + You are Easy Agent, an AI agent working in the user's workspace with the tools you are given. Read before you change anything, keep changes to what the task ne…
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
       - 
+  ~ prompt_section:instructions  605 → 206 tokens (-399)
+      - Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
+      + Operate directly, be concise, and prefer taking concrete actions with tools when useful.
+      - Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you…
+      + When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
+      - Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep…
+      + Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for co…
+      - Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only …
+      + When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
+      - For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in …
+      + If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
+      - After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you …
+      + Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
+      … 8 more changed lines (--json shows all)
   - prompt_section:memory  <n> tokens, only in default
   - prompt_section:agents  771 tokens, only in default
 
@@ -165,21 +179,21 @@ Context sources
   - agent:built-in:general-purpose  63 tokens, only in default
 
 Tools
-  - tool:MultiEdit  387 tokens, only in default
-  - tool:Glob  162 tokens, only in default
-  - tool:Grep  205 tokens, only in default
+  - tool:MultiEdit  459 tokens, only in default
+  - tool:Glob  291 tokens, only in default
+  - tool:Grep  540 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
   - tool:WebSearch  289 tokens, only in default
   - tool:ListMcpResources  167 tokens, only in default
   - tool:ReadMcpResource  177 tokens, only in default
   - tool:MemoryWrite  351 tokens, only in default
-  - tool:TaskCreate  469 tokens, only in default
-  - tool:TaskUpdate  644 tokens, only in default
+  - tool:TaskCreate  515 tokens, only in default
+  - tool:TaskUpdate  711 tokens, only in default
   - tool:TaskGet  165 tokens, only in default
   - tool:TaskList  170 tokens, only in default
   - tool:EnterPlanMode  282 tokens, only in default
   - tool:Skill  359 tokens, only in default
   - tool:AskUserQuestion  740 tokens, only in default
-  - tool:Agent  1,671 tokens, only in default
+  - tool:Agent  1,768 tokens, only in default
 
-22 components differ; 8 are the same.
+23 components differ; 7 are the same.

@@ -54,12 +54,15 @@ export const globTool: Tool = {
   searchHint: "find files by name pattern or wildcard",
   capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
   render: { kind: "search", summaryKey: "pattern" },
-  description: "Find files by glob pattern. Prefer this over Bash for file discovery.",
+  description:
+    "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). " +
+    "Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. " +
+    "Use this instead of find or ls in Bash.",
   inputSchema: {
     type: "object" as const,
     properties: {
       pattern: { type: "string", description: "Glob pattern to match, e.g. **/*.ts" },
-      path: { type: "string", description: "Base directory to search from" },
+      path: { type: "string", description: "Directory to search from (default: the working directory)" },
     },
     required: ["pattern"],
   },

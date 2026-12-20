@@ -32,7 +32,7 @@ export type MessageSource =
   | "compaction_summary"
   /** The names of deferred tools, prepended to the copy of the history a request carries. */
   | "deferred_tools"
-  /** Hidden control messages such as the continuation after an output cut-off. */
+  /** Hidden control messages such as the continuation after an output cut-off and the plan reminder. */
   | "meta"
   /** The task a sub-agent starts with. */
   | "subagent_prompt"
@@ -136,6 +136,7 @@ const USER_PREFIXES: ReadonlyArray<[string, MessageSource]> = [
   ["[session-start]", "hook_output"],
   ["[stop-hook]", "hook_output"],
   ["[ultrathink]", "meta"],
+  ["[plan-reminder]", "meta"],
   ["This session is being continued from a previous conversation", "compaction_summary"],
   ["<available-deferred-tools>", "deferred_tools"],
 ];

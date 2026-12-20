@@ -15,6 +15,7 @@
 import { codeSections } from "../context/codeSections.js";
 import type { PromptSection, PromptSectionName } from "../context/systemPrompt.js";
 import { describeSource } from "./format.js";
+import { DEFAULT_AGENT_MD_MAX_CHARS, DEFAULT_GIT_STATUS_MAX_CHARS } from "./keys.js";
 import type { ResolvedHarness } from "./resolve.js";
 
 /** Built-in dynamic sections in prompt order, with what each holds. */
@@ -82,6 +83,18 @@ export function instructionsText(resolved: ResolvedHarness): string | undefined 
 function staticText(resolved: ResolvedHarness, key: "prompt.identity" | "prompt.instructions"): string | undefined {
   const value = resolved.values[key]?.value as { text: string } | undefined;
   return value === undefined ? undefined : value.text.trim();
+}
+
+/** Characters of AGENTS.md and AGENT.md content the prompt carries (`context.agentMdMaxChars`). */
+export function agentMdMaxChars(resolved: ResolvedHarness | undefined): number {
+  const value = resolved?.values["context.agentMdMaxChars"]?.value;
+  return typeof value === "number" ? value : DEFAULT_AGENT_MD_MAX_CHARS;
+}
+
+/** Characters of the git status list the prompt carries (`context.gitStatusMaxChars`). */
+export function gitStatusMaxChars(resolved: ResolvedHarness | undefined): number {
+  const value = resolved?.values["context.gitStatusMaxChars"]?.value;
+  return typeof value === "number" ? value : DEFAULT_GIT_STATUS_MAX_CHARS;
 }
 
 export function contextSourceOn(resolved: ResolvedHarness, source: ContextSourceName): boolean {

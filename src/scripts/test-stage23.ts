@@ -190,7 +190,10 @@ async function main(): Promise<void> {
     clearOutputStyles();
     const defaultPrompt = renderSystemPrompt(await buildSystemPrompt({ cwd }));
     assert(!defaultPrompt.includes("# Output Style:"), "default style → no output-style section");
-    assert(defaultPrompt.includes("When solving coding tasks"), "default style → coding instructions present");
+    assert(
+      defaultPrompt.includes("Before changing code, read the files involved"),
+      "default style → coding instructions present",
+    );
 
     // Explanatory (keepCodingInstructions:true) → section present + coding kept
     setActiveOutputStyle("Explanatory");
@@ -201,7 +204,7 @@ async function main(): Promise<void> {
     );
     assert(explanatoryPrompt.includes("Insight"), "Explanatory → Insight instruction injected");
     assert(
-      explanatoryPrompt.includes("When solving coding tasks"),
+      explanatoryPrompt.includes("Before changing code, read the files involved"),
       "Explanatory (keepCodingInstructions=true) → coding instructions kept",
     );
 
@@ -219,7 +222,7 @@ async function main(): Promise<void> {
     const tersePrompt = renderSystemPrompt(await buildSystemPrompt({ cwd }));
     assert(tersePrompt.includes("# Output Style: Terse"), "Terse → output-style section present");
     assert(
-      !tersePrompt.includes("When solving coding tasks"),
+      !tersePrompt.includes("Before changing code, read the files involved"),
       "Terse (keepCodingInstructions=false) → coding instructions dropped",
     );
     assert(tersePrompt.includes("You are Easy Agent"), "Terse → identity framing still present");

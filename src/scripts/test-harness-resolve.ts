@@ -271,6 +271,9 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "context.gitStatus": true,
     "context.skills": true,
     "context.agents": true,
+    // The size limits on project memory and the git file list came later, with these defaults.
+    "context.agentMdMaxChars": 50_000,
+    "context.gitStatusMaxChars": 2_000,
     // Compaction ran automatically with a fixed buffer, cleared old tool results, and kept 8 recent messages.
     "compaction.auto": true,
     "compaction.autoThreshold": undefined,
@@ -280,6 +283,8 @@ async function currentValues(): Promise<Record<string, unknown>> {
     // loaded skill and sub-agent was available.
     "features.tasks": "task",
     "features.autoModeClassifier": true,
+    // The plan reminder came later and is on by default.
+    "features.planReminder": true,
     "skills.include": undefined,
     "plugins.include": undefined,
     "plugins.exclude": undefined,

@@ -30,7 +30,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -123,7 +123,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -229,7 +229,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -300,7 +300,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -375,7 +375,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -446,7 +446,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -500,7 +500,7 @@ body: {
     {
       "content": [
         {
-          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskCreate\nTaskGet\nTaskList\nTaskUpdate\nWebFetch\nWebSearch\nmcp__echo__echo\n</available-deferred-tools>",
+          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\nmcp__echo__echo\n</available-deferred-tools>",
           "type": "text"
         },
         {
@@ -521,7 +521,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -545,6 +545,8 @@ body: {
     "<<T6 Grep>>",
     "<<T7 Bash>>",
     "<<T12 MemoryWrite>>",
+    "<<T13 TaskCreate>>",
+    "<<T14 TaskUpdate>>",
     "<<T18 Skill>>",
     "<<T20 Agent>>",
     "<<T22 ToolSearch>>"
@@ -583,7 +585,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -655,7 +657,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -754,7 +756,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -803,11 +805,11 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 9501 chars b308662ac31d>>",
+      "content": "<<S9 11098 chars 8d03b233fa12>>",
       "role": "system"
     },
     {
-      "content": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskCreate\nTaskGet\nTaskList\nTaskUpdate\nWebFetch\nWebSearch\n</available-deferred-tools>Hello.",
+      "content": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>Hello.",
       "role": "user"
     }
   ],
@@ -825,9 +827,11 @@ body: {
     "<<T29 Grep>>",
     "<<T30 Bash>>",
     "<<T31 MemoryWrite>>",
-    "<<T32 Skill>>",
-    "<<T33 Agent>>",
-    "<<T34 ToolSearch>>"
+    "<<T32 TaskCreate>>",
+    "<<T33 TaskUpdate>>",
+    "<<T34 Skill>>",
+    "<<T35 Agent>>",
+    "<<T36 ToolSearch>>"
   ]
 }
 
@@ -842,7 +846,7 @@ body: {
     {
       "parts": [
         {
-          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskCreate\nTaskGet\nTaskList\nTaskUpdate\nWebFetch\nWebSearch\n</available-deferred-tools>"
+          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>"
         },
         {
           "text": "Hello."
@@ -857,24 +861,26 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 9501 chars b308662ac31d>>"
+        "text": "<<S9 11098 chars 8d03b233fa12>>"
       }
     ]
   },
   "tools": [
     {
       "functionDeclarations": [
-        "<<T35 Read>>",
-        "<<T36 Write>>",
-        "<<T37 Edit>>",
-        "<<T38 MultiEdit>>",
-        "<<T39 Glob>>",
-        "<<T40 Grep>>",
-        "<<T41 Bash>>",
-        "<<T42 MemoryWrite>>",
-        "<<T43 Skill>>",
-        "<<T44 Agent>>",
-        "<<T45 ToolSearch>>"
+        "<<T37 Read>>",
+        "<<T38 Write>>",
+        "<<T39 Edit>>",
+        "<<T40 MultiEdit>>",
+        "<<T41 Glob>>",
+        "<<T42 Grep>>",
+        "<<T43 Bash>>",
+        "<<T44 MemoryWrite>>",
+        "<<T45 TaskCreate>>",
+        "<<T46 TaskUpdate>>",
+        "<<T47 Skill>>",
+        "<<T48 Agent>>",
+        "<<T49 ToolSearch>>"
       ]
     }
   ]
@@ -912,7 +918,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S10 963 chars 213e23acc5d0>>",
+      "text": "<<S10 2560 chars 31cb05b0db23>>",
       "type": "text"
     },
     {
@@ -983,7 +989,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -1054,7 +1060,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 1244 chars ba781b7a8669>>",
+      "text": "<<S1 2841 chars 9d3cc1317496>>",
       "type": "text"
     },
     {
@@ -1095,24 +1101,32 @@ body: {
 
 ## Content
 
-=== S1 (ba781b7a8669)
+=== S1 (9d3cc1317496)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
 
 Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a plan file is required; memory, sessions, and other internal state are managed through dedicated runtime features.
 
-Operate directly, be concise, and prefer taking concrete actions with tools when useful.
+Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
 
-Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for content search, Glob for file discovery, and Bash only when shell execution is actually needed.
+Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
-When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
+Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
 
-If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
+For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
+After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+
+When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+
+Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
+
+Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
+
+When you finish, say briefly what you changed, how you verified it, and what is left undone.
 
 </SYSTEM_STATIC_CONTEXT>
 
@@ -1269,9 +1283,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T1 (36f6f2fc8e38)
+=== T1 (f25f35a41fef)
 {
-  "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
+  "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
   "input_schema": {
     "properties": {
       "file_path": {
@@ -1295,13 +1309,13 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Read"
 }
 
-=== T2 (8cb4a231f9e9)
+=== T2 (6baee87ecaab)
 {
-  "description": "Create a file or overwrite an existing file with the provided content.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
   "input_schema": {
     "properties": {
       "content": {
-        "description": "Full file content to write",
+        "description": "The complete new content of the file",
         "type": "string"
       },
       "file_path": {
@@ -1318,9 +1332,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Write"
 }
 
-=== T3 (4991c5216c00)
+=== T3 (45120694b887)
 {
-  "description": "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+  "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "input_schema": {
     "properties": {
       "file_path": {
@@ -1328,11 +1342,11 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "new_string": {
-        "description": "Replacement text",
+        "description": "Replacement text, with the indentation the file uses",
         "type": "string"
       },
       "old_string": {
-        "description": "Existing text to replace; must match uniquely unless replace_all is true",
+        "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
         "type": "string"
       },
       "replace_all": {
@@ -1350,9 +1364,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Edit"
 }
 
-=== T4 (eccf23cb59bf)
+=== T4 (aa41f91e8f37)
 {
-  "description": "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
+  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
   "input_schema": {
     "properties": {
       "edits": {
@@ -1394,13 +1408,13 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "MultiEdit"
 }
 
-=== T5 (77a42ae49feb)
+=== T5 (9a25cee2234d)
 {
-  "description": "Find files by glob pattern. Prefer this over Bash for file discovery.",
+  "description": "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. Use this instead of find or ls in Bash.",
   "input_schema": {
     "properties": {
       "path": {
-        "description": "Base directory to search from",
+        "description": "Directory to search from (default: the working directory)",
         "type": "string"
       },
       "pattern": {
@@ -1416,21 +1430,21 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Glob"
 }
 
-=== T6 (8cf903aae49a)
+=== T6 (17e55c481dc9)
 {
-  "description": "Search file contents by regex pattern. Prefer this over Bash for code search.",
+  "description": "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
   "input_schema": {
     "properties": {
       "include": {
-        "description": "Optional glob filter, e.g. *.ts",
+        "description": "Glob that file names must match, e.g. *.ts",
         "type": "string"
       },
       "path": {
-        "description": "Directory or file path to search within",
+        "description": "Directory or file to search (default: the working directory)",
         "type": "string"
       },
       "pattern": {
-        "description": "Regex pattern to search for",
+        "description": "Regular expression to search for",
         "type": "string"
       }
     },
@@ -1442,9 +1456,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Grep"
 }
 
-=== T7 (739225c8a947)
+=== T7 (13b5fa88145f)
 {
-  "description": "Execute a shell command in the current working directory and return stdout/stderr.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "input_schema": {
     "properties": {
       "command": {
@@ -1610,9 +1624,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "MemoryWrite"
 }
 
-=== T13 (f3f28f121a72)
+=== T13 (c5c82102257c)
 {
-  "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use proactively for 3+ step work, multi-step plans, and any task list the user would want to see across sessions.",
+  "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1645,9 +1659,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "TaskCreate"
 }
 
-=== T14 (432e982423cb)
+=== T14 (17f40d343d14)
 {
-  "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Always read the task's latest state with TaskGet before editing.",
+  "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1838,9 +1852,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "AskUserQuestion"
 }
 
-=== T20 (9f87267e06fa)
+=== T20 (20c74df586bd)
 {
-  "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`.",
+  "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -2397,24 +2411,32 @@ This session is being continued from a previous conversation that ran out of con
 
 <summary>The user said hello and the assistant greeted them.</summary>
 
-=== S9 (b308662ac31d)
+=== S9 (8d03b233fa12)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
 
 Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a plan file is required; memory, sessions, and other internal state are managed through dedicated runtime features.
 
-Operate directly, be concise, and prefer taking concrete actions with tools when useful.
+Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
 
-Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for content search, Glob for file discovery, and Bash only when shell execution is actually needed.
+Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
-When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
+Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
 
-If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
+For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
+After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+
+When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+
+Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
+
+Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
+
+When you finish, say briefly what you changed, how you verified it, and what is left undone.
 
 </SYSTEM_STATIC_CONTEXT>
 
@@ -2570,10 +2592,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T24 (3652c573466f)
+=== T24 (095e8fd637c9)
 {
   "function": {
-    "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
+    "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
     "name": "Read",
     "parameters": {
       "properties": {
@@ -2599,15 +2621,15 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T25 (6b641c06c583)
+=== T25 (1b75b4d25ed7)
 {
   "function": {
-    "description": "Create a file or overwrite an existing file with the provided content.",
+    "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
     "name": "Write",
     "parameters": {
       "properties": {
         "content": {
-          "description": "Full file content to write",
+          "description": "The complete new content of the file",
           "type": "string"
         },
         "file_path": {
@@ -2625,10 +2647,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T26 (f50c7dd342b8)
+=== T26 (8899b8ef8ff6)
 {
   "function": {
-    "description": "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+    "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
     "name": "Edit",
     "parameters": {
       "properties": {
@@ -2637,11 +2659,11 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
           "type": "string"
         },
         "new_string": {
-          "description": "Replacement text",
+          "description": "Replacement text, with the indentation the file uses",
           "type": "string"
         },
         "old_string": {
-          "description": "Existing text to replace; must match uniquely unless replace_all is true",
+          "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
           "type": "string"
         },
         "replace_all": {
@@ -2660,10 +2682,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T27 (c51df35e7aa0)
+=== T27 (f8b1e411c2f0)
 {
   "function": {
-    "description": "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
+    "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
     "name": "MultiEdit",
     "parameters": {
       "properties": {
@@ -2707,15 +2729,15 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T28 (adfa70288d2a)
+=== T28 (cfaa17566805)
 {
   "function": {
-    "description": "Find files by glob pattern. Prefer this over Bash for file discovery.",
+    "description": "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. Use this instead of find or ls in Bash.",
     "name": "Glob",
     "parameters": {
       "properties": {
         "path": {
-          "description": "Base directory to search from",
+          "description": "Directory to search from (default: the working directory)",
           "type": "string"
         },
         "pattern": {
@@ -2732,23 +2754,23 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T29 (4d4d81259913)
+=== T29 (985c3ffbb1d9)
 {
   "function": {
-    "description": "Search file contents by regex pattern. Prefer this over Bash for code search.",
+    "description": "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
     "name": "Grep",
     "parameters": {
       "properties": {
         "include": {
-          "description": "Optional glob filter, e.g. *.ts",
+          "description": "Glob that file names must match, e.g. *.ts",
           "type": "string"
         },
         "path": {
-          "description": "Directory or file path to search within",
+          "description": "Directory or file to search (default: the working directory)",
           "type": "string"
         },
         "pattern": {
-          "description": "Regex pattern to search for",
+          "description": "Regular expression to search for",
           "type": "string"
         }
       },
@@ -2761,10 +2783,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T30 (a33376c4174b)
+=== T30 (b06bc30cb34b)
 {
   "function": {
-    "description": "Execute a shell command in the current working directory and return stdout/stderr.",
+    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
     "name": "Bash",
     "parameters": {
       "properties": {
@@ -2841,7 +2863,109 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T32 (359cae18df0f)
+=== T32 (83253fee5b4a)
+{
+  "function": {
+    "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
+    "name": "TaskCreate",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "activeForm": {
+          "description": "Present-continuous form shown in the spinner when the task is in_progress, e.g. 'Fixing login bug'. If omitted, the subject is used.",
+          "type": "string"
+        },
+        "description": {
+          "description": "What needs to be done. One or two paragraphs is fine.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "description": "Free-form metadata attached to the task.",
+          "type": "object"
+        },
+        "subject": {
+          "description": "Imperative one-line title, e.g. 'Fix login bug'.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "description"
+      ],
+      "type": "object"
+    }
+  },
+  "type": "function"
+}
+
+=== T33 (4c7ecc5db4a7)
+{
+  "function": {
+    "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
+    "name": "TaskUpdate",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "activeForm": {
+          "description": "Present-continuous form shown in the spinner while the task is in_progress.",
+          "type": "string"
+        },
+        "addBlockedBy": {
+          "description": "Task ids that block this task (upstream dependencies).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "addBlocks": {
+          "description": "Task ids that this task blocks (downstream dependencies).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "description": "New description.",
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "description": "Metadata keys to merge. Set a key to null to delete it.",
+          "type": "object"
+        },
+        "status": {
+          "description": "New status. 'deleted' removes the task and cleans up references.",
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "subject": {
+          "description": "New subject (imperative form).",
+          "type": "string"
+        },
+        "taskId": {
+          "description": "The id of the task to update.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "taskId"
+      ],
+      "type": "object"
+    }
+  },
+  "type": "function"
+}
+
+=== T34 (359cae18df0f)
 {
   "function": {
     "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
@@ -2867,10 +2991,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T33 (325687bec8c3)
+=== T35 (d79983cd5a5a)
 {
   "function": {
-    "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`.",
+    "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
     "name": "Agent",
     "parameters": {
       "additionalProperties": false,
@@ -2922,7 +3046,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T34 (de6497eb51b2)
+=== T36 (de6497eb51b2)
 {
   "function": {
     "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
@@ -2948,9 +3072,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T35 (768f22cbe59e)
+=== T37 (5aec298f4103)
 {
-  "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
+  "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
   "name": "Read",
   "parameters": {
     "properties": {
@@ -2974,14 +3098,14 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T36 (7e45e9514035)
+=== T38 (cc363f26f589)
 {
-  "description": "Create a file or overwrite an existing file with the provided content.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
   "name": "Write",
   "parameters": {
     "properties": {
       "content": {
-        "description": "Full file content to write",
+        "description": "The complete new content of the file",
         "type": "string"
       },
       "file_path": {
@@ -2997,9 +3121,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T37 (8740cda5fdfc)
+=== T39 (9851ae2e0397)
 {
-  "description": "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+  "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "name": "Edit",
   "parameters": {
     "properties": {
@@ -3008,11 +3132,11 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "new_string": {
-        "description": "Replacement text",
+        "description": "Replacement text, with the indentation the file uses",
         "type": "string"
       },
       "old_string": {
-        "description": "Existing text to replace; must match uniquely unless replace_all is true",
+        "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
         "type": "string"
       },
       "replace_all": {
@@ -3029,9 +3153,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T38 (e9b134a4ab83)
+=== T40 (9a846179862e)
 {
-  "description": "Apply multiple find/replace edits to a single file atomically and in order. Each edit sees the result of the previous one. If any edit fails to match, no changes are written.",
+  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
   "name": "MultiEdit",
   "parameters": {
     "properties": {
@@ -3073,14 +3197,14 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T39 (e019f29b88e2)
+=== T41 (02ef9ff3efc4)
 {
-  "description": "Find files by glob pattern. Prefer this over Bash for file discovery.",
+  "description": "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. Use this instead of find or ls in Bash.",
   "name": "Glob",
   "parameters": {
     "properties": {
       "path": {
-        "description": "Base directory to search from",
+        "description": "Directory to search from (default: the working directory)",
         "type": "string"
       },
       "pattern": {
@@ -3095,22 +3219,22 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T40 (de03deeb5337)
+=== T42 (891dec9c53c0)
 {
-  "description": "Search file contents by regex pattern. Prefer this over Bash for code search.",
+  "description": "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
   "name": "Grep",
   "parameters": {
     "properties": {
       "include": {
-        "description": "Optional glob filter, e.g. *.ts",
+        "description": "Glob that file names must match, e.g. *.ts",
         "type": "string"
       },
       "path": {
-        "description": "Directory or file path to search within",
+        "description": "Directory or file to search (default: the working directory)",
         "type": "string"
       },
       "pattern": {
-        "description": "Regex pattern to search for",
+        "description": "Regular expression to search for",
         "type": "string"
       }
     },
@@ -3121,9 +3245,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T41 (856185a1af46)
+=== T43 (f0978e12dade)
 {
-  "description": "Execute a shell command in the current working directory and return stdout/stderr.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "name": "Bash",
   "parameters": {
     "properties": {
@@ -3151,7 +3275,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T42 (337c354c547f)
+=== T44 (337c354c547f)
 {
   "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
   "name": "MemoryWrite",
@@ -3194,7 +3318,99 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T43 (e7a08afc8893)
+=== T45 (ae842f6f9966)
+{
+  "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
+  "name": "TaskCreate",
+  "parameters": {
+    "properties": {
+      "activeForm": {
+        "description": "Present-continuous form shown in the spinner when the task is in_progress, e.g. 'Fixing login bug'. If omitted, the subject is used.",
+        "type": "string"
+      },
+      "description": {
+        "description": "What needs to be done. One or two paragraphs is fine.",
+        "minLength": 1,
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Free-form metadata attached to the task.",
+        "type": "object"
+      },
+      "subject": {
+        "description": "Imperative one-line title, e.g. 'Fix login bug'.",
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "subject",
+      "description"
+    ],
+    "type": "object"
+  }
+}
+
+=== T46 (03b8d60c5b5c)
+{
+  "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
+  "name": "TaskUpdate",
+  "parameters": {
+    "properties": {
+      "activeForm": {
+        "description": "Present-continuous form shown in the spinner while the task is in_progress.",
+        "type": "string"
+      },
+      "addBlockedBy": {
+        "description": "Task ids that block this task (upstream dependencies).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "addBlocks": {
+        "description": "Task ids that this task blocks (downstream dependencies).",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "description": {
+        "description": "New description.",
+        "type": "string"
+      },
+      "metadata": {
+        "description": "Metadata keys to merge. Set a key to null to delete it.",
+        "type": "object"
+      },
+      "status": {
+        "description": "New status. 'deleted' removes the task and cleans up references.",
+        "enum": [
+          "pending",
+          "in_progress",
+          "completed",
+          "deleted"
+        ],
+        "type": "string"
+      },
+      "subject": {
+        "description": "New subject (imperative form).",
+        "type": "string"
+      },
+      "taskId": {
+        "description": "The id of the task to update.",
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "taskId"
+    ],
+    "type": "object"
+  }
+}
+
+=== T47 (e7a08afc8893)
 {
   "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
   "name": "Skill",
@@ -3216,9 +3432,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T44 (172b06ab99ea)
+=== T48 (540b29a0f9cf)
 {
-  "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`.",
+  "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
   "name": "Agent",
   "parameters": {
     "properties": {
@@ -3267,7 +3483,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T45 (62c96dea527a)
+=== T49 (62c96dea527a)
 {
   "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
   "name": "ToolSearch",
@@ -3289,22 +3505,30 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== S10 (213e23acc5d0)
+=== S10 (31cb05b0db23)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
 
-Operate directly, be concise, and prefer taking concrete actions with tools when useful.
+Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
 
-Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for content search, Glob for file discovery, and Bash only when shell execution is actually needed.
+Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
-When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
+Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
 
-If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
+For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
+After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+
+When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+
+Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
+
+Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
+
+When you finish, say briefly what you changed, how you verified it, and what is left undone.
 
 </SYSTEM_STATIC_CONTEXT>
 

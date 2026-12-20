@@ -25,7 +25,10 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAllAgents } from "../../agents/registry.js";
 import { loadFeatureSettings } from "../../config/features.js";
-import { formatAgentMdSection, listAgentMdFiles } from "../../context/agentMd.js";
+import { fitAgentMdFiles, formatFittedAgentMd, listAgentMdFiles } from "../../context/agentMd.js";
+import { harnessFor } from "../../harness/active.js";
+import { ruleOffByAgent } from "../../harness/resources.js";
+import { agentMdMaxChars } from "../../harness/prompt.js";
 import { readMemoryEntrypoint } from "../../context/memory/memdir.js";
 import { renderSystemPrompt, type PromptSection, type PromptSectionName } from "../../context/systemPrompt.js";
 import { codeSection } from "../../context/codeSections.js";
@@ -726,8 +729,13 @@ export async function computeContextBreakdown(input: ContextBreakdownInput): Pro
   ]);
   const memoryEntry =
     memoryIndex && sectionText("memory").includes(`Memory index:\n${memoryIndex}`) ? memoryIndex : null;
-  const loadedAgentMd = agentMdFiles.filter((file) => !file.excluded);
-  const agentMd = loadedAgentMd.map(formatAgentMdSection).join("\n\n");
+  // The same files, Agent, and limit the prompt uses (collectDynamicSections).
+  const harness = await harnessFor(cwd).catch(() => undefined);
+  const fittedAgentMd = fitAgentMdFiles(
+    agentMdFiles.filter((file) => !file.excluded && !(harness && ruleOffByAgent(file.filePath, harness))),
+    agentMdMaxChars(harness),
+  ).loaded;
+  const agentMd = fittedAgentMd.map(formatFittedAgentMd).join("\n\n");
 
   const memoryTokens = estimateTextTokens(`${agentMd}\n${memoryEntry ?? ""}`);
   const systemTotalTokens = estimateSystemPromptTokens(systemPrompt);
@@ -739,11 +747,11 @@ export async function computeContextBreakdown(input: ContextBreakdownInput): Pro
 
   const pluginNames = new Map(getActivePlugins().map((plugin) => [plugin.pluginId, plugin.name]));
   const rulePieces: Piece[] = [
-    ...loadedAgentMd.map(
-      (file): Piece => ({
+    ...fittedAgentMd.map(
+      ({ file, ...entry }): Piece => ({
         category: "rules",
         item: { id: file.filePath, label: file.filePath, source: file.scope === "global" ? "user" : "project" },
-        weight: formatAgentMdSection(file).length + 2,
+        weight: formatFittedAgentMd({ file, ...entry }).length + 2,
       }),
     ),
     ...(memoryEntry

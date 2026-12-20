@@ -11,12 +11,14 @@ export const fileWriteTool: Tool = {
   searchHint: "create or overwrite files",
   capabilities: { writes: "workspace", planModeAllowed: "plan_file_only", targets: { pathKeys: ["file_path"] } },
   render: { kind: "diff", summaryKey: "file_path" },
-  description: "Create a file or overwrite an existing file with the provided content.",
+  description:
+    "Create a file, or replace a file's whole content; missing parent directories are created. " +
+    "To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
   inputSchema: {
     type: "object" as const,
     properties: {
       file_path: { type: "string", description: "File path to write" },
-      content: { type: "string", description: "Full file content to write" },
+      content: { type: "string", description: "The complete new content of the file" },
     },
     required: ["file_path", "content"],
   },

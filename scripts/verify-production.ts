@@ -37,6 +37,7 @@ const TESTS: TestDefinition[] = [
   { id: "read-limits", group: "core", file: "src/scripts/test-read-limits.ts" },
   { id: "harness-resources", group: "core", file: "src/scripts/test-harness-resources.ts" },
   { id: "harness-prompt", group: "core", file: "src/scripts/test-harness-prompt.ts" },
+  { id: "default-agent-context", group: "core", file: "src/scripts/test-default-agent-context.ts" },
   { id: "harness-features", group: "core", file: "src/scripts/test-harness-features.ts" },
   { id: "harness-manage", group: "core", file: "src/scripts/test-harness-manage.ts" },
   { id: "harness-session", group: "core", file: "src/scripts/test-harness-session.ts" },
