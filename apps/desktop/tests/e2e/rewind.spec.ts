@@ -90,7 +90,13 @@ test("the Changes panel shows one turn at a time, sends line comments, and rewin
   const file = (name: string) => join(world.project, name);
   writeFileSync(file("notes.md"), "zero\n");
   world.fixture.script([
-    { kind: "tool", name: "Write", input: { file_path: file("notes.md"), content: "one\ntwo\nthree\n" } },
+    {
+      kind: "tools",
+      calls: [
+        { name: "Read", input: { file_path: file("notes.md") } },
+        { name: "Write", input: { file_path: file("notes.md"), content: "one\ntwo\nthree\n" } },
+      ],
+    },
     { kind: "tool", name: "Write", input: { file_path: file("todo.md"), content: "a\n" } },
     { kind: "text", text: "第一轮写好了。" },
   ]);
