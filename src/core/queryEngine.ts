@@ -332,6 +332,7 @@ export class QueryEngine {
   clearContextAndImplement(planContent: string, allowedPrompts?: string[]): string {
     this.messages = [];
     this.promptContext.reset();
+    this.toolContext.fileReads?.clear();
     this.invalidateUsageAnchor();
     if (allowedPrompts) {
       this.addSessionAllowRules(allowedPrompts);
@@ -1219,6 +1220,7 @@ export class QueryEngine {
       case "clear":
         this.messages = [];
         this.promptContext.reset();
+        this.toolContext.fileReads?.clear();
         yield { type: "session_cleared" };
         yield { type: "messages_updated", messages: [] };
         yield { type: "command", kind: "info", message: "Conversation cleared." };

@@ -7,6 +7,7 @@ import { toolConfigOf } from "../harness/selection.js";
 import { getContextWindowForModel } from "../utils/tokens.js";
 import { DEFAULT_MAX_RESULT_SIZE_CHARS, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
 import { readWorkspaceEntry, WorkspaceFileTooLargeError, WorkspacePathError } from "./pathUtils.js";
+import { decodeText } from "./textFormat.js";
 import { formatImageSizeError, imageBufferAsBlock, isImagePath, MAX_IMAGE_BYTES } from "./imageUtils.js";
 
 interface FileReadInput {
@@ -147,9 +148,12 @@ export const fileReadTool: Tool = {
         };
       }
 
+      context.fileReads?.record(entry.resolvedPath, entry.data, entry.stats.mtimeMs);
       const limits = readLimits();
-      const raw = entry.data.toString("utf8");
-      const allLines = raw.split("\n");
+      // Lines are shown without their line break, CRLF or LF, and without a byte-order mark.
+      const allLines = decodeText(entry.data)
+        .text.split("\n")
+        .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
       const startIdx = Math.max(0, offset - 1);
       const lineLimit = limit ? limit : limits.maxLines;
       const rawLines = allLines.slice(startIdx, Math.min(allLines.length, startIdx + lineLimit));

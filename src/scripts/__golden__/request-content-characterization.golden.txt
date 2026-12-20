@@ -1309,9 +1309,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Read"
 }
 
-=== T2 (6baee87ecaab)
+=== T2 (be563bebe61d)
 {
-  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
   "input_schema": {
     "properties": {
       "content": {
@@ -1332,9 +1332,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Write"
 }
 
-=== T3 (45120694b887)
+=== T3 (67cad78a10ad)
 {
-  "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+  "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "input_schema": {
     "properties": {
       "file_path": {
@@ -1364,9 +1364,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Edit"
 }
 
-=== T4 (aa41f91e8f37)
+=== T4 (e7c136a03ebe)
 {
-  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
+  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
   "input_schema": {
     "properties": {
       "edits": {
@@ -2621,10 +2621,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T25 (1b75b4d25ed7)
+=== T25 (64d15f747d25)
 {
   "function": {
-    "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
+    "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
     "name": "Write",
     "parameters": {
       "properties": {
@@ -2647,10 +2647,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T26 (8899b8ef8ff6)
+=== T26 (52e520ae11d0)
 {
   "function": {
-    "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+    "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
     "name": "Edit",
     "parameters": {
       "properties": {
@@ -2682,10 +2682,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T27 (f8b1e411c2f0)
+=== T27 (ec4d82fc92be)
 {
   "function": {
-    "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
+    "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
     "name": "MultiEdit",
     "parameters": {
       "properties": {
@@ -3098,9 +3098,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T38 (cc363f26f589)
+=== T38 (dada4f360932)
 {
-  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Before you overwrite an existing file, Read it so that nothing you need is lost.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
   "name": "Write",
   "parameters": {
     "properties": {
@@ -3121,9 +3121,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T39 (9851ae2e0397)
+=== T39 (b34d481270c0)
 {
-  "description": "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+  "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "name": "Edit",
   "parameters": {
     "properties": {
@@ -3153,9 +3153,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T40 (9a846179862e)
+=== T40 (c7f8e27126fa)
 {
-  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text, one match unless replace_all is true). If any edit fails to match, nothing is written and the error names the edit; Read the file again before retrying.",
+  "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
   "name": "MultiEdit",
   "parameters": {
     "properties": {

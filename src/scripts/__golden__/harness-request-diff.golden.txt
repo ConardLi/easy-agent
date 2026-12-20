@@ -18,9 +18,9 @@ First request for "Review the change in src/app.ts": default → reviewer
   model: claude-sonnet-4-20250514 (anthropic)
   tokens            default  reviewer    change
   system prompt         <n>       <n>      -128
-  tools                 <n>       <n>    -1,588
+  tools                 <n>       <n>    -1,865
   messages              <n>       <n>         0
-  total                 <n>       <n>    -1,716
+  total                 <n>       <n>    -1,993
   Token figures are estimated from sizes; nothing was sent.
 
 Prompt sections
@@ -36,9 +36,9 @@ Context sources
   - skill:user:release-notes  16 tokens, only in default
 
 Tools
-  - tool:Write  243 tokens, only in default
-  - tool:Edit  625 tokens, only in default
-  - tool:MultiEdit  459 tokens, only in default
+  - tool:Write  308 tokens, only in default
+  - tool:Edit  795 tokens, only in default
+  - tool:MultiEdit  501 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
 
 8 components differ; 25 are the same.
@@ -47,11 +47,11 @@ Tools
 {
   "a": {
     "name": "default",
-    "hash": "50ae3fcf2545352f"
+    "hash": "57cd49bb0092bdcf"
   },
   "b": {
     "name": "reviewer",
-    "hash": "bf96f3df0eeae35d"
+    "hash": "9ad0bebe2a9bb9ab"
   },
   "differences": [
     {
@@ -119,7 +119,7 @@ Tools
     "a": {
       "harness": {
         "name": "default",
-        "hash": "50ae3fcf2545352f"
+        "hash": "57cd49bb0092bdcf"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",
@@ -148,7 +148,7 @@ Tools
     "b": {
       "harness": {
         "name": "reviewer",
-        "hash": "bf96f3df0eeae35d"
+        "hash": "9ad0bebe2a9bb9ab"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",
@@ -248,33 +248,33 @@ Tools
         "kind": "tool",
         "change": "removed",
         "a": {
-          "bytes": 486,
-          "tokens": 243,
-          "hash": "a613485e1c444d3b"
+          "bytes": 615,
+          "tokens": 308,
+          "hash": "121fd73c263a2b02"
         },
-        "tokens": -243
+        "tokens": -308
       },
       {
         "id": "tool:Edit",
         "kind": "tool",
         "change": "removed",
         "a": {
-          "bytes": 1250,
-          "tokens": 625,
-          "hash": "4f4c97c7ed5b022c"
+          "bytes": 1590,
+          "tokens": 795,
+          "hash": "805297dfc34998c5"
         },
-        "tokens": -625
+        "tokens": -795
       },
       {
         "id": "tool:MultiEdit",
         "kind": "tool",
         "change": "removed",
         "a": {
-          "bytes": 917,
-          "tokens": 459,
-          "hash": "9944c50b6fda2c5a"
+          "bytes": 1002,
+          "tokens": 501,
+          "hash": "9a06ca770ab1d146"
         },
-        "tokens": -459
+        "tokens": -501
       },
       {
         "id": "tool:WebFetch",

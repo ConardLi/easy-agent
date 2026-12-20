@@ -414,17 +414,22 @@ export async function writeWorkspaceFileFromHandle(
   });
 }
 
-export async function updateWorkspaceTextFile<T>(
+/**
+ * Read a workspace file, compute its new bytes, and write them atomically.
+ * The write fails with `ConcurrentFileModificationError` when the file
+ * changed between the read and the write.
+ */
+export async function updateWorkspaceFileData<T>(
   filePath: string,
   cwd: string,
-  update: (original: string) => { content: string; value: T } | Promise<{ content: string; value: T }>,
+  update: (data: Buffer, resolvedPath: string) => { data: Buffer; value: T } | Promise<{ data: Buffer; value: T }>,
 ): Promise<WorkspaceWriteResult & { value: T }> {
   const initial = await resolveWorkspacePathDetails(filePath, cwd, false);
   return withFileLock(initial.resolvedPath, async () => {
     const entry = await readWorkspaceFile(filePath, cwd);
     const originalDigest = contentDigest(entry.data);
-    const next = await update(entry.data.toString("utf8"));
-    await atomicWriteFile(entry.resolvedPath, Buffer.from(next.content, "utf8"), {
+    const next = await update(entry.data, entry.resolvedPath);
+    await atomicWriteFile(entry.resolvedPath, next.data, {
       beforeCommit: async () => {
         const current = await readWorkspaceFile(filePath, cwd);
         if (contentDigest(current.data) !== originalDigest) {
@@ -438,6 +443,57 @@ export async function updateWorkspaceTextFile<T>(
       resolvedPath: entry.resolvedPath,
       existed: true,
       value: next.value,
+    };
+  });
+}
+
+/** `updateWorkspaceFileData` for UTF-8 text. */
+export async function updateWorkspaceTextFile<T>(
+  filePath: string,
+  cwd: string,
+  update: (original: string) => { content: string; value: T } | Promise<{ content: string; value: T }>,
+): Promise<WorkspaceWriteResult & { value: T }> {
+  return updateWorkspaceFileData(filePath, cwd, async (data) => {
+    const next = await update(data.toString("utf8"));
+    return { data: Buffer.from(next.content, "utf8"), value: next.value };
+  });
+}
+
+/**
+ * Write a workspace file whose new bytes depend on what it holds now:
+ * `produce` gets the current bytes, or `null` for a new file. An existing
+ * file that changes before the write commits fails the write with
+ * `ConcurrentFileModificationError`.
+ */
+export async function writeWorkspaceFileFrom(
+  filePath: string,
+  cwd: string,
+  produce: (existing: Buffer | null, resolvedPath: string) => Buffer | Promise<Buffer>,
+): Promise<WorkspaceWriteResult & { data: Buffer }> {
+  const initial = await prepareWorkspaceWrite(filePath, cwd);
+  return withFileLock(initial.resolvedPath, async () => {
+    const resolution = await prepareWorkspaceWrite(filePath, cwd);
+    const existing = resolution.exists ? await readWorkspaceFile(filePath, cwd) : null;
+    const originalDigest = existing ? contentDigest(existing.data) : null;
+    const data = await produce(existing?.data ?? null, resolution.resolvedPath);
+    await atomicWriteFile(resolution.resolvedPath, data, {
+      ...(originalDigest
+        ? {
+            beforeCommit: async () => {
+              const current = await readWorkspaceFile(filePath, cwd);
+              if (contentDigest(current.data) !== originalDigest) {
+                throw new ConcurrentFileModificationError(resolution.requestedPath);
+              }
+            },
+          }
+        : {}),
+    });
+    await resolveWorkspacePathDetails(filePath, cwd, false);
+    return {
+      requestedPath: resolution.requestedPath,
+      resolvedPath: resolution.resolvedPath,
+      existed: resolution.exists,
+      data,
     };
   });
 }

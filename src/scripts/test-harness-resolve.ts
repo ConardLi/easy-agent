@@ -285,6 +285,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "features.autoModeClassifier": true,
     // The plan reminder came later and is on by default.
     "features.planReminder": true,
+    "tools.readBeforeEdit": true,
     "skills.include": undefined,
     "plugins.include": undefined,
     "plugins.exclude": undefined,

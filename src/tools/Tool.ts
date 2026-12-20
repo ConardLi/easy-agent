@@ -16,6 +16,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { ContentBlock } from "../types/message.js";
 import { areExperimentalBetasDisabled } from "../utils/experimentalBetas.js";
 import type { ToolCapabilities, ToolRenderMetadata } from "./capabilities.js";
+import type { FileReadLedger } from "./fileReads.js";
 
 // ─── Interactive questions (AskUserQuestion) ───────────────────────
 
@@ -133,6 +134,12 @@ export interface ToolContext {
   };
   /** Plain sub-agents keep session-scoped tasks even while the lead has a team. */
   taskScope?: "session" | "team";
+  /**
+   * The files this session has read. Edit, MultiEdit, and Write refuse to
+   * change a file that is not in it, or that changed after it was read
+   * (`tools.readBeforeEdit`). Without a ledger the tools do not check.
+   */
+  fileReads?: FileReadLedger;
 }
 
 // ─── Tool Result ───────────────────────────────────────────────────

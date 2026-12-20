@@ -91,6 +91,7 @@ export const HarnessSpecSchema = z.strictObject({
       ...Selection,
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
+      readBeforeEdit: z.boolean().optional(),
       webSearchBackend: z.enum(["bing", "api"]).optional(),
     })
     .optional(),

@@ -219,6 +219,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     applied: true,
   },
   {
+    ...specOnly(
+      "tools.readBeforeEdit",
+      "tools",
+      "Edit, MultiEdit, and Write change an existing file only after Read, and only while it is unchanged since.",
+      true,
+    ),
+    applied: true,
+  },
+  {
     path: "tools.respectGitignore",
     component: "tools",
     summary: "Glob and Grep skip files ignored by git.",
