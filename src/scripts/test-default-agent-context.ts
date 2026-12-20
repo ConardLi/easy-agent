@@ -464,5 +464,6 @@ await check("with the task tools, the reminder lists open tasks by id, in id ord
 });
 
 await fixture.close();
-await rm(root, { recursive: true, force: true });
+process.chdir(os.tmpdir());
+await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 console.log(`\nDefault Agent context: ${passed} passed, 0 failed.`);

@@ -200,5 +200,6 @@ await check("maxLines and maxLineChars on another tool are reported", () => {
   );
 });
 
-await rm(root, { recursive: true, force: true });
+process.chdir(os.tmpdir());
+await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
 console.log(`\nRead limits: ${passed} passed, 0 failed.`);
