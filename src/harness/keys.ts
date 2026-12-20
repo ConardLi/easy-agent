@@ -210,7 +210,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "tools.config",
       "tools",
-      "Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars.",
+      "Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars, maxLines, maxLineChars.",
     ),
     applied: true,
   },

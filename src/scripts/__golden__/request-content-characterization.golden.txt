@@ -1269,9 +1269,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T1 (b4ce8b4b4bba)
+=== T1 (36f6f2fc8e38)
 {
-  "description": "Read the contents of a file at the specified path. Use offset and limit to read specific line ranges for large files. Output includes line numbers in cat -n format.",
+  "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
   "input_schema": {
     "properties": {
       "file_path": {
@@ -1279,7 +1279,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "limit": {
-        "description": "The number of lines to read. If not provided, reads the entire file",
+        "description": "The number of lines to read (default: the line limit stated above)",
         "type": "number"
       },
       "offset": {
@@ -2570,10 +2570,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T24 (37904d5606ba)
+=== T24 (3652c573466f)
 {
   "function": {
-    "description": "Read the contents of a file at the specified path. Use offset and limit to read specific line ranges for large files. Output includes line numbers in cat -n format.",
+    "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
     "name": "Read",
     "parameters": {
       "properties": {
@@ -2582,7 +2582,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
           "type": "string"
         },
         "limit": {
-          "description": "The number of lines to read. If not provided, reads the entire file",
+          "description": "The number of lines to read (default: the line limit stated above)",
           "type": "number"
         },
         "offset": {
@@ -2948,9 +2948,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T35 (dda42fb13ba4)
+=== T35 (768f22cbe59e)
 {
-  "description": "Read the contents of a file at the specified path. Use offset and limit to read specific line ranges for large files. Output includes line numbers in cat -n format.",
+  "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
   "name": "Read",
   "parameters": {
     "properties": {
@@ -2959,7 +2959,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "limit": {
-        "description": "The number of lines to read. If not provided, reads the entire file",
+        "description": "The number of lines to read (default: the line limit stated above)",
         "type": "number"
       },
       "offset": {

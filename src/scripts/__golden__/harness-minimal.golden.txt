@@ -22,7 +22,7 @@
   "tools": [
     {
       "name": "Read",
-      "description": "Read the contents of a file at the specified path. Use offset and limit to read specific line ranges for large files. Output includes line numbers in cat -n format.",
+      "description": "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -36,7 +36,7 @@
           },
           "limit": {
             "type": "number",
-            "description": "The number of lines to read. If not provided, reads the entire file"
+            "description": "The number of lines to read (default: the line limit stated above)"
           }
         },
         "required": [

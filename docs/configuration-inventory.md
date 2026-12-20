@@ -128,6 +128,9 @@ Fixed values that change behavior and have no setting yet.
 | tools | `export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs). |
 | tools | `export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes). |
 | tools | `export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;` | `src/tools/Tool.ts` | Tool result size before it is truncated, unless the tool sets its own (tools.config.<tool>.maxResultChars). |
+| tools | `export const DEFAULT_READ_MAX_LINES = 2000;` | `src/tools/fileReadTool.ts` | Lines Read returns when the call sets no limit (tools.config.Read.maxLines). |
+| tools | `export const DEFAULT_READ_MAX_LINE_CHARS = 2000;` | `src/tools/fileReadTool.ts` | Characters of one line Read keeps before it cuts the rest (tools.config.Read.maxLineChars). |
+| tools | `export const READ_CONTEXT_SHARE = 0.125;` | `src/tools/fileReadTool.ts` | Share of the main model's context window one Read result may fill, at most 100000 characters (tools.config.Read.maxResultChars sets the size instead). |
 | context | `export const MAX_ENTRYPOINT_LINES = 200;` | `src/context/memory/memdir.ts` | Lines of MEMORY.md loaded into the system prompt. |
 | context | `export const MAX_ENTRYPOINT_BYTES = 25_000;` | `src/context/memory/memdir.ts` | Bytes of MEMORY.md loaded into the system prompt. |
 | context | `const TURNS_BETWEEN_ATTACHMENTS = 5;` | `src/context/planAttachments.ts` | Turns between Plan Mode reminders. |

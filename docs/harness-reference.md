@@ -47,7 +47,7 @@ Columns:
 |---|---|---|---|---|---|---|
 | `tools.include` | `string[]` | unset |  | last wins | yes | Only these tools. |
 | `tools.exclude` | `string[]` | unset |  | last wins | yes | Leave out these tools. |
-| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars. |
+| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars, maxLines, maxLineChars. |
 | `tools.respectGitignore` | `boolean` | `true` | `respectGitignore` (project and local need trust) | last wins | yes | Glob and Grep skip files ignored by git. |
 | `tools.webSearchBackend` | `"bing" \| "api"` | unset | `EASY_AGENT_WEB_SEARCH_BACKEND` | last wins | yes | WebSearch backend; unset picks one from the model endpoint. |
 

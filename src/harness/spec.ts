@@ -42,10 +42,16 @@ export const ToolConfigSchema = z.strictObject({
   maxOutputBytes: PositiveInteger.optional(),
   /** Any tool: result characters before the result is truncated. */
   maxResultChars: PositiveInteger.optional(),
+  /** Read: lines returned when the call sets no limit. */
+  maxLines: PositiveInteger.optional(),
+  /** Read: characters of one line before the rest of the line is cut. */
+  maxLineChars: PositiveInteger.optional(),
 });
 export type ToolConfig = z.infer<typeof ToolConfigSchema>;
 /** Tools that read `timeoutMs` and `maxOutputBytes`. */
 export const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
+/** Settings only Read uses. */
+export const READ_ONLY_SETTINGS = ["maxLines", "maxLineChars"] as const;
 
 const PromptSectionSchema = z.union([
   z.boolean(),

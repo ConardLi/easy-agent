@@ -2,7 +2,10 @@
  * FileReadTool — Read file contents with optional line range.
  */
 
-import type { Tool, ToolContext, ToolResult } from "./Tool.js";
+import { activeHarness, harnessSetting } from "../harness/active.js";
+import { toolConfigOf } from "../harness/selection.js";
+import { getContextWindowForModel } from "../utils/tokens.js";
+import { DEFAULT_MAX_RESULT_SIZE_CHARS, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
 import { readWorkspaceEntry, WorkspaceFileTooLargeError, WorkspacePathError } from "./pathUtils.js";
 import { formatImageSizeError, imageBufferAsBlock, isImagePath, MAX_IMAGE_BYTES } from "./imageUtils.js";
 
@@ -10,6 +13,71 @@ interface FileReadInput {
   file_path: string;
   offset?: number;
   limit?: number;
+}
+
+/** Lines a call without `limit` gets, unless the Agent's `tools.config.Read.maxLines` sets another. */
+export const DEFAULT_READ_MAX_LINES = 2000;
+/** Characters of one line before the rest is cut, unless `tools.config.Read.maxLineChars` sets another. */
+export const DEFAULT_READ_MAX_LINE_CHARS = 2000;
+
+/**
+ * Share of the main model's context window one Read result may fill when the
+ * Agent's `tools.config.Read.maxResultChars` sets no size, at four characters
+ * a token; never more than the general tool result limit.
+ */
+export const READ_CONTEXT_SHARE = 0.125;
+const CHARS_PER_TOKEN = 4;
+
+export interface ReadLimits {
+  maxLines: number;
+  maxLineChars: number;
+  /** Characters of one result; the result ends at the last whole line that fits. */
+  maxChars: number;
+}
+
+function contextShareChars(): number {
+  const model = harnessSetting<string | undefined>("model.main");
+  const window = getContextWindowForModel(model ?? "");
+  return Math.floor(window * READ_CONTEXT_SHARE) * CHARS_PER_TOKEN;
+}
+
+/** Read's limits: built-in values sized to the main model's context window, or the Agent's `tools.config.Read`. */
+export function readLimits(): ReadLimits {
+  const config = toolConfigOf(activeHarness(), "Read");
+  return {
+    maxLines: config.maxLines ?? DEFAULT_READ_MAX_LINES,
+    maxLineChars: config.maxLineChars ?? DEFAULT_READ_MAX_LINE_CHARS,
+    maxChars: config.maxResultChars ?? Math.min(DEFAULT_MAX_RESULT_SIZE_CHARS, contextShareChars()),
+  };
+}
+
+function readDescription(limits: ReadLimits): string {
+  return (
+    "Read the contents of a file at the specified path. Output includes line numbers in cat -n format. " +
+    `Without limit, up to ${limits.maxLines} lines (and about ${limits.maxChars} characters) are returned from offset; ` +
+    "the result of a longer file says how many lines it has, " +
+    "so read on with offset, or find the lines you need with Grep and read that range with offset and limit. " +
+    `A line longer than ${limits.maxLineChars} characters is cut, and the result says so.`
+  );
+}
+
+/** Characters kept free in a result's size for its header line and notes. */
+const RESULT_FRAME_CHARS = 400;
+
+/** A line longer than `maxChars`, cut with a marker of how much is left out. */
+function cutLongLine(line: string, maxChars: number): string {
+  return line.length <= maxChars ? line : `${line.slice(0, maxChars)} [… ${line.length - maxChars} more characters]`;
+}
+
+/** How many of `lines`, numbered from `startLine`, fit in `maxChars` characters of numbered output; at least one. */
+function linesWithin(lines: readonly string[], startLine: number, maxChars: number): number {
+  const padWidth = String(startLine + lines.length - 1).length;
+  let used = 0;
+  for (let index = 0; index < lines.length; index++) {
+    used += padWidth + 1 + lines[index]!.length + 1;
+    if (used > maxChars) return Math.max(1, index);
+  }
+  return lines.length;
 }
 
 function addLineNumbers(content: string, startLine: number): string {
@@ -25,10 +93,9 @@ export const fileReadTool: Tool = {
   searchHint: "read files, images, PDFs, notebooks",
   capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["file_path"] } },
   render: { kind: "read", summaryKey: "file_path" },
-  description:
-    "Read the contents of a file at the specified path. " +
-    "Use offset and limit to read specific line ranges for large files. " +
-    "Output includes line numbers in cat -n format.",
+  get description() {
+    return readDescription(readLimits());
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -42,7 +109,7 @@ export const fileReadTool: Tool = {
       },
       limit: {
         type: "number",
-        description: "The number of lines to read. If not provided, reads the entire file",
+        description: "The number of lines to read (default: the line limit stated above)",
       },
     },
     required: ["file_path"],
@@ -78,19 +145,40 @@ export const fileReadTool: Tool = {
         };
       }
 
+      const limits = readLimits();
       const raw = entry.data.toString("utf8");
       const allLines = raw.split("\n");
       const startIdx = Math.max(0, offset - 1);
-      const endIdx = limit ? startIdx + limit : allLines.length;
-      const selectedLines = allLines.slice(startIdx, endIdx);
+      const lineLimit = limit ? limit : limits.maxLines;
+      const rawLines = allLines.slice(startIdx, Math.min(allLines.length, startIdx + lineLimit));
+      const candidateLines = rawLines.map((line) => cutLongLine(line, limits.maxLineChars));
+      const fitting = linesWithin(candidateLines, startIdx + 1, limits.maxChars - RESULT_FRAME_CHARS);
+      const selectedLines = candidateLines.slice(0, fitting);
+      const cut = rawLines.slice(0, fitting).filter((line) => line.length > limits.maxLineChars).length;
+      const endIdx = startIdx + selectedLines.length;
+      const sizeCut = fitting < candidateLines.length;
       const numbered = addLineNumbers(selectedLines.join("\n"), startIdx + 1);
       const numLines = selectedLines.length;
       const rangeInfo =
         startIdx > 0 || endIdx < allLines.length
           ? ` (lines ${startIdx + 1}-${startIdx + numLines} of ${allLines.length})`
           : ` (${allLines.length} lines)`;
+      const notes: string[] = [];
+      if ((!limit || sizeCut) && endIdx < allLines.length) {
+        notes.push(
+          `[The file has ${allLines.length} lines; lines ${startIdx + 1}-${endIdx} are shown. ` +
+            `Read on with offset ${endIdx + 1}, or find the lines you need with Grep and read that range.]`,
+        );
+      }
+      if (cut > 0) {
+        notes.push(
+          `[${cut === 1 ? "1 line was" : `${cut} lines were`} longer than ${limits.maxLineChars} characters and cut. ` +
+            "Use Grep or a shell command to see the rest of a long line.]",
+        );
+      }
+      const tail = notes.length > 0 ? `\n\n${notes.join("\n")}` : "";
 
-      return { content: `${entry.requestedPath}${rangeInfo}\n${numbered}` };
+      return { content: `${entry.requestedPath}${rangeInfo}\n${numbered}${tail}` };
     } catch (error: unknown) {
       if (error instanceof WorkspacePathError) {
         return { content: `Error: ${error.message}`, isError: true };
