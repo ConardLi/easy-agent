@@ -20,6 +20,7 @@ import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
 import { compactMessages } from "../context/compaction.js";
+import type { CompactionStrategyReport } from "../context/compactionStrategy.js";
 import { emitPermissionDecided } from "../hooks/lifecycle.js";
 import { findToolByName, toolOffByAgent } from "../tools/index.js";
 import { hasValidToolInputSchema, validateToolInput } from "../tools/inputValidation.js";
@@ -29,7 +30,7 @@ import { resolveProfile, getProfileBaseURL } from "../services/api/providers/pro
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
-import { tokenCountWithEstimation } from "../utils/tokens.js";
+import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
 import { setToolStatus } from "../state/toolStatusStore.js";
 import * as path from "node:path";
@@ -132,6 +133,19 @@ export type AgenticLoopEvent =
       turnUsage: Usage;
       cumulativeUsage: Usage;
       turnCount: number;
+    }
+  | {
+      /**
+       * The loop compacted the conversation before a request because it
+       * reached the auto-compaction threshold within one turn: old tool
+       * results cleared (`didCompact` false) or the history summarized.
+       * `messages` is the conversation from here on.
+       */
+      type: "context_compacted";
+      messages: MessageParam[];
+      didCompact: boolean;
+      summary?: string;
+      strategy?: CompactionStrategyReport;
     }
   | { type: "error"; error: Error };
 
@@ -763,6 +777,9 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
   let hasAttemptedReactiveCompact = false;
+  // A compaction within this turn that failed is not tried again on every
+  // round; the blocking check below then ends the turn as before.
+  let midTurnCompactFailed = false;
   // The request whose output the loop is acting on; requests the loop's tools
   // and compaction make name it as their parent.
   let lastRequestId: string | undefined;
@@ -795,11 +812,57 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
 
     // Token budget check before API call (skip first turn — let the API decide)
     if (state.turnCount > 0) {
-      const estimatedTokens = tokenCountWithEstimation(state.messages, {
-        usage: lastCallUsage.input_tokens > 0 ? lastCallUsage : undefined,
-        usageAnchorIndex: lastCallUsage.input_tokens > 0 ? state.messages.length - 1 : undefined,
-        systemPrompt: params.systemPrompt,
-      });
+      // The last request's usage covers the conversation up to its response,
+      // the latest assistant message; tool results after it are estimated.
+      const usageAnchor = () => {
+        if (getTokenCountFromUsage(lastCallUsage) === 0) return undefined;
+        for (let index = state.messages.length - 1; index >= 0; index--) {
+          if (state.messages[index]!.role === "assistant") return index;
+        }
+        return undefined;
+      };
+      const estimate = () => {
+        const anchor = usageAnchor();
+        return tokenCountWithEstimation(state.messages, {
+          ...(anchor !== undefined ? { usage: lastCallUsage, usageAnchorIndex: anchor } : {}),
+          systemPrompt: params.systemPrompt,
+        });
+      };
+      let estimatedTokens = estimate();
+
+      // A turn that grows past the auto-compaction threshold compacts here,
+      // as a new prompt would, instead of running into the blocking limit.
+      if (!midTurnCompactFailed && isAutoCompactEnabled() && estimatedTokens >= getAutoCompactThreshold(params.model)) {
+        try {
+          const compactResult = await runInRequestFrame({ requestId: lastRequestId, turnId, ...frameAgent }, () =>
+            compactMessages(state.messages, undefined, {
+              ...(usageAnchor() !== undefined ? { usage: lastCallUsage, usageAnchorIndex: usageAnchor() } : {}),
+              systemPrompt: params.systemPrompt,
+              model: params.model,
+              cwd: params.toolContext.cwd,
+              ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+              trigger: "auto",
+            }),
+          );
+          if (compactResult.didCompact || compactResult.didMicroCompact) {
+            state = { ...state, messages: [...compactResult.messages] };
+            // The last request's usage described the old messages.
+            lastCallUsage = { input_tokens: 0, output_tokens: 0 };
+            yield {
+              type: "context_compacted",
+              messages: [...state.messages],
+              didCompact: compactResult.didCompact,
+              ...(compactResult.summary !== undefined ? { summary: compactResult.summary } : {}),
+              ...(compactResult.strategy ? { strategy: compactResult.strategy } : {}),
+            };
+            estimatedTokens = estimate();
+          }
+        } catch {
+          if (params.abortSignal?.aborted) continue;
+          midTurnCompactFailed = true;
+        }
+      }
+
       const warningState = calculateTokenWarningState(estimatedTokens, params.model);
 
       if (warningState.state !== "normal") {

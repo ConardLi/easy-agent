@@ -1005,6 +1005,19 @@ export class QueryEngine {
           return { handled: true, reason: value.reason };
         }
 
+        if (value.type === "context_compacted") {
+          this.messages = [...value.messages];
+          this.invalidateUsageAnchor();
+          yield { type: "messages_updated", messages: [...this.messages] };
+          yield {
+            type: "compacted",
+            summary: value.summary,
+            trigger: value.didCompact ? "auto" : "micro",
+            ...(value.strategy ? { strategy: value.strategy } : {}),
+          };
+          continue;
+        }
+
         yield value;
 
         switch (value.type) {
