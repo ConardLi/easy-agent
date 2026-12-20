@@ -25,6 +25,10 @@ export const DEFAULT_MAX_RETRIES = 10;
 export const DEFAULT_BUDGET_CHARS = 8000;
 /** Recent messages compaction keeps as they are when nothing sets `compaction.keepRecentMessages`. */
 export const DEFAULT_KEEP_RECENT_MESSAGES = 8;
+/** Characters of AGENTS.md and AGENT.md content in the prompt when nothing sets `context.agentMdMaxChars`. */
+export const DEFAULT_AGENT_MD_MAX_CHARS = 50_000;
+/** Characters of the git status list in the prompt when nothing sets `context.gitStatusMaxChars`. */
+export const DEFAULT_GIT_STATUS_MAX_CHARS = 2_000;
 
 export type HarnessLayerSource =
   | "built-in"
@@ -210,7 +214,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "tools.config",
       "tools",
-      "Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars.",
+      "Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars, maxLines, maxLineChars.",
     ),
     applied: true,
   },
@@ -260,6 +264,24 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       ["context.agents", "Include the sub-agent listing."],
     ] as const
   ).map(([keyPath, summary]): HarnessKey => ({ ...specOnly(keyPath, "context", summary, true), applied: true })),
+  {
+    ...specOnly(
+      "context.agentMdMaxChars",
+      "context",
+      "Characters of AGENTS.md and AGENT.md content; files nearest the working directory are kept first, and files with the same content load once.",
+      DEFAULT_AGENT_MD_MAX_CHARS,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "context.gitStatusMaxChars",
+      "context",
+      "Characters of the changed-file list in the git snapshot; the branch, the latest commit, and the number of changed paths stay.",
+      DEFAULT_GIT_STATUS_MAX_CHARS,
+    ),
+    applied: true,
+  },
 
   {
     ...specOnly(
@@ -389,6 +411,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "features.autoModeClassifier",
       "features",
       "Auto Mode asks the classifier about actions no rule decides; off asks the user.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.planReminder",
+      "features",
+      "Remind the model of its unfinished plan after several tool rounds without a plan update.",
       true,
     ),
     applied: true,

@@ -47,7 +47,7 @@ Columns:
 |---|---|---|---|---|---|---|
 | `tools.include` | `string[]` | unset |  | last wins | yes | Only these tools. |
 | `tools.exclude` | `string[]` | unset |  | last wins | yes | Leave out these tools. |
-| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars. |
+| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxOutputBytes, maxResultChars, maxLines, maxLineChars. |
 | `tools.respectGitignore` | `boolean` | `true` | `respectGitignore` (project and local need trust) | last wins | yes | Glob and Grep skip files ignored by git. |
 | `tools.webSearchBackend` | `"bing" \| "api"` | unset | `EASY_AGENT_WEB_SEARCH_BACKEND` | last wins | yes | WebSearch backend; unset picks one from the model endpoint. |
 
@@ -70,6 +70,8 @@ Columns:
 | `context.gitStatus` | `boolean` | `true` |  | last wins | yes | Include the git snapshot taken when the session starts. |
 | `context.skills` | `boolean` | `true` |  | last wins | yes | Include the skill listing. |
 | `context.agents` | `boolean` | `true` |  | last wins | yes | Include the sub-agent listing. |
+| `context.agentMdMaxChars` | `integer > 0` | `50000` |  | last wins | yes | Characters of AGENTS.md and AGENT.md content; files nearest the working directory are kept first, and files with the same content load once. |
+| `context.gitStatusMaxChars` | `integer > 0` | `2000` |  | last wins | yes | Characters of the changed-file list in the git snapshot; the branch, the latest commit, and the number of changed paths stay. |
 
 ## `compaction`
 
@@ -160,6 +162,7 @@ Columns:
 | `features.agentTeams` | `boolean` | `false` | `EASY_AGENT_TEAMS`; `--agent-teams` | last wins | yes | Agent Teams tools. |
 | `features.tasks` | `"task" \| "todo"` | `"task"` |  | last wins | yes | Task tracking a session starts with: task (persistent task list) or todo (session-only list). |
 | `features.autoModeClassifier` | `boolean` | `true` |  | last wins | yes | Auto Mode asks the classifier about actions no rule decides; off asks the user. |
+| `features.planReminder` | `boolean` | `true` |  | last wins | yes | Remind the model of its unfinished plan after several tool rounds without a plan update. |
 | `features.toolSearch` | `"off" \| "auto" \| "on"` | `"on"` | `toolSearch` (project and local need trust) | last wins | yes | Defer tool schemas: off, auto, or on. |
 | `features.toolSearchAutoThreshold` | `number ≥ 0, ≤ 100` | `10` | `toolSearchAutoThreshold` (project and local need trust) | last wins | yes | Context-window percentage at which auto ToolSearch defers schemas. |
 | `features.promptCaching` | `boolean` | `true` | `EASY_AGENT_DISABLE_PROMPT_CACHING` | last wins | yes | Prompt-cache markers and keys in requests. |

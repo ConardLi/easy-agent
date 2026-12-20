@@ -32,13 +32,18 @@ export const grepTool: Tool = {
   searchHint: "search file contents with regex (ripgrep)",
   capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
   render: { kind: "search", summaryKey: "pattern" },
-  description: "Search file contents by regex pattern. Prefer this over Bash for code search.",
+  description:
+    "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). " +
+    "Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. " +
+    "Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). " +
+    "Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. " +
+    "Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
   inputSchema: {
     type: "object" as const,
     properties: {
-      pattern: { type: "string", description: "Regex pattern to search for" },
-      path: { type: "string", description: "Directory or file path to search within" },
-      include: { type: "string", description: "Optional glob filter, e.g. *.ts" },
+      pattern: { type: "string", description: "Regular expression to search for" },
+      path: { type: "string", description: "Directory or file to search (default: the working directory)" },
+      include: { type: "string", description: "Glob that file names must match, e.g. *.ts" },
     },
     required: ["pattern"],
   },

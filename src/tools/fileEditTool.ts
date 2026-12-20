@@ -26,16 +26,21 @@ export const fileEditTool: Tool = {
   },
   render: { kind: "diff", summaryKey: "file_path" },
   description:
-    "Find a string in a file and replace it. By default old_string must match uniquely; set replace_all=true to replace all occurrences.",
+    "Replace text in an existing file. Read the file first. old_string must appear in the file exactly, with the same indentation, " +
+    "whitespace, and line breaks, and without Read's line-number prefixes; when there is no exact match, straight and curly quotes count as the same. " +
+    "It must match exactly one place unless replace_all is true: include enough surrounding lines to make it unique. " +
+    "In a file with CRLF line endings an old_string that spans lines does not match, so change such a file one line at a time. " +
+    "When old_string is not found, Read the file again instead of guessing. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   inputSchema: {
     type: "object" as const,
     properties: {
       file_path: { type: "string", description: "File path to edit" },
       old_string: {
         type: "string",
-        description: "Existing text to replace; must match uniquely unless replace_all is true",
+        description:
+          "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
       },
-      new_string: { type: "string", description: "Replacement text" },
+      new_string: { type: "string", description: "Replacement text, with the indentation the file uses" },
       replace_all: {
         type: "boolean",
         description: "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",

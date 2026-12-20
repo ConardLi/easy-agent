@@ -152,9 +152,11 @@ export function tokenCountWithEstimation(
 ): number {
   const systemPromptTokens = options?.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
 
+  // The usage of a request already counts its system prompt and tools; only
+  // the messages after the response it describes are estimated.
   if (options?.usage && options.usageAnchorIndex !== undefined && options.usageAnchorIndex >= 0) {
     const suffix = messages.slice(options.usageAnchorIndex + 1);
-    return getTokenCountFromUsage(options.usage) + roughTokenCountEstimationForMessages(suffix) + systemPromptTokens;
+    return getTokenCountFromUsage(options.usage) + roughTokenCountEstimationForMessages(suffix);
   }
 
   return roughTokenCountEstimationForMessages(messages) + systemPromptTokens;

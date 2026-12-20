@@ -60,14 +60,14 @@ export function parseTodos(input: Record<string, unknown>): TodoItem[] | { error
 export const todoWriteTool: Tool = {
   name: TODO_WRITE_TOOL_NAME,
   searchHint: "manage the session task checklist",
-  shouldDefer: true,
   capabilities: { coordination: true, planModeAllowed: true },
   render: { kind: "generic" },
 
   description:
-    "Update the todo list for the current session. To be used proactively and often to track progress and pending tasks. " +
-    "Make sure that at least one task is in_progress at all times. " +
-    "Always provide both content (imperative) and activeForm (present continuous) for each task.",
+    "Write the plan for the current session as a checklist, and keep it current as you work. " +
+    "Use it for a task with three or more steps, or when the user asks for several things; a single simple change needs no list. " +
+    "Each call replaces the whole list. Keep exactly one item in_progress while you work, mark an item completed as soon as it is done " +
+    "(not in batches at the end), and add items you discover. Give each item content (imperative) and activeForm (present continuous).",
 
   inputSchema: {
     type: "object" as const,

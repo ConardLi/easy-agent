@@ -198,6 +198,7 @@ try {
   });
 
   await check("/compact: the strategy makes the summary from a copy of the conversation", async () => {
+    fixture.countTokens("on"); // replies report the size of what was sent, system prompt included
     await withRuntime({ compaction: strategy }, async (runtime) => {
       const { session, events } = await conversation(runtime);
       const before = structuredClone(messagesOf(session));
@@ -241,7 +242,7 @@ try {
       await session.send("Third question");
       assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /custom summary of 6 messages/);
       await session.close();
-    });
+    }).finally(() => fixture.countTokens("off"));
   });
 
   await check("automatic compaction at the threshold uses the strategy", async () => {

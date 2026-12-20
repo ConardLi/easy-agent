@@ -9,6 +9,7 @@ const HIDDEN_PREFIXES = [
   "[plan_mode_attachment]",
   "[plan_mode_exit]",
   "[ultrathink]",
+  "[plan-reminder]",
   "[context_update]",
   "[task-notification]",
   "[skill_invocation:",

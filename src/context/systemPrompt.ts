@@ -1,7 +1,7 @@
 import * as os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { formatAgentMdSection, listAgentMdFiles } from "./agentMd.js";
+import { fitAgentMdFiles, formatAgentMdLeftOut, formatFittedAgentMd, listAgentMdFiles } from "./agentMd.js";
 import { ruleOffByAgent } from "../harness/resources.js";
 import { joinParts, type PromptPart } from "../utils/promptParts.js";
 import {
@@ -31,7 +31,9 @@ import {
   arrangePromptSections,
   type ContextSourceName,
   contextSourceLoaded,
+  agentMdMaxChars,
   contextSourceOn,
+  gitStatusMaxChars,
   identityText,
   instructionsText,
   keepsBuiltInText,
@@ -56,6 +58,8 @@ export interface RuntimeEnvironmentContext {
   os: string;
   gitBranch?: string;
   gitStatus?: string;
+  /** `gitStatus` holds only the first part of a status too long to read whole. */
+  gitStatusIncomplete?: boolean;
   gitRecentCommit?: string;
 }
 
@@ -128,12 +132,16 @@ const IDENTITY_SECTIONS = [
 // then fully owns the agent's behaviour). Built-in styles keep them; only
 // opt-out custom styles strip.
 const CODING_INSTRUCTION_SECTIONS = [
-  "Operate directly, be concise, and prefer taking concrete actions with tools when useful.",
-  "When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.",
-  "Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for content search, Glob for file discovery, and Bash only when shell execution is actually needed.",
-  "When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.",
-  "If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.",
-  "Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.",
+  "Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.",
+  "Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.",
+  "Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.",
+  "Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.",
+  "For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.",
+  "After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.",
+  "When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.",
+  "Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.",
+  "Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.",
+  "When you finish, say briefly what you changed, how you verified it, and what is left undone.",
 ];
 
 /** The built-in identity text, as one block; the prompt sends its paragraphs as separate parts. */
@@ -164,26 +172,69 @@ function getStaticPromptSections(
   return instructions ? [...identitySections, instructions] : [...identitySections];
 }
 
+/** Output of `git status --short` read for the snapshot; a longer status is reported as incomplete. */
+const GIT_STATUS_MAX_BUFFER = 1024 * 1024;
+
+/** The stdout a failed `execFile` captured before it failed (for example on `maxBuffer`). */
+function capturedStdout(error: unknown): string {
+  const stdout = (error as { stdout?: unknown } | null)?.stdout;
+  return typeof stdout === "string" ? stdout : Buffer.isBuffer(stdout) ? stdout.toString("utf8") : "";
+}
+
 async function getGitContext(
   cwd: string,
-): Promise<Pick<RuntimeEnvironmentContext, "gitBranch" | "gitStatus" | "gitRecentCommit">> {
-  try {
-    const env = childProcessEnvironment();
-    const [branchResult, statusResult, logResult] = await Promise.all([
-      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, env, maxBuffer: 32 * 1024 }),
-      execFileAsync("git", ["status", "--short"], { cwd, env, maxBuffer: 64 * 1024 }),
-      execFileAsync("git", ["log", "-1", "--pretty=format:%h %s"], { cwd, env, maxBuffer: 32 * 1024 }),
-    ]);
+): Promise<Pick<RuntimeEnvironmentContext, "gitBranch" | "gitStatus" | "gitStatusIncomplete" | "gitRecentCommit">> {
+  const env = childProcessEnvironment();
+  const [branchResult, statusResult, logResult] = await Promise.allSettled([
+    execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, env, maxBuffer: 32 * 1024 }),
+    execFileAsync("git", ["status", "--short"], { cwd, env, maxBuffer: GIT_STATUS_MAX_BUFFER }),
+    execFileAsync("git", ["log", "-1", "--pretty=format:%h %s"], { cwd, env, maxBuffer: 32 * 1024 }),
+  ]);
+  // Not a repository, or git is missing.
+  if (branchResult.status === "rejected") return {};
 
-    const status = statusResult.stdout.trim();
-    return {
-      gitBranch: branchResult.stdout.trim(),
-      gitStatus: status || "clean",
-      gitRecentCommit: logResult.stdout.trim() || undefined,
-    };
-  } catch {
-    return {};
+  const context: Pick<
+    RuntimeEnvironmentContext,
+    "gitBranch" | "gitStatus" | "gitStatusIncomplete" | "gitRecentCommit"
+  > = { gitBranch: branchResult.value.stdout.trim() };
+  if (statusResult.status === "fulfilled") {
+    context.gitStatus = statusResult.value.stdout.trim() || "clean";
+  } else {
+    // A status too long for the buffer keeps the complete lines read so far.
+    const partial = capturedStdout(statusResult.reason);
+    const complete = partial.slice(0, partial.lastIndexOf("\n") + 1).trim();
+    if (complete) {
+      context.gitStatus = complete;
+      context.gitStatusIncomplete = true;
+    }
   }
+  const commit = logResult.status === "fulfilled" ? logResult.value.stdout.trim() : "";
+  if (commit) context.gitRecentCommit = commit;
+  return context;
+}
+
+/**
+ * `git status --short` cut to whole lines within `maxChars`, followed by how
+ * many lines were left out. `incomplete` says the status itself was cut
+ * before it reached the prompt, so the total is a lower bound.
+ */
+export function boundedGitStatus(status: string, maxChars: number, incomplete = false): string {
+  const lines = status.split("\n");
+  const kept: string[] = [];
+  let used = 0;
+  for (const line of lines) {
+    const cost = line.length + (kept.length > 0 ? 1 : 0);
+    if (used + cost > maxChars) break;
+    kept.push(line);
+    used += cost;
+  }
+  if (kept.length === lines.length && !incomplete) return status;
+  const total = incomplete ? `more than ${lines.length}` : String(lines.length);
+  const shown = kept.length === 0 ? "none shown" : `${kept.length} shown`;
+  return [
+    ...kept,
+    `(${total} changed paths, ${shown}; the list is cut to fit the prompt. Run git status to see all of them.)`,
+  ].join("\n");
 }
 
 /** Local calendar date as YYYY-MM-DD. Day precision keeps the prompt stable within a day. */
@@ -226,7 +277,7 @@ function formatEnvironmentContext(context: RuntimeEnvironmentContext, harness: R
   if (context.gitStatus) {
     lines.push(
       "- Git status at session start (a snapshot that is not updated during the session; run git to see the current state):\n" +
-        context.gitStatus,
+        boundedGitStatus(context.gitStatus, gitStatusMaxChars(harness), context.gitStatusIncomplete === true),
     );
   }
   if (context.gitRecentCommit) {
@@ -403,15 +454,19 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
       { component: "rule:memory", text: memoryEntrypoint },
     );
   }
-  const agentMdParts: PromptPart[] = loadedAgentMd.length
-    ? [
-        { component: "prompt_section:agent_md", text: "Project memory (AGENT.md):\n" },
-        ...loadedAgentMd.map((file, index) => ({
-          component: `rule:${file.filePath}`,
-          text: formatAgentMdSection(file) + (index < loadedAgentMd.length - 1 ? "\n\n" : ""),
-        })),
-      ]
-    : [];
+  const fittedAgentMd = fitAgentMdFiles(loadedAgentMd, agentMdMaxChars(harness));
+  const leftOut = formatAgentMdLeftOut(fittedAgentMd);
+  const agentMdParts: PromptPart[] =
+    fittedAgentMd.loaded.length || leftOut
+      ? [
+          { component: "prompt_section:agent_md", text: "Project memory (AGENT.md):\n" },
+          ...fittedAgentMd.loaded.map((entry, index) => ({
+            component: `rule:${entry.file.filePath}`,
+            text: formatFittedAgentMd(entry) + (index < fittedAgentMd.loaded.length - 1 || leftOut ? "\n\n" : ""),
+          })),
+          ...(leftOut ? [{ component: "prompt_section:agent_md", text: leftOut }] : []),
+        ]
+      : [];
 
   // Skill discovery listing — see skills/budget.ts for the budget logic.
   // Wrapped as a <system-reminder> block (not a top-level instruction) so the

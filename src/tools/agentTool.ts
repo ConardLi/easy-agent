@@ -158,7 +158,9 @@ export const agentTool: Tool = {
     "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. " +
     "Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. " +
     "Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. " +
-    "The sub-agent does NOT see the main conversation history — write a self-contained `prompt`.",
+    "The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. " +
+    "Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. " +
+    "To run independent sub-agents at the same time, call Agent several times in one response.",
   inputSchema: {
     type: "object",
     properties: {

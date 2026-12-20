@@ -14,7 +14,7 @@
 
 import { describeSource } from "./format.js";
 import type { ResolvedHarness, ResolvedHarnessValue } from "./resolve.js";
-import { SHELL_TOOLS, type ToolConfig } from "./spec.js";
+import { READ_ONLY_SETTINGS, SHELL_TOOLS, type ToolConfig } from "./spec.js";
 
 export type HarnessSelection = "tools" | "mcpServers" | "skills" | "agents" | "plugins" | "hooks" | "rules";
 
@@ -97,7 +97,7 @@ export function toolConfigOf(resolved: ResolvedHarness, name: string): ToolConfi
   return config?.[name] ?? {};
 }
 
-/** Problems with `tools.config`: names of no built-in tool, and shell settings on another tool. */
+/** Problems with `tools.config`: names of no built-in tool, and shell or Read settings on another tool. */
 export function toolConfigProblems(resolved: ResolvedHarness, builtInNames: readonly string[]): string[] {
   const config = (resolved.values["tools.config"]?.value as Record<string, ToolConfig> | undefined) ?? {};
   const problems: string[] = [];
@@ -109,6 +109,10 @@ export function toolConfigProblems(resolved: ResolvedHarness, builtInNames: read
     const shellOnly = (["timeoutMs", "maxOutputBytes"] as const).filter((key) => settings[key] !== undefined);
     if (shellOnly.length > 0 && !(SHELL_TOOLS as readonly string[]).includes(name)) {
       problems.push(`tools.config.${name}: ${shellOnly.join(", ")} apply only to ${SHELL_TOOLS.join(" and ")}`);
+    }
+    const readOnly = READ_ONLY_SETTINGS.filter((key) => settings[key] !== undefined);
+    if (readOnly.length > 0 && name !== "Read") {
+      problems.push(`tools.config.${name}: ${readOnly.join(", ")} apply only to Read`);
     }
   }
   return problems;

@@ -68,6 +68,8 @@ export function isInternalMessage(message: MessageParam): boolean {
   if (content.startsWith("[skill_invocation:")) return true;
   // The hidden ultrathink meta message (model-only nudge).
   if (content.startsWith("[ultrathink]")) return true;
+  // The reminder of an unfinished plan (model-only).
+  if (content.startsWith("[plan-reminder]")) return true;
   // Session context changes reported after the cached system prompt.
   if (content.startsWith(CONTEXT_UPDATE_MARKER)) return true;
   // User-command invocations follow the same two-message pattern

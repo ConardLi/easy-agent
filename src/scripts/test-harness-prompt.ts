@@ -276,10 +276,10 @@ await check("without an Agent, and with an empty one, the prompt is the built-in
 
 await check("the identity replaces the built-in identity and an empty one leaves it out", async () => {
   const replaced = await promptOf({ prompt: { identity: "  You are the on-call assistant.\n" } });
-  assert.match(replaced.static, /<SYSTEM_STATIC_CONTEXT>\n\nYou are the on-call assistant\.\n\nOperate directly/);
+  assert.match(replaced.static, /<SYSTEM_STATIC_CONTEXT>\n\nYou are the on-call assistant\.\n\nDo the work with tools/);
   assert.doesNotMatch(replaced.static, /You are Easy Agent|file-tool boundary/);
   const empty = await promptOf({ prompt: { identity: "" } });
-  assert.match(empty.static, /<SYSTEM_STATIC_CONTEXT>\n\nOperate directly/);
+  assert.match(empty.static, /<SYSTEM_STATIC_CONTEXT>\n\nDo the work with tools/);
 });
 
 await check("the instructions replace the coding instructions and an empty one leaves them out", async () => {
@@ -290,10 +290,10 @@ await check("the instructions replace the coding instructions and an empty one l
     replaced.static,
     /<SYSTEM_STATIC_CONTEXT>\n\nYou are the help desk\.\n\nAnswer from the FAQ only\.\n\n<\/SYSTEM_STATIC_CONTEXT>/,
   );
-  assert.doesNotMatch(replaced.static, /Operate directly|coding tasks|Edit for precise changes|editing code/);
+  assert.doesNotMatch(replaced.static, /Do the work with tools|Before changing code|dedicated tools|check it the way/);
   const empty = await promptOf({ prompt: { instructions: "" } });
   assert.match(empty.static, /file-tool boundary[^\n]*\n\n<\/SYSTEM_STATIC_CONTEXT>/);
-  assert.doesNotMatch(empty.static, /Operate directly|coding tasks/);
+  assert.doesNotMatch(empty.static, /Do the work with tools|Before changing code/);
   const fromFile = path.join(home, ".easy-agent", "prompts", "desk.instructions.md");
   await writeFile(fromFile, "Answer from the order list.\n");
   const filed = resolveHarnessFromInputs({

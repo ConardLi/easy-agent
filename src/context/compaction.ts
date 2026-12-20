@@ -7,7 +7,11 @@ import { harnessSetting } from "../harness/active.js";
 import { runtimeWorkspace } from "../state/workspace.js";
 import { debugLog } from "../utils/log.js";
 import { markMessageSource } from "../core/messageSources.js";
-import { buildTokenBudgetSnapshot, estimateSystemPromptTokens } from "../utils/tokens.js";
+import {
+  buildTokenBudgetSnapshot,
+  estimateSystemPromptTokens,
+  roughTokenCountEstimationForMessages,
+} from "../utils/tokens.js";
 import {
   activeCompactionStrategy,
   type CompactionStrategyReport,
@@ -232,6 +236,20 @@ export function getMessagesAfterCompactBoundary(messages: MessageParam[]): Messa
   return messages.slice(absoluteIndex + 1);
 }
 
+/**
+ * The first start after `start` that drops at least one message and leaves no
+ * `tool_result` without its call, or the end when every message is dropped.
+ */
+function nextSmallerTailStart(messages: MessageParam[], start: number): number {
+  for (let next = start + 1; next < messages.length; next++) {
+    const tail = messages.slice(next);
+    const toolUses = new Set(tail.flatMap(collectToolIdsFromMessage));
+    const dangling = tail.flatMap(collectToolResultIdsFromMessage).some((id) => !toolUses.has(id));
+    if (!dangling) return next;
+  }
+  return messages.length;
+}
+
 function findPreservedTailStart(messages: MessageParam[], desiredCount: number): number {
   let start = Math.max(0, messages.length - desiredCount);
 
@@ -438,14 +456,14 @@ async function fullCompaction(
     },
   };
   if (strategy) {
-    const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
+    const strategySystemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
     const outcome = await runCompactionStrategy(strategy, {
       messages: microCompacted,
       trigger,
       ...(focus !== undefined ? { instructions: focus } : {}),
       budget: {
         tokens: context.budget.estimatedConversationTokens,
-        systemPromptTokens,
+        systemPromptTokens: strategySystemPromptTokens,
         maxTokens: context.budget.autoCompactThreshold,
         contextWindow: context.budget.contextWindow,
         keepRecentMessages: keepRecentMessages(),
@@ -470,13 +488,26 @@ async function fullCompaction(
     microCompacted.length <= desiredTailCount
       ? microCompacted.length // short conversation: summary covers everything, no tail
       : findPreservedTailStart(microCompacted, desiredTailCount);
-  const tail = microCompacted.slice(tailStart);
-  const compacted = assemble(summary, tail);
+  // The kept messages can hold tool results large enough that the summary
+  // frees nothing: drop them, oldest first, until the result fits the budget
+  // the compaction has to reach.
+  const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
+  const overBudget = (candidate: MessageParam[]) =>
+    roughTokenCountEstimationForMessages(candidate) + systemPromptTokens > context.budget.autoCompactThreshold;
+  let start = tailStart;
+  let compacted = assemble(summary, microCompacted.slice(start));
+  while (start < microCompacted.length && overBudget(compacted)) {
+    start = nextSmallerTailStart(microCompacted, start);
+    compacted = assemble(summary, microCompacted.slice(start));
+  }
+  const tail = microCompacted.slice(start);
 
   debugLog("compact", "full_compact_applied", {
     focus: focus ?? null,
     tailStart,
+    droppedForBudget: start - tailStart,
     preservedTailCount: tail.length,
+    stillOverBudget: overBudget(compacted),
     originalMessageCount: context.originalMessageCount,
     compactedMessageCount: compacted.length,
   });

@@ -558,10 +558,12 @@ try {
   });
 
   await check("auto off: no summary at the threshold or after a prompt-too-long error", async () => {
-    // A tiny threshold puts the second turn over it: the system prompt alone is larger.
+    // A tiny threshold puts the second turn over it: the system prompt alone is
+    // larger, and the replies report the size of what was sent.
     const small = { contextWindow: 20_000, autoThreshold: 0.01 };
     const twoTurns = async (compaction: Record<string, unknown>) => {
       const runtime = await startRuntime({ spec: { compaction } }, []);
+      fixture.countTokens("on");
       try {
         const session = await runtime.createSession({ persist: false });
         fixture.requests.length = 0;
@@ -575,6 +577,7 @@ try {
         await session.close();
         return fixture.requests.filter(isSummaryRequest).length;
       } finally {
+        fixture.countTokens("off");
         await runtime.dispose();
       }
     };
@@ -597,6 +600,84 @@ try {
       const result = await compactMessages(textTurns(12), undefined, { model: FIXTURE_MODEL, force: true });
       assert.equal(result.didCompact, true, "/compact still summarizes when asked");
     });
+  });
+
+  await check(
+    "a turn whose tool results pass the limit compacts before its next request; with auto off it stops",
+    async () => {
+      // Two reads of about 25000 tokens each put the second request past the
+      // blocking limit of a 60000-token window; summarizing them frees it.
+      const wide = Array.from({ length: 100 }, (_, i) => `${i} ${"r".repeat(1000)}`).join("\n");
+      await Promise.all([writeFile(path.join(cwd, "big-a.txt"), wide), writeFile(path.join(cwd, "big-b.txt"), wide)]);
+      const spec = (auto: boolean) => ({
+        compaction: { contextWindow: 60_000, auto },
+        tools: { config: { Read: { maxResultChars: 200_000 } } },
+      });
+      const script: ScriptStep[] = [
+        {
+          kind: "tools",
+          calls: [
+            { name: "Read", input: { file_path: "big-a.txt" } },
+            { name: "Read", input: { file_path: "big-b.txt" } },
+          ],
+        },
+        { kind: "text", text: "<summary>Read big-a.txt and big-b.txt for the user.</summary>" },
+        { kind: "text", text: "both files read" },
+      ];
+      try {
+        const compacted = await run({ spec: spec(true), script, prompt: "read both files" });
+        assert.deepEqual(compacted.errors, [], "the turn does not stop at the limit");
+        assert.equal(compacted.requests.filter(isSummaryRequest).length, 1, "one summary within the turn");
+        const after = JSON.stringify(compacted.requests.at(-1)?.messages);
+        assert.match(after, /continued from a previous conversation that ran out of context/);
+        assert.ok(!after.includes("r".repeat(1000)), "the file contents are summarized away");
+        assert.equal(compacted.requests.length, 3, "first request, summary, and the request that continues the turn");
+
+        const stopped = await run({ spec: spec(false), script, prompt: "read both files" });
+        assert.ok(
+          stopped.errors.some((message) => /Context window limit reached/.test(message)),
+          `with auto off the turn stops at the limit: ${stopped.errors.join("; ")}`,
+        );
+        assert.ok(!stopped.requests.some(isSummaryRequest));
+      } finally {
+        await Promise.all([rm(path.join(cwd, "big-a.txt")), rm(path.join(cwd, "big-b.txt"))]);
+      }
+    },
+  );
+
+  await check("compaction drops kept messages whose tool results still fill the window", async () => {
+    // One read fits beside the Agent's own prompt in a 100000-token window;
+    // the four recent messages a summary keeps (both reads) do not.
+    const wide = Array.from({ length: 200 }, (_, i) => `${i} ${"q".repeat(400)}`).join("\n");
+    await writeFile(path.join(cwd, "fat.txt"), wide);
+    fixture.countTokens("on"); // the replies report the real size of each request
+    const read: ScriptStep = { kind: "tool", name: "Read", input: { file_path: "fat.txt" } };
+    try {
+      const result = await run({
+        spec: {
+          compaction: { contextWindow: 100_000, keepRecentMessages: 4 },
+          tools: { config: { Read: { maxResultChars: 400_000 } } },
+        },
+        script: [
+          read,
+          read,
+          { kind: "text", text: "<summary>Read fat.txt twice.</summary>" },
+          { kind: "text", text: "done" },
+        ],
+        prompt: "read the file twice",
+      });
+      assert.deepEqual(result.errors, [], "the turn finishes");
+      assert.ok(result.requests.some(isSummaryRequest), "the turn compacts");
+      const continued = result.requests
+        .map((request) => JSON.stringify(request.messages))
+        .find((messages) => messages.includes("continued from a previous conversation that ran out of context"));
+      assert.ok(continued, "a request carries the summary");
+      const keptReads = (continued.match(/fat\.txt \(200 lines\)/g) ?? []).length;
+      assert.equal(keptReads, 1, `both reads were read, only the last is kept: ${keptReads}`);
+    } finally {
+      fixture.countTokens("off");
+      await rm(path.join(cwd, "fat.txt"));
+    }
   });
 
   // ─── Skills and sub-agents ──────────────────────────────────────────

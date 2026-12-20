@@ -56,14 +56,14 @@ function mergeMetadata(
 export const taskUpdateTool: Tool = {
   name: TOOL_NAME,
   searchHint: "update a task",
-  shouldDefer: true,
   capabilities: { coordination: true, planModeAllowed: true },
   render: { kind: "generic", summaryKey: "taskId" },
 
   description:
     "Update a task in the persistent task graph. Use this to mark progress " +
     "(pending → in_progress → completed), edit fields, add dependencies, or delete " +
-    "tasks by setting status to 'deleted'. Always read the task's latest state with TaskGet before editing.",
+    "tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. " +
+    "Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
 
   inputSchema: {
     type: "object" as const,

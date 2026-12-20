@@ -1,6 +1,6 @@
 import type { Tool } from "./Tool.js";
 import { managedShellCall } from "./shellExecution.js";
-import { shellTimeoutProperties } from "./shellToolConfig.js";
+import { type ShellToolLimits, shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
 
 export {
   analyzeBashCommand,
@@ -10,6 +10,19 @@ export {
   type BashReadOnlyReason,
   type ParsedBashCommand,
 } from "./bashReadOnlyAnalysis.js";
+
+/** What the model is told about Bash, with the limits of the Agent it runs in. */
+export function bashDescription(limits: ShellToolLimits): string {
+  return [
+    "Run a shell command and return its exit code, stdout, and stderr.",
+    "",
+    "- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
+    `- A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.`,
+    `- Each of stdout and stderr keeps only its last ${limits.maxOutputBytes} bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.`,
+    "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.",
+    "- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  ].join("\n");
+}
 
 export const bashTool: Tool = {
   name: "Bash",
@@ -24,7 +37,9 @@ export const bashTool: Tool = {
     targets: { commandKey: "command" },
   },
   render: { kind: "terminal", summaryKey: "command" },
-  description: "Execute a shell command in the current working directory and return stdout/stderr.",
+  get description() {
+    return bashDescription(shellToolLimits("Bash"));
+  },
   get inputSchema() {
     return {
       type: "object" as const,

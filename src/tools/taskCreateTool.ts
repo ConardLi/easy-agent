@@ -22,14 +22,14 @@ function pickString(input: Record<string, unknown>, key: string): string | undef
 export const taskCreateTool: Tool = {
   name: TOOL_NAME,
   searchHint: "create a task in the task list",
-  shouldDefer: true,
   capabilities: { coordination: true, planModeAllowed: true },
   render: { kind: "generic", summaryKey: "subject" },
 
   description:
     "Create a structured task for the current session's persistent task graph. " +
     "Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. " +
-    "Use proactively for 3+ step work, multi-step plans, and any task list the user would want to see across sessions.",
+    "Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, " +
+    "then mark progress with TaskUpdate. A single simple change needs no tasks.",
 
   inputSchema: {
     type: "object" as const,

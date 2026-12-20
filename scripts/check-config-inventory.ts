@@ -202,6 +202,25 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
       "Tool result size before it is truncated, unless the tool sets its own (tools.config.<tool>.maxResultChars).",
   },
   {
+    component: "tools",
+    file: "src/tools/fileReadTool.ts",
+    declaration: "export const DEFAULT_READ_MAX_LINES = 2000;",
+    summary: "Lines Read returns when the call sets no limit (tools.config.Read.maxLines).",
+  },
+  {
+    component: "tools",
+    file: "src/tools/fileReadTool.ts",
+    declaration: "export const DEFAULT_READ_MAX_LINE_CHARS = 2000;",
+    summary: "Characters of one line Read keeps before it cuts the rest (tools.config.Read.maxLineChars).",
+  },
+  {
+    component: "tools",
+    file: "src/tools/fileReadTool.ts",
+    declaration: "export const READ_CONTEXT_SHARE = 0.125;",
+    summary:
+      "Share of the main model's context window one Read result may fill, at most 100000 characters (tools.config.Read.maxResultChars sets the size instead).",
+  },
+  {
     component: "context",
     file: "src/context/memory/memdir.ts",
     declaration: "export const MAX_ENTRYPOINT_LINES = 200;",

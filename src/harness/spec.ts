@@ -42,10 +42,16 @@ export const ToolConfigSchema = z.strictObject({
   maxOutputBytes: PositiveInteger.optional(),
   /** Any tool: result characters before the result is truncated. */
   maxResultChars: PositiveInteger.optional(),
+  /** Read: lines returned when the call sets no limit. */
+  maxLines: PositiveInteger.optional(),
+  /** Read: characters of one line before the rest of the line is cut. */
+  maxLineChars: PositiveInteger.optional(),
 });
 export type ToolConfig = z.infer<typeof ToolConfigSchema>;
 /** Tools that read `timeoutMs` and `maxOutputBytes`. */
 export const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
+/** Settings only Read uses. */
+export const READ_ONLY_SETTINGS = ["maxLines", "maxLineChars"] as const;
 
 const PromptSectionSchema = z.union([
   z.boolean(),
@@ -104,6 +110,10 @@ export const HarnessSpecSchema = z.strictObject({
       gitStatus: z.boolean().optional(),
       skills: z.boolean().optional(),
       agents: z.boolean().optional(),
+      /** Characters of AGENTS.md and AGENT.md content in the prompt. */
+      agentMdMaxChars: PositiveInteger.optional(),
+      /** Characters of the changed-file list in the git snapshot. */
+      gitStatusMaxChars: PositiveInteger.optional(),
     })
     .optional(),
   compaction: z
@@ -142,6 +152,8 @@ export const HarnessSpecSchema = z.strictObject({
       tasks: z.enum(["task", "todo"]).optional(),
       /** Auto Mode asks the classifier about actions no rule decides; false asks the user instead. */
       autoModeClassifier: z.boolean().optional(),
+      /** Remind the model of its unfinished plan after several tool rounds without a plan update. */
+      planReminder: z.boolean().optional(),
       toolSearch: z.enum(["off", "auto", "on"]).optional(),
       toolSearchAutoThreshold: z.number().min(0).max(100).optional(),
       promptCaching: z.boolean().optional(),

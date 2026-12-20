@@ -179,7 +179,7 @@ export interface DiffViewData {
 }
 
 export type QueryEngineEvent =
-  | AgenticLoopEvent
+  | Exclude<AgenticLoopEvent, { type: "context_compacted" }>
   | { type: "messages_updated"; messages: MessageParam[] }
   | {
       type: "compacted";
