@@ -147,7 +147,7 @@ command[info]:
   | - Output style: default
   | - Messages in context: 2
   | - Session tokens: in 100 / out 50
-  | - Tools enabled (22): Read, Write, Edit, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion, Agent, ToolSearch
+  | - Tools enabled (24): Read, Write, Edit, MultiEdit, Glob, Grep, Bash, BashOutput, KillBash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion, Agent, ToolSearch
   | - MCP servers: none configured
 <<< handled=true
 
@@ -166,10 +166,10 @@ command[info]:
   |
   | Estimated used: <ESTIMATED_USAGE>
   |
-  | Tool search: on — 8 deferred tool(s), 0 loaded via ToolSearch
+  | Tool search: on — 10 deferred tool(s), 0 loaded via ToolSearch
   |   Always loaded: <ALWAYS_LOADED_USAGE>
   |   Deferred loaded: 0 tool(s), ~0 tok
-  |   Deferred not loaded: 8 tool(s), 0 schema tok
+  |   Deferred not loaded: 10 tool(s), 0 schema tok
 <<< handled=true
 
 ### doctor

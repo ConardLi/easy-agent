@@ -20,6 +20,12 @@ export interface ControlledProcessOptions {
   terminationGraceMs?: number;
   onStdout?: (chunk: string) => void;
   onStderr?: (chunk: string) => void;
+  /**
+   * What to keep of output past `maxOutputBytes`: its end (`tail`, the
+   * default), or its start and end with a note of the bytes left out between
+   * them (`head-tail`; each stream's text then carries that note).
+   */
+  capture?: "tail" | "head-tail";
 }
 
 export interface ControlledProcessResult {
@@ -39,8 +45,16 @@ export interface ControlledProcessResult {
   durationMs: number;
 }
 
+interface OutputCapture {
+  totalBytes: number;
+  readonly omittedBytes: number;
+  readonly truncated: boolean;
+  append(chunk: Buffer): void;
+  text(): string;
+}
+
 /** A byte-bounded tail. Retained memory never grows with command output. */
-class OutputTail {
+class OutputTail implements OutputCapture {
   private readonly ring: Buffer;
   private retainedBytes = 0;
   private nextOffset = 0;
@@ -86,6 +100,61 @@ class OutputTail {
   }
 }
 
+/**
+ * The first and last bytes of a stream, about half of `limitBytes` each.
+ * Past the limit, `text()` joins them at whole lines with a note of what was
+ * left out between them.
+ */
+class OutputHeadTail implements OutputCapture {
+  private readonly head: Buffer;
+  private headBytes = 0;
+  private readonly tail: OutputTail;
+  totalBytes = 0;
+
+  constructor(private readonly limitBytes: number) {
+    const headLimit = Math.max(1, Math.floor(limitBytes / 2));
+    this.head = Buffer.allocUnsafe(headLimit);
+    this.tail = new OutputTail(Math.max(1, limitBytes - headLimit));
+  }
+
+  append(chunk: Buffer): void {
+    this.totalBytes += chunk.byteLength;
+    const room = this.head.byteLength - this.headBytes;
+    if (room > 0) {
+      const taken = Math.min(room, chunk.byteLength);
+      chunk.copy(this.head, this.headBytes, 0, taken);
+      this.headBytes += taken;
+      if (taken < chunk.byteLength) this.tail.append(chunk.subarray(taken));
+      return;
+    }
+    this.tail.append(chunk);
+  }
+
+  get omittedBytes(): number {
+    return Math.max(0, this.totalBytes - this.limitBytes);
+  }
+
+  get truncated(): boolean {
+    return this.omittedBytes > 0;
+  }
+
+  text(): string {
+    const head = this.head.subarray(0, this.headBytes).toString("utf8");
+    if (!this.truncated) return head + this.tail.text();
+    // Cut at whole lines when a line break is near, so neither side starts or ends mid-line.
+    let start = head;
+    const lastBreak = head.lastIndexOf("\n");
+    if (lastBreak >= head.length / 2) start = head.slice(0, lastBreak + 1);
+    let end = this.tail.text();
+    const firstBreak = end.indexOf("\n");
+    if (firstBreak !== -1 && firstBreak < end.length / 2) end = end.slice(firstBreak + 1);
+    const shown = Buffer.byteLength(start) + Buffer.byteLength(end);
+    const left = this.totalBytes - shown;
+    const joined = start.endsWith("\n") ? start : `${start}\n`;
+    return `${joined}[… ${left} bytes left out …]\n${end}`;
+  }
+}
+
 function positiveLimit(value: number, label: string): number {
   if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647) {
     throw new RangeError(`${label} must be a positive integer no greater than 2147483647`);
@@ -93,7 +162,7 @@ function positiveLimit(value: number, label: string): number {
   return value;
 }
 
-function signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): Promise<void> | undefined {
+export function signalProcessTree(child: ChildProcess, signal: NodeJS.Signals): Promise<void> | undefined {
   if (!child.pid) return;
   if (process.platform === "win32") {
     // taskkill /T follows the process tree; /F is needed because Windows
@@ -153,8 +222,10 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
     "terminationGraceMs",
   );
   const startedAt = Date.now();
-  const stdout = new OutputTail(maxOutputBytes);
-  const stderr = new OutputTail(maxOutputBytes);
+  const makeCapture = (): OutputCapture =>
+    options.capture === "head-tail" ? new OutputHeadTail(maxOutputBytes) : new OutputTail(maxOutputBytes);
+  const stdout = makeCapture();
+  const stderr = makeCapture();
 
   if (options.signal?.aborted) {
     return {
@@ -214,7 +285,7 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
     if (options.signal?.aborted) onAbort();
 
     const onData =
-      (target: OutputTail, decoder: StringDecoder, observe: ((chunk: string) => void) | undefined) =>
+      (target: OutputCapture, decoder: StringDecoder, observe: ((chunk: string) => void) | undefined) =>
       (chunk: Buffer) => {
         target.append(chunk);
         resetIdleTimer();

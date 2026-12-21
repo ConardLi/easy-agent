@@ -2,7 +2,7 @@
 ### request 1
 model: fixture-model
 max_tokens: 8000
-tools: Read, Write, Edit, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+tools: Read, Write, Edit, MultiEdit, Glob, Grep, Bash, BashOutput, KillBash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
 system:
 [
   {
@@ -42,7 +42,7 @@ hi
 ### request 1
 model: fixture-model
 max_tokens: 8000
-tools: Read, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+tools: Read, MultiEdit, Glob, Grep, Bash, BashOutput, KillBash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
 system:
 [
   {
@@ -71,7 +71,7 @@ messages:
 ### request 2
 model: fixture-model
 max_tokens: 8000
-tools: Read, MultiEdit, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+tools: Read, MultiEdit, Glob, Grep, Bash, BashOutput, KillBash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
 system:
 [
   {
@@ -181,7 +181,7 @@ warning: Worktree isolation requested but the working directory is not inside a 
 ### request 1
 model: fixture-model
 max_tokens: 8000
-tools: Read, Glob, Grep, Bash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
+tools: Read, Glob, Grep, Bash, BashOutput, KillBash, WebFetch, WebSearch, ListMcpResources, ReadMcpResource, MemoryWrite, TaskCreate, TaskUpdate, TaskGet, TaskList, EnterPlanMode, ExitPlanMode, Skill, AskUserQuestion
 system:
 [
   {

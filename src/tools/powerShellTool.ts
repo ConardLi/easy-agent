@@ -1,7 +1,9 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { readMergedEnv } from "../utils/settings.js";
 import { decideSandboxExecution, loadSandboxSettings } from "../sandbox/index.js";
-import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
+import { runControlledProcess } from "../utils/controlledProcess.js";
+import { formatShellRun, keepOutputFile, resolveTimeouts } from "./shellExecution.js";
+import { OutputSpool } from "./shellSession.js";
 import { shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
 import { childProcessEnvironment, configurationEnvironment } from "../config/environment.js";
 import { configString } from "../config/values.js";
@@ -35,7 +37,9 @@ export const powerShellTool: Tool = {
     targets: { commandKey: "command" },
   },
   render: { kind: "terminal", summaryKey: "command" },
-  description: "Execute a PowerShell command on Windows and return stdout/stderr. Use this instead of Bash on Windows.",
+  description:
+    "Execute a PowerShell command on Windows and return stdout/stderr. Use this instead of Bash on Windows. " +
+    "Each call starts in the project root. Long output keeps its beginning and end, and the whole output is written to a file named in the result.",
   // A getter, so the stated default timeout follows the Agent's tools.config.
   get inputSchema() {
     return {
@@ -53,16 +57,9 @@ export const powerShellTool: Tool = {
       return { content: "Error: command is required", isError: true };
     }
     const limits = shellToolLimits("PowerShell");
-    const timeoutMs = typeof input.timeout === "number" ? input.timeout : limits.timeoutMs;
-    const idleTimeoutMs = typeof input.idleTimeout === "number" ? input.idleTimeout : timeoutMs;
-    if (
-      !Number.isSafeInteger(timeoutMs) ||
-      timeoutMs <= 0 ||
-      !Number.isSafeInteger(idleTimeoutMs) ||
-      idleTimeoutMs <= 0
-    ) {
-      return { content: "Error: timeout and idleTimeout must be positive integer milliseconds", isError: true };
-    }
+    const timeout = resolveTimeouts(input, limits);
+    if (typeof timeout === "string") return { content: `Error: ${timeout}`, isError: true };
+    const { timeoutMs, idleTimeoutMs } = timeout;
 
     let sandboxLabel = "disabled";
     try {
@@ -96,6 +93,7 @@ export const powerShellTool: Tool = {
     }
 
     const exe = resolveExecutable();
+    const spool = new OutputSpool(limits.maxOutputBytes);
     try {
       const run = await runControlledProcess({
         executable: exe,
@@ -106,23 +104,27 @@ export const powerShellTool: Tool = {
         timeoutMs,
         idleTimeoutMs,
         maxOutputBytes: limits.maxOutputBytes,
+        capture: "head-tail",
+        onStdout: (chunk) => spool.append(chunk),
+        onStderr: (chunk) => spool.append(chunk),
       });
-      if (run.reason === "aborted") return { content: "Command aborted", isError: true };
-      if (run.reason === "timeout") return { content: `Command timed out after ${timeoutMs}ms`, isError: true };
-      if (run.reason === "idle_timeout") return { content: `Command idle for ${idleTimeoutMs}ms`, isError: true };
-      if (run.spawnError) return { content: `Failed to start PowerShell: ${run.spawnError.message}`, isError: true };
-      const output = [
-        `Command: ${input.command}`,
-        `Sandbox: ${sandboxLabel}`,
-        `Exit code: ${run.exitCode ?? -1}`,
-        run.signal ? `Signal: ${run.signal}` : "",
-        run.stdout ? `\nSTDOUT:\n${formatCapturedOutput(run.stdout, run.stdoutOmittedBytes)}` : "",
-        run.stderr ? `\nSTDERR:\n${formatCapturedOutput(run.stderr, run.stderrOmittedBytes)}` : "",
-      ]
-        .filter(Boolean)
-        .join("\n");
-      return { content: output, isError: (run.exitCode ?? 1) !== 0 };
+      if (run.reason === "aborted" || run.spawnError) {
+        spool.discard();
+        return run.spawnError
+          ? { content: `Failed to start PowerShell: ${run.spawnError.message}`, isError: true }
+          : { content: "Command aborted", isError: true };
+      }
+      return formatShellRun({
+        header: [`Command: ${input.command}`, `Sandbox: ${sandboxLabel}`],
+        notes: [timeout.note],
+        run,
+        timeoutMs,
+        idleTimeoutMs,
+        outputFile: keepOutputFile(spool, run, context.shell),
+        fileHint: "search it with Select-String, or print a range with Get-Content and Select-Object -Skip/-First.",
+      });
     } catch (error) {
+      spool.discard();
       return {
         content: `Failed to run PowerShell: ${error instanceof Error ? error.message : String(error)}`,
         isError: true,

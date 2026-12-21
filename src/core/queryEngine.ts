@@ -333,6 +333,7 @@ export class QueryEngine {
     this.messages = [];
     this.promptContext.reset();
     this.toolContext.fileReads?.clear();
+    this.toolContext.shell?.forgetDirectory();
     this.invalidateUsageAnchor();
     if (allowedPrompts) {
       this.addSessionAllowRules(allowedPrompts);
@@ -1221,6 +1222,7 @@ export class QueryEngine {
         this.messages = [];
         this.promptContext.reset();
         this.toolContext.fileReads?.clear();
+        this.toolContext.shell?.forgetDirectory();
         yield { type: "session_cleared" };
         yield { type: "messages_updated", messages: [] };
         yield { type: "command", kind: "info", message: "Conversation cleared." };

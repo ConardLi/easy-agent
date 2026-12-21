@@ -196,6 +196,12 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "tools",
+    file: "src/tools/shellToolConfig.ts",
+    declaration: "export const DEFAULT_SHELL_MAX_TIMEOUT_MS = 600_000;",
+    summary: "Longest Bash and PowerShell timeout a call may set (tools.config.<tool>.maxTimeoutMs).",
+  },
+  {
+    component: "tools",
     file: "src/tools/Tool.ts",
     declaration: "export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;",
     summary:

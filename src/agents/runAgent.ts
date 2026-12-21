@@ -284,6 +284,8 @@ export async function runChildAgent(params: RunChildAgentParams): Promise<AgentR
     taskScope: params.teammateIdentity ? "team" : "session",
     // The sub-agent may change files the parent read; its own reads stay its own.
     ...(params.parentToolContext.fileReads ? { fileReads: params.parentToolContext.fileReads.clone() } : {}),
+    // The session's background commands, and a working directory of its own.
+    ...(params.parentToolContext.shell ? { shell: params.parentToolContext.shell.child() } : {}),
     // Sub-agent reads its own mode — isolating plan-mode transitions
     // (Enter/ExitPlanMode) from the parent's mode state.
     getPermissionMode: () => subPermissionMode,

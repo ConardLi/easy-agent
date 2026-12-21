@@ -161,6 +161,8 @@ export function builtinTools(): Record<string, { group: ToolGroup; description: 
     Glob: { group: "files", description: t("按模式查找文件") },
     Grep: { group: "files", description: t("用 ripgrep 搜索文件内容") },
     Bash: { group: "execution", description: t("在沙箱里执行 shell 命令") },
+    BashOutput: { group: "execution", description: t("读取后台命令的新输出") },
+    KillBash: { group: "execution", description: t("停止后台命令") },
     PowerShell: { group: "execution", description: t("在 Windows 上执行 PowerShell 命令") },
     WebFetch: { group: "web", description: t("抓取网页并转成 Markdown") },
     WebSearch: { group: "web", description: t("联网搜索") },
@@ -188,6 +190,7 @@ export function builtinTools(): Record<string, { group: ToolGroup; description: 
 /** Why a built-in tool the Agent reports as off is off; these follow each tool's own enable condition. */
 export function unavailableReason(name: string): string {
   if (name === "PowerShell") return t("仅 Windows");
+  if (name === "BashOutput" || name === "KillBash") return t("Bash 的后台命令关闭时不可用");
   if (name.startsWith("Task")) return t("任务模式下可用");
   if (name === "TodoWrite") return t("任务模式下由 Task 工具代替");
   if (name.startsWith("Team") || name === "SendMessage") return t("开启 Agent Teams 后可用");

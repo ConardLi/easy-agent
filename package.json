@@ -80,6 +80,7 @@
     "test:harness-tools": "node --import tsx src/scripts/test-harness-tools.ts",
     "test:read-limits": "node --import tsx src/scripts/test-read-limits.ts",
     "test:edit-tools": "node --import tsx src/scripts/test-edit-tools.ts",
+    "test:bash-session": "node --import tsx src/scripts/test-bash-session.ts",
     "test:harness-resources": "node --import tsx src/scripts/test-harness-resources.ts",
     "test:harness-prompt": "node --import tsx src/scripts/test-harness-prompt.ts",
     "test:default-agent-context": "node --import tsx src/scripts/test-default-agent-context.ts",

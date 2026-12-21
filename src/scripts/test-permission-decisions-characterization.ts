@@ -89,6 +89,8 @@ const INPUTS: Record<string, InputCase[]> = {
     { label: "hard-denied in auto: sudo ls", input: { command: "sudo ls" } },
     { label: "compound: git status && touch x", input: { command: "git status && touch x" } },
   ],
+  BashOutput: [{ label: "read", input: { shell_id: "bash_1" } }],
+  KillBash: [{ label: "stop", input: { shell_id: "bash_1" } }],
   PowerShell: [{ label: "Get-ChildItem", input: { command: "Get-ChildItem" } }],
   WebFetch: [
     { label: "preapproved: docs.python.org", input: { url: "https://docs.python.org/3/", prompt: "summarize" } },

@@ -46,12 +46,20 @@ export const ToolConfigSchema = z.strictObject({
   maxLines: PositiveInteger.optional(),
   /** Read: characters of one line before the rest of the line is cut. */
   maxLineChars: PositiveInteger.optional(),
+  /** Bash and PowerShell: the longest timeout a call may set. */
+  maxTimeoutMs: PositiveInteger.optional(),
+  /** Bash: the next command starts in the directory the last one ended in. */
+  persistCwd: z.boolean().optional(),
+  /** Bash: commands may run in the background. */
+  background: z.boolean().optional(),
 });
 export type ToolConfig = z.infer<typeof ToolConfigSchema>;
 /** Tools that read `timeoutMs` and `maxOutputBytes`. */
 export const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
 /** Settings only Read uses. */
 export const READ_ONLY_SETTINGS = ["maxLines", "maxLineChars"] as const;
+/** Settings only Bash uses. */
+export const BASH_ONLY_SETTINGS = ["persistCwd", "background"] as const;
 
 const PromptSectionSchema = z.union([
   z.boolean(),
