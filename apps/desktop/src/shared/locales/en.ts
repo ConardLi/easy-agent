@@ -696,10 +696,17 @@ export const en: Catalog = {
   压缩阈值: "Compaction threshold",
   占到上下文窗口的这个比例时开始压缩: "Compacts once this much of the context window is used",
   清理旧的工具结果: "Clear old tool results",
-  每轮开始前清掉较早的工具输出和图片: "Clears earlier tool output and images before each turn",
+  "发给模型时把较早的工具输出和图片换成简短说明，对话记录不变":
+    "Replaces earlier tool output and images with a short note in what the model is sent; the conversation keeps them",
+  清理阈值: "Clearing threshold",
+  占到上下文窗口的这个比例时清理旧的工具结果: "Clears old tool results once this much of the context window is used",
   保留最近的消息: "Recent messages to keep",
   压缩时原样保留的最近消息数: "How many recent messages compaction keeps as they are",
   条: "messages",
+  摘要后带回的文件: "Files restored after a summary",
+  "摘要后按磁盘上的当前内容带回最近读写过的文件，最多这么多个":
+    "After a summary, brings back up to this many recently read or changed files as they are on disk",
+  个文件: "files",
   任务系统: "Task system",
   "任务图可以跨会话保存、带依赖；待办清单只在当前会话里有效":
     "A task graph persists across sessions and tracks dependencies; a to-do list lasts only for the current session",

@@ -15,11 +15,11 @@ import {
 import { streamMessage } from "../services/api/streaming.js";
 import { featureSettingsOf } from "../config/features.js";
 import { getFlagSettings } from "../config/sources.js";
-import { activeHarness, harnessFor, refreshHarness } from "../harness/active.js";
+import { activeHarness, harnessFor, harnessSetting, refreshHarness } from "../harness/active.js";
 import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
-import { compactMessages } from "../context/compaction.js";
+import { ClearedContent, compactMessages, getMicroCompactThreshold, modelView } from "../context/compaction.js";
 import type { CompactionStrategyReport } from "../context/compactionStrategy.js";
 import { emitPermissionDecided } from "../hooks/lifecycle.js";
 import { findToolByName, toolOffByAgent } from "../tools/index.js";
@@ -29,7 +29,7 @@ import { appendTextToContent, prependTextToContent } from "../tools/contentBlock
 import { resolveProfile, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
-import { PlanReminderTracker } from "./planReminder.js";
+import { openPlanText, PlanReminderTracker } from "./planReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -208,6 +208,12 @@ export interface QueryParams {
   subagentInfo?: { agentId: string; agentType: string };
   /** Do not apply modelRoles when the caller/user selected a model explicitly. */
   explicitModel?: boolean;
+  /**
+   * The conversation's record of old tool results cleared to save context;
+   * the model is sent the conversation with them cleared. A run without one
+   * keeps its own.
+   */
+  clearedContent?: ClearedContent;
 }
 
 export interface RunToolsOptions {
@@ -793,6 +799,13 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     cwd: params.toolContext.cwd,
     sessionId: params.toolContext.sessionId ?? "default",
   });
+  const cleared = params.clearedContent ?? new ClearedContent();
+  // The open plan items, for the state a summary brings back.
+  const planItemsNow = () =>
+    openPlanText(
+      params.toolContext.sessionId ?? "default",
+      ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema),
+    );
 
   while (state.turnCount < maxTurns) {
     if (params.abortSignal?.aborted) {
@@ -828,7 +841,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       };
       const estimate = () => {
         const anchor = usageAnchor();
-        return tokenCountWithEstimation(state.messages, {
+        return tokenCountWithEstimation(modelView(state.messages, cleared), {
           ...(anchor !== undefined ? { usage: lastCallUsage, usageAnchorIndex: anchor } : {}),
           systemPrompt: params.systemPrompt,
         });
@@ -837,7 +850,11 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
 
       // A turn that grows past the auto-compaction threshold compacts here,
       // as a new prompt would, instead of running into the blocking limit.
-      if (!midTurnCompactFailed && isAutoCompactEnabled() && estimatedTokens >= getAutoCompactThreshold(params.model)) {
+      // Old tool results are cleared earlier, at the micro-compaction threshold.
+      const clearingDue =
+        harnessSetting<boolean>("compaction.microcompact") && estimatedTokens >= getMicroCompactThreshold(params.model);
+      const summaryDue = isAutoCompactEnabled() && estimatedTokens >= getAutoCompactThreshold(params.model);
+      if (!midTurnCompactFailed && (clearingDue || summaryDue)) {
         try {
           const compactResult = await runInRequestFrame({ requestId: lastRequestId, turnId, ...frameAgent }, () =>
             compactMessages(state.messages, undefined, {
@@ -847,6 +864,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               cwd: params.toolContext.cwd,
               ...(params.abortSignal ? { signal: params.abortSignal } : {}),
               trigger: "auto",
+              planItems: planItemsNow,
+              cleared,
             }),
           );
           if (compactResult.didCompact || compactResult.didMicroCompact) {
@@ -905,7 +924,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     const thinking = buildDefaultThinkingConfig();
     const { getContextWindowForModel } = await import("../utils/tokens.js");
     const baseProfile = await resolveProfile(params.model, params.toolContext.cwd);
-    const contextTokens = tokenCountWithEstimation(state.messages, { systemPrompt: params.systemPrompt });
+    const sentMessages = modelView(state.messages, cleared);
+    const contextTokens = tokenCountWithEstimation(sentMessages, { systemPrompt: params.systemPrompt });
     const roleModel =
       !params.subagentInfo && !params.explicitModel && typeof getFlagSettings()?.model !== "string"
         ? ((contextTokens > getContextWindowForModel(baseProfile.id) * 0.8
@@ -916,7 +936,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     const profile = roleModel ? await resolveProfile(requestModel, params.toolContext.cwd) : baseProfile;
     const prepared = prepareToolSearchRequest({
       tools: currentTools,
-      messages: state.messages,
+      messages: sentMessages,
       model: profile.model,
       env: {
         protocol: profile.protocol,
@@ -1049,6 +1069,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               ...(params.abortSignal ? { signal: params.abortSignal } : {}),
               trigger: "reactive",
               force: true,
+              planItems: planItemsNow,
+              cleared,
             }),
           );
           if (compactResult.didCompact) {

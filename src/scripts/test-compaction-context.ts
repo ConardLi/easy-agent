@@ -1,0 +1,505 @@
+/**
+ * What compaction keeps for the model (#206).
+ *
+ * Clearing old tool results: results of tools the model can call again, a
+ * thousand characters or longer and outside the recent messages, are
+ * replaced by a note naming the call, when the conversation reaches
+ * `compaction.microcompactThreshold` of the window or has been idle for
+ * `compaction.microcompactIdleMinutes`. With the conversation's record of
+ * cleared content the history keeps every result and only the model's view
+ * changes; no boundary marker is added; the size the summary decision uses
+ * leaves out what clearing saved.
+ *
+ * The summary: the analysis draft is left out, a summary cut off at the
+ * output limit is asked for once more and is an error the second time, a
+ * request too long for the summary model drops its earliest messages and the
+ * summary says so, and the output limit follows the model's window.
+ *
+ * The state a summary brings back: the files the summarized messages read or
+ * changed, most recent first, as they are on disk, within the budget and the
+ * allowed roots; the open plan items and the plan file; the switches that
+ * turn each part off.
+ *
+ * In a session: a turn whose results pass the clearing threshold sends the
+ * model notes while the session's messages keep the results, with no summary.
+ *
+ * Run: node --import tsx src/scripts/test-compaction-context.ts
+ */
+
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+
+const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-compaction-context-")));
+const home = path.join(root, "home");
+const cwd = path.join(root, "project");
+const outside = path.join(root, "outside");
+await Promise.all([
+  mkdir(path.join(home, ".easy-agent"), { recursive: true }),
+  mkdir(cwd, { recursive: true }),
+  mkdir(outside, { recursive: true }),
+]);
+for (const key of Object.keys(process.env)) {
+  if (/^(?:ANTHROPIC_|EASY_AGENT_|OPENAI_)/.test(key)) delete process.env[key];
+}
+process.env.HOME = home;
+process.env.USERPROFILE = home;
+process.env.EASY_AGENT_DISABLE_HOOKS = "1";
+process.env.EASY_AGENT_MAX_RETRIES = "0";
+process.chdir(cwd);
+
+const { createAnthropicFixture, fixtureProfile, FIXTURE_MODEL } = await import("./fixtures/anthropicFixture.js");
+type ScriptStep = import("./fixtures/anthropicFixture.js").ScriptStep;
+type RecordedRequest = import("./fixtures/anthropicFixture.js").RecordedRequest;
+const fixture = createAnthropicFixture();
+await fixture.start();
+
+const { resolveHarnessFromInputs } = await import("../harness/resolve.js");
+const { installHarness, uninstallHarness } = await import("../harness/active.js");
+const { ClearedContent, compactMessages, extractSummary, modelView, OLD_TOOL_RESULT_PLACEHOLDER } = await import(
+  "../context/compaction.js"
+);
+const { RESTORED_STATE_HEADING, restoreWorkingState } = await import("../context/compactionRestore.js");
+const { getAutoCompactThreshold } = await import("../utils/tokens.js");
+const { resetSettingsCache } = await import("../config/sources.js");
+const { createAgentRuntime } = await import("../sdk/index.js");
+type MessageParam = import("@anthropic-ai/sdk/resources/messages.js").MessageParam;
+
+const userSettings = path.join(home, ".easy-agent", "settings.json");
+const writeJson = (file: string, value: unknown) => writeFile(file, JSON.stringify(value, null, 2));
+
+let passed = 0;
+async function check(name: string, fn: () => Promise<void> | void): Promise<void> {
+  await fn();
+  passed += 1;
+  console.log(`  ✓ ${name}`);
+}
+
+/** Run `fn` with `compaction` as the active Agent's compaction settings. */
+async function withCompaction<T>(compaction: Record<string, unknown>, fn: () => Promise<T> | T): Promise<T> {
+  const resolved = resolveHarnessFromInputs({
+    layers: [{ source: "user", path: null, raw: { harnesses: { a: { compaction } } } }],
+    workspaceTrusted: true,
+    env: {},
+    name: "a",
+  });
+  assert.deepEqual(
+    resolved.issues.filter((issue) => issue.level === "error"),
+    [],
+  );
+  installHarness(resolved);
+  try {
+    return await fn();
+  } finally {
+    uninstallHarness();
+  }
+}
+
+await writeJson(userSettings, {
+  model: FIXTURE_MODEL,
+  models: { [FIXTURE_MODEL]: { ...fixtureProfile(fixture.baseURL), capabilities: { contextWindow: 200_000 } } },
+});
+resetSettingsCache();
+
+const isSummaryRequest = (request: RecordedRequest) =>
+  JSON.stringify(request.system ?? "").includes("Your task is to create a detailed summary");
+const summaryInput = (request: RecordedRequest) => JSON.stringify(request.messages);
+const text = (value: unknown) => JSON.stringify(value);
+
+/** Pairs of a call and its result; `results[i]` is the i-th result's text. */
+function calls(entries: Array<{ name: string; input: Record<string, unknown>; result: string }>): MessageParam[] {
+  return entries.flatMap(({ name, input, result }, index): MessageParam[] => [
+    { role: "assistant", content: [{ type: "tool_use", id: `toolu_${index}`, name, input }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_${index}`, content: result }] },
+  ]);
+}
+const textTurns = (count: number, from = 0): MessageParam[] =>
+  Array.from({ length: count }, (_, index) => ({
+    role: (from + index) % 2 === 0 ? ("user" as const) : ("assistant" as const),
+    content: `message ${from + index}`,
+  }));
+const big = (label: string, size = 1_200) => `${label}\n${"x".repeat(size)}`;
+const noteCount = (messages: MessageParam[]) => text(messages).split(OLD_TOOL_RESULT_PLACEHOLDER).length - 1;
+
+try {
+  console.log("Clearing old tool results");
+
+  // Eight pairs, the last eight messages kept: the first four results are old.
+  const history = (): MessageParam[] =>
+    calls([
+      { name: "Read", input: { file_path: "src/a.ts", offset: 40 }, result: big("read a") },
+      { name: "Bash", input: { command: "npm test\n--verbose" }, result: big("tests") },
+      { name: "Grep", input: { pattern: "TODO", path: "src" }, result: "short grep output" },
+      { name: "Edit", input: { file_path: "src/a.ts", old_string: "a", new_string: "b" }, result: big("edited") },
+      { name: "Read", input: { file_path: "src/b.ts" }, result: big("read b") },
+      { name: "Read", input: { file_path: "src/c.ts" }, result: big("read c") },
+      { name: "Read", input: { file_path: "src/d.ts" }, result: big("read d") },
+      { name: "Read", input: { file_path: "src/e.ts" }, result: big("read e") },
+    ]);
+  // A threshold every conversation passes, and one no small conversation does.
+  const low = { contextWindow: 100_000, microcompactThreshold: 0.001 };
+  const high = { contextWindow: 100_000, microcompactThreshold: 1 };
+
+  await check(
+    "old results of tools that can be called again are cleared; small, recent, and edit results stay",
+    async () => {
+      await withCompaction(low, async () => {
+        const messages = history();
+        const result = await compactMessages(messages, undefined, { model: FIXTURE_MODEL });
+        assert.equal(result.didMicroCompact, true);
+        assert.equal(result.didCompact, false);
+        assert.equal(noteCount(result.messages), 2, "the old Read and Bash results");
+        const sent = text(result.messages);
+        assert.match(
+          sent,
+          /\[Old tool result cleared to save context: Read src\/a\.ts from line 40\. Call the tool again/,
+        );
+        assert.match(sent, /cleared to save context: Bash npm test…\. Call/, "a command is named by its first line");
+        assert.ok(sent.includes("short grep output"), "a result under a thousand characters stays");
+        assert.ok(sent.includes("edited\\n"), "an Edit result stays: calling it again would change the file");
+        for (const label of ["read b", "read c", "read d", "read e"])
+          assert.ok(sent.includes(label), `${label} is recent`);
+        assert.ok(!sent.includes("read a\\n"), "the cleared result is gone from what the model sees");
+      });
+    },
+  );
+
+  await check(
+    "with the conversation's record the history keeps the results and only the model's view changes",
+    async () => {
+      await withCompaction(low, async () => {
+        const messages = history();
+        const before = text(messages);
+        const cleared = new ClearedContent();
+        const result = await compactMessages(messages, undefined, { model: FIXTURE_MODEL, cleared });
+        assert.equal(result.messages, messages, "the same conversation comes back");
+        assert.equal(text(messages), before, "nothing in it changed");
+        assert.equal(cleared.size, 2);
+        assert.equal(noteCount(modelView(messages, cleared)), 2, "the view has the notes");
+        assert.equal(modelView(messages, new ClearedContent()), messages, "an empty record changes nothing");
+        assert.ok(
+          !result.messages.some(
+            (message) => typeof message.content === "string" && message.content.startsWith("[CompactBoundary]"),
+          ),
+          "clearing adds no boundary marker",
+        );
+
+        const again = await compactMessages(messages, undefined, { model: FIXTURE_MODEL, cleared });
+        assert.equal(again.didMicroCompact, false, "results already cleared are not cleared again");
+        assert.equal(cleared.size, 2);
+      });
+    },
+  );
+
+  await check("below the threshold nothing is cleared unless the conversation has been idle", async () => {
+    await withCompaction(high, async () => {
+      const messages = history();
+      const busy = await compactMessages(messages, undefined, { model: FIXTURE_MODEL, idleMs: 59 * 60_000 });
+      assert.equal(busy.didMicroCompact, false);
+      assert.equal(busy.messages, messages);
+      const idle = await compactMessages(messages, undefined, { model: FIXTURE_MODEL, idleMs: 60 * 60_000 });
+      assert.equal(idle.didMicroCompact, true, "an hour without a response clears");
+      assert.equal(noteCount(idle.messages), 2);
+    });
+    await withCompaction({ ...high, microcompactIdleMinutes: 0 }, async () => {
+      const result = await compactMessages(history(), undefined, { model: FIXTURE_MODEL, idleMs: 24 * 60 * 60_000 });
+      assert.equal(result.didMicroCompact, false, "microcompactIdleMinutes 0 turns the idle trigger off");
+    });
+    await withCompaction({ ...low, microcompact: false }, async () => {
+      const result = await compactMessages(history(), undefined, { model: FIXTURE_MODEL, idleMs: 24 * 60 * 60_000 });
+      assert.equal(result.didMicroCompact, false, "microcompact off clears nothing");
+    });
+  });
+
+  await check("old images are collapsed in the view and kept in the history", async () => {
+    await withCompaction(low, async () => {
+      const image: MessageParam = {
+        role: "user",
+        content: [
+          { type: "text", text: "look at this" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+        ],
+      };
+      const messages = [image, ...textTurns(11, 1)];
+      const cleared = new ClearedContent();
+      const result = await compactMessages(messages, undefined, { model: FIXTURE_MODEL, cleared });
+      assert.equal(result.didMicroCompact, true);
+      assert.ok(text(messages).includes("iVBORw0KGgo="), "the history keeps the image");
+      const view = text(modelView(messages, cleared));
+      assert.ok(!view.includes("iVBORw0KGgo=") && view.includes("[image]"), "the model sees a placeholder");
+    });
+  });
+
+  await check("the summary decision leaves out what clearing saved", async () => {
+    const results = (count: number) =>
+      calls(
+        Array.from({ length: count }, (_, index) => ({
+          name: "Read",
+          input: { file_path: `f${index}.ts` },
+          result: big(`file ${index}`, 20_000),
+        })),
+      );
+    await withCompaction({ contextWindow: 100_000 }, async () => {
+      const threshold = getAutoCompactThreshold(FIXTURE_MODEL);
+      const messages = results(8);
+      // The last response reported a size just past the threshold.
+      const usage = { input_tokens: threshold + 100, output_tokens: 0 };
+      const anchored = { model: FIXTURE_MODEL, usage, usageAnchorIndex: messages.length - 1 };
+      fixture.requests.length = 0;
+      fixture.script([{ kind: "text", text: "<summary>never</summary>" }]);
+      const freed = await compactMessages(messages, undefined, { ...anchored, cleared: new ClearedContent() });
+      assert.equal(freed.didMicroCompact, true);
+      assert.equal(freed.didCompact, false, "clearing brought the size under the threshold");
+      assert.ok(!fixture.requests.some(isSummaryRequest));
+
+      await withCompaction({ contextWindow: 100_000, microcompact: false }, async () => {
+        fixture.script([{ kind: "text", text: "<summary>summarized</summary>" }]);
+        const summarized = await compactMessages(messages, undefined, anchored);
+        assert.equal(summarized.didCompact, true, "without clearing the same size is summarized");
+      });
+    });
+  });
+
+  console.log("The summary");
+
+  await check("the analysis draft is left out of the summary", async () => {
+    assert.deepEqual(extractSummary("<analysis>draft</analysis>\n<summary>\nkept\n</summary>", "end_turn"), {
+      summary: "kept",
+    });
+    assert.deepEqual(extractSummary("<analysis>draft</analysis>\nplain summary", "end_turn"), {
+      summary: "plain summary",
+    });
+    assert.deepEqual(extractSummary("<analysis>draft that never closes", "end_turn"), {
+      problem: "the summary is empty",
+    });
+    assert.deepEqual(extractSummary("<summary>half", "end_turn"), {
+      problem: "the summary was cut off at the output limit",
+    });
+    assert.deepEqual(extractSummary("no tags but cut", "max_tokens"), {
+      problem: "the summary was cut off at the output limit",
+    });
+
+    fixture.requests.length = 0;
+    fixture.script([{ kind: "text", text: "<analysis>a long draft</analysis>\n<summary>the summary</summary>" }]);
+    const result = await compactMessages(textTurns(12), undefined, { model: FIXTURE_MODEL, force: true });
+    assert.equal(result.summary, "the summary");
+    assert.ok(!text(result.messages).includes("a long draft"));
+    const request = fixture.requests.find(isSummaryRequest)!;
+    assert.ok(
+      summaryInput(request).includes('[{\\"role\\":\\"user\\",\\"content\\":\\"message 0\\"}'),
+      "the input is compact JSON",
+    );
+  });
+
+  await check("a summary cut off at the output limit is asked for once more, shorter; twice is an error", async () => {
+    const shorter = (request: RecordedRequest) =>
+      JSON.stringify(request.system).includes("previous summary was cut off");
+    fixture.requests.length = 0;
+    fixture.script([
+      { kind: "text", text: "<analysis>very long", stopReason: "max_tokens" },
+      { kind: "text", text: "<summary>short</summary>" },
+    ]);
+    const result = await compactMessages(textTurns(12), undefined, { model: FIXTURE_MODEL, force: true });
+    assert.equal(result.summary, "short");
+    const requests = fixture.requests.filter(isSummaryRequest);
+    assert.deepEqual(requests.map(shorter), [false, true]);
+
+    const messages = textTurns(12);
+    const before = text(messages);
+    fixture.script([
+      { kind: "text", text: "<summary>cut", stopReason: "max_tokens" },
+      { kind: "text", text: "<summary>cut again", stopReason: "max_tokens" },
+    ]);
+    await assert.rejects(
+      compactMessages(messages, undefined, { model: FIXTURE_MODEL, force: true }),
+      /Compaction failed: the summary was cut off at the output limit twice\. The conversation is unchanged\./,
+    );
+    assert.equal(text(messages), before);
+  });
+
+  await check("a summary request too long for the model drops its earliest messages and says so", async () => {
+    const tooLong: ScriptStep = { kind: "error", status: 400, message: "prompt is too long: 300000 tokens > 200000" };
+    fixture.requests.length = 0;
+    fixture.script([tooLong, { kind: "text", text: "<summary>the later part</summary>" }]);
+    const result = await compactMessages(textTurns(20), undefined, { model: FIXTURE_MODEL, force: true });
+    assert.match(
+      result.summary ?? "",
+      /^The earliest (\d+) messages did not fit in the summary request and are not covered by this summary\.\n\nthe later part/,
+    );
+    const dropped = Number(/^The earliest (\d+)/.exec(result.summary ?? "")![1]);
+    assert.ok(dropped >= 5, `at least a quarter of the messages: ${dropped}`);
+    const [first, second] = fixture.requests.filter(isSummaryRequest);
+    assert.ok(summaryInput(first!).includes("message 0") && !summaryInput(second!).includes('message 0\\\\"'));
+    assert.ok(!summaryInput(second!).includes('\\"message 0\\"'), "the retry leaves the first message out");
+
+    fixture.script([tooLong, tooLong, tooLong, tooLong]);
+    await assert.rejects(
+      compactMessages(textTurns(20), undefined, { model: FIXTURE_MODEL, force: true }),
+      /prompt is too long/,
+    );
+  });
+
+  await check("the summary's output limit fits the window the model keeps for output", async () => {
+    for (const [contextWindow, maxTokens] of [
+      [200_000, 8_000],
+      [20_000, 4_000],
+    ] as const) {
+      await withCompaction({ contextWindow }, async () => {
+        fixture.requests.length = 0;
+        fixture.script([{ kind: "text", text: "<summary>s</summary>" }]);
+        await compactMessages(textTurns(12), undefined, { model: FIXTURE_MODEL, force: true });
+        assert.equal(fixture.requests.find(isSummaryRequest)?.body.max_tokens, maxTokens);
+      });
+    }
+  });
+
+  console.log("The state a summary brings back");
+
+  const lines = (count: number, label: string) =>
+    Array.from({ length: count }, (_, index) => `${label} line ${index + 1}`).join("\n");
+  await mkdir(path.join(cwd, "src"), { recursive: true });
+  await Promise.all([
+    writeFile(path.join(cwd, "src", "old.ts"), lines(5, "old")),
+    writeFile(path.join(cwd, "src", "mid.ts"), lines(30, "mid")),
+    writeFile(path.join(cwd, "src", "new.ts"), lines(20, "new")),
+    writeFile(path.join(cwd, "src", "kept.ts"), lines(20, "kept")),
+    // Valid UTF-8 with NUL bytes: a binary format, not text.
+    writeFile(path.join(cwd, "src", "image.bin"), "PNG\u0000\u0000\u0000 header and data"),
+    writeFile(path.join(outside, "secret.txt"), lines(20, "secret")),
+  ]);
+  const workedOn = (): MessageParam[] => [
+    { role: "user", content: "work on the files" },
+    ...calls([
+      { name: "Read", input: { file_path: "src/old.ts" }, result: "old" },
+      { name: "Read", input: { file_path: "src/kept.ts" }, result: "kept, read earlier" },
+      { name: "Read", input: { file_path: path.join(outside, "secret.txt") }, result: "secret" },
+      { name: "Read", input: { file_path: "src/image.bin" }, result: "binary" },
+      { name: "Edit", input: { file_path: "src/mid.ts", old_string: "x", new_string: "y" }, result: "edited" },
+      { name: "Write", input: { file_path: path.join(cwd, "src", "new.ts"), content: "..." }, result: "written" },
+      { name: "Read", input: { file_path: "src/old.ts" }, result: "old again" },
+    ]),
+    ...textTurns(3, 1),
+    // The kept messages read kept.ts again.
+    ...calls([{ name: "Read", input: { file_path: "src/kept.ts" }, result: "kept" }]).map((message) =>
+      JSON.parse(JSON.stringify(message).replaceAll("toolu_0", "toolu_kept")),
+    ),
+    ...textTurns(6, 0),
+  ];
+  const compactWorked = async (options: { planItems?: () => Promise<string | undefined> } = {}) => {
+    fixture.script([{ kind: "text", text: "<summary>worked on files</summary>" }]);
+    const result = await compactMessages(workedOn(), undefined, { model: FIXTURE_MODEL, force: true, cwd, ...options });
+    return result.summary ?? "";
+  };
+  const restoredPaths = (summary: string) =>
+    [...summary.matchAll(/<file path="([^"]+)" lines="([^"]+)">/g)].map((m) => `${m[1]} ${m[2]}`);
+
+  await check("files the summarized messages worked on come back, most recent first, as they are on disk", async () => {
+    await writeFile(path.join(cwd, "src", "mid.ts"), lines(30, "mid edited"));
+    const summary = await compactWorked();
+    assert.ok(summary.startsWith("worked on files\n\n"), "the summary comes first");
+    assert.ok(summary.includes(RESTORED_STATE_HEADING));
+    assert.deepEqual(restoredPaths(summary), [
+      `src/old.ts 5`,
+      `${path.join(cwd, "src", "new.ts")} 20`,
+      "src/mid.ts 30",
+    ]);
+    assert.ok(summary.includes(" 1\tmid edited line 1"), "the content on disk now, numbered as Read numbers it");
+    assert.ok(!summary.includes("secret line"), "a file outside the allowed roots is left out");
+    assert.ok(!summary.includes("image.bin"), "a binary file is left out");
+    assert.ok(!summary.includes("kept line"), "a file the kept messages read is there already");
+  });
+
+  await check("the budget and the file count bound what comes back", async () => {
+    await withCompaction({ restoreFiles: 1 }, async () => {
+      assert.deepEqual(restoredPaths(await compactWorked()), ["src/old.ts 5"], "restoreFiles 1: the most recent file");
+    });
+    await withCompaction({ restoreFiles: 0 }, async () => {
+      assert.ok(!(await compactWorked()).includes(RESTORED_STATE_HEADING), "restoreFiles 0: none");
+    });
+    // About 800 characters: two short files whole, then the start of the third.
+    await withCompaction({ restoreTokens: 200 }, async () => {
+      const summary = await compactWorked();
+      const restored = restoredPaths(summary);
+      assert.deepEqual(restored.slice(0, 2), ["src/old.ts 5", `${path.join(cwd, "src", "new.ts")} 20`]);
+      assert.match(restored[2] ?? "", /^src\/mid\.ts 1-\d+ of 30$/, "a file past the budget comes back in part");
+      assert.match(summary, /\[lines \d+-30 left out; Read with offset \d+ for them\]/);
+      const restoredText = summary.slice(summary.indexOf(RESTORED_STATE_HEADING));
+      assert.ok(restoredText.length < 200 * 4 + 300, `within the budget: ${restoredText.length}`);
+    });
+  });
+
+  await check("open plan items and the plan file come back; restorePlan off leaves them out", async () => {
+    const planItems = async () => "Your plan's unfinished items:\n- [ ] write the tests";
+    assert.ok((await compactWorked({ planItems })).includes("- [ ] write the tests"));
+    await withCompaction({ restorePlan: false }, async () => {
+      assert.ok(!(await compactWorked({ planItems })).includes("write the tests"));
+    });
+
+    const summarized = calls([{ name: "Read", input: { file_path: "src/old.ts" }, result: "old" }]);
+    const restored = await restoreWorkingState(summarized, [], {
+      cwd,
+      autoCompactThreshold: 4_000, // a budget of 1000 tokens
+      planFile: async () => ({ path: "/plans/p.md", content: `# Plan\n${"step\n".repeat(2_000)}` }),
+    });
+    assert.ok(restored?.startsWith(`${RESTORED_STATE_HEADING}\n\nThe approved plan (/plans/p.md):\n# Plan`));
+    assert.ok(restored?.includes("[… the rest of the plan file is left out]"), "the plan gets at most half the budget");
+    assert.ok(restored?.includes('<file path="src/old.ts" lines="5">'), "the files keep the rest");
+    assert.ok(restored!.length <= 4_000 + 100, `${restored!.length}`);
+  });
+
+  console.log("In a session");
+
+  await check("a turn past the clearing threshold sends notes while the session keeps every result", async () => {
+    await writeFile(path.join(cwd, "wide.txt"), lines(200, "wide"));
+    await writeJson(userSettings, {
+      model: FIXTURE_MODEL,
+      models: { [FIXTURE_MODEL]: { ...fixtureProfile(fixture.baseURL), capabilities: { contextWindow: 200_000 } } },
+      harnesses: { probe: { compaction: { microcompactThreshold: 0.01, keepRecentMessages: 4 } } },
+    });
+    resetSettingsCache();
+    const runtime = await createAgentRuntime({
+      cwd,
+      trust: "session",
+      services: false,
+      logger: { warn() {}, error() {} },
+      harness: { name: "probe" },
+    });
+    try {
+      const session = await runtime.createSession({
+        persist: false,
+        handlers: { permission: () => ({ decision: "allow_once" }) },
+      });
+      let history: MessageParam[] = [];
+      session.subscribe((event) => {
+        if (event.type === "messages_changed") history = event.messages;
+      });
+      const read = (offset: number): ScriptStep => ({
+        kind: "tool",
+        name: "Read",
+        input: { file_path: "wide.txt", offset },
+      });
+      fixture.requests.length = 0;
+      fixture.script([read(1), read(2), read(3), read(4), read(5), read(6), { kind: "text", text: "done" }]);
+      await session.send("read the file six times");
+      const requests = fixture.requests.filter((request) => !isSummaryRequest(request));
+      assert.equal(requests.length, 7);
+      assert.ok(!fixture.requests.some(isSummaryRequest), "clearing alone, no summary");
+      const last = text(requests.at(-1)!.messages);
+      assert.match(last, /Old tool result cleared to save context: Read wide\.txt from line 1\./);
+      assert.ok(!last.includes("CompactBoundary"), "no boundary marker reaches the model");
+      const fullResults = (text(history).match(/wide line 150/g) ?? []).length;
+      assert.equal(fullResults, 6, "the session's messages keep all six results");
+      await session.close();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  console.log(`\nCompaction context: ${passed} passed, 0 failed.`);
+} finally {
+  await fixture.close();
+  // Windows cannot remove the process's working directory.
+  process.chdir(os.tmpdir());
+  await rm(root, { recursive: true, force: true });
+}

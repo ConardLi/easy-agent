@@ -720,12 +720,12 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S6 204 chars 9bca1be7fbd8>>",
+      "content": "Conversation to summarize:\n[{\"role\":\"user\",\"content\":\"Hello.\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Hello.\"}]}]",
       "role": "user"
     }
   ],
   "model": "claude-sonnet-4-20250514",
-  "system": "<<S7 3138 chars d86a654a2c2f>>"
+  "system": "<<S6 3138 chars d86a654a2c2f>>"
 }
 
 --- request 3: POST /v1/messages
@@ -742,7 +742,7 @@ body: {
           "cache_control": {
             "type": "ephemeral"
           },
-          "text": "<<S8 223 chars 595af333e654>>",
+          "text": "<<S7 204 chars 0d428144a656>>",
           "type": "text"
         }
       ],
@@ -823,7 +823,7 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11098 chars 8d03b233fa12>>",
+      "content": "<<S8 11098 chars 8d03b233fa12>>",
       "role": "system"
     },
     {
@@ -879,7 +879,7 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11098 chars 8d03b233fa12>>"
+        "text": "<<S8 11098 chars 8d03b233fa12>>"
       }
     ]
   },
@@ -936,7 +936,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S10 2560 chars 31cb05b0db23>>",
+      "text": "<<S9 2560 chars 31cb05b0db23>>",
       "type": "text"
     },
     {
@@ -1016,7 +1016,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S11 3724 chars 69186f3fdf54>>",
+      "text": "<<S10 3724 chars 69186f3fdf54>>",
       "type": "text"
     }
   ],
@@ -1089,7 +1089,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S12 8558 chars bc574873dd18>>",
+      "text": "<<S11 8558 chars bc574873dd18>>",
       "type": "text"
     }
   ],
@@ -2412,25 +2412,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "mcp__echo__echo"
 }
 
-=== S6 (9bca1be7fbd8)
-Conversation to summarize:
-[
-  {
-    "role": "user",
-    "content": "Hello."
-  },
-  {
-    "role": "assistant",
-    "content": [
-      {
-        "type": "text",
-        "text": "Hello."
-      }
-    ]
-  }
-]
-
-=== S7 (d86a654a2c2f)
+=== S6 (d86a654a2c2f)
 CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.
 
 - Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.
@@ -2469,12 +2451,12 @@ Your summary should include the following sections:
 
 Please provide your summary based on the conversation so far, following this structure and ensuring precision and thoroughness in your response.
 
-=== S8 (595af333e654)
+=== S7 (0d428144a656)
 This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.
 
-<summary>The user said hello and the assistant greeted them.</summary>
+The user said hello and the assistant greeted them.
 
-=== S9 (8d03b233fa12)
+=== S8 (8d03b233fa12)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -3576,7 +3558,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== S10 (31cb05b0db23)
+=== S9 (31cb05b0db23)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
@@ -3603,7 +3585,7 @@ When you finish, say briefly what you changed, how you verified it, and what is 
 
 </SYSTEM_STATIC_CONTEXT>
 
-=== S11 (69186f3fdf54)
+=== S10 (69186f3fdf54)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Environment:
@@ -3659,7 +3641,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== S12 (bc574873dd18)
+=== S11 (bc574873dd18)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Respond to the user in French, unless they explicitly ask for another language. Keep code, file paths, and identifiers unchanged.

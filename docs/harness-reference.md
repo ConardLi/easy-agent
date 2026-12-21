@@ -80,7 +80,12 @@ Columns:
 |---|---|---|---|---|---|---|
 | `compaction.auto` | `boolean` | `true` |  | last wins | yes | Summarize the conversation automatically near the context limit and after a prompt-too-long error. |
 | `compaction.autoThreshold` | `number > 0, ≤ 1` | unset |  | last wins | yes | Fraction of the effective window that starts auto-compaction; unset starts it a fixed buffer below the window. |
-| `compaction.microcompact` | `boolean` | `true` |  | last wins | yes | Clear old tool results and images before each turn. |
+| `compaction.microcompact` | `boolean` | `true` |  | last wins | yes | Clear old results of tools that can be called again (Read, Grep, Bash, ...) and old images once the conversation reaches compaction.microcompactThreshold or has been idle. |
+| `compaction.microcompactThreshold` | `number > 0, ≤ 1` | `0.5` |  | last wins | yes | Fraction of the effective window at which old tool results are cleared; never past the auto-compaction threshold. |
+| `compaction.microcompactIdleMinutes` | `integer ≥ 0` | `60` |  | last wins | yes | Minutes without a model response after which the next turn clears old tool results whatever the size; 0 turns it off. |
+| `compaction.restoreFiles` | `integer ≥ 0` | `5` |  | last wins | yes | Files read or changed before a summary whose current content follows it; 0 turns it off. |
+| `compaction.restorePlan` | `boolean` | `true` |  | last wins | yes | Follow a summary with the unfinished plan items and the approved plan file. |
+| `compaction.restoreTokens` | `integer > 0` | `20000` |  | last wins | yes | Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold. |
 | `compaction.keepRecentMessages` | `integer > 0` | `8` |  | last wins | yes | Recent messages compaction keeps as they are: their tool results are not cleared, and a summary keeps them after it. |
 | `compaction.contextWindow` | `integer > 0` | unset | `EASY_AGENT_MAX_CONTEXT_TOKENS` | last wins | yes | Context window size; unset uses the model's. |
 

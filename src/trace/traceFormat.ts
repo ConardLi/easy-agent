@@ -127,7 +127,9 @@ export function decisionSummary(decision: DecisionRecord): string {
     case "compaction": {
       const { detail } = decision;
       const after = detail.messagesAfter !== undefined ? ` → ${detail.messagesAfter}` : "";
-      return `${detail.trigger} by ${detail.strategy}: ${decision.outcome}, ${detail.messagesBefore}${after} messages, ~${number(detail.tokensBefore)} tok (estimate) over ${number(detail.threshold)}`;
+      const cleared = detail.clearedResults !== undefined ? `, ${detail.clearedResults} tool results cleared` : "";
+      const dropped = detail.droppedForSummary ? `, ${detail.droppedForSummary} earliest left out of the summary` : "";
+      return `${detail.trigger} by ${detail.strategy}: ${decision.outcome}, ${detail.messagesBefore}${after} messages, ~${number(detail.tokensBefore)} tok (estimate) over ${number(detail.threshold)}${cleared}${dropped}`;
     }
     case "model_route": {
       const { detail } = decision;

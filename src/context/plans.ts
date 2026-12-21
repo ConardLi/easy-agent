@@ -28,6 +28,13 @@ export function getPlanSlug(): string {
   return slug.value;
 }
 
+/** The session's plan file and its content, without naming a plan file when the session has none yet. */
+export async function existingPlan(): Promise<{ path: string; content: string } | undefined> {
+  if (!planSlug().value) return undefined;
+  const content = await readPlan();
+  return content ? { path: getPlanFilePath(), content } : undefined;
+}
+
 export function resetPlanSlug(): void {
   planSlug().value = null;
 }

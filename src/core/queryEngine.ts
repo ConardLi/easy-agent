@@ -18,13 +18,14 @@ import {
   type SessionPromptContext,
 } from "../context/sessionPromptContext.js";
 import { loadMaxTurnsSetting } from "../config/features.js";
-import { compactMessages } from "../context/compaction.js";
+import { ClearedContent, compactMessages, modelView } from "../context/compaction.js";
 import { CompactionStrategyError } from "../context/compactionStrategy.js";
 import { autoCompactIfNeeded, calculateTokenWarningState } from "../context/autoCompact.js";
 import { formatSessionUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { formatProjectSessionHistory } from "../session/history.js";
 import { fileHistoryMakeSnapshot } from "../session/fileHistory.js";
 import { getToolsForMode } from "../tools/index.js";
+import { openPlanText } from "./planReminder.js";
 import { buildUserMessageContent } from "./attachImages.js";
 import type { ToolContext } from "../tools/Tool.js";
 import type { Usage } from "../types/message.js";
@@ -167,6 +168,13 @@ export class QueryEngine {
   private preparing: AbortController | null = null;
   private usageAnchorIndex: number = -1;
   private lastCallUsage: Usage = { input_tokens: 0, output_tokens: 0 };
+  /** Old tool results and images cleared from what the model is sent; the conversation keeps them. */
+  private readonly cleared = new ClearedContent();
+  /** When the model last answered in this engine; unset after a resume, which keeps old tool results. */
+  private lastResponseAt: number | undefined;
+  /** The open plan items, for the state a summary brings back. */
+  private readonly planItems = () =>
+    openPlanText(this.toolContext.sessionId ?? "default", getToolsForMode(this.currentPermissionMode));
   private modeChangeCallback?: (mode: PermissionMode, previousMode: PermissionMode) => void;
   private needsPlanModeExitAttachment = false;
   /**
@@ -334,6 +342,7 @@ export class QueryEngine {
     this.promptContext.reset();
     this.toolContext.fileReads?.clear();
     this.toolContext.shell?.forgetDirectory();
+    this.cleared.reset();
     this.invalidateUsageAnchor();
     if (allowedPrompts) {
       this.addSessionAllowRules(allowedPrompts);
@@ -783,6 +792,9 @@ export class QueryEngine {
           model: this.getActiveModel(),
           cwd: this.toolContext.cwd,
           signal: compactAbort.signal,
+          ...(this.lastResponseAt !== undefined ? { idleMs: Date.now() - this.lastResponseAt } : {}),
+          planItems: this.planItems,
+          cleared: this.cleared,
         });
         if (microResult.didMicroCompact || microResult.didCompact) {
           this.messages = [...microResult.messages];
@@ -804,6 +816,8 @@ export class QueryEngine {
           systemPrompt: previewSystemPrompt,
           cwd: this.toolContext.cwd,
           signal: compactAbort.signal,
+          cleared: this.cleared,
+          planItems: this.planItems,
         });
         if (didAutoCompact) {
           this.messages = [...autoResult.messages];
@@ -825,7 +839,7 @@ export class QueryEngine {
       }
 
       // Emit token warning if approaching limits
-      const estimatedTokens = tokenCountWithEstimation(this.messages, {
+      const estimatedTokens = tokenCountWithEstimation(modelView(this.messages, this.cleared), {
         usage: this.lastCallUsage,
         usageAnchorIndex: this.usageAnchorIndex,
         systemPrompt: previewSystemPrompt,
@@ -968,6 +982,7 @@ export class QueryEngine {
       const maxTurns = (await loadMaxTurnsSetting(this.toolContext.cwd)) ?? this.defaultMaxTurns;
       const loop = query({
         messages: [...this.messages],
+        clearedContent: this.cleared,
         systemPrompt,
         maxTurns,
         getTools: () => getToolsForMode(this.currentPermissionMode),
@@ -996,6 +1011,7 @@ export class QueryEngine {
               (this.totalUsage.cache_read_input_tokens ?? 0) + (value.usage.cache_read_input_tokens ?? 0),
           };
           this.lastCallUsage = { ...value.lastCallUsage };
+          this.lastResponseAt = Date.now();
           this.usageAnchorIndex = this.messages.length > 0 ? this.messages.length - 1 : -1;
           yield { type: "messages_updated", messages: [...this.messages] };
           yield {
@@ -1092,7 +1108,7 @@ export class QueryEngine {
       cwd: this.toolContext.cwd,
       model: this.getActiveModel(),
       permissionMode: this.currentPermissionMode,
-      messages: this.messages,
+      messages: modelView(this.messages, this.cleared),
       systemPrompt: await this.promptContext.peek(),
       lastRequest: getLatestMainRequest(),
       busy: this.abortController !== null,
@@ -1223,6 +1239,7 @@ export class QueryEngine {
         this.promptContext.reset();
         this.toolContext.fileReads?.clear();
         this.toolContext.shell?.forgetDirectory();
+        this.cleared.reset();
         yield { type: "session_cleared" };
         yield { type: "messages_updated", messages: [] };
         yield { type: "command", kind: "info", message: "Conversation cleared." };
@@ -1353,6 +1370,8 @@ export class QueryEngine {
         let result: Awaited<ReturnType<typeof compactMessages>>;
         try {
           result = await compactMessages(this.messages, focus || undefined, {
+            planItems: this.planItems,
+            cleared: this.cleared,
             usage: this.lastCallUsage,
             usageAnchorIndex: this.usageAnchorIndex,
             systemPrompt: manualSystemPrompt,

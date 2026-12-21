@@ -183,6 +183,55 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
       "Recent messages compaction keeps as they are: tool results not cleared, kept after a summary (compaction.keepRecentMessages).",
   },
   {
+    component: "compaction",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_MICROCOMPACT_THRESHOLD = 0.5;",
+    summary: "Share of the effective window at which old tool results are cleared (compaction.microcompactThreshold).",
+  },
+  {
+    component: "compaction",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_MICROCOMPACT_IDLE_MINUTES = 60;",
+    summary:
+      "Minutes without a model response after which old tool results are cleared (compaction.microcompactIdleMinutes).",
+  },
+  {
+    component: "compaction",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_RESTORE_FILES = 5;",
+    summary: "Files a summary brings back as they are on disk (compaction.restoreFiles).",
+  },
+  {
+    component: "compaction",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_RESTORE_TOKENS = 20_000;",
+    summary: "Tokens the files and plan a summary brings back may use (compaction.restoreTokens).",
+  },
+  {
+    component: "compaction",
+    file: "src/context/compaction.ts",
+    declaration: "const MIN_CLEARED_CHARS = 1_000;",
+    summary: "Tool results shorter than this are not cleared.",
+  },
+  {
+    component: "compaction",
+    file: "src/context/compaction.ts",
+    declaration: "const SUMMARY_MAX_TOKENS = 8_000;",
+    summary: "Output limit of the summary request, at most the room the window keeps for output.",
+  },
+  {
+    component: "compaction",
+    file: "src/context/compaction.ts",
+    declaration: "const MAX_SUMMARY_TRIMS = 3;",
+    summary: "Times a summary request too long for the model is sent again without its earliest messages.",
+  },
+  {
+    component: "compaction",
+    file: "src/context/compactionRestore.ts",
+    declaration: "const MAX_FILE_BYTES = 1_000_000;",
+    summary: "Files larger than this are not brought back after a summary.",
+  },
+  {
     component: "tools",
     file: "src/tools/shellToolConfig.ts",
     declaration: "export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;",
