@@ -132,6 +132,7 @@ Fixed values that change behavior and have no setting yet.
 | compaction | `const MIN_CLEARED_CHARS = 1_000;` | `src/context/compaction.ts` | Tool results shorter than this are not cleared. |
 | compaction | `const SUMMARY_MAX_TOKENS = 8_000;` | `src/context/compaction.ts` | Output limit of the summary request, at most the room the window keeps for output. |
 | compaction | `const MAX_SUMMARY_TRIMS = 3;` | `src/context/compaction.ts` | Times a summary request too long for the model is sent again without its earliest messages. |
+| compaction | `const SUMMARY_RESULT_CHARS = 4_000;` | `src/context/compaction.ts` | Tool results longer than this go into the summary request by their start and end. |
 | compaction | `const MAX_FILE_BYTES = 1_000_000;` | `src/context/compactionRestore.ts` | Files larger than this are not brought back after a summary. |
 | tools | `export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs). |
 | tools | `export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes). |

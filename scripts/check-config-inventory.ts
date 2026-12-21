@@ -227,6 +227,12 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "compaction",
+    file: "src/context/compaction.ts",
+    declaration: "const SUMMARY_RESULT_CHARS = 4_000;",
+    summary: "Tool results longer than this go into the summary request by their start and end.",
+  },
+  {
+    component: "compaction",
     file: "src/context/compactionRestore.ts",
     declaration: "const MAX_FILE_BYTES = 1_000_000;",
     summary: "Files larger than this are not brought back after a summary.",

@@ -352,6 +352,53 @@ try {
     );
   });
 
+  await check("the summary request shortens long results and leaves images out", async () => {
+    const messages: MessageParam[] = [
+      { role: "user", content: "read it" },
+      ...calls([{ name: "Read", input: { file_path: "huge.txt" }, result: `HEAD${"h".repeat(20_000)}TAIL` }]),
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "and this picture" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAA" } },
+        ],
+      },
+      ...textTurns(8, 1),
+    ];
+    fixture.requests.length = 0;
+    fixture.script([{ kind: "text", text: "<summary>s</summary>" }]);
+    await compactMessages(messages, undefined, { model: FIXTURE_MODEL, force: true });
+    const input = summaryInput(fixture.requests.find(isSummaryRequest)!);
+    assert.ok(input.includes("HEAD") && input.includes("TAIL"), "the start and end of the result stay");
+    assert.match(input, /\[… 16008 characters left out of the summary request …\]/);
+    assert.ok(input.length < 8_000, `the request is small: ${input.length}`);
+    assert.ok(!input.includes("iVBORw0KGgo") && input.includes("[image]"), "an image is a placeholder");
+  });
+
+  await check(
+    "a conversation that cannot fit the summary model's window leaves out its earliest messages first",
+    async () => {
+      await withCompaction({ contextWindow: 20_000 }, async () => {
+        // 30 messages of about 750 tokens each, past a 16000-token effective window.
+        const long = Array.from(
+          { length: 30 },
+          (_, index): MessageParam => ({
+            role: index % 2 === 0 ? "user" : "assistant",
+            content: `turn ${index} ${"t".repeat(3_000)}`,
+          }),
+        );
+        fixture.requests.length = 0;
+        fixture.script([{ kind: "text", text: "<summary>the later part</summary>" }]);
+        const result = await compactMessages(long, undefined, { model: FIXTURE_MODEL, force: true });
+        const requests = fixture.requests.filter(isSummaryRequest);
+        assert.equal(requests.length, 1, "no refused request first");
+        assert.ok(!summaryInput(requests[0]!).includes("turn 0 "), "the earliest message is left out");
+        assert.match(result.summary ?? "", /^The earliest \d+ messages did not fit in the summary request/);
+        assert.ok(JSON.stringify(requests[0]!.messages).length / 4 < 16_000);
+      });
+    },
+  );
+
   await check("the summary's output limit fits the window the model keeps for output", async () => {
     for (const [contextWindow, maxTokens] of [
       [200_000, 8_000],

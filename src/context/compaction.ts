@@ -458,6 +458,48 @@ const MAX_SUMMARY_TRIMS = 3;
 /** Share of the request's estimated tokens each trim leaves out, at least. */
 const SUMMARY_TRIM_SHARE = 0.25;
 
+/** A tool result longer than this goes into the summary request shortened. */
+const SUMMARY_RESULT_CHARS = 4_000;
+const SUMMARY_RESULT_HEAD = 3_000;
+const SUMMARY_RESULT_TAIL = 1_000;
+
+/** `text` within the summary request's limit for one result: its start and end, and how much is left out. */
+function shortenedForSummary(text: string): string {
+  if (text.length <= SUMMARY_RESULT_CHARS) return text;
+  const left = text.length - SUMMARY_RESULT_HEAD - SUMMARY_RESULT_TAIL;
+  return `${text.slice(0, SUMMARY_RESULT_HEAD)}\n[… ${left} characters left out of the summary request …]\n${text.slice(-SUMMARY_RESULT_TAIL)}`;
+}
+
+/**
+ * The conversation as the summary request carries it: tool results longer
+ * than 4000 characters keep their start and end, images and documents are
+ * placeholders, and reasoning keeps its text without signatures. Recent
+ * results can be larger than the whole window; the summary needs what they
+ * were, and the files come back after it as they are on disk.
+ */
+function summaryInput(messages: readonly MessageParam[]): MessageParam[] {
+  const placeholder = (type: string) => ({ type: "text" as const, text: type === "image" ? "[image]" : `[${type}]` });
+  return messages.map((message) => {
+    if (!isContentBlocks(message.content)) return message;
+    const content = message.content.flatMap((block): ContentBlockParam[] => {
+      if (block.type === "image" || block.type === "document") return [placeholder(block.type)];
+      if (block.type === "redacted_thinking") return [];
+      if (block.type === "thinking") return [{ type: "text", text: `(reasoning) ${block.thinking}` }];
+      if (block.type !== "tool_result") return [block];
+      if (typeof block.content === "string") return [{ ...block, content: shortenedForSummary(block.content) }];
+      if (!Array.isArray(block.content)) return [block];
+      const binary = microCompactToolResultContent(block.content);
+      return [{ ...block, content: binary ?? shortenedForSummary(toolResultText(block.content)) }];
+    });
+    return { ...message, content } as MessageParam;
+  });
+}
+
+/** Estimated tokens of the summary request's conversation, as it is sent. */
+function summaryInputTokens(input: readonly MessageParam[]): number {
+  return Math.ceil(JSON.stringify(input).length / 4);
+}
+
 const SHORTER_SUMMARY_INSTRUCTION = `
 
 ## Length
@@ -496,11 +538,13 @@ function withoutEarliest(messages: MessageParam[]): MessageParam[] {
 }
 
 /**
- * Ask the compaction model for a summary of `messages`. The analysis draft
- * the prompt asks for is left out. A summary cut off at the output limit is
- * asked for once more, shorter, and is an error the second time. A request
- * too long for the model is sent again without its earliest messages, up to
- * three times; the summary then says so.
+ * Ask the compaction model for a summary of `messages`. The request carries
+ * them shortened (`summaryInput`), without the earliest ones when they cannot
+ * fit the summary model's window. The analysis draft the prompt asks for is
+ * left out. A summary cut off at the output limit is asked for once more,
+ * shorter, and is an error the second time. A request the model refuses as
+ * too long is sent again without its earliest messages, up to three times.
+ * The summary says how many messages it does not cover.
  */
 async function summarizeMessages(
   messages: MessageParam[],
@@ -514,12 +558,22 @@ async function summarizeMessages(
   const summaryModel = target.model ?? options.model ?? harnessSetting<string>("model.main");
   const reservedForOutput = getContextWindowForModel(summaryModel) - getEffectiveContextWindowSize(summaryModel);
   const maxTokens = Math.max(1_000, Math.min(SUMMARY_MAX_TOKENS, reservedForOutput));
-  let input = messages;
+  const prompt = NO_TOOLS_PREAMBLE + BASE_COMPACT_PROMPT + extraInstruction + SHORTER_SUMMARY_INSTRUCTION;
+  const inputBudget = getEffectiveContextWindowSize(summaryModel) - Math.ceil(prompt.length / 4);
+  // A conversation that cannot fit the summary model's window leaves out
+  // its earliest messages before the request, as after a refusal.
+  let input = summaryInput(messages);
+  while (summaryInputTokens(input) > inputBudget) {
+    const next = withoutEarliest(input);
+    if (next.length === 0) break;
+    input = next;
+  }
   let trims = 0;
   let shorter = false;
   for (;;) {
     debugLog("compact", "summary_request", {
       messageCount: input.length,
+      inputTokens: summaryInputTokens(input),
       droppedMessages: messages.length - input.length,
       shorter,
       focus: focus ?? null,
