@@ -18,10 +18,10 @@ import {
   type SessionPromptContext,
 } from "../context/sessionPromptContext.js";
 import { loadMaxTurnsSetting } from "../config/features.js";
-import { ClearedContent, compactMessages, modelView } from "../context/compaction.js";
+import { ClearedContent, compactMessages, estimateSentTokens, modelView } from "../context/compaction.js";
 import { CompactionStrategyError } from "../context/compactionStrategy.js";
 import { autoCompactIfNeeded, calculateTokenWarningState } from "../context/autoCompact.js";
-import { formatSessionUsage, tokenCountWithEstimation } from "../utils/tokens.js";
+import { formatSessionUsage } from "../utils/tokens.js";
 import { formatProjectSessionHistory } from "../session/history.js";
 import { fileHistoryMakeSnapshot } from "../session/fileHistory.js";
 import { getToolsForMode } from "../tools/index.js";
@@ -799,7 +799,8 @@ export class QueryEngine {
         if (microResult.didMicroCompact || microResult.didCompact) {
           this.messages = [...microResult.messages];
           compactedThisTurn ||= microResult.didCompact;
-          this.invalidateUsageAnchor();
+          // Clearing keeps the messages, and the estimate takes off what it saved.
+          if (microResult.didCompact) this.invalidateUsageAnchor();
           yield { type: "messages_updated", messages: [...this.messages] };
           yield {
             type: "compacted",
@@ -839,7 +840,7 @@ export class QueryEngine {
       }
 
       // Emit token warning if approaching limits
-      const estimatedTokens = tokenCountWithEstimation(modelView(this.messages, this.cleared), {
+      const estimatedTokens = estimateSentTokens(this.messages, this.cleared, {
         usage: this.lastCallUsage,
         usageAnchorIndex: this.usageAnchorIndex,
         systemPrompt: previewSystemPrompt,
@@ -1025,7 +1026,7 @@ export class QueryEngine {
 
         if (value.type === "context_compacted") {
           this.messages = [...value.messages];
-          this.invalidateUsageAnchor();
+          if (value.didCompact) this.invalidateUsageAnchor();
           yield { type: "messages_updated", messages: [...this.messages] };
           yield {
             type: "compacted",
@@ -1392,9 +1393,7 @@ export class QueryEngine {
         }
         this.messages = [...result.messages];
         if (result.didCompact) this.promptContext.reset();
-        if (result.didCompact || result.didMicroCompact) {
-          this.invalidateUsageAnchor();
-        }
+        if (result.didCompact) this.invalidateUsageAnchor();
         yield { type: "messages_updated", messages: [...this.messages] };
         if (result.didCompact || result.didMicroCompact) {
           yield {

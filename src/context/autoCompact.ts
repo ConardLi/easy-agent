@@ -1,7 +1,6 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
-import { type ClearedContent, compactMessages, type CompactionResult, modelView } from "./compaction.js";
+import { type ClearedContent, compactMessages, type CompactionResult, estimateSentTokens } from "./compaction.js";
 import {
-  tokenCountWithEstimation,
   getAutoCompactThreshold,
   getBlockingLimit,
   getContextWindowForModel,
@@ -104,7 +103,7 @@ export async function autoCompactIfNeeded(
     planItems?: () => Promise<string | undefined>;
   },
 ): Promise<{ result: CompactionResult; didAutoCompact: boolean }> {
-  const estimatedTokens = tokenCountWithEstimation(modelView(messages, options.cleared), options);
+  const estimatedTokens = estimateSentTokens(messages, options.cleared, options);
 
   if (!shouldAutoCompact(estimatedTokens, model, options.querySource)) {
     return {

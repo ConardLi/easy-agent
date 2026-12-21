@@ -15,6 +15,7 @@ import {
   getContextWindowForModel,
   getEffectiveContextWindowSize,
   roughTokenCountEstimationForMessages,
+  tokenCountWithEstimation,
 } from "../utils/tokens.js";
 import {
   activeCompactionStrategy,
@@ -225,9 +226,28 @@ export class ClearedContent {
   readonly results = new Set<string>();
   readonly imageMessages = new WeakSet<object>();
   #imageCount = 0;
+  #unsentSavings = 0;
 
   get size(): number {
     return this.results.size + this.#imageCount;
+  }
+
+  /**
+   * Estimated tokens cleared since the model was last sent the
+   * conversation. The usage of the last response still counts them, so an
+   * estimate from that usage takes them off (`estimateSentTokens`).
+   */
+  get unsentSavings(): number {
+    return this.#unsentSavings;
+  }
+
+  addUnsentSavings(tokens: number): void {
+    this.#unsentSavings += Math.max(0, tokens);
+  }
+
+  /** The model was sent the conversation as it is now cleared. */
+  markSent(): void {
+    this.#unsentSavings = 0;
   }
 
   addImageMessage(message: MessageParam): void {
@@ -240,7 +260,24 @@ export class ClearedContent {
   reset(): void {
     this.results.clear();
     this.#imageCount = 0;
+    this.#unsentSavings = 0;
   }
+}
+
+/**
+ * The size of the conversation as the model would be sent it now: the
+ * cleared view, counted from the last response's usage when there is one,
+ * less what was cleared since that response.
+ */
+export function estimateSentTokens(
+  messages: readonly MessageParam[],
+  cleared: ClearedContent | undefined,
+  options: { usage?: Usage; usageAnchorIndex?: number; systemPrompt?: string } = {},
+): number {
+  const estimate = tokenCountWithEstimation(modelView(messages as MessageParam[], cleared), options);
+  const fromUsage =
+    options.usage !== undefined && options.usageAnchorIndex !== undefined && options.usageAnchorIndex >= 0;
+  return fromUsage && cleared ? Math.max(0, estimate - cleared.unsentSavings) : estimate;
 }
 
 function hasImage(message: MessageParam): boolean {
@@ -559,12 +596,16 @@ export async function compactMessages(
   // Without a record of its own the caller gets the cleared conversation back.
   const cleared = options.cleared ?? new ClearedContent();
   const sentBefore = modelView(messages, cleared);
-  const before = buildTokenBudgetSnapshot(sentBefore, {
-    usage: options.usage,
-    usageAnchorIndex: options.usageAnchorIndex,
-    systemPrompt: options.systemPrompt,
-    ...(options.model ? { model: options.model } : {}),
-  });
+  const before = {
+    ...buildTokenBudgetSnapshot(sentBefore, {
+      usage: options.usage,
+      usageAnchorIndex: options.usageAnchorIndex,
+      systemPrompt: options.systemPrompt,
+      ...(options.model ? { model: options.model } : {}),
+    }),
+    // Clearing since the last response is not in its usage yet.
+    estimatedConversationTokens: estimateSentTokens(messages, cleared, options),
+  };
   const model = options.model ?? harnessSetting<string>("model.main");
   const microReason = harnessSetting<boolean>("compaction.microcompact")
     ? microCompactReason(before.estimatedConversationTokens, model, options.idleMs)
@@ -579,6 +620,7 @@ export async function compactMessages(
   const saved = microChanged
     ? roughTokenCountEstimationForMessages(sentBefore) - roughTokenCountEstimationForMessages(microCompacted)
     : 0;
+  cleared.addUnsentSavings(saved);
   const budget = { ...before, estimatedConversationTokens: Math.max(0, before.estimatedConversationTokens - saved) };
   const microcompactResult = { compactedToolIds };
 

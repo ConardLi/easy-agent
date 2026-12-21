@@ -19,7 +19,13 @@ import { activeHarness, harnessFor, harnessSetting, refreshHarness } from "../ha
 import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
-import { ClearedContent, compactMessages, getMicroCompactThreshold, modelView } from "../context/compaction.js";
+import {
+  ClearedContent,
+  compactMessages,
+  estimateSentTokens,
+  getMicroCompactThreshold,
+  modelView,
+} from "../context/compaction.js";
 import type { CompactionStrategyReport } from "../context/compactionStrategy.js";
 import { emitPermissionDecided } from "../hooks/lifecycle.js";
 import { findToolByName, toolOffByAgent } from "../tools/index.js";
@@ -137,9 +143,11 @@ export type AgenticLoopEvent =
     }
   | {
       /**
-       * The loop compacted the conversation before a request because it
-       * reached the auto-compaction threshold within one turn: old tool
-       * results cleared (`didCompact` false) or the history summarized.
+       * The loop compacted the conversation before a request because it grew
+       * within one turn: old tool results cleared at the clearing threshold
+       * (`didCompact` false; the messages are unchanged and the model is
+       * sent them cleared) or the history summarized at the auto-compaction
+       * threshold.
        * `messages` is the conversation from here on.
        */
       type: "context_compacted";
@@ -841,7 +849,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       };
       const estimate = () => {
         const anchor = usageAnchor();
-        return tokenCountWithEstimation(modelView(state.messages, cleared), {
+        return estimateSentTokens(state.messages, cleared, {
           ...(anchor !== undefined ? { usage: lastCallUsage, usageAnchorIndex: anchor } : {}),
           systemPrompt: params.systemPrompt,
         });
@@ -870,8 +878,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
           );
           if (compactResult.didCompact || compactResult.didMicroCompact) {
             state = { ...state, messages: [...compactResult.messages] };
-            // The last request's usage described the old messages.
-            lastCallUsage = { input_tokens: 0, output_tokens: 0 };
+            // After a summary the last request's usage described messages
+            // that are gone. Clearing keeps the messages, and the estimate
+            // takes off what it saved.
+            if (compactResult.didCompact) lastCallUsage = { input_tokens: 0, output_tokens: 0 };
             yield {
               type: "context_compacted",
               messages: [...state.messages],
@@ -991,6 +1001,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         }
 
         lastCallUsage = { ...streamResult.usage };
+        // This usage counts the conversation as cleared when it was sent.
+        cleared.markSent();
         totalUsage.input_tokens += streamResult.usage.input_tokens;
         totalUsage.output_tokens += streamResult.usage.output_tokens;
         totalUsage.cache_creation_input_tokens =

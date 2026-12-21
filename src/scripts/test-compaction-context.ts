@@ -57,9 +57,8 @@ await fixture.start();
 
 const { resolveHarnessFromInputs } = await import("../harness/resolve.js");
 const { installHarness, uninstallHarness } = await import("../harness/active.js");
-const { ClearedContent, compactMessages, extractSummary, modelView, OLD_TOOL_RESULT_PLACEHOLDER } = await import(
-  "../context/compaction.js"
-);
+const { ClearedContent, compactMessages, estimateSentTokens, extractSummary, modelView, OLD_TOOL_RESULT_PLACEHOLDER } =
+  await import("../context/compaction.js");
 const { RESTORED_STATE_HEADING, restoreWorkingState } = await import("../context/compactionRestore.js");
 const { getAutoCompactThreshold } = await import("../utils/tokens.js");
 const { resetSettingsCache } = await import("../config/sources.js");
@@ -252,6 +251,19 @@ try {
       assert.equal(freed.didMicroCompact, true);
       assert.equal(freed.didCompact, false, "clearing brought the size under the threshold");
       assert.ok(!fixture.requests.some(isSummaryRequest));
+
+      // Until the next response, estimates from this usage take off what was cleared.
+      const record = new ClearedContent();
+      await compactMessages(messages, undefined, { ...anchored, cleared: record });
+      assert.ok(record.unsentSavings > 0);
+      assert.equal(estimateSentTokens(messages, record, anchored), Math.max(0, threshold + 100 - record.unsentSavings));
+      record.markSent();
+      assert.equal(estimateSentTokens(messages, record, anchored), threshold + 100, "a new response counts it");
+      assert.equal(
+        estimateSentTokens(messages, record, {}),
+        estimateSentTokens(modelView(messages, record), undefined, {}),
+        "without usage the cleared view is counted",
+      );
 
       await withCompaction({ contextWindow: 100_000, microcompact: false }, async () => {
         fixture.script([{ kind: "text", text: "<summary>summarized</summary>" }]);
@@ -508,6 +520,64 @@ try {
       await runtime.dispose();
     }
   });
+
+  await check(
+    "after clearing, the size still comes from the last response's usage, less what was cleared",
+    async () => {
+      // Writes carry large inputs that clearing keeps: counted by characters
+      // the conversation passes the blocking limit of a 32000-token window,
+      // while the replies report 10 input tokens. Clearing the reads between
+      // them must not turn the estimate into a character count.
+      await writeFile(path.join(cwd, "small.txt"), lines(80, "small"));
+      await writeJson(userSettings, {
+        model: FIXTURE_MODEL,
+        models: { [FIXTURE_MODEL]: { ...fixtureProfile(fixture.baseURL), capabilities: { contextWindow: 200_000 } } },
+        harnesses: {
+          probe: { compaction: { contextWindow: 32_000, microcompactThreshold: 0.001, keepRecentMessages: 4 } },
+        },
+      });
+      resetSettingsCache();
+      const runtime = await createAgentRuntime({
+        cwd,
+        trust: "session",
+        services: false,
+        logger: { warn() {}, error() {} },
+        harness: { name: "probe" },
+      });
+      try {
+        const session = await runtime.createSession({
+          persist: false,
+          handlers: { permission: () => ({ decision: "allow_once" }) },
+        });
+        const errors: string[] = [];
+        let clearings = 0;
+        session.subscribe((event) => {
+          if (event.type === "error") errors.push(event.message);
+          if (event.type === "compacted" && event.trigger === "micro") clearings += 1;
+        });
+        const step = (index: number): ScriptStep => ({
+          kind: "tools",
+          calls: [
+            { name: "Read", input: { file_path: "small.txt" } },
+            { name: "Write", input: { file_path: `out-${index}.txt`, content: `${index}\n${"w".repeat(14_000)}` } },
+          ],
+        });
+        fixture.requests.length = 0;
+        fixture.script([...Array.from({ length: 10 }, (_, index) => step(index)), { kind: "text", text: "done" }]);
+        await session.send("write ten files");
+        assert.deepEqual(errors, [], "the turn does not stop at the blocking limit");
+        assert.ok(clearings > 0, "old reads were cleared");
+        assert.ok(!fixture.requests.some(isSummaryRequest), "the reported size never reached the threshold");
+        assert.equal(fixture.requests.length, 11);
+        await session.close();
+      } finally {
+        await runtime.dispose();
+        await Promise.all(
+          Array.from({ length: 10 }, (_, index) => rm(path.join(cwd, `out-${index}.txt`), { force: true })),
+        );
+      }
+    },
+  );
 
   console.log(`\nCompaction context: ${passed} passed, 0 failed.`);
 } finally {
