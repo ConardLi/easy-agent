@@ -145,6 +145,34 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | compound: git status && touch x | auto | allow | allow | auto-approved: fixture verdict: allow | yes |
 | compound: git status && touch x | auto | deny | deny | matched deny rule |  |
 
+### BashOutput
+
+| input | mode | rules | behavior | reason | classifier |
+| --- | --- | --- | --- | --- | --- |
+| read | default | none | allow | BashOutput writes coordination-only state |  |
+| read | default | allow | allow | BashOutput writes coordination-only state |  |
+| read | default | deny | allow | BashOutput writes coordination-only state |  |
+| read | plan | none | allow | BashOutput writes coordination-only state |  |
+| read | plan | allow | allow | BashOutput writes coordination-only state |  |
+| read | plan | deny | allow | BashOutput writes coordination-only state |  |
+| read | auto | none | allow | BashOutput writes coordination-only state |  |
+| read | auto | allow | allow | BashOutput writes coordination-only state |  |
+| read | auto | deny | allow | BashOutput writes coordination-only state |  |
+
+### KillBash
+
+| input | mode | rules | behavior | reason | classifier |
+| --- | --- | --- | --- | --- | --- |
+| stop | default | none | allow | KillBash writes coordination-only state |  |
+| stop | default | allow | allow | KillBash writes coordination-only state |  |
+| stop | default | deny | allow | KillBash writes coordination-only state |  |
+| stop | plan | none | allow | KillBash writes coordination-only state |  |
+| stop | plan | allow | allow | KillBash writes coordination-only state |  |
+| stop | plan | deny | allow | KillBash writes coordination-only state |  |
+| stop | auto | none | allow | KillBash writes coordination-only state |  |
+| stop | auto | allow | allow | KillBash writes coordination-only state |  |
+| stop | auto | deny | allow | KillBash writes coordination-only state |  |
+
 ### PowerShell
 
 | input | mode | rules | behavior | reason | classifier |

@@ -13,6 +13,7 @@ import type { Tool } from "./Tool.js";
 import { toolToApiParam } from "./Tool.js";
 import { hasValidToolInputSchema } from "./inputValidation.js";
 import { bashTool } from "./bashTool.js";
+import { bashOutputTool, killBashTool } from "./backgroundShellTools.js";
 import { fileEditTool } from "./fileEditTool.js";
 import { multiEditTool } from "./multiEditTool.js";
 import { fileReadTool } from "./fileReadTool.js";
@@ -54,6 +55,8 @@ const BUILTIN_TOOLS: Tool[] = [
   globTool,
   grepTool,
   bashTool,
+  bashOutputTool,
+  killBashTool,
   powerShellTool,
   webFetchTool,
   webSearchTool,

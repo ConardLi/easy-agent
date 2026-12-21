@@ -53,19 +53,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -146,19 +148,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -252,19 +256,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -323,19 +329,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -398,19 +406,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T21 ExitPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T23 ExitPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -469,19 +479,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -500,7 +512,7 @@ body: {
     {
       "content": [
         {
-          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\nmcp__echo__echo\n</available-deferred-tools>",
+          "text": "<available-deferred-tools>\nAskUserQuestion\nBashOutput\nEnterPlanMode\nKillBash\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\nmcp__echo__echo\n</available-deferred-tools>",
           "type": "text"
         },
         {
@@ -544,12 +556,12 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T18 Skill>>",
-    "<<T20 Agent>>",
-    "<<T22 ToolSearch>>"
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T20 Skill>>",
+    "<<T22 Agent>>",
+    "<<T24 ToolSearch>>"
   ]
 }
 
@@ -608,20 +620,22 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>",
-    "<<T23 mcp__echo__echo>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>",
+    "<<T25 mcp__echo__echo>>"
   ]
 }
 
@@ -680,19 +694,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -779,19 +795,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -809,7 +827,7 @@ body: {
       "role": "system"
     },
     {
-      "content": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>Hello.",
+      "content": "<available-deferred-tools>\nAskUserQuestion\nBashOutput\nEnterPlanMode\nKillBash\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>Hello.",
       "role": "user"
     }
   ],
@@ -819,19 +837,19 @@ body: {
     "include_usage": true
   },
   "tools": [
-    "<<T24 Read>>",
-    "<<T25 Write>>",
-    "<<T26 Edit>>",
-    "<<T27 MultiEdit>>",
-    "<<T28 Glob>>",
-    "<<T29 Grep>>",
-    "<<T30 Bash>>",
-    "<<T31 MemoryWrite>>",
-    "<<T32 TaskCreate>>",
-    "<<T33 TaskUpdate>>",
-    "<<T34 Skill>>",
-    "<<T35 Agent>>",
-    "<<T36 ToolSearch>>"
+    "<<T26 Read>>",
+    "<<T27 Write>>",
+    "<<T28 Edit>>",
+    "<<T29 MultiEdit>>",
+    "<<T30 Glob>>",
+    "<<T31 Grep>>",
+    "<<T32 Bash>>",
+    "<<T33 MemoryWrite>>",
+    "<<T34 TaskCreate>>",
+    "<<T35 TaskUpdate>>",
+    "<<T36 Skill>>",
+    "<<T37 Agent>>",
+    "<<T38 ToolSearch>>"
   ]
 }
 
@@ -846,7 +864,7 @@ body: {
     {
       "parts": [
         {
-          "text": "<available-deferred-tools>\nAskUserQuestion\nEnterPlanMode\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>"
+          "text": "<available-deferred-tools>\nAskUserQuestion\nBashOutput\nEnterPlanMode\nKillBash\nListMcpResources\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>"
         },
         {
           "text": "Hello."
@@ -868,19 +886,19 @@ body: {
   "tools": [
     {
       "functionDeclarations": [
-        "<<T37 Read>>",
-        "<<T38 Write>>",
-        "<<T39 Edit>>",
-        "<<T40 MultiEdit>>",
-        "<<T41 Glob>>",
-        "<<T42 Grep>>",
-        "<<T43 Bash>>",
-        "<<T44 MemoryWrite>>",
-        "<<T45 TaskCreate>>",
-        "<<T46 TaskUpdate>>",
-        "<<T47 Skill>>",
-        "<<T48 Agent>>",
-        "<<T49 ToolSearch>>"
+        "<<T39 Read>>",
+        "<<T40 Write>>",
+        "<<T41 Edit>>",
+        "<<T42 MultiEdit>>",
+        "<<T43 Glob>>",
+        "<<T44 Grep>>",
+        "<<T45 Bash>>",
+        "<<T46 MemoryWrite>>",
+        "<<T47 TaskCreate>>",
+        "<<T48 TaskUpdate>>",
+        "<<T49 Skill>>",
+        "<<T50 Agent>>",
+        "<<T51 ToolSearch>>"
       ]
     }
   ]
@@ -941,19 +959,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -1012,19 +1032,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -1083,19 +1105,21 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T8 WebFetch>>",
-    "<<T9 WebSearch>>",
-    "<<T10 ListMcpResources>>",
-    "<<T11 ReadMcpResource>>",
-    "<<T12 MemoryWrite>>",
-    "<<T13 TaskCreate>>",
-    "<<T14 TaskUpdate>>",
-    "<<T15 TaskGet>>",
-    "<<T16 TaskList>>",
-    "<<T17 EnterPlanMode>>",
-    "<<T18 Skill>>",
-    "<<T19 AskUserQuestion>>",
-    "<<T20 Agent>>"
+    "<<T8 BashOutput>>",
+    "<<T9 KillBash>>",
+    "<<T10 WebFetch>>",
+    "<<T11 WebSearch>>",
+    "<<T12 ListMcpResources>>",
+    "<<T13 ReadMcpResource>>",
+    "<<T14 MemoryWrite>>",
+    "<<T15 TaskCreate>>",
+    "<<T16 TaskUpdate>>",
+    "<<T17 TaskGet>>",
+    "<<T18 TaskList>>",
+    "<<T19 EnterPlanMode>>",
+    "<<T20 Skill>>",
+    "<<T21 AskUserQuestion>>",
+    "<<T22 Agent>>"
   ]
 }
 
@@ -1456,9 +1480,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Grep"
 }
 
-=== T7 (13b5fa88145f)
+=== T7 (c2c42aa7f37d)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "input_schema": {
     "properties": {
       "command": {
@@ -1473,8 +1497,12 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "description": "Stop after this many milliseconds without output (default: command timeout)",
         "type": "number"
       },
+      "run_in_background": {
+        "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+        "type": "boolean"
+      },
       "timeout": {
-        "description": "Timeout in milliseconds (default 120000)",
+        "description": "Timeout in milliseconds (default 120000, at most 600000)",
         "type": "number"
       }
     },
@@ -1486,7 +1514,42 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Bash"
 }
 
-=== T8 (557d63b28485)
+=== T8 (47fcc3e97493)
+{
+  "description": "Read what a command started with Bash run_in_background has printed since you last read it, and whether it is still running. Without shell_id, list the background commands of this session. Long new output keeps its end; the whole output stays in the file Bash named.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "shell_id": {
+        "description": "The id Bash returned, such as bash_1",
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "BashOutput"
+}
+
+=== T9 (0ab3514036e1)
+{
+  "description": "Stop a command started with Bash run_in_background, with the processes it started. Its output stays readable with BashOutput.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "shell_id": {
+        "description": "The id Bash returned, such as bash_1",
+        "type": "string"
+      }
+    },
+    "required": [
+      "shell_id"
+    ],
+    "type": "object"
+  },
+  "name": "KillBash"
+}
+
+=== T10 (557d63b28485)
 {
   "description": "Fetch content from a URL and extract information from it using a prompt. Converts HTML to markdown. Use for reading documentation and public web pages. WILL FAIL for authenticated/private URLs — prefer a dedicated MCP tool for those.",
   "input_schema": {
@@ -1509,7 +1572,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "WebFetch"
 }
 
-=== T9 (54d12b47ca69)
+=== T11 (54d12b47ca69)
 {
   "description": "Search the web and return a list of relevant result links with snippets. Use it to find current information, then WebFetch a specific result for details.",
   "input_schema": {
@@ -1541,7 +1604,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "WebSearch"
 }
 
-=== T10 (a04f7d82aab5)
+=== T12 (a04f7d82aab5)
 {
   "description": "List resources available from connected MCP servers. Optionally filter to a single server. Returns resource URIs you can read with ReadMcpResource.",
   "input_schema": {
@@ -1557,7 +1620,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ListMcpResources"
 }
 
-=== T11 (d1cc85657b58)
+=== T13 (d1cc85657b58)
 {
   "description": "Read the contents of a specific MCP resource by server name and URI (discover URIs with ListMcpResources).",
   "input_schema": {
@@ -1580,7 +1643,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ReadMcpResource"
 }
 
-=== T12 (7edea6f17030)
+=== T14 (7edea6f17030)
 {
   "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
   "input_schema": {
@@ -1624,7 +1687,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "MemoryWrite"
 }
 
-=== T13 (c5c82102257c)
+=== T15 (c5c82102257c)
 {
   "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
   "input_schema": {
@@ -1659,7 +1722,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "TaskCreate"
 }
 
-=== T14 (17f40d343d14)
+=== T16 (17f40d343d14)
 {
   "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
   "input_schema": {
@@ -1720,7 +1783,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "TaskUpdate"
 }
 
-=== T15 (604d21973756)
+=== T17 (604d21973756)
 {
   "description": "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
   "input_schema": {
@@ -1740,7 +1803,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "TaskGet"
 }
 
-=== T16 (88dd9a8a1bdf)
+=== T18 (88dd9a8a1bdf)
 {
   "description": "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
   "input_schema": {
@@ -1751,7 +1814,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "TaskList"
 }
 
-=== T17 (b31426645cdf)
+=== T19 (b31426645cdf)
 {
   "description": "Enter plan mode to explore the codebase with read-only tools before making changes. Use this when you need to understand the code structure and form a plan before executing modifications. In plan mode, only Read, Grep, Glob, and read-only Bash commands are available. Write your plan to the designated plan file, then call ExitPlanMode to resume normal execution.",
   "input_schema": {
@@ -1769,7 +1832,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "EnterPlanMode"
 }
 
-=== T18 (8c9e365c22b5)
+=== T20 (8c9e365c22b5)
 {
   "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
   "input_schema": {
@@ -1792,7 +1855,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Skill"
 }
 
-=== T19 (a1042a02f3d3)
+=== T21 (a1042a02f3d3)
 {
   "description": "Ask the user one or more multiple-choice questions and wait for their answer. Use this when you need the user to make a decision among concrete alternatives (e.g. which library, which approach, which files to touch) rather than guessing or asking in free-form prose. Provide 1-4 questions, each with a short `header` chip, the full `question` text, and 2-4 distinct `options` (each with a `label` and a short `description` of its trade-offs). Set `multiSelect: true` when the user may pick more than one option. Do NOT add an 'Other' option — the UI provides a way to decline.",
   "input_schema": {
@@ -1852,7 +1915,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "AskUserQuestion"
 }
 
-=== T20 (20c74df586bd)
+=== T22 (20c74df586bd)
 {
   "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
   "input_schema": {
@@ -2070,7 +2133,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T21 (8d62ff12cf5f)
+=== T23 (8d62ff12cf5f)
 {
   "description": "Exit plan mode and return to normal execution mode. Call this after you have finished exploring the codebase and written your plan. You can optionally declare allowedPrompts — Bash command patterns that should be auto-approved during execution (e.g. running tests, installing dependencies).",
   "input_schema": {
@@ -2309,7 +2372,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T22 (7f744f6500ef)
+=== T24 (7f744f6500ef)
 {
   "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
   "input_schema": {
@@ -2332,7 +2395,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ToolSearch"
 }
 
-=== T23 (530cfa90a659)
+=== T25 (530cfa90a659)
 {
   "description": "Echo back the message argument.",
   "input_schema": {
@@ -2592,7 +2655,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== T24 (095e8fd637c9)
+=== T26 (095e8fd637c9)
 {
   "function": {
     "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
@@ -2621,7 +2684,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T25 (64d15f747d25)
+=== T27 (64d15f747d25)
 {
   "function": {
     "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
@@ -2647,7 +2710,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T26 (52e520ae11d0)
+=== T28 (52e520ae11d0)
 {
   "function": {
     "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
@@ -2682,7 +2745,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T27 (ec4d82fc92be)
+=== T29 (ec4d82fc92be)
 {
   "function": {
     "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
@@ -2729,7 +2792,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T28 (cfaa17566805)
+=== T30 (cfaa17566805)
 {
   "function": {
     "description": "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. Use this instead of find or ls in Bash.",
@@ -2754,7 +2817,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T29 (985c3ffbb1d9)
+=== T31 (985c3ffbb1d9)
 {
   "function": {
     "description": "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
@@ -2783,10 +2846,10 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T30 (b06bc30cb34b)
+=== T32 (4be8de01374d)
 {
   "function": {
-    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
     "name": "Bash",
     "parameters": {
       "properties": {
@@ -2802,8 +2865,12 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
           "description": "Stop after this many milliseconds without output (default: command timeout)",
           "type": "number"
         },
+        "run_in_background": {
+          "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+          "type": "boolean"
+        },
         "timeout": {
-          "description": "Timeout in milliseconds (default 120000)",
+          "description": "Timeout in milliseconds (default 120000, at most 600000)",
           "type": "number"
         }
       },
@@ -2816,7 +2883,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T31 (5f8056fedebc)
+=== T33 (5f8056fedebc)
 {
   "function": {
     "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
@@ -2863,7 +2930,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T32 (83253fee5b4a)
+=== T34 (83253fee5b4a)
 {
   "function": {
     "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
@@ -2901,7 +2968,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T33 (4c7ecc5db4a7)
+=== T35 (4c7ecc5db4a7)
 {
   "function": {
     "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
@@ -2965,7 +3032,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T34 (359cae18df0f)
+=== T36 (359cae18df0f)
 {
   "function": {
     "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
@@ -2991,7 +3058,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T35 (d79983cd5a5a)
+=== T37 (d79983cd5a5a)
 {
   "function": {
     "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
@@ -3046,7 +3113,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T36 (de6497eb51b2)
+=== T38 (de6497eb51b2)
 {
   "function": {
     "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
@@ -3072,7 +3139,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "type": "function"
 }
 
-=== T37 (5aec298f4103)
+=== T39 (5aec298f4103)
 {
   "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image.",
   "name": "Read",
@@ -3098,7 +3165,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T38 (dada4f360932)
+=== T40 (dada4f360932)
 {
   "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
   "name": "Write",
@@ -3121,7 +3188,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T39 (b34d481270c0)
+=== T41 (b34d481270c0)
 {
   "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "name": "Edit",
@@ -3153,7 +3220,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T40 (c7f8e27126fa)
+=== T42 (c7f8e27126fa)
 {
   "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
   "name": "MultiEdit",
@@ -3197,7 +3264,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T41 (02ef9ff3efc4)
+=== T43 (02ef9ff3efc4)
 {
   "description": "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. Use this instead of find or ls in Bash.",
   "name": "Glob",
@@ -3219,7 +3286,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T42 (891dec9c53c0)
+=== T44 (891dec9c53c0)
 {
   "description": "Search file contents with a regular expression (ripgrep syntax: escape literal parentheses, braces, and dots). Searches the working directory, or path (a directory or a file); include limits the files by a glob such as *.ts or *.{ts,tsx}. Returns each matching line with its line number, prefixed by the file path relative to the searched directory (no path when path is one file). Hidden files are searched, and by default files ignored by git are skipped. Output over 1 MB makes the search fail, so narrow a broad pattern with path or include. Use this instead of grep or rg in Bash. Without ripgrep installed it falls back to grep -R, which uses basic regular expressions and ignores include and .gitignore.",
   "name": "Grep",
@@ -3245,9 +3312,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T43 (f0978e12dade)
+=== T45 (a5131d33a8e8)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "name": "Bash",
   "parameters": {
     "properties": {
@@ -3263,8 +3330,12 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "description": "Stop after this many milliseconds without output (default: command timeout)",
         "type": "number"
       },
+      "run_in_background": {
+        "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+        "type": "boolean"
+      },
       "timeout": {
-        "description": "Timeout in milliseconds (default 120000)",
+        "description": "Timeout in milliseconds (default 120000, at most 600000)",
         "type": "number"
       }
     },
@@ -3275,7 +3346,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T44 (337c354c547f)
+=== T46 (337c354c547f)
 {
   "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
   "name": "MemoryWrite",
@@ -3318,7 +3389,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T45 (ae842f6f9966)
+=== T47 (ae842f6f9966)
 {
   "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
   "name": "TaskCreate",
@@ -3351,7 +3422,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T46 (03b8d60c5b5c)
+=== T48 (03b8d60c5b5c)
 {
   "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
   "name": "TaskUpdate",
@@ -3410,7 +3481,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T47 (e7a08afc8893)
+=== T49 (e7a08afc8893)
 {
   "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
   "name": "Skill",
@@ -3432,7 +3503,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T48 (540b29a0f9cf)
+=== T50 (540b29a0f9cf)
 {
   "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
   "name": "Agent",
@@ -3483,7 +3554,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   }
 }
 
-=== T49 (62c96dea527a)
+=== T51 (62c96dea527a)
 {
   "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
   "name": "ToolSearch",

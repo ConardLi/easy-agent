@@ -16,10 +16,14 @@ export function bashDescription(limits: ShellToolLimits): string {
   return [
     "Run a shell command and return its exit code, stdout, and stderr.",
     "",
-    "- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
-    `- A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.`,
-    `- Each of stdout and stderr keeps only its last ${limits.maxOutputBytes} bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.`,
-    "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.",
+    limits.persistCwd
+      ? "- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root."
+      : "- Each call starts a new shell in the project root. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
+    `- A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\` (at most ${limits.maxTimeoutMs} ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.`,
+    `- Each of stdout and stderr keeps about ${limits.maxOutputBytes} bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.`,
+    limits.background
+      ? "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it."
+      : "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.",
     "- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   ].join("\n");
 }
@@ -41,11 +45,21 @@ export const bashTool: Tool = {
     return bashDescription(shellToolLimits("Bash"));
   },
   get inputSchema() {
+    const limits = shellToolLimits("Bash");
     return {
       type: "object" as const,
       properties: {
         command: { type: "string", description: "Shell command to execute" },
         ...shellTimeoutProperties("Bash"),
+        ...(limits.background
+          ? {
+              run_in_background: {
+                type: "boolean",
+                description:
+                  "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+              },
+            }
+          : {}),
         dangerouslyDisableSandbox: {
           type: "boolean",
           description:

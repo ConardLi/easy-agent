@@ -17,6 +17,7 @@ import type { ContentBlock } from "../types/message.js";
 import { areExperimentalBetasDisabled } from "../utils/experimentalBetas.js";
 import type { ToolCapabilities, ToolRenderMetadata } from "./capabilities.js";
 import type { FileReadLedger } from "./fileReads.js";
+import type { ShellSession } from "./shellSession.js";
 
 // ─── Interactive questions (AskUserQuestion) ───────────────────────
 
@@ -140,6 +141,12 @@ export interface ToolContext {
    * (`tools.readBeforeEdit`). Without a ledger the tools do not check.
    */
   fileReads?: FileReadLedger;
+  /**
+   * What Bash keeps between calls: the working directory and the background
+   * commands. Without it each command starts in `cwd` and none can run in
+   * the background.
+   */
+  shell?: ShellSession;
 }
 
 // ─── Tool Result ───────────────────────────────────────────────────

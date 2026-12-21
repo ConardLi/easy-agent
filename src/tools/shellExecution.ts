@@ -13,8 +13,9 @@ import { appendBashProgress, completeBashProgress, startBashProgress } from "../
 import { readMergedEnv } from "../utils/settings.js";
 import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
 import { analyzeBashCommand } from "./bashReadOnlyAnalysis.js";
-import { formatCapturedOutput, runControlledProcess } from "../utils/controlledProcess.js";
-import { shellToolLimits } from "./shellToolConfig.js";
+import { type ControlledProcessResult, runControlledProcess } from "../utils/controlledProcess.js";
+import { type ShellToolLimits, shellToolLimits } from "./shellToolConfig.js";
+import { newOutputFile, OutputSpool, readEndDirectory, type ShellSession, withCwdTrap } from "./shellSession.js";
 import { extractToolPermissionTargets, resolveToolMetadata } from "./capabilities.js";
 
 interface BashInput {
@@ -28,6 +29,8 @@ interface BashInput {
    * leave this off — see the description below.
    */
   dangerouslyDisableSandbox?: boolean;
+  /** Start the command and return at once; read it with BashOutput, stop it with KillBash. */
+  run_in_background?: boolean;
 }
 
 /**
@@ -73,15 +76,19 @@ export async function managedShellCall(
   const readOnlyAnalysis = analyzeBashCommand(input.command);
 
   const limits = shellToolLimits(this.name);
-  const timeoutMs = typeof input.timeout === "number" ? input.timeout : limits.timeoutMs;
-  const idleTimeoutMs = typeof input.idleTimeout === "number" ? input.idleTimeout : timeoutMs;
-  if (
-    !Number.isSafeInteger(timeoutMs) ||
-    timeoutMs <= 0 ||
-    !Number.isSafeInteger(idleTimeoutMs) ||
-    idleTimeoutMs <= 0
-  ) {
-    return { content: "Error: timeout and idleTimeout must be positive integer milliseconds", isError: true };
+  const timeout = resolveTimeouts(input, limits);
+  if (typeof timeout === "string") return { content: `Error: ${timeout}`, isError: true };
+  const { timeoutMs, idleTimeoutMs } = timeout;
+  const background = input.run_in_background === true;
+  const session = context.shell;
+  if (background && !limits.background) {
+    return {
+      content: "Error: background commands are turned off for this Agent (tools.config.Bash.background).",
+      isError: true,
+    };
+  }
+  if (background && !session) {
+    return { content: "Error: background commands need a session to keep them in.", isError: true };
   }
 
   let sandboxSettings: ResolvedSandboxSettings;
@@ -112,6 +119,14 @@ export async function managedShellCall(
       isError: true,
     };
   }
+  if (background && sandboxDecision.mode === "sandbox") {
+    return {
+      content:
+        "Error: commands that run in the sandbox cannot run in the background yet. " +
+        "Run the command in the foreground with a timeout long enough for it, or leave long-running servers to the user.",
+      isError: true,
+    };
+  }
 
   // Inject the merged `env` setting (trusted sources only) on top of the
   // process environment. Lets users/projects export vars (PATH additions,
@@ -125,10 +140,16 @@ export async function managedShellCall(
     settingsEnv = {};
   }
 
+  // The directory the command starts in, and a file its shell writes the directory it ends in to.
+  const keepCwd = session !== undefined && limits.persistCwd;
+  const start = keepCwd ? session.startDirectory(context.cwd) : { cwd: context.cwd };
+  const cwdFile = keepCwd && !background ? newOutputFile("cwd") : undefined;
+  const script = cwdFile ? withCwdTrap(input.command, cwdFile) : input.command;
+
   const shell = runtimeShell("bash");
   const runtimeEnv = childProcessEnvironment();
   let executable = shell;
-  let args = ["-lc", input.command];
+  let args = ["-lc", script];
   let spawnEnv: NodeJS.ProcessEnv = { ...runtimeEnv, ...settingsEnv };
   let sandboxCommand: SandboxedCommand | undefined;
   let sandboxLabel = "disabled";
@@ -137,8 +158,8 @@ export async function managedShellCall(
     try {
       const profile = await buildProfileForCwd(context, sandboxSettings);
       const wrapped = await wrapWithSandbox({
-        command: input.command,
-        cwd: context.cwd,
+        command: script,
+        cwd: start.cwd,
         profile,
         shell,
         abortSignal: context.abortSignal,
@@ -152,6 +173,7 @@ export async function managedShellCall(
       sandboxCommand = wrapped;
       sandboxLabel = `enabled (${wrapped.backend})`;
     } catch (error) {
+      if (cwdFile) readEndDirectory(cwdFile);
       // Aborted while waiting for the sandbox: the command was cancelled, not refused.
       if (context.abortSignal?.aborted) return { content: "Command aborted", isError: true };
       const reason = error instanceof Error ? error.message : String(error);
@@ -171,49 +193,97 @@ export async function managedShellCall(
 
   if (context.abortSignal?.aborted) {
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
+    if (cwdFile) readEndDirectory(cwdFile);
     return { content: "Command aborted", isError: true };
+  }
+
+  if (background && session) {
+    try {
+      const started = session.background.start({
+        command: input.command,
+        executable,
+        args,
+        cwd: start.cwd,
+        env: spawnEnv,
+      });
+      return {
+        content: [
+          `Command: ${input.command}`,
+          `Sandbox: ${sandboxLabel}`,
+          start.cwd !== context.cwd ? `Working directory: ${start.cwd}` : "",
+          start.note ?? "",
+          `Started in the background as ${started.id}. Its output goes to ${started.outputFile}.`,
+          `Read new output with BashOutput (shell_id "${started.id}") or look at the file with tail or grep; stop it with KillBash. ` +
+            "It is stopped when the session ends.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      };
+    } catch (error) {
+      return {
+        content: `Failed to start command: ${error instanceof Error ? error.message : String(error)}`,
+        isError: true,
+      };
+    }
   }
 
   // Publish output only after command preparation succeeds. This prevents a
   // failed fail-closed setup from leaving a stale running indicator.
   const progressId = context.toolUseId;
   if (progressId) startBashProgress(progressId, timeoutMs);
+  const spool = new OutputSpool(limits.maxOutputBytes);
 
   try {
     const run = await runControlledProcess({
       executable,
       args,
-      cwd: context.cwd,
+      cwd: start.cwd,
       env: spawnEnv,
       signal: context.abortSignal,
       timeoutMs,
       idleTimeoutMs,
       maxOutputBytes: limits.maxOutputBytes,
-      onStdout: progressId ? (chunk) => appendBashProgress(progressId, chunk) : undefined,
-      onStderr: progressId ? (chunk) => appendBashProgress(progressId, chunk) : undefined,
+      capture: "head-tail",
+      onStdout: (chunk) => {
+        spool.append(chunk);
+        if (progressId) appendBashProgress(progressId, chunk);
+      },
+      onStderr: (chunk) => {
+        spool.append(chunk);
+        if (progressId) appendBashProgress(progressId, chunk);
+      },
     });
-    if (run.reason === "aborted") return { content: "Command aborted", isError: true };
-    if (run.reason === "timeout") return { content: `Command timed out after ${timeoutMs}ms`, isError: true };
-    if (run.reason === "idle_timeout") return { content: `Command idle for ${idleTimeoutMs}ms`, isError: true };
-    if (run.spawnError) return { content: `Failed to start command: ${run.spawnError.message}`, isError: true };
+    const endDirectory = cwdFile ? readEndDirectory(cwdFile) : undefined;
+    if (run.reason === "aborted") {
+      spool.discard();
+      return { content: "Command aborted", isError: true };
+    }
+    if (run.spawnError) {
+      spool.discard();
+      return { content: `Failed to start command: ${run.spawnError.message}`, isError: true };
+    }
+    // A stopped command's shell may not get to write where it ended; keep the old directory then.
+    const cwdNote = run.reason === "completed" && session ? session.remember(endDirectory, context.cwd) : undefined;
 
     // Tag sandbox denials for the model while retaining bounded stderr.
     const annotatedStderr = sandboxCommand
       ? annotateSandboxFailure(sandboxCommand.commandId, run.stderr, run.exitCode)
       : run.stderr;
-    const output = [
-      `Command: ${input.command}`,
-      `Read-only: ${readOnlyAnalysis.isReadOnly}`,
-      `Sandbox: ${sandboxLabel}`,
-      `Exit code: ${run.exitCode ?? -1}`,
-      run.signal ? `Signal: ${run.signal}` : "",
-      run.stdout ? `\nSTDOUT:\n${formatCapturedOutput(run.stdout, run.stdoutOmittedBytes)}` : "",
-      annotatedStderr ? `\nSTDERR:\n${formatCapturedOutput(annotatedStderr, run.stderrOmittedBytes)}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n");
-    return { content: output, isError: (run.exitCode ?? 1) !== 0 };
+    return formatShellRun({
+      header: [
+        `Command: ${input.command}`,
+        `Read-only: ${readOnlyAnalysis.isReadOnly}`,
+        `Sandbox: ${sandboxLabel}`,
+        start.cwd !== context.cwd ? `Working directory: ${start.cwd}` : "",
+      ],
+      notes: [start.note, timeout.note, cwdNote],
+      run: { ...run, stderr: annotatedStderr },
+      timeoutMs,
+      idleTimeoutMs,
+      outputFile: keepOutputFile(spool, run, session),
+    });
   } catch (error) {
+    spool.discard();
     return {
       content: `Failed to run command: ${error instanceof Error ? error.message : String(error)}`,
       isError: true,
@@ -222,6 +292,84 @@ export async function managedShellCall(
     if (progressId) completeBashProgress(progressId);
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
   }
+}
+
+/**
+ * The timeout and idle timeout of a call: what it sets, or the Agent's
+ * default, at most the Agent's longest. Returns an error message for values
+ * that are not positive integers.
+ */
+export function resolveTimeouts(
+  input: { timeout?: unknown; idleTimeout?: unknown },
+  limits: ShellToolLimits,
+): { timeoutMs: number; idleTimeoutMs: number; note?: string } | string {
+  const requested = typeof input.timeout === "number" ? input.timeout : limits.timeoutMs;
+  const idle = typeof input.idleTimeout === "number" ? input.idleTimeout : undefined;
+  if (
+    !Number.isSafeInteger(requested) ||
+    requested <= 0 ||
+    (idle !== undefined && (!Number.isSafeInteger(idle) || idle <= 0))
+  ) {
+    return "timeout and idleTimeout must be positive integer milliseconds";
+  }
+  const timeoutMs = Math.min(requested, limits.maxTimeoutMs);
+  return {
+    timeoutMs,
+    idleTimeoutMs: Math.min(idle ?? timeoutMs, timeoutMs),
+    ...(timeoutMs < requested
+      ? { note: `The timeout was lowered from ${requested} ms to ${timeoutMs} ms, the longest this Agent allows.` }
+      : {}),
+  };
+}
+
+/** The whole-output file of a cut run, kept until the session closes; no file when nothing was cut. */
+export function keepOutputFile(
+  spool: OutputSpool,
+  run: { stdoutTruncated: boolean; stderrTruncated: boolean },
+  session: ShellSession | undefined,
+): string | undefined {
+  if (!run.stdoutTruncated && !run.stderrTruncated) {
+    spool.discard();
+    return undefined;
+  }
+  const file = spool.finish();
+  if (file) session?.keepOutputFile(file);
+  return file;
+}
+
+/** A shell tool's result: header lines, the exit or how the command was stopped, notes, and the output. */
+export function formatShellRun(params: {
+  header: string[];
+  notes: (string | undefined)[];
+  run: ControlledProcessResult;
+  timeoutMs: number;
+  idleTimeoutMs: number;
+  outputFile: string | undefined;
+  /** How to look into the whole-output file with this shell. */
+  fileHint?: string;
+}): ToolResult {
+  const { run } = params;
+  const stopped =
+    run.reason === "timeout"
+      ? `Timed out after ${params.timeoutMs} ms; the command was stopped. Output up to then is below.`
+      : run.reason === "idle_timeout"
+        ? `No output for ${params.idleTimeoutMs} ms; the command was stopped. Output up to then is below.`
+        : undefined;
+  const output = [
+    ...params.header,
+    stopped ?? `Exit code: ${run.exitCode ?? -1}`,
+    !stopped && run.signal ? `Signal: ${run.signal}` : "",
+    ...params.notes,
+    run.stdout ? `\nSTDOUT:\n${run.stdout}` : "",
+    run.stderr ? `\nSTDERR:\n${run.stderr}` : "",
+    params.outputFile
+      ? `\nThe output was too long and part of it is left out above. The whole output is in ${params.outputFile}; ` +
+        (params.fileHint ?? "search it with grep, or print a range with sed -n or tail.")
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { content: output, isError: stopped !== undefined || (run.exitCode ?? 1) !== 0 };
 }
 
 export function usesManagedShell(tool: Tool): boolean {

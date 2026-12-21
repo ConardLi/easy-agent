@@ -59,6 +59,7 @@ import { getTaskMode, subscribeTaskMode } from "../../state/taskModeStore.js";
 import { getTaskListId, getTeamTaskListId, listTasks, subscribeTasks } from "../../state/taskStore.js";
 import { getActiveTeam, subscribeActiveTeam } from "../../state/teamContext.js";
 import { FileReadLedger } from "../../tools/fileReads.js";
+import { ShellSession } from "../../tools/shellSession.js";
 import { clearTodos, getTodos, setTodos, subscribeTodos } from "../../state/todoStore.js";
 import { clearAllToolStatus, subscribeToolStatus } from "../../state/toolStatusStore.js";
 import { bashTool } from "../../tools/bashTool.js";
@@ -743,6 +744,7 @@ export class SessionController {
     this.#broker.dismissAll("closed");
     this.#engine.interrupt();
     this.#titling?.abort.abort();
+    await this.#toolContext.shell?.close();
     for (const unsubscribe of this.#unsubscribers.splice(0)) unsubscribe();
     this.hub.close();
     this.#init.onClosed(this.#sessionId);
@@ -1061,6 +1063,7 @@ export class SessionController {
     this.#clearToolProgress();
     clearTodos(previous);
     this.#toolContext.fileReads?.clear();
+    this.#toolContext.shell?.forgetDirectory();
     this.#sessionId = sessionId;
     this.#messages = [...messages];
     this.#reverted = new Set(reverted);
@@ -1149,6 +1152,7 @@ export class SessionController {
     return {
       cwd: this.cwd,
       fileReads: new FileReadLedger(),
+      shell: new ShellSession(),
       // A live getter: `/resume` changes the id after tools captured the context.
       get sessionId() {
         return controller.#sessionId;

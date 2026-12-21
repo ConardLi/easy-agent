@@ -89,6 +89,35 @@ try {
   assert.equal(flood.stdoutTruncated, true);
   assert.equal(flood.stderrTruncated, true);
 
+  // head-tail keeps the beginning and the end, cut at whole lines, and says what is left out between.
+  const lines = await runControlledProcess({
+    ...nodeCommand("for (let i = 1; i <= 2000; i++) console.log('line ' + i)"),
+    timeoutMs: 10_000,
+    maxOutputBytes: 200,
+    capture: "head-tail",
+  });
+  assert.equal(lines.stdoutTruncated, true);
+  assert.match(lines.stdout, /^line 1\nline 2\n/);
+  assert.match(lines.stdout, /\nline 2000\n$/);
+  assert.match(lines.stdout, /\n\[… \d+ bytes left out …\]\nline \d+\n/);
+  assert.doesNotMatch(lines.stdout, /line 1000\n/);
+  const shownLines = lines.stdout.split("\n").filter((line) => /^line \d+$/.test(line));
+  const leftOut = Number(/\[… (\d+) bytes left out …\]/.exec(lines.stdout)?.[1]);
+  assert.equal(
+    leftOut + shownLines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0),
+    lines.stdoutBytes,
+    "the bytes shown and left out add up to the output",
+  );
+  assert.ok(Buffer.byteLength(lines.stdout) < 260, "about the limit is kept");
+  const short = await runControlledProcess({
+    ...nodeCommand("process.stdout.write('short')"),
+    timeoutMs: 10_000,
+    maxOutputBytes: 200,
+    capture: "head-tail",
+  });
+  assert.equal(short.stdout, "short");
+  assert.equal(short.stdoutTruncated, false);
+
   const idle = await runControlledProcess({
     ...nodeCommand("setInterval(() => {}, 1000)"),
     timeoutMs: 2_000,
@@ -155,8 +184,13 @@ try {
         { cwd: ROOT, toolUseId },
       );
       assert.notEqual(bash.isError, true);
-      assert.match(String(bash.content), /truncated/);
-      assert.ok(String(bash.content).length < 40_000);
+      const kept = String(bash.content);
+      assert.match(kept, /\[… \d+ bytes left out …\]/);
+      assert.ok(kept.length < 40_000);
+      const whole = /The whole output is in (\S+);/.exec(kept)?.[1];
+      assert.ok(whole, "the result names the whole-output file");
+      assert.equal((await fs.stat(whole)).size, 2_000_000, "the file has the whole output");
+      await fs.rm(whole, { force: true });
       assert.ok((getBashProgress(toolUseId)?.output.length ?? 0) <= 8_000);
 
       const { executeHookCommand } = await import("../hooks/executor.js");

@@ -228,6 +228,8 @@ try {
     Glob: { pattern: "*.ts" },
     Grep: { pattern: "query" },
     Bash: { command: "pwd" },
+    BashOutput: { shell_id: "bash_1" },
+    KillBash: { shell_id: "bash_1" },
     PowerShell: { command: "Get-Location" },
     WebFetch: { url: "https://example.com", prompt: "summarize" },
     WebSearch: { query: "easy agent" },

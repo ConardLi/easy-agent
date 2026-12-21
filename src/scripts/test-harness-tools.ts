@@ -394,7 +394,11 @@ try {
         warnings.some((message) => /tools\.config\.Grep: timeoutMs apply only to Bash and PowerShell/.test(message)),
         "a shell setting on another tool is reported at startup",
       );
-      assert.match(statedDefault(), /Timeout in milliseconds \(default 1500\)/, "the model is told the default");
+      assert.match(
+        statedDefault(),
+        /Timeout in milliseconds \(default 1500, at most 600000\)/,
+        "the model is told the default",
+      );
 
       const file = path.join(cwd, "long.txt");
       await writeFile(file, "z".repeat(400));
@@ -411,7 +415,8 @@ try {
       );
 
       const slow = await shell.call({ command: `node -e "setTimeout(() => {}, 20000)"` }, { cwd });
-      assert.equal(slow.content, "Command timed out after 1500ms");
+      assert.match(String(slow.content), /^Timed out after 1500 ms; the command was stopped/m);
+      assert.equal(slow.isError, true);
       // The checks below are about output limits and which timeout applies, not
       // about speed. Windows runners can take many seconds to start PowerShell and
       // then a nested Node process, so use PowerShell's own commands there and
@@ -429,8 +434,9 @@ try {
       );
       // PowerShell may add a line break to a command's output, so the counts are bounds.
       const kept = String(loud.content);
-      assert.match(kept, /\n\.\.\.\[truncated 4[56]\d bytes\]\r?\n/, `output is cut to 40 bytes: ${kept}`);
-      assert.ok(/y{30}/.test(kept) && !/y{41}/.test(kept), `the last 40 bytes are kept: ${kept}`);
+      assert.match(kept, /\n\[… 4[56]\d bytes left out …\]\n/, `output is cut to 40 bytes: ${kept}`);
+      assert.ok(/y{15}/.test(kept) && !/y{21}/.test(kept), `the first and last 20 bytes are kept: ${kept}`);
+      assert.match(kept, /The whole output is in /, "the result names the whole-output file");
       // Outlive the configured 1500 ms so only the call's own timeout lets it finish.
       const explicit = await shell.call(
         {
@@ -447,7 +453,7 @@ try {
     }
     const plain = await start(undefined);
     try {
-      assert.match(statedDefault(), /\(default 120000\)/, "without settings the built-in default");
+      assert.match(statedDefault(), /\(default 120000, at most 600000\)/, "without settings the built-in default");
       fixture.requests.length = 0;
       fixture.script([{ kind: "text", text: "ok" }]);
       await send(plain, "hello");

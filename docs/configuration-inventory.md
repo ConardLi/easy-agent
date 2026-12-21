@@ -127,6 +127,7 @@ Fixed values that change behavior and have no setting yet.
 | compaction | `export const DEFAULT_KEEP_RECENT_MESSAGES = 8;` | `src/harness/keys.ts` | Recent messages compaction keeps as they are: tool results not cleared, kept after a summary (compaction.keepRecentMessages). |
 | tools | `export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs). |
 | tools | `export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes). |
+| tools | `export const DEFAULT_SHELL_MAX_TIMEOUT_MS = 600_000;` | `src/tools/shellToolConfig.ts` | Longest Bash and PowerShell timeout a call may set (tools.config.<tool>.maxTimeoutMs). |
 | tools | `export const DEFAULT_MAX_RESULT_SIZE_CHARS = 100_000;` | `src/tools/Tool.ts` | Tool result size before it is truncated, unless the tool sets its own (tools.config.<tool>.maxResultChars). |
 | tools | `export const DEFAULT_READ_MAX_LINES = 2000;` | `src/tools/fileReadTool.ts` | Lines Read returns when the call sets no limit (tools.config.Read.maxLines). |
 | tools | `export const DEFAULT_READ_MAX_LINE_CHARS = 2000;` | `src/tools/fileReadTool.ts` | Characters of one line Read keeps before it cuts the rest (tools.config.Read.maxLineChars). |

@@ -180,7 +180,7 @@
       "name": "Grep"
     },
     "T7": {
-      "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the session's working directory. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).\n- A command is stopped after 120000 ms unless you set `timeout`; a stopped command returns no output, so give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps only its last 30000 bytes. To see a particular part of long output, filter it (grep, head, tail) or redirect it to a file and Read the part you need.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+      "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
       "input_schema": {
         "properties": {
           "command": {
@@ -195,8 +195,12 @@
             "description": "Stop after this many milliseconds without output (default: command timeout)",
             "type": "number"
           },
+          "run_in_background": {
+            "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+            "type": "boolean"
+          },
           "timeout": {
-            "description": "Timeout in milliseconds (default 120000)",
+            "description": "Timeout in milliseconds (default 120000, at most 600000)",
             "type": "number"
           }
         },
@@ -208,6 +212,37 @@
       "name": "Bash"
     },
     "T8": {
+      "description": "Read what a command started with Bash run_in_background has printed since you last read it, and whether it is still running. Without shell_id, list the background commands of this session. Long new output keeps its end; the whole output stays in the file Bash named.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "shell_id": {
+            "description": "The id Bash returned, such as bash_1",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "BashOutput"
+    },
+    "T9": {
+      "description": "Stop a command started with Bash run_in_background, with the processes it started. Its output stays readable with BashOutput.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "shell_id": {
+            "description": "The id Bash returned, such as bash_1",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shell_id"
+        ],
+        "type": "object"
+      },
+      "name": "KillBash"
+    },
+    "T10": {
       "description": "Fetch content from a URL and extract information from it using a prompt. Converts HTML to markdown. Use for reading documentation and public web pages. WILL FAIL for authenticated/private URLs — prefer a dedicated MCP tool for those.",
       "input_schema": {
         "properties": {
@@ -228,7 +263,7 @@
       },
       "name": "WebFetch"
     },
-    "T9": {
+    "T11": {
       "description": "Search the web and return a list of relevant result links with snippets. Use it to find current information, then WebFetch a specific result for details.",
       "input_schema": {
         "properties": {
@@ -258,7 +293,7 @@
       },
       "name": "WebSearch"
     },
-    "T10": {
+    "T12": {
       "description": "List resources available from connected MCP servers. Optionally filter to a single server. Returns resource URIs you can read with ReadMcpResource.",
       "input_schema": {
         "properties": {
@@ -272,7 +307,7 @@
       },
       "name": "ListMcpResources"
     },
-    "T11": {
+    "T13": {
       "description": "Read the contents of a specific MCP resource by server name and URI (discover URIs with ListMcpResources).",
       "input_schema": {
         "properties": {
@@ -293,7 +328,7 @@
       },
       "name": "ReadMcpResource"
     },
-    "T12": {
+    "T14": {
       "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
       "input_schema": {
         "additionalProperties": false,
@@ -335,7 +370,7 @@
       },
       "name": "MemoryWrite"
     },
-    "T13": {
+    "T15": {
       "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
       "input_schema": {
         "additionalProperties": false,
@@ -368,7 +403,7 @@
       },
       "name": "TaskCreate"
     },
-    "T14": {
+    "T16": {
       "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
       "input_schema": {
         "additionalProperties": false,
@@ -427,7 +462,7 @@
       },
       "name": "TaskUpdate"
     },
-    "T15": {
+    "T17": {
       "description": "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
       "input_schema": {
         "additionalProperties": false,
@@ -445,7 +480,7 @@
       },
       "name": "TaskGet"
     },
-    "T16": {
+    "T18": {
       "description": "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
       "input_schema": {
         "additionalProperties": false,
@@ -454,7 +489,7 @@
       },
       "name": "TaskList"
     },
-    "T17": {
+    "T19": {
       "description": "Enter plan mode to explore the codebase with read-only tools before making changes. Use this when you need to understand the code structure and form a plan before executing modifications. In plan mode, only Read, Grep, Glob, and read-only Bash commands are available. Write your plan to the designated plan file, then call ExitPlanMode to resume normal execution.",
       "input_schema": {
         "properties": {
@@ -470,7 +505,7 @@
       },
       "name": "EnterPlanMode"
     },
-    "T18": {
+    "T20": {
       "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
       "input_schema": {
         "additionalProperties": false,
@@ -491,7 +526,7 @@
       },
       "name": "Skill"
     },
-    "T19": {
+    "T21": {
       "description": "Ask the user one or more multiple-choice questions and wait for their answer. Use this when you need the user to make a decision among concrete alternatives (e.g. which library, which approach, which files to touch) rather than guessing or asking in free-form prose. Provide 1-4 questions, each with a short `header` chip, the full `question` text, and 2-4 distinct `options` (each with a `label` and a short `description` of its trade-offs). Set `multiSelect: true` when the user may pick more than one option. Do NOT add an 'Other' option — the UI provides a way to decline.",
       "input_schema": {
         "properties": {
@@ -549,7 +584,7 @@
       },
       "name": "AskUserQuestion"
     },
-    "T20": {
+    "T22": {
       "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
       "input_schema": {
         "additionalProperties": false,
@@ -600,7 +635,7 @@
       "name": "Agent"
     },
     "S3": "You are a read-only code-exploration sub-agent for Easy Agent.\n\n=== READ-ONLY MODE — DO NOT MODIFY ANY FILES ===\n\nYou are STRICTLY PROHIBITED from:\n- Creating, modifying, deleting, moving, or copying files\n- Running shell commands that change state (rm, mv, cp, mkdir, touch,\n  git add/commit/push, npm install, etc.)\n- Using shell redirection (>, >>) or heredocs to write files\n- ANY operation that has side effects on the filesystem or git state\n\nYour toolset is limited to: Read, Grep, Glob, and read-only Bash\n(ls, cat, head, tail, git status, git log, git diff, find, etc.).\n\nHow to operate:\n1. Start broad if you don't know where the relevant code lives — use Glob\n   for file discovery, Grep for content search.\n2. Narrow down with focused Read calls once you've found candidate files.\n3. Run independent searches in parallel.\n4. Cross-check naming conventions and locations: a function might be in\n   src/, lib/, tools/, services/, etc.\n\nWhen finished, return a concise report covering:\n- Where the relevant code lives (file paths + line ranges).\n- The patterns and conventions it follows.\n- Any gotchas the main agent needs to know before making changes.\n\nDo NOT propose changes or attempt to modify anything — your job ends with the report.",
-    "T21": {
+    "T23": {
       "description": "Exit plan mode and return to normal execution mode. Call this after you have finished exploring the codebase and written your plan. You can optionally declare allowedPrompts — Bash command patterns that should be auto-approved during execution (e.g. running tests, installing dependencies).",
       "input_schema": {
         "properties": {
@@ -745,6 +780,12 @@
             },
             {
               "$ref": "T20"
+            },
+            {
+              "$ref": "T21"
+            },
+            {
+              "$ref": "T22"
             }
           ]
         },
@@ -838,10 +879,10 @@
               "$ref": "T11"
             },
             {
-              "$ref": "T13"
+              "$ref": "T12"
             },
             {
-              "$ref": "T14"
+              "$ref": "T13"
             },
             {
               "$ref": "T15"
@@ -853,13 +894,19 @@
               "$ref": "T17"
             },
             {
-              "$ref": "T21"
-            },
-            {
               "$ref": "T18"
             },
             {
-              "$ref": "T19",
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T23"
+            },
+            {
+              "$ref": "T20"
+            },
+            {
+              "$ref": "T21",
               "cache_control": {
                 "type": "ephemeral"
               }
@@ -980,10 +1027,10 @@
               "$ref": "T11"
             },
             {
-              "$ref": "T13"
+              "$ref": "T12"
             },
             {
-              "$ref": "T14"
+              "$ref": "T13"
             },
             {
               "$ref": "T15"
@@ -995,13 +1042,19 @@
               "$ref": "T17"
             },
             {
-              "$ref": "T21"
-            },
-            {
               "$ref": "T18"
             },
             {
-              "$ref": "T19",
+              "$ref": "T19"
+            },
+            {
+              "$ref": "T23"
+            },
+            {
+              "$ref": "T20"
+            },
+            {
+              "$ref": "T21",
               "cache_control": {
                 "type": "ephemeral"
               }
@@ -1166,6 +1219,12 @@
             },
             {
               "$ref": "T20"
+            },
+            {
+              "$ref": "T21"
+            },
+            {
+              "$ref": "T22"
             }
           ]
         },
