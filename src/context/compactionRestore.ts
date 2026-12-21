@@ -45,13 +45,24 @@ function blocksOf(message: MessageParam): ContentBlockParam[] {
   return Array.isArray(message.content) ? message.content : [];
 }
 
-/** `file_path` of the file calls in `messages`, most recent first, each once. */
+/**
+ * `file_path` of the file calls in `messages` that succeeded, most recent
+ * first, each once. A call that was denied, failed, or has no result yet
+ * brings nothing back: its file was never shown to the model.
+ */
 function filePathsOf(messages: readonly MessageParam[]): string[] {
+  const succeeded = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    for (const block of blocksOf(message)) {
+      if (block.type === "tool_result" && !block.is_error) succeeded.add(block.tool_use_id);
+    }
+  }
   const paths: string[] = [];
   for (const message of [...messages].reverse()) {
     if (message.role !== "assistant") continue;
     for (const block of [...blocksOf(message)].reverse()) {
-      if (block.type !== "tool_use" || !FILE_TOOLS.has(block.name)) continue;
+      if (block.type !== "tool_use" || !FILE_TOOLS.has(block.name) || !succeeded.has(block.id)) continue;
       const filePath = (block.input as { file_path?: unknown }).file_path;
       if (typeof filePath === "string" && filePath && !paths.includes(filePath)) paths.push(filePath);
     }

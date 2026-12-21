@@ -364,6 +364,7 @@ try {
     writeFile(path.join(cwd, "src", "mid.ts"), lines(30, "mid")),
     writeFile(path.join(cwd, "src", "new.ts"), lines(20, "new")),
     writeFile(path.join(cwd, "src", "kept.ts"), lines(20, "kept")),
+    writeFile(path.join(cwd, "src", "denied.ts"), lines(20, "denied")),
     // Valid UTF-8 with NUL bytes: a binary format, not text.
     writeFile(path.join(cwd, "src", "image.bin"), "PNG\u0000\u0000\u0000 header and data"),
     writeFile(path.join(outside, "secret.txt"), lines(20, "secret")),
@@ -379,6 +380,17 @@ try {
       { name: "Write", input: { file_path: path.join(cwd, "src", "new.ts"), content: "..." }, result: "written" },
       { name: "Read", input: { file_path: "src/old.ts" }, result: "old again" },
     ]),
+    // The most recent call was denied: its file was never shown.
+    {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_denied", name: "Read", input: { file_path: "src/denied.ts" } }],
+    },
+    {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "toolu_denied", content: "Permission denied for Read", is_error: true },
+      ],
+    },
     ...textTurns(3, 1),
     // The kept messages read kept.ts again.
     ...calls([{ name: "Read", input: { file_path: "src/kept.ts" }, result: "kept" }]).map((message) =>
@@ -408,6 +420,7 @@ try {
     assert.ok(!summary.includes("secret line"), "a file outside the allowed roots is left out");
     assert.ok(!summary.includes("image.bin"), "a binary file is left out");
     assert.ok(!summary.includes("kept line"), "a file the kept messages read is there already");
+    assert.ok(!summary.includes("denied line"), "a denied call brings nothing back");
   });
 
   await check("the budget and the file count bound what comes back", async () => {
