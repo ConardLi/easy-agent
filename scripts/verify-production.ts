@@ -63,6 +63,7 @@ const TESTS: TestDefinition[] = [
   { id: "sdk-prompt-sections", group: "core", file: "src/scripts/test-sdk-prompt-sections.ts" },
   { id: "model-roles", group: "core", file: "src/scripts/test-model-roles.ts" },
   { id: "compaction-strategy", group: "core", file: "src/scripts/test-compaction-strategy.ts" },
+  { id: "compaction-context", group: "core", file: "src/scripts/test-compaction-context.ts" },
   { id: "sdk-hooks", group: "core", file: "src/scripts/test-sdk-hooks.ts" },
   { id: "sdk-harness", group: "core", file: "src/scripts/test-sdk-harness.ts" },
   { id: "runtime-registries", group: "core", file: "src/scripts/test-runtime-registries.ts" },

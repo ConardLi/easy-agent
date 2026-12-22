@@ -125,6 +125,15 @@ Fixed values that change behavior and have no setting yet.
 | compaction | `export const WARNING_THRESHOLD_BUFFER_TOKENS = 20_000;` | `src/utils/tokens.ts` | The context warning starts this far below the effective window. |
 | compaction | `const MICROCOMPACT_MIN_MESSAGES = 10;` | `src/context/compaction.ts` | Messages before old tool results are cleared. |
 | compaction | `export const DEFAULT_KEEP_RECENT_MESSAGES = 8;` | `src/harness/keys.ts` | Recent messages compaction keeps as they are: tool results not cleared, kept after a summary (compaction.keepRecentMessages). |
+| compaction | `export const DEFAULT_MICROCOMPACT_THRESHOLD = 0.5;` | `src/harness/keys.ts` | Share of the effective window at which old tool results are cleared (compaction.microcompactThreshold). |
+| compaction | `export const DEFAULT_MICROCOMPACT_IDLE_MINUTES = 60;` | `src/harness/keys.ts` | Minutes without a model response after which old tool results are cleared (compaction.microcompactIdleMinutes). |
+| compaction | `export const DEFAULT_RESTORE_FILES = 5;` | `src/harness/keys.ts` | Files a summary brings back as they are on disk (compaction.restoreFiles). |
+| compaction | `export const DEFAULT_RESTORE_TOKENS = 20_000;` | `src/harness/keys.ts` | Tokens the files and plan a summary brings back may use (compaction.restoreTokens). |
+| compaction | `const MIN_CLEARED_CHARS = 1_000;` | `src/context/compaction.ts` | Tool results shorter than this are not cleared. |
+| compaction | `const SUMMARY_MAX_TOKENS = 8_000;` | `src/context/compaction.ts` | Output limit of the summary request, at most the room the window keeps for output. |
+| compaction | `const MAX_SUMMARY_TRIMS = 3;` | `src/context/compaction.ts` | Times a summary request too long for the model is sent again without its earliest messages. |
+| compaction | `const SUMMARY_RESULT_CHARS = 4_000;` | `src/context/compaction.ts` | Tool results longer than this go into the summary request by their start and end. |
+| compaction | `const MAX_FILE_BYTES = 1_000_000;` | `src/context/compactionRestore.ts` | Files larger than this are not brought back after a summary. |
 | tools | `export const DEFAULT_SHELL_TIMEOUT_MS = 120_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell command timeout when the call sets none (tools.config.<tool>.timeoutMs). |
 | tools | `export const DEFAULT_SHELL_MAX_OUTPUT_BYTES = 30_000;` | `src/tools/shellToolConfig.ts` | Bash and PowerShell output kept for the model (tools.config.<tool>.maxOutputBytes). |
 | tools | `export const DEFAULT_SHELL_MAX_TIMEOUT_MS = 600_000;` | `src/tools/shellToolConfig.ts` | Longest Bash and PowerShell timeout a call may set (tools.config.<tool>.maxTimeoutMs). |

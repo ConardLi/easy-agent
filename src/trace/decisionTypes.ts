@@ -79,6 +79,10 @@ export interface CompactionDecisionDetail {
   /** Estimated tokens of the conversation before, and the threshold that applied. */
   tokensBefore: number;
   threshold: number;
+  /** Micro-compaction: the tool results it cleared. */
+  clearedResults?: number;
+  /** Messages left out of the summary request because it was too long for the model. */
+  droppedForSummary?: number;
 }
 
 export interface ModelRouteDecisionDetail {

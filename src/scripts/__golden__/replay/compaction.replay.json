@@ -634,11 +634,8 @@
       },
       "name": "Agent"
     },
-    "S3": "Conversation to summarize:\n[\n  {\n    \"role\": \"user\",\n    \"content\": \"Remember our starting context.\"\n  },\n  {\n    \"role\": \"assistant\",\n    \"content\": [\n      {\n        \"type\": \"text\",\n        \"text\": \"Noted your first message.\"\n      }\n    ]\n  }\n]",
-    "S4": "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\n- Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.\n- You already have all the context you need in the conversation above.\n- Tool calls will be REJECTED and will waste your only turn — you will fail the task.\n- Your entire response must be plain text: an <analysis> block followed by a <summary> block.\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions.\nThis summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing development work without losing context.\n\nBefore providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts and ensure you've covered all necessary points. In your analysis process:\n\n1. Chronologically analyze each message and section of the conversation. For each section thoroughly identify:\n   - The user's explicit requests and intents\n   - Your approach to addressing the user's requests\n   - Key decisions, technical concepts and code patterns\n   - Specific details like:\n     - file names\n     - full code snippets\n     - function signatures\n     - file edits\n   - Errors that you ran into and how you fixed them\n   - Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.\n2. Double-check for technical accuracy and completeness, addressing each required element thoroughly.\n\nYour summary should include the following sections:\n\n1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail\n2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.\n3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created. Pay special attention to the most recent messages and include full code snippets where applicable and include a summary of why this file read or edit is important.\n4. Errors and fixes: List all errors that you ran into, and how you fixed them. Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.\n5. Problem Solving: Document problems solved and any ongoing troubleshooting efforts.\n6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the users' feedback and changing intent.\n7. Pending Tasks: Outline any pending tasks that you have explicitly been asked to work on.\n8. Current Work: Describe in detail precisely what was being worked on immediately before this summary request, paying special attention to the most recent messages from both user and assistant. Include file names and code snippets where applicable.\n9. Optional Next Step: List the next step that you will take that is related to the most recent work you were doing.\n\nPlease provide your summary based on the conversation so far, following this structure and ensuring precision and thoroughness in your response.",
-    "S5": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<analysis>User started conversation.</analysis><summary>Manual summary of turn 1.</summary>",
-    "S6": "Conversation to summarize:\n[\n  {\n    \"role\": \"user\",\n    \"content\": \"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\\n\\n<analysis>User started conversation.</analysis><summary>Manual summary of turn 1.</summary>\"\n  },\n  {\n    \"role\": \"assistant\",\n    \"content\": \"[CompactBoundary] type=auto messages=2\"\n  },\n  {\n    \"role\": \"user\",\n    \"content\": \"Continue after compaction.\"\n  }\n]",
-    "S7": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<analysis>Context exceeded limit.</analysis><summary>Reactive summary after prompt too long.</summary>"
+    "S3": "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.\n\n- Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.\n- You already have all the context you need in the conversation above.\n- Tool calls will be REJECTED and will waste your only turn — you will fail the task.\n- Your entire response must be plain text: an <analysis> block followed by a <summary> block.\nYour task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions.\nThis summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing development work without losing context.\n\nBefore providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts and ensure you've covered all necessary points. In your analysis process:\n\n1. Chronologically analyze each message and section of the conversation. For each section thoroughly identify:\n   - The user's explicit requests and intents\n   - Your approach to addressing the user's requests\n   - Key decisions, technical concepts and code patterns\n   - Specific details like:\n     - file names\n     - full code snippets\n     - function signatures\n     - file edits\n   - Errors that you ran into and how you fixed them\n   - Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.\n2. Double-check for technical accuracy and completeness, addressing each required element thoroughly.\n\nYour summary should include the following sections:\n\n1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail\n2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.\n3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created. Pay special attention to the most recent messages and include full code snippets where applicable and include a summary of why this file read or edit is important.\n4. Errors and fixes: List all errors that you ran into, and how you fixed them. Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.\n5. Problem Solving: Document problems solved and any ongoing troubleshooting efforts.\n6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the users' feedback and changing intent.\n7. Pending Tasks: Outline any pending tasks that you have explicitly been asked to work on.\n8. Current Work: Describe in detail precisely what was being worked on immediately before this summary request, paying special attention to the most recent messages from both user and assistant. Include file names and code snippets where applicable.\n9. Optional Next Step: List the next step that you will take that is related to the most recent work you were doing.\n\nPlease provide your summary based on the conversation so far, following this structure and ensuring precision and thoroughness in your response.",
+    "S4": "Conversation to summarize:\n[{\"role\":\"user\",\"content\":\"This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\\n\\nManual summary of turn 1.\"},{\"role\":\"assistant\",\"content\":\"[CompactBoundary] type=auto messages=2\"},{\"role\":\"user\",\"content\":\"Continue after compaction.\"}]"
   },
   "steps": [
     {
@@ -781,15 +778,13 @@
           "max_tokens": 8000,
           "messages": [
             {
-              "content": {
-                "$ref": "S3"
-              },
+              "content": "Conversation to summarize:\n[{\"role\":\"user\",\"content\":\"Remember our starting context.\"},{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Noted your first message.\"}]}]",
               "role": "user"
             }
           ],
           "model": "replay-fixture-model",
           "system": {
-            "$ref": "S4"
+            "$ref": "S3"
           }
         },
         "headers": {
@@ -827,9 +822,7 @@
                   "cache_control": {
                     "type": "ephemeral"
                   },
-                  "text": {
-                    "$ref": "S5"
-                  },
+                  "text": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nManual summary of turn 1.",
                   "type": "text"
                 }
               ],
@@ -965,14 +958,14 @@
           "messages": [
             {
               "content": {
-                "$ref": "S6"
+                "$ref": "S4"
               },
               "role": "user"
             }
           ],
           "model": "replay-fixture-model",
           "system": {
-            "$ref": "S4"
+            "$ref": "S3"
           }
         },
         "headers": {
@@ -1005,9 +998,7 @@
           "max_tokens": 8000,
           "messages": [
             {
-              "content": {
-                "$ref": "S7"
-              },
+              "content": "This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\nReactive summary after prompt too long.",
               "role": "user"
             },
             {

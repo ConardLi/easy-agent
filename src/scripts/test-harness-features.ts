@@ -503,7 +503,11 @@ try {
       const id = `toolu_${Math.floor(index / 2)}`;
       return index % 2 === 0
         ? { role: "assistant", content: [{ type: "tool_use", id, name: "Read", input: { file_path: "a.txt" } }] }
-        : { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: `Read: line ${index}` }] };
+        : {
+            role: "user",
+            // Results under a thousand characters are not worth clearing.
+            content: [{ type: "tool_result", tool_use_id: id, content: `line ${index}\n${"x".repeat(1_200)}` }],
+          };
     });
   const textTurns = (count: number): MessageParam[] =>
     Array.from({ length: count }, (_, index) => ({
@@ -630,7 +634,15 @@ try {
         assert.equal(compacted.requests.filter(isSummaryRequest).length, 1, "one summary within the turn");
         const after = JSON.stringify(compacted.requests.at(-1)?.messages);
         assert.match(after, /continued from a previous conversation that ran out of context/);
-        assert.ok(!after.includes("r".repeat(1000)), "the file contents are summarized away");
+        // The summary restores the start of the most recent file within its
+        // budget; the rest of both files is summarized away.
+        assert.match(
+          after,
+          /<file path=\\"big-b\.txt\\" lines=\\"1-\d+ of 100\\">/,
+          "the latest file is restored in part",
+        );
+        assert.ok(!after.includes(`99 ${"r".repeat(1000)}`), "the file contents are summarized away");
+        assert.ok(!after.includes('<file path=\\"big-a.txt\\"'), "the restore budget holds one of the files");
         assert.equal(compacted.requests.length, 3, "first request, summary, and the request that continues the turn");
 
         const stopped = await run({ spec: spec(false), script, prompt: "read both files" });

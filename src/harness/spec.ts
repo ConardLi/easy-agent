@@ -130,8 +130,18 @@ export const HarnessSpecSchema = z.strictObject({
       auto: z.boolean().optional(),
       /** Fraction of the effective context window at which auto-compaction starts. */
       autoThreshold: z.number().gt(0).max(1).optional(),
-      /** Clear old tool results and images before each turn. */
+      /** Clear old results of tools that can be called again, and old images, at a threshold or after idling. */
       microcompact: z.boolean().optional(),
+      /** Fraction of the effective context window at which old tool results are cleared. */
+      microcompactThreshold: z.number().gt(0).max(1).optional(),
+      /** Minutes without a model response after which old tool results are cleared; 0 turns it off. */
+      microcompactIdleMinutes: z.number().int().nonnegative().optional(),
+      /** Recently read or changed files whose content follows a summary; 0 turns it off. */
+      restoreFiles: z.number().int().nonnegative().optional(),
+      /** Follow a summary with the unfinished plan items and the approved plan file. */
+      restorePlan: z.boolean().optional(),
+      /** Tokens of the restored files and plan. */
+      restoreTokens: z.number().int().positive().optional(),
       /** Recent messages compaction keeps as they are. */
       keepRecentMessages: z.number().int().positive().optional(),
       contextWindow: z.number().int().positive().optional(),

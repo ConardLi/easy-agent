@@ -279,6 +279,13 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "compaction.autoThreshold": undefined,
     "compaction.microcompact": true,
     "compaction.keepRecentMessages": 8,
+    // Clearing at a share of the window or after idling, and bringing files and the plan back
+    // after a summary, came later with these defaults.
+    "compaction.microcompactThreshold": 0.5,
+    "compaction.microcompactIdleMinutes": 60,
+    "compaction.restoreFiles": 5,
+    "compaction.restorePlan": true,
+    "compaction.restoreTokens": 20_000,
     // Sessions started with the persistent task list, Auto Mode asked the classifier, and every
     // loaded skill and sub-agent was available.
     "features.tasks": "task",

@@ -25,6 +25,14 @@ export const DEFAULT_MAX_RETRIES = 10;
 export const DEFAULT_BUDGET_CHARS = 8000;
 /** Recent messages compaction keeps as they are when nothing sets `compaction.keepRecentMessages`. */
 export const DEFAULT_KEEP_RECENT_MESSAGES = 8;
+/** Share of the effective window at which old tool results are cleared when nothing sets `compaction.microcompactThreshold`. */
+export const DEFAULT_MICROCOMPACT_THRESHOLD = 0.5;
+/** Minutes without a model response after which old tool results are cleared when nothing sets `compaction.microcompactIdleMinutes`. */
+export const DEFAULT_MICROCOMPACT_IDLE_MINUTES = 60;
+/** Recently read files a summary brings back when nothing sets `compaction.restoreFiles`. */
+export const DEFAULT_RESTORE_FILES = 5;
+/** Tokens of restored files and plan after a summary when nothing sets `compaction.restoreTokens`. */
+export const DEFAULT_RESTORE_TOKENS = 20_000;
 /** Characters of AGENTS.md and AGENT.md content in the prompt when nothing sets `context.agentMdMaxChars`. */
 export const DEFAULT_AGENT_MD_MAX_CHARS = 50_000;
 /** Characters of the git status list in the prompt when nothing sets `context.gitStatusMaxChars`. */
@@ -310,7 +318,57 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     applied: true,
   },
   {
-    ...specOnly("compaction.microcompact", "compaction", "Clear old tool results and images before each turn.", true),
+    ...specOnly(
+      "compaction.microcompact",
+      "compaction",
+      "Clear old results of tools that can be called again (Read, Grep, Bash, ...) and old images once the conversation reaches compaction.microcompactThreshold or has been idle.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.microcompactThreshold",
+      "compaction",
+      "Fraction of the effective window at which old tool results are cleared; never past the auto-compaction threshold.",
+      DEFAULT_MICROCOMPACT_THRESHOLD,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.microcompactIdleMinutes",
+      "compaction",
+      "Minutes without a model response after which the next turn clears old tool results whatever the size; 0 turns it off.",
+      DEFAULT_MICROCOMPACT_IDLE_MINUTES,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.restoreFiles",
+      "compaction",
+      "Files read or changed before a summary whose current content follows it; 0 turns it off.",
+      DEFAULT_RESTORE_FILES,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.restorePlan",
+      "compaction",
+      "Follow a summary with the unfinished plan items and the approved plan file.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.restoreTokens",
+      "compaction",
+      "Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold.",
+      DEFAULT_RESTORE_TOKENS,
+    ),
     applied: true,
   },
   {

@@ -774,8 +774,10 @@ export function HarnessView({ summary, data, onDialog }: { summary: HarnessSumma
             <Group title={t("上下文压缩")} description={t("对话快占满上下文窗口时，把较早的内容整理成摘要。")}>
               {boolRow("compaction.auto", t("自动压缩"), t("超过阈值时自动压缩，不用手动 /compact"))}
               {numberRow("compaction.autoThreshold", t("压缩阈值"), t("占到上下文窗口的这个比例时开始压缩"), "%", 100)}
-              {boolRow("compaction.microcompact", t("清理旧的工具结果"), t("每轮开始前清掉较早的工具输出和图片"))}
+              {boolRow("compaction.microcompact", t("清理旧的工具结果"), t("发给模型时把较早的工具输出和图片换成简短说明，对话记录不变"))}
+              {numberRow("compaction.microcompactThreshold", t("清理阈值"), t("占到上下文窗口的这个比例时清理旧的工具结果"), "%", 100)}
               {numberRow("compaction.keepRecentMessages", t("保留最近的消息"), t("压缩时原样保留的最近消息数"), t("条"))}
+              {numberRow("compaction.restoreFiles", t("摘要后带回的文件"), t("摘要后按磁盘上的当前内容带回最近读写过的文件，最多这么多个"), t("个文件"))}
             </Group>
           </>
         ) : (

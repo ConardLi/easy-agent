@@ -54,6 +54,18 @@ async function openPlanItems(
   return undefined;
 }
 
+/**
+ * The session's unfinished plan items as text, for the state a summary
+ * brings back; undefined without a plan tool or open items.
+ */
+export async function openPlanText(sessionId: string, tools: readonly Tool[]): Promise<string | undefined> {
+  const plan = await openPlanItems(sessionId, tools);
+  if (!plan || plan.items.length === 0) return undefined;
+  const listed = plan.items.slice(0, MAX_LISTED_ITEMS).map((item) => `- [${item.status}] ${item.text}`);
+  if (plan.items.length > MAX_LISTED_ITEMS) listed.push(`- and ${plan.items.length - MAX_LISTED_ITEMS} more`);
+  return [`Your plan's unfinished items (update them with ${plan.tool}):`, ...listed].join("\n");
+}
+
 /** The reminder text for these open items. */
 export function formatPlanReminder(items: readonly OpenItem[], tool: string, rounds: number): string {
   const listed = items.slice(0, MAX_LISTED_ITEMS).map((item) => `- [${item.status}] ${item.text}`);
