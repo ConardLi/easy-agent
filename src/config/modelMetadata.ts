@@ -25,6 +25,10 @@ export function canonicalModelName(model: string): string {
     .replace(/[@:].*$/, "");
 }
 
+export function supportsLiteralMaxEffort(model: string, protocol?: ModelProtocol): boolean {
+  return (protocol === undefined || protocol === "openai-chat") && canonicalModelName(model) === "minimax-m3.1-flash";
+}
+
 export function claudeVersion(model: string): { family: string; major: number; minor: number } | undefined {
   const match = canonicalModelName(model).match(/^claude-(opus|sonnet|haiku)-(\d+)(?:[-.](\d{1,2})(?=-|$))?/);
   return match ? { family: match[1]!, major: Number(match[2]), minor: Number(match[3] ?? 0) } : undefined;
@@ -33,6 +37,7 @@ export function claudeVersion(model: string): { family: string; major: number; m
 export function catalogCapabilities(model: string, protocol?: ModelProtocol): ModelCapabilities {
   const name = canonicalModelName(model);
   const version = claudeVersion(name);
+  if (supportsLiteralMaxEffort(model, protocol)) return { reasoning: true, effort: true };
   if (protocol === undefined || protocol === "anthropic") {
     if (version?.major === 4) {
       const adaptive = version.family !== "haiku" && version.minor >= 6;
