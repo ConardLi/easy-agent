@@ -577,12 +577,8 @@ export async function* streamViaProvider(
     finalizeToolInput(block, toolInputJsonById.get(id));
   }
 
-  // The agentic loop only executes tools when stopReason === "tool_use".
-  // Provider finish reasons are unreliable here (OpenAI may say "stop" while
-  // emitting tool_calls; Gemini says "STOP"), so derive it from the assembled
-  // content: any tool_use block forces a tool-execution turn.
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
-  const stopReason = hasToolUse ? "tool_use" : normalizeStopReason(rawStopReason);
+  const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
   applyCachedPromptTokens(usage, observed?.cachedTokens());
 
   yield { type: "message_done", stopReason, usage };

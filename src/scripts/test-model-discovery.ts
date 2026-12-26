@@ -121,7 +121,7 @@ const server = createServer(async (req, res) => {
     : { content: "OK" };
   for (const [data, finish_reason] of [
     [{ role: "assistant", ...delta }, null],
-    [{}, tool ? "tool_calls" : "stop"],
+    [{}, tool ? (path.includes("/cut/") ? "length" : "tool_calls") : "stop"],
   ]) {
     res.write(
       "data: " +
@@ -255,6 +255,9 @@ test("provider denial and non-use are different, and an optional tool never runs
   const quiet = await runtime.probeModel({ ...draft, baseURL: host + "/quiet", model: "B" });
   assert.deepEqual([quiet.tools, quiet.forcedTools], ["inconclusive", "inconclusive"]);
   assert.deepEqual(quiet.verified, {});
+  const cut = await runtime.probeModel({ ...draft, baseURL: host + "/cut", model: "B" });
+  assert.deepEqual([cut.chat, cut.tools, cut.forcedTools], ["ok", "inconclusive", "inconclusive"]);
+  assert.deepEqual(cut.verified, {});
   const gemini = await runtime.discoverModels({
     protocol: "gemini",
     baseURL: host + "/gemini",

@@ -404,6 +404,12 @@ export async function probeModel(cwd: string, input: ProbeProfile, signal?: Abor
               toolChoice,
               signal: requestSignal,
             });
+      const stop = "stopReason" in response ? response.stopReason : response.stop_reason;
+      if (stop === "max_tokens") {
+        result[step] = "inconclusive";
+        if (step === "chat") break;
+        continue;
+      }
       if (step === "chat") {
         if (!response.content.some((block) => block.type === "text" && block.text.trim())) {
           result.chat = "inconclusive";
