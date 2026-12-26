@@ -170,7 +170,7 @@
     "eval": "node --import tsx scripts/eval.ts",
     "test:model-discovery": "node --import tsx src/scripts/test-model-discovery.ts",
     "test:model-setup": "node --import tsx src/scripts/test-model-setup.ts",
-    "test:eval-runner": "node --import tsx src/scripts/test-eval-runner.ts",
+    "test:eval-runner": "node --import tsx src/scripts/test-eval-runner.ts && node --import tsx src/scripts/test-eval-suites.ts",
     "verify:production:tests": "node --import tsx scripts/verify-production.ts",
     "verify:production:core": "node --import tsx scripts/verify-production.ts --group core",
     "verify:production:extensions": "node --import tsx scripts/verify-production.ts --group extensions",

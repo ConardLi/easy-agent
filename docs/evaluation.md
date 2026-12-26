@@ -2,6 +2,8 @@
 
 Run the evaluation on macOS or Linux, with Node.js 22.13 or newer, npm, Git and Python 3 on the path. The bundled tasks need no downloads. The Agent itself needs a working model connection. To check the tasks without one, use `--validate`.
 
+Run `npm run test:eval-runner` for the offline runner tests and reference checks for all three suites. On macOS and Linux, production verification runs each suite in a separate process so the reference checks and runner tests have independent time limits.
+
 ## Run a baseline
 
 ```sh

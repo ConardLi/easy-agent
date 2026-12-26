@@ -307,22 +307,6 @@ test("tasks are loaded, selected and validated against their reference solution"
   }
 });
 
-test("the shipped tasks fail untouched and pass with their reference solutions", {
-  skip: process.platform === "win32",
-}, async () => {
-  const tasks = await loadTasks(path.join(REPOSITORY_ROOT, "evals", "tasks"));
-  assert.ok(tasks.length >= 24, "the full starter suite must be present");
-  const challenges = await loadTasks(path.join(REPOSITORY_ROOT, "evals", "challenges"));
-  assert.ok(challenges.length >= 6 && challenges.every((t) => t.tags.includes("challenge")));
-  const repository = await loadTasks(path.join(REPOSITORY_ROOT, "evals", "repository-tasks"));
-  assert.ok(repository.length >= 4 && repository.every((t) => t.tags.includes("repository")));
-  const all = [...tasks, ...challenges, ...repository];
-  for (let i = 0; i < all.length; i += 2) {
-    const batch = await Promise.all(all.slice(i, i + 2).map((task) => validateTask(task)));
-    for (const result of batch) assert.ok(result.ok, `${result.id}: ${result.problems.join("\n")}`);
-  }
-});
-
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
