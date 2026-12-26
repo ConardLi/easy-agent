@@ -38,6 +38,20 @@ export function getProfileBaseURL(profile: ModelProfile): string {
   return profile.protocol === "anthropic" ? base.replace(/\/v1$/i, "") : base;
 }
 
+/** Save and load use the same endpoint rules. Keep variable references in the file. */
+export function resolveProfileEndpoint(id: string, value: string, env = configurationEnvironment()): string {
+  const field = `models.${id}.baseURL`;
+  const endpoint = resolveEnvironmentReferences(value, env, field);
+  const url = URL.parse(endpoint);
+  if (!url) throw new ConfigurationError(field, "provide an absolute HTTP or HTTPS service URL.");
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new ConfigurationError(
+      field,
+      "use an HTTP(S) URL without credentials, query or fragment; configure authentication separately.",
+    );
+  return endpoint;
+}
+
 export interface LoadedProfiles {
   profiles: Record<string, ModelProfile>;
   /** Effective selection. The persisted field is settings.model. */
@@ -194,21 +208,7 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
     try {
       const { apiKey, ...rest } = config;
       const profile: ModelProfile = { id, ...rest };
-      if (profile.baseURL) {
-        profile.baseURL = resolveEnvironmentReferences(profile.baseURL, env, `models.${id}.baseURL`);
-        let url: URL;
-        try {
-          url = new URL(profile.baseURL);
-        } catch {
-          throw new ConfigurationError(`models.${id}.baseURL`, "provide an absolute HTTP or HTTPS service URL.");
-        }
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-          throw new ConfigurationError(
-            `models.${id}.baseURL`,
-            "use an HTTP(S) URL without credentials, query or fragment; configure authentication separately.",
-          );
-        }
-      }
+      if (profile.baseURL) profile.baseURL = resolveProfileEndpoint(id, profile.baseURL, env);
       if (typeof apiKey === "string")
         profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`, storedCredential);
       else if (apiKey) profile.apiKeyHelper = apiKey.helper;

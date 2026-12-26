@@ -17,12 +17,14 @@ const agent = createAnthropicFixture();
 const provider = createAnthropicFixture();
 await agent.start(home);
 await provider.start();
+process.env.EA_TEST_MODEL_URL = provider.baseURL;
 const start = () => createAgentRuntime({ cwd, services: false, trust: "session", logger: { warn() {}, error() {} } });
 let runtime = await start();
 const settings = () => readFile(join(home, ".easy-agent", "settings.json"), "utf8");
 try {
   let saves = 0;
   let approve = true;
+  let concurrentSave = false;
   const calls: string[] = [];
   const session = await runtime.createSession({
     persist: false,
@@ -31,12 +33,17 @@ try {
         assert.equal(request.toolName, "ConnectModel");
         return { decision: "allow_once" };
       },
-      question(request) {
+      async question(request) {
         const q = request.questions[0]!;
         if (q.header === "Model") return { answers: { [q.question]: FIXTURE_MODEL } };
         saves++;
         assert.equal(q.header, "Save model");
         assert.match(q.question, /forced tools ok/);
+        if (concurrentSave)
+          await runtime.saveModels({
+            scope: "user",
+            profiles: { race: fixtureProfile(provider.baseURL, "user-choice") },
+          });
         return { answers: { [q.question]: approve ? "Save" : "Cancel" } };
       },
     },
@@ -109,6 +116,19 @@ try {
   assert.equal(await settings(), saved);
   assert.equal(provider.remaining(), 0);
   console.log("✓ Reconnection and refusal preserve settings.");
+  approve = true;
+  concurrentSave = true;
+  prepare();
+  await run({ ...setup, profileId: "race", model: "concurrent" });
+  assert.match(last(), /Save failed/);
+  assert.equal(provider.remaining(), 0);
+  assert.equal(JSON.parse(await settings()).models.race.model, "user-choice");
+  assert.equal((await runtime.readConfig()).models.defaultModel, "second");
+  assert.equal(
+    Object.keys(JSON.parse(await readFile(join(home, ".easy-agent", "credentials.json"), "utf8"))).length,
+    1,
+  );
+  console.log("✓ A competing save during confirmation wins without changing the default or retaining an unused key.");
   await runtime.dispose();
   runtime = await start();
   assert.equal(await runtime.resolveModel(), "second");
@@ -154,6 +174,37 @@ try {
   });
   assert.equal(JSON.parse(await settings()).models.first.apiKey, example.apiKey);
   console.log("✓ Locked merge, conflict rollback, missing and redacted keys.");
+  const prior = await settings();
+  for (const baseURL of ["typo", "ftp://example.org", "https://user@example.org", "https://example.org?x=1"]) {
+    await assert.rejects(
+      runtime.saveModels({ scope: "user", replace: true, profiles: { second: { ...example, baseURL } } }),
+      /baseURL/,
+    );
+    assert.equal(await settings(), prior);
+  }
+  const ref = "${EA_TEST_MODEL_URL}";
+  await runtime.saveModels({ scope: "local", profiles: { onlyHere: { ...example, baseURL: ref } } });
+  assert.equal((await runtime.readConfig()).models.profiles.onlyHere!.baseURL, provider.baseURL);
+  for (const scope of ["user", "project"] as const)
+    await assert.rejects(runtime.saveModels({ scope, profiles: {}, defaultModel: "onlyHere" }), /destination scope/);
+  assert.equal(await settings(), prior);
+  await runtime.saveModels({ scope: "local", profiles: {}, defaultModel: "first" });
+  assert.equal(await runtime.resolveModel(), "first");
+  console.log("✓ Invalid destinations preserve the working endpoint, and defaults can only refer to visible layers.");
+  await runtime.saveModels({ scope: "local", profiles: {}, defaultModel: null });
+  const handles = Object.keys(JSON.parse(await settings()).models);
+  await runtime.saveModels({ scope: "user", profiles: {}, remove: handles, defaultModel: null });
+  assert.equal(await runtime.resolveModel(), "onlyHere");
+  const { connectModelTool } = await import("../tools/modelTools.js");
+  const priorRequests = provider.requests.length;
+  const result = await connectModelTool.call(
+    { ...setup, credential: "none", model: "new", makeDefault: false },
+    { cwd, requestUserQuestion: async () => assert.fail("No cross-scope preview") },
+  );
+  assert.match(String(result.content), /specific to this workspace/);
+  assert.equal(provider.requests.length, priorRequests);
+  assert.equal(JSON.parse(await settings()).model, undefined);
+  console.log("✓ In-chat setup stops before probing when the implicit default would escape the workspace.");
 } finally {
   await runtime.dispose();
   await Promise.all([agent.close(), provider.close()]);

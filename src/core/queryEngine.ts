@@ -981,7 +981,7 @@ export class QueryEngine {
           ? (url) => {
               // Never pull keys from command expansions, history, files, hooks or other tools.
               const urls = trimmed.match(/https?:\/\/[^\s"'<>，。]+/g);
-              const keys = [...trimmed.matchAll(/\bapi[_ -]?key\s*[:=：]\s*["']?([a-zA-Z0-9_+.\/=-]+)/gi)];
+              const keys = [...trimmed.matchAll(/\bapi[_ -]?key\s*[:=：]\s*["']?([a-zA-Z0-9_+./=-]+)/gi)];
               return urls?.length === 1 && urls[0] === url && keys.length === 1 ? keys[0]?.[1] : undefined;
             }
           : undefined,

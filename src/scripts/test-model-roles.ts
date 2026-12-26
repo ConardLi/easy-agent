@@ -481,6 +481,33 @@ try {
           assert.equal(session.getState().autoReview?.status, "ready");
           await session.close();
         });
+        await withRuntime(
+          {
+            user: { modelRoles: { classifier: "chat" } },
+            profiles: {
+              [FIXTURE_MODEL]: {
+                ...fixtureProfile(fixture.baseURL),
+                capabilities: { tools: true, reasoning: true, effort: true },
+              },
+              chat: { ...chat, capabilities: { tools: true, reasoning: false, effort: false } },
+            },
+          },
+          async (runtime) => {
+            const { session, asks } = await open(runtime, "auto");
+            session.setEffort("high");
+            session.setThinking(2048);
+            fixture.script([BASH_CALL, { kind: "text", text: "Done." }]);
+            await session.send("Use a separate reviewer");
+            assert.deepEqual(asks, [], "main-model reasoning does not disable a tool-only reviewer");
+            assert.equal(session.getState().autoReview?.status, "ready");
+            assert.equal(requests.length, 9);
+            assert.equal(requests.at(-1)?.reasoning_effort, undefined);
+            assert.equal(requests.at(-1)?.max_tokens, 1024);
+            assert.deepEqual(fixture.requests.at(-1)!.body.output_config, { effort: "high" });
+            assert.deepEqual(fixture.requests.at(-1)!.body.thinking, { type: "enabled", budget_tokens: 2048 });
+            await session.close();
+          },
+        );
       } finally {
         globalThis.fetch = saved;
       }

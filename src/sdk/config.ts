@@ -21,6 +21,7 @@ import { isTrustedScopeForSensitiveKeys, loadSettingSources, type SettingSource 
 import { getAnthropicClientForProfile } from "../services/api/client.js";
 import {
   getProfileBaseURL,
+  resolveProfileEndpoint,
   loadProfiles,
   type ModelProfile,
   resolveProfile,
@@ -252,6 +253,17 @@ export async function saveModels(cwd: string, input: SaveModelsOptions): Promise
   const parsed = SaveModelsSchema.safeParse(input);
   if (!parsed.success) throw new AgentSdkError("invalid_argument", "Invalid profile, scope or model ID.");
   const { scope, profiles, remove = [], replace, defaultModel } = parsed.data;
+  // A default applies wherever this file is used. Do not let a narrower
+  // project/local entry become the only definition of a global selection.
+  const inheritedDefault =
+    defaultModel &&
+    scope !== "user" &&
+    (await loadSettingSources(cwd)).some(
+      (layer) =>
+        (layer.source === "user" || (scope === "local" && layer.source === "project")) &&
+        layer.raw?.models &&
+        Object.hasOwn(layer.raw.models, defaultModel),
+    );
   const patch = (current: Readonly<Record<string, unknown>>) => {
     if (
       current.models !== undefined &&
@@ -273,6 +285,7 @@ export async function saveModels(cwd: string, input: SaveModelsOptions): Promise
       )
         throw new AgentSdkError("invalid_argument", "Enter the credentials again when changing the provider.");
       const next = restoreRedacted(profile, stored, "models." + id);
+      if (profile.baseURL) resolveProfileEndpoint(id, profile.baseURL);
       if (stored && !replace && !isDeepStrictEqual(stored, next))
         throw new AgentSdkError(
           "invalid_argument",
@@ -280,6 +293,8 @@ export async function saveModels(cwd: string, input: SaveModelsOptions): Promise
         );
       models[id] = next;
     }
+    if (defaultModel && !Object.hasOwn(models, defaultModel) && !inheritedDefault)
+      throw new AgentSdkError("invalid_argument", "Choose a default available in the destination scope.");
     const selected = defaultModel === undefined ? current.model : defaultModel;
     if (typeof selected === "string" && remove.includes(selected))
       throw new AgentSdkError("invalid_argument", "Choose or clear the default before removing it.");

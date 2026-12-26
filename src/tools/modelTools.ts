@@ -131,17 +131,21 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
     return fail(
       "Profile or connection already exists. Review it in Settings → Models or use /model to switch sessions.",
     );
+  // Adding a second entry would otherwise lose the implicit single-profile default.
+  const keepImplicit =
+    source === "automatic" && typeof defaultModel === "string" && defaultModel !== "@environment"
+      ? defaultModel
+      : undefined;
+  if (!makeDefault && keepImplicit && scope === "user" && loaded.provenance[keepImplicit]?.model !== "user")
+    return fail(
+      "The current default is specific to this workspace. Choose local scope or explicitly select a user default in Settings → Models.",
+    );
   const checked = await probeModel(cwd, { ...connection, model }, abortSignal);
   if (abortSignal?.aborted || [checked.chat, checked.tools, checked.forcedTools].includes("cancelled"))
     return cancelled;
   const status = "Chat " + checked.chat + ", tools " + checked.tools + ", forced tools " + checked.forcedTools + ".";
   if (checked.chat !== "ok")
     return fail(status + " " + (checked.error ?? "No text reply. Check the model and endpoint."));
-  // Adding a second entry would otherwise lose the implicit single-profile default.
-  const keepImplicit =
-    source === "automatic" && typeof defaultModel === "string" && defaultModel !== "@environment"
-      ? defaultModel
-      : undefined;
   const selectionToSave = makeDefault ? profileId : keepImplicit;
   const change = makeDefault
     ? ` → ${profileId} in ${scope} settings. Higher-priority overrides still apply.`

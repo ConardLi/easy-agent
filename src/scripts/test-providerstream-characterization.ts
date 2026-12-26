@@ -423,9 +423,15 @@ async function assertNamedToolRequests(): Promise<void> {
           ? OAI_RESPONSES_REASONING_STREAM
           : OAI_MINIMAL,
     );
+    setSessionEffortLevel("high");
+    setSessionThinkingConfig({ type: "enabled", budgetTokens: 2048 });
     try {
       await collectViaProvider(
-        { ...profile, maxTokens: 8192, capabilities: { maxOutputTokens: 600 } },
+        {
+          ...profile,
+          maxTokens: 8192,
+          capabilities: { tools: true, reasoning: false, effort: false, maxOutputTokens: 600 },
+        },
         params(TEXT_MSGS, {
           tools: TOOLS,
           toolChoice: { type: "tool", name: "Read" },
@@ -434,6 +440,9 @@ async function assertNamedToolRequests(): Promise<void> {
       );
       assert.ok(captured);
       const body = captured.body;
+      assert.equal(body.reasoning_effort, undefined);
+      assert.equal(body.reasoning, undefined);
+      assert.equal((body.generationConfig as { thinkingConfig?: unknown } | undefined)?.thinkingConfig, undefined);
       switch (profile.protocol) {
         case "openai-chat":
           assert.deepEqual(body.tool_choice, { type: "function", function: { name: "Read" } });
@@ -449,6 +458,8 @@ async function assertNamedToolRequests(): Promise<void> {
           break;
       }
     } finally {
+      setSessionThinkingConfig(undefined);
+      setSessionEffortLevel(undefined);
       restoreFetch();
     }
   }

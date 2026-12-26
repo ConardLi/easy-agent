@@ -139,14 +139,17 @@ async function* streamOnce(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const maxTokens = requestTokenLimit(
-    profile,
-    params.maxTokens ?? DEFAULT_MAX_TOKENS,
-    params.trace?.purpose === "classifier",
-  );
+  const classifier = params.trace?.purpose === "classifier";
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
 
   // ─── Thinking + interleaved beta + effort ─────────────────────────
-  const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
+  const reasoning = resolveRequestReasoning(
+    profile,
+    maxTokens,
+    params.thinking,
+    params.effortLevel,
+    classifier ? "isolated" : "session",
+  );
   const hasThinking = reasoning.enabled;
 
   let thinkingParam: Record<string, unknown> | undefined;

@@ -35,6 +35,7 @@ export function resolveRequestReasoning(
   maxTokens: number,
   thinking?: ThinkingConfig,
   effort?: EffortLevel,
+  scope: "session" | "isolated" = "session",
 ): {
   enabled: boolean;
   adaptive: boolean;
@@ -44,6 +45,9 @@ export function resolveRequestReasoning(
   off?: "none" | "budget-zero";
 } {
   validateRequestLimits(profile, maxTokens);
+  // Forced tool reviews and setup probes have their own budgets and may use
+  // a different model. Omit reasoning fields without changing session intent.
+  if (scope === "isolated") return { enabled: false, adaptive: false, interleaved: false };
   const metadata = effectiveModelMetadata(profile);
   const intent = reasoningSettings(thinking, effort);
   const fail = (field: string, message: string): never => {

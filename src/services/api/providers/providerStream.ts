@@ -156,14 +156,15 @@ export function prepareRequest(profile: ModelProfile, params: ProviderRequestPar
   const providerTools = params.tools && params.tools.length > 0 ? stripDeferLoading(params.tools) : undefined;
   const providerMessages = renderToolReferencesAsText(params.messages, params.tools ?? []);
 
-  const maxTokens = requestTokenLimit(
+  const classifier = params.trace?.purpose === "classifier";
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
+  const reasoning = resolveRequestReasoning(
     profile,
-    params.maxTokens ?? DEFAULT_MAX_TOKENS,
-    params.trace?.purpose === "classifier",
+    maxTokens,
+    params.thinking,
+    params.effortLevel,
+    params.connectionProbe || classifier ? "isolated" : "session",
   );
-  const reasoning: ReturnType<typeof resolveRequestReasoning> = params.connectionProbe
-    ? { enabled: false, adaptive: false, interleaved: false }
-    : resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
   const source = {
     ...(params.system ? { system: params.system } : {}),
     ...(providerTools ? { tools: providerTools } : {}),
