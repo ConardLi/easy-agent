@@ -139,6 +139,11 @@ export class AgentSession {
     this.#active().setPermissionMode(mode);
   }
 
+  /** Re-enable automatic review for the next call. Does not answer or replay pending approvals. */
+  retryAutoReview(): void {
+    this.#active().retryAutoReview();
+  }
+
   /** Switch the model for this session now, also while a turn runs; `"default"` clears the override. */
   setModel(model: string): void {
     this.#active().setModel(model);

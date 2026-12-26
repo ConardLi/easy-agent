@@ -1,7 +1,18 @@
-import { effectiveModelMetadata, catalogCapabilities, canonicalModelName } from "../../../config/modelMetadata.js";
+import { effectiveModelMetadata, canonicalModelName } from "../../../config/modelMetadata.js";
 import { ConfigurationError } from "../../../config/values.js";
 import { reasoningSettings, type EffortLevel, type ThinkingConfig } from "../../../utils/thinking.js";
 import type { ModelProfile } from "./profile.js";
+
+/** Keep automatic budgets within the selected endpoint's advertised limits. */
+export function requestTokenLimit(profile: ModelProfile, requested: number, classifier: boolean): number {
+  const metadata = effectiveModelMetadata(profile);
+  const limit = profile.maxTokens ?? requested;
+  return Math.min(
+    classifier ? Math.min(limit, requested) : limit,
+    metadata.maxOutputTokens ?? Infinity,
+    metadata.contextWindow - 1,
+  );
+}
 
 export function validateRequestLimits(profile: ModelProfile, maxTokens: number): void {
   const metadata = effectiveModelMetadata(profile);
@@ -24,6 +35,7 @@ export function resolveRequestReasoning(
   maxTokens: number,
   thinking?: ThinkingConfig,
   effort?: EffortLevel,
+  scope: "session" | "isolated" = "session",
 ): {
   enabled: boolean;
   adaptive: boolean;
@@ -33,6 +45,9 @@ export function resolveRequestReasoning(
   off?: "none" | "budget-zero";
 } {
   validateRequestLimits(profile, maxTokens);
+  // Forced tool reviews and setup probes have their own budgets and may use
+  // a different model. Omit reasoning fields without changing session intent.
+  if (scope === "isolated") return { enabled: false, adaptive: false, interleaved: false };
   const metadata = effectiveModelMetadata(profile);
   const intent = reasoningSettings(thinking, effort);
   const fail = (field: string, message: string): never => {
@@ -40,8 +55,8 @@ export function resolveRequestReasoning(
   };
   if (intent.mode === "off") {
     const disabled = { enabled: false, adaptive: false, interleaved: false };
-    const known = { ...catalogCapabilities(profile.model, profile.protocol), ...profile.capabilities };
-    if (profile.protocol === "anthropic" || known.reasoning === false) return disabled;
+    if (profile.protocol === "anthropic" || (!metadata.reasoning && metadata.sources.reasoning !== "unknown"))
+      return disabled;
     const name = canonicalModelName(profile.model);
     const option = profile.protocolOptions?.[profile.protocol]?.reasoningOff;
     if (

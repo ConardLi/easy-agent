@@ -1,0 +1,16 @@
+{
+  "title": "Plan incremental builds across graph revisions",
+  "prompt": "Implement plan(old, new, changed) for build graphs mapping target names to prerequisite names. Return only targets in new that must run. Seeds: added/removed targets, targets whose prerequisite SET changed, and names in changed (possibly external inputs). Dirtiness travels to dependants transitively along BOTH versions' edges, including through removed targets. A changed external input is not itself built. Do not build clean prerequisites. Order affected targets by current prerequisites: pick the lexicographically smallest currently ready target after each emission. Ignore unrelated cycles; raise ValueError('cycle') if the affected current targets cannot be ordered. Handle chains of 3000 targets on stock Python. Leave inputs unchanged.",
+  "language": "python",
+  "tags": [
+    "challenge",
+    "dependency-graph",
+    "migration"
+  ],
+  "capability": "Plan incremental builds across graph revisions.",
+  "issues": [
+    202,
+    205
+  ],
+  "check": "python3 -m unittest discover -s eval_checks"
+}

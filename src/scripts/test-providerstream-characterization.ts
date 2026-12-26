@@ -413,8 +413,111 @@ async function buildRecording(): Promise<string> {
   return normalize(blocks.join("\n\n"));
 }
 
+/** Check the translated HTTP payload separately from ordinary-turn goldens. */
+async function assertNamedToolRequests(): Promise<void> {
+  for (const profile of [oai("openai-chat", "chat"), oai("openai-responses", "responses"), gem]) {
+    installFetch(
+      profile.protocol === "gemini"
+        ? GEMINI_MINIMAL
+        : profile.protocol === "openai-responses"
+          ? OAI_RESPONSES_REASONING_STREAM
+          : OAI_MINIMAL,
+    );
+    setSessionEffortLevel("high");
+    setSessionThinkingConfig({ type: "enabled", budgetTokens: 2048 });
+    try {
+      await collectViaProvider(
+        {
+          ...profile,
+          maxTokens: 8192,
+          capabilities: { tools: true, reasoning: false, effort: false, maxOutputTokens: 600 },
+        },
+        params(TEXT_MSGS, {
+          tools: TOOLS,
+          toolChoice: { type: "tool", name: "Read" },
+          trace: { purpose: "classifier" },
+        }),
+      );
+      assert.ok(captured);
+      const body = captured.body;
+      assert.equal(body.reasoning_effort, undefined);
+      assert.equal(body.reasoning, undefined);
+      assert.equal((body.generationConfig as { thinkingConfig?: unknown } | undefined)?.thinkingConfig, undefined);
+      switch (profile.protocol) {
+        case "openai-chat":
+          assert.deepEqual(body.tool_choice, { type: "function", function: { name: "Read" } });
+          assert.equal(body.max_tokens, 600);
+          break;
+        case "openai-responses":
+          assert.deepEqual(body.tool_choice, { type: "function", name: "Read" });
+          assert.equal(body.max_output_tokens, 600);
+          break;
+        case "gemini":
+          assert.deepEqual(body.toolConfig, { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["Read"] } });
+          assert.equal((body.generationConfig as { maxOutputTokens: number }).maxOutputTokens, 600);
+          break;
+      }
+    } finally {
+      setSessionThinkingConfig(undefined);
+      setSessionEffortLevel(undefined);
+      restoreFetch();
+    }
+  }
+}
+
+/** A streamed tool call is not permission to run it when the provider reports a cutoff. */
+async function assertTruncatedStreams(): Promise<void> {
+  const incomplete =
+    'event: response.incomplete\ndata: {"response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"usage":{"input_tokens":15,"input_tokens_details":{"cached_tokens":5},"output_tokens":1024}}}\n\n';
+  const responses = oai("openai-responses", "responses");
+  const check = async (profile: ModelProfile, chunks: string[], expectTool: boolean) => {
+    installFetch(chunks);
+    try {
+      const stream = streamViaProvider(profile, params(TEXT_MSGS, { tools: TOOLS }));
+      let sawTool = false;
+      let doneReason: string | undefined;
+      let next = await stream.next();
+      while (!next.done) {
+        if (next.value.type === "tool_use_start") sawTool = true;
+        if (next.value.type === "message_done") doneReason = next.value.stopReason;
+        next = await stream.next();
+      }
+      assert.equal(sawTool, expectTool, profile.protocol);
+      assert.equal(doneReason, "max_tokens", profile.protocol);
+      assert.equal(next.value.stopReason, "max_tokens", profile.protocol);
+      if (profile.protocol === "openai-responses") {
+        assert.deepEqual(next.value.usage, { input_tokens: 10, cache_read_input_tokens: 5, output_tokens: 1024 });
+      }
+    } finally {
+      restoreFetch();
+    }
+  };
+
+  await check(
+    oai("openai-chat", "chat"),
+    [
+      'data: {"id":"cmpl-test","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_read","type":"function","function":{"name":"Read","arguments":"{}"}}]}}]}\n\n',
+      ...OAI_LENGTH_STREAM.slice(1),
+    ],
+    true,
+  );
+  await check(gem, [GEMINI_RICH_STREAM[0]!, 'data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}\n\n'], true);
+  await check(responses, [incomplete], false);
+  await check(
+    responses,
+    [
+      'event: response.output_item.added\ndata: {"output_index":0,"item":{"type":"function_call","call_id":"call_read","name":"Read"}}\n\n',
+      'event: response.function_call_arguments.delta\ndata: {"output_index":0,"delta":"{"}\n\n',
+      incomplete,
+    ],
+    true,
+  );
+}
+
 async function main(): Promise<void> {
   const update = process.argv.includes("--update");
+  await assertNamedToolRequests();
+  await assertTruncatedStreams();
   const recording = await buildRecording();
 
   await mkdir(path.dirname(GOLDEN_PATH), { recursive: true });

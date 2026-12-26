@@ -167,6 +167,8 @@ export function isToolSearchToolAvailable(tools: readonly { name: string }[]): b
 
 /** Per-request context needed by the definitive enablement check. */
 export interface ToolSearchRequestEnv {
+  /** Use this profile for the tool budget, while model support uses the upstream name. */
+  profileId?: string;
   /** Wire protocol of the target profile. Only `anthropic` needs server-side beta support. */
   protocol: "anthropic" | "openai-chat" | "openai-responses" | "gemini";
   /** Effective base URL of the selected profile. */
@@ -252,7 +254,7 @@ export function isToolSearchEnabled(
     return true;
   }
 
-  const { enabled, chars, charThreshold } = checkAutoThreshold(model, tools, env.settings);
+  const { enabled, chars, charThreshold } = checkAutoThreshold(env.profileId ?? model, tools, env.settings);
   log(enabled, enabled ? "auto_above_threshold" : "auto_below_threshold", {
     chars,
     charThreshold,

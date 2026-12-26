@@ -577,7 +577,7 @@ export class QueryEngine {
       return yield* this.handleCommand(trimmed);
     }
 
-    return yield* this.submitInternal(trimmed);
+    return yield* this.submitInternal(trimmed, true);
   }
 
   /**
@@ -695,6 +695,7 @@ export class QueryEngine {
    */
   private async *submitInternal(
     trimmed: string,
+    directUserInput = false,
   ): AsyncGenerator<QueryEngineEvent, { handled: boolean; reason?: LoopTerminationReason }> {
     // ─── Open the file-history snapshot for this turn ───────────────
     // Fire at turn start (before any edit) so the snapshot bound to this
@@ -975,6 +976,15 @@ export class QueryEngine {
         sessionPermissionRules: this.sessionPermissionRules,
         onPermissionRequest: this.onPermissionRequest,
         defaultModel: this.getActiveModel(),
+        modelSelection: this.getModelSource(),
+        modelKeyForEndpoint: directUserInput
+          ? (url) => {
+              // Never pull keys from command expansions, history, files, hooks or other tools.
+              const urls = trimmed.match(/https?:\/\/[^\s"'<>，。]+/g);
+              const keys = [...trimmed.matchAll(/\bapi[_ -]?key\s*[:=：]\s*["']?([a-zA-Z0-9_+./=-]+)/gi)];
+              return urls?.length === 1 && urls[0] === url && keys.length === 1 ? keys[0]?.[1] : undefined;
+            }
+          : undefined,
         // The active turn id, so the loop can back up files
         // (fileHistoryTrackEdit) before Edit/Write run.
         messageId: this.currentMessageId ?? undefined,

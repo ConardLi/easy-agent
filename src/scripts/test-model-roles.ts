@@ -81,6 +81,7 @@ interface Setup {
   /** Spec of the Agent the runtime selects; none runs `default`. */
   spec?: Record<string, unknown>;
   env?: Record<string, string>;
+  profiles?: Record<string, unknown>;
 }
 
 async function withRuntime<T>(setup: Setup, fn: (runtime: AgentRuntime) => Promise<T>): Promise<T> {
@@ -88,9 +89,10 @@ async function withRuntime<T>(setup: Setup, fn: (runtime: AgentRuntime) => Promi
     model: FIXTURE_MODEL,
     toolSearch: "off",
     ...setup.user,
-    models: Object.fromEntries(
-      [FIXTURE_MODEL, ...ROLE_PROFILES].map((id) => [id, fixtureProfile(fixture.baseURL, id)]),
-    ),
+    models: {
+      ...Object.fromEntries([FIXTURE_MODEL, ...ROLE_PROFILES].map((id) => [id, fixtureProfile(fixture.baseURL, id)])),
+      ...setup.profiles,
+    },
     ...(setup.spec ? { harnesses: { probe: setup.spec } } : {}),
   });
   resetSettingsCache();
@@ -377,6 +379,246 @@ try {
       },
     );
   });
+
+  await check(
+    "the Chat endpoint sees a forced function, a bounded review budget and unchanged main requests",
+    async () => {
+      const baseURL = "https://review.example.test/v1";
+      const chat = { protocol: "openai-chat", model: "test-review", apiKey: "fake-key", baseURL, maxTokens: 8192 };
+      const saved = globalThis.fetch;
+      const requests: Record<string, unknown>[] = [];
+      let reject = true;
+      let tool = true;
+      const sse = (delta: object, stop: string) => {
+        const chunk = (value: object, finish: string | null) =>
+          "data: " +
+          JSON.stringify({ id: "chat", choices: [{ index: 0, delta: value, finish_reason: finish }] }) +
+          "\n\n";
+        return new Response(
+          chunk({ role: "assistant" }, null) + chunk(delta, null) + chunk({}, stop) + "data: [DONE]\n\n",
+          {
+            headers: { "content-type": "text/event-stream" },
+          },
+        );
+      };
+      globalThis.fetch = async (input, init) => {
+        if (String(input) !== baseURL + "/chat/completions") return saved(input, init);
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        requests.push(body);
+        const forced = body.tool_choice !== undefined;
+        if (forced && reject) return Response.json({ error: { message: "unsupported choice" } }, { status: 400 });
+        if (!forced && !tool) {
+          tool = true;
+          return sse({ content: "done" }, "stop");
+        }
+        if (!forced) tool = false;
+        const name = forced ? "classify_result" : "Bash";
+        const args = forced ? { decision: "allow", reason: "workspace edit" } : { command: "touch chat.txt" };
+        return sse(
+          {
+            tool_calls: [
+              {
+                index: 0,
+                id: "id-" + requests.length,
+                type: "function",
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          },
+          "tool_calls",
+        );
+      };
+      try {
+        await withRuntime({ profiles: { chat } }, async (runtime) => {
+          const { session, asks, events } = await open(runtime, "auto");
+          session.setModel("chat");
+          await session.send("Make a file");
+          assert.deepEqual(
+            requests.map((r) => r.max_tokens),
+            [8192, 1024, 8192],
+          );
+          assert.deepEqual(
+            requests.map((r) => r.tool_choice),
+            [undefined, { type: "function", function: { name: "classify_result" } }, undefined],
+          );
+          assert.deepEqual(asks, ["Bash"]);
+          const paused = session.getState().autoReview;
+          assert.equal(paused?.status, "paused");
+          assert.equal(paused?.reason, "incompatible");
+          assert.equal(session.getState().permissionMode, "auto");
+          assert.ok(
+            events.some((event) => event.type === "auto_review_changed" && event.autoReview.reason === "incompatible"),
+          );
+          const prompt = events.find((event) => event.type === "request_opened");
+          assert.ok(prompt?.type === "request_opened" && prompt.request.kind === "permission");
+          assert.deepEqual(prompt.request.autoReview, paused);
+          const trace = await session.getTrace({ decisionKinds: ["permission"], kinds: ["decision"] });
+          const first = trace.entries[0];
+          assert.ok(first?.kind === "decision" && first.decision.kind === "permission");
+          assert.equal(first.decision.detail.checked, "ask");
+          assert.equal(first.decision.reason, prompt.request.reason);
+          assert.deepEqual(first.decision.detail.autoReview, paused);
+          await session.send("Make another");
+          assert.equal(requests.length, 5, "no second incompatible request");
+          assert.equal(
+            events.filter(
+              (event) =>
+                event.type === "tool_progress" &&
+                event.progress.kind === "status" &&
+                event.progress.status === "classifier",
+            ).length,
+            1,
+            "no classifier progress while paused",
+          );
+          assert.deepEqual(asks, ["Bash", "Bash"]);
+          reject = false;
+          session.retryAutoReview();
+          assert.equal(session.getState().autoReview?.status, "ready");
+          await session.send("Try again");
+          assert.equal(requests.length, 8);
+          assert.equal(requests.filter((r) => r.tool_choice).length, 2);
+          assert.equal(asks.length, 2, "automatic review recovered");
+          assert.equal(session.getState().autoReview?.status, "ready");
+          await session.close();
+        });
+        await withRuntime(
+          {
+            user: { modelRoles: { classifier: "chat" } },
+            profiles: {
+              [FIXTURE_MODEL]: {
+                ...fixtureProfile(fixture.baseURL),
+                capabilities: { tools: true, reasoning: true, effort: true },
+              },
+              chat: { ...chat, capabilities: { tools: true, reasoning: false, effort: false } },
+            },
+          },
+          async (runtime) => {
+            const { session, asks } = await open(runtime, "auto");
+            session.setEffort("high");
+            session.setThinking(2048);
+            fixture.script([BASH_CALL, { kind: "text", text: "Done." }]);
+            await session.send("Use a separate reviewer");
+            assert.deepEqual(asks, [], "main-model reasoning does not disable a tool-only reviewer");
+            assert.equal(session.getState().autoReview?.status, "ready");
+            assert.equal(requests.length, 9);
+            assert.equal(requests.at(-1)?.reasoning_effort, undefined);
+            assert.equal(requests.at(-1)?.max_tokens, 1024);
+            assert.deepEqual(fixture.requests.at(-1)!.body.output_config, { effort: "high" });
+            assert.deepEqual(fixture.requests.at(-1)!.body.thinking, { type: "enabled", budget_tokens: 2048 });
+            await session.close();
+          },
+        );
+      } finally {
+        globalThis.fetch = saved;
+      }
+    },
+  );
+
+  await check("ask, deny and allow are distinct outcomes, including the first manual review", async () => {
+    await withRuntime(
+      {
+        profiles: { judge: { ...fixtureProfile(fixture.baseURL, "judge"), maxTokens: 512 } },
+        user: { modelRoles: { classifier: "judge" } },
+      },
+      async (runtime) => {
+        const { session, asks, events } = await open(runtime, "auto");
+        for (const decision of ["ask", "deny", "allow"]) {
+          fixture.script([
+            { kind: "tool", name: "Write", input: { file_path: "review-" + decision + ".txt", content: "ok" } },
+            { kind: "tool", name: "classify_result", input: { decision, reason: "fixture " + decision } },
+            { kind: "text", text: "Done." },
+          ]);
+          await session.send("Make a file");
+          const judge = fixture.requests.at(-2)!.body;
+          assert.deepEqual(judge.tool_choice, { type: "tool", name: "classify_result" });
+          assert.equal(judge.max_tokens, 512);
+          assert.deepEqual(asks, ["Write"], "only the first call asks for permission");
+          const result = events.filter((event) => event.type === "tool_completed").at(-1);
+          assert.equal(Boolean(result?.result.isError), decision === "deny");
+          assert.equal(session.getState().autoReview?.status, "ready");
+        }
+        await session.close();
+      },
+    );
+  });
+
+  await check("an unsupported forced call skips only the reviewer, keeping automatic deny rules intact", async () => {
+    await withRuntime(
+      {
+        user: { modelRoles: { classifier: "judge" } },
+        profiles: {
+          judge: { ...fixtureProfile(fixture.baseURL, "judge"), capabilities: { tools: true, forcedTools: false } },
+        },
+      },
+      async (runtime) => {
+        const { session, asks, events } = await open(runtime, "auto");
+        fixture.requests.length = 0;
+        fixture.script([
+          BASH_CALL,
+          { kind: "tool", name: "Bash", input: { command: "sudo -V" } },
+          { kind: "text", text: "Done." },
+        ]);
+        await session.send("Try these commands");
+        assert.deepEqual(asks, ["Bash"]);
+        assert.deepEqual(modelsSent(fixture.requests), [FIXTURE_MODEL, FIXTURE_MODEL, FIXTURE_MODEL]);
+        assert.equal(session.getState().autoReview?.reason, "incompatible");
+        assert.match(toolResultsOf(events).at(-1)!, /high-risk shell command blocked in auto mode/);
+        await session.close();
+      },
+    );
+  });
+
+  await check(
+    "timeouts and missing or invalid verdicts pause only this live session, and changing the connection recovers",
+    async () => {
+      await withRuntime({}, async (runtime) => {
+        const { session, asks } = await open(runtime, "auto");
+        const other = await open(runtime, "auto");
+        const failures: [ScriptStep, string][] = [
+          [{ kind: "text", text: "fine" }, "missing_verdict"],
+          [
+            {
+              kind: "tool",
+              name: "classify_result",
+              input: { decision: "allow", shouldBlock: true, reason: "contradiction" },
+            },
+            "malformed_verdict",
+          ],
+          [{ kind: "error", status: 408, message: "request timed out" }, "timeout"],
+        ];
+        for (const [failure, code] of failures) {
+          fixture.script([BASH_CALL, failure, { kind: "text", text: "Done." }]);
+          await session.send("Make a file");
+          assert.equal(session.getState().autoReview?.reason, code);
+          assert.equal(other.session.getState().autoReview?.status, "ready");
+        }
+        assert.equal(session.getState().autoReview?.status, "paused");
+        assert.equal(asks.length, 3);
+        assert.equal(byPurpose(await recordsOf(session.id), "classifier").at(-1)?.result?.error, "api_timeout");
+        fixture.script([BASH_CALL, VERDICT, { kind: "text", text: "Done." }]);
+        await other.session.send("Make a file");
+        assert.equal(other.asks.length, 0);
+        await other.session.close();
+        session.setModel("judge");
+        assert.equal(session.getState().autoReview?.status, "ready");
+        fixture.script([BASH_CALL, VERDICT, { kind: "text", text: "Done." }]);
+        await session.send("Make a file");
+        assert.equal(asks.length, 3);
+        fixture.script([
+          BASH_CALL,
+          { kind: "error", status: 400, message: "unsupported" },
+          { kind: "text", text: "Done." },
+        ]);
+        await session.send("Make a file");
+        assert.equal(session.getState().autoReview?.status, "paused");
+        const id = session.id;
+        await session.close();
+        const resumed = await runtime.resumeSession(id, { permissionMode: "auto" });
+        assert.equal(resumed.getState().autoReview?.status, "ready");
+        await resumed.close();
+      });
+    },
+  );
 
   await check("modelRoles is validated and shown with its source", async () => {
     await writeJson(userSettings, {

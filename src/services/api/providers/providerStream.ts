@@ -43,8 +43,8 @@ import type {
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { EffortLevel } from "../../../utils/thinking.js";
-import { resolveRequestReasoning } from "./reasoning.js";
-import { validateDeclaredCapabilities } from "./capabilities.js";
+import { requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
+import { allowsPromptCaching, validateDeclaredCapabilities } from "./capabilities.js";
 import { applyCachedPromptTokens, normalizeStopReason, observeOpenAIChatCachedTokens } from "./translateShared.js";
 import { renderToolReferencesAsText, stripDeferLoading } from "../../../utils/toolSearch.js";
 import {
@@ -116,7 +116,7 @@ function toGeminiThinkingLevel(level: EffortLevel): string {
 export function shouldSendPromptCacheKey(profile: ModelProfile): boolean {
   if (profile.protocol !== "openai-chat" && profile.protocol !== "openai-responses") return false;
   if (isPromptCachingDisabled()) return false;
-  if (profile.capabilities?.cache === false) return false;
+  if (!allowsPromptCaching(profile)) return false;
   const option = profile.protocolOptions?.[profile.protocol]?.promptCacheKey;
   if (option !== undefined) return option;
   try {
@@ -125,6 +125,11 @@ export function shouldSendPromptCacheKey(profile: ModelProfile): boolean {
     return false;
   }
 }
+
+type ProviderRequestParams = StreamRequestParams & {
+  /** A setup probe never inherits the current conversation's reasoning settings. */
+  connectionProbe?: boolean;
+};
 
 interface PreparedRequest {
   provider: ProviderType;
@@ -136,7 +141,7 @@ interface PreparedRequest {
 }
 
 /** Translate Anthropic-shaped params into a ready-to-fetch provider request. */
-export function prepareRequest(profile: ModelProfile, params: StreamRequestParams): PreparedRequest {
+export function prepareRequest(profile: ModelProfile, params: ProviderRequestParams): PreparedRequest {
   validateDeclaredCapabilities(profile, params);
   if (profile.protocol === "anthropic") {
     // Defensive: callers route anthropic elsewhere. Keep the type total.
@@ -151,8 +156,15 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
   const providerTools = params.tools && params.tools.length > 0 ? stripDeferLoading(params.tools) : undefined;
   const providerMessages = renderToolReferencesAsText(params.messages, params.tools ?? []);
 
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
+  const classifier = params.trace?.purpose === "classifier";
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
+  const reasoning = resolveRequestReasoning(
+    profile,
+    maxTokens,
+    params.thinking,
+    params.effortLevel,
+    params.connectionProbe || classifier ? "isolated" : "session",
+  );
   const source = {
     ...(params.system ? { system: params.system } : {}),
     ...(providerTools ? { tools: providerTools } : {}),
@@ -170,6 +182,23 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
 
   const universal = toUniversal("anthropic", anthropicBody);
   const translated = fromUniversal(provider, universal) as unknown as Record<string, unknown>;
+
+  // A named choice has a different wire shape on each API. The bridge
+  // emits a bare name on both OpenAI paths and disables calls on Gemini.
+  if (params.toolChoice?.type === "tool") {
+    const { name } = params.toolChoice;
+    switch (profile.protocol) {
+      case "openai-chat":
+        translated.tool_choice = { type: "function", function: { name } };
+        break;
+      case "openai-responses":
+        translated.tool_choice = { type: "function", name };
+        break;
+      case "gemini":
+        translated.toolConfig = { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [name] } };
+        break;
+    }
+  }
 
   const headers = profileRequestHeaders(profile);
 
@@ -290,7 +319,7 @@ function parserFor(provider: ProviderType): (s: ReadableStream) => AsyncGenerato
  */
 export async function* streamViaProvider(
   profile: ModelProfile,
-  params: StreamRequestParams,
+  params: ProviderRequestParams,
   trace?: RequestTrace,
 ): AsyncGenerator<StreamEvent, StreamResult> {
   const prepared = prepareRequest(profile, params);
@@ -338,6 +367,7 @@ export async function* streamViaProvider(
   });
 
   let response = await fetch(prepared.url, {
+    redirect: "error",
     method: "POST",
     headers: prepared.headers,
     body: bodyText,
@@ -355,6 +385,7 @@ export async function* streamViaProvider(
       writeStreamDebug("gemini_signature_recovery", { status: response.status });
       flattenGeminiToolHistory(prepared.body);
       response = await fetch(prepared.url, {
+        redirect: "error",
         method: "POST",
         headers: prepared.headers,
         body: JSON.stringify(prepared.body),
@@ -546,12 +577,8 @@ export async function* streamViaProvider(
     finalizeToolInput(block, toolInputJsonById.get(id));
   }
 
-  // The agentic loop only executes tools when stopReason === "tool_use".
-  // Provider finish reasons are unreliable here (OpenAI may say "stop" while
-  // emitting tool_calls; Gemini says "STOP"), so derive it from the assembled
-  // content: any tool_use block forces a tool-execution turn.
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
-  const stopReason = hasToolUse ? "tool_use" : normalizeStopReason(rawStopReason);
+  const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
   applyCachedPromptTokens(usage, observed?.cachedTokens());
 
   yield { type: "message_done", stopReason, usage };
@@ -576,7 +603,7 @@ export async function* streamViaProvider(
  */
 export async function collectViaProvider(
   profile: ModelProfile,
-  params: StreamRequestParams,
+  params: ProviderRequestParams,
   trace?: RequestTrace,
 ): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
   const gen = streamViaProvider(profile, params, trace);

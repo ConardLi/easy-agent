@@ -3,6 +3,11 @@ name: Agent evaluation
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: "Task suite"
+        type: choice
+        options: [tasks, challenges, repository-tasks]
+        default: tasks
       tasks:
         description: "Task IDs, prefixes or tags (empty runs all tasks)"
         required: false
@@ -42,12 +47,14 @@ jobs:
           EASY_AGENT_BASE_URL: ${{ secrets.EVAL_BASE_URL }}
           EASY_AGENT_API_KEY: ${{ secrets.EVAL_API_KEY }}
           TASKS: ${{ inputs.tasks }}
+          SUITE: ${{ inputs.suite || 'tasks' }}
           TRIALS: ${{ inputs.trials }}
         run: |
           : "${EASY_AGENT_PROTOCOL:?Set the EVAL_PROTOCOL repository variable}"
           : "${EASY_AGENT_MODEL:?Set the EVAL_MODEL repository variable}"
           : "${EASY_AGENT_API_KEY:?Set the EVAL_API_KEY repository secret}"
-          args=(--model "$EASY_AGENT_MODEL" --trials "${TRIALS:-3}" --out eval-results/ci)
+          case "$SUITE" in tasks|challenges|repository-tasks) ;; *) exit 2 ;; esac
+          args=(--model "$EASY_AGENT_MODEL" --tasks-dir "evals/$SUITE" --trials "${TRIALS:-3}" --out eval-results/ci)
           if [[ -n "$TASKS" ]]; then args+=(--tasks "$TASKS"); fi
           npm run -s eval -- "${args[@]}" > "$RUNNER_TEMP/evaluation.log" 2>&1
       - name: Upload scores

@@ -10,6 +10,9 @@
  * sends `[redacted]` back keeps the value already stored in that file.
  */
 
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import { ENVIRONMENT_PROFILE_ID, ModelProfileSchema } from "../config/modelSchema.js";
 import { SETTING_DEFAULTS, SETTING_RELOAD } from "../config/catalog.js";
 import { isProjectTrusted, trustProject, untrustProject } from "../config/globalState.js";
 import { isSensitiveSettingKey, REDACTED, redactUrlForDisplay } from "../config/redaction.js";
@@ -18,6 +21,7 @@ import { isTrustedScopeForSensitiveKeys, loadSettingSources, type SettingSource 
 import { getAnthropicClientForProfile } from "../services/api/client.js";
 import {
   getProfileBaseURL,
+  resolveProfileEndpoint,
   loadProfiles,
   type ModelProfile,
   resolveProfile,
@@ -90,7 +94,10 @@ function restoreRedacted(next: unknown, stored: unknown, path: string): unknown 
     const base =
       stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
     return Object.fromEntries(
-      Object.entries(next as Record<string, unknown>).map(([k, v]) => [k, restoreRedacted(v, base[k], `${path}.${k}`)]),
+      Object.entries(next as Record<string, unknown>).map(([k, v]) => [
+        k,
+        restoreRedacted(v, Object.hasOwn(base, k) ? base[k] : undefined, `${path}.${k}`),
+      ]),
     );
   }
   return next;
@@ -224,7 +231,83 @@ export async function writeConfig(
   if (scope === "project") await updateProjectSettings(cwd, patch);
   else if (scope === "local") await updateLocalSettings(cwd, patch);
   else await updateUserSettings(patch, cwd);
+  if (key === "models") await loadProfiles(cwd);
   return { reload: SETTING_RELOAD[key] ?? "restart" };
+}
+
+const ProfileId = z
+  .string()
+  .min(1)
+  .refine((id) => id.trim() === id && !Object.hasOwn(Object.prototype, id) && id !== ENVIRONMENT_PROFILE_ID);
+export const SaveModelsSchema = z.object({
+  scope: z.enum(["user", "project", "local"]),
+  profiles: z.record(ProfileId, ModelProfileSchema),
+  remove: z.array(ProfileId).optional(),
+  replace: z.boolean().optional(),
+  defaultModel: ProfileId.nullable().optional(),
+});
+export type SaveModelsOptions = z.infer<typeof SaveModelsSchema>;
+
+/** Apply a user-reviewed batch and its default to one file under one settings lock. */
+export async function saveModels(cwd: string, input: SaveModelsOptions): Promise<{ saved: string[] }> {
+  const parsed = SaveModelsSchema.safeParse(input);
+  if (!parsed.success) throw new AgentSdkError("invalid_argument", "Invalid profile, scope or model ID.");
+  const { scope, profiles, remove = [], replace, defaultModel } = parsed.data;
+  // A default applies wherever this file is used. Do not let a narrower
+  // project/local entry become the only definition of a global selection.
+  const inheritedDefault =
+    defaultModel &&
+    scope !== "user" &&
+    (await loadSettingSources(cwd)).some(
+      (layer) =>
+        (layer.source === "user" || (scope === "local" && layer.source === "project")) &&
+        layer.raw?.models &&
+        Object.hasOwn(layer.raw.models, defaultModel),
+    );
+  const patch = (current: Readonly<Record<string, unknown>>) => {
+    if (
+      current.models !== undefined &&
+      (!current.models || typeof current.models !== "object" || Array.isArray(current.models))
+    )
+      throw new AgentSdkError("invalid_argument", "Repair the existing models setting before adding profiles.");
+    const models: Record<string, unknown> = { ...(current.models as Record<string, unknown>) };
+    for (const id of remove) {
+      if (Object.hasOwn(profiles, id))
+        throw new AgentSdkError("invalid_argument", "A profile cannot be saved and removed together.");
+      delete models[id];
+    }
+    for (const [id, profile] of Object.entries(profiles)) {
+      const stored = models[id] as Record<string, unknown> | undefined;
+      if (
+        stored &&
+        (profile.apiKey === REDACTED || Object.values(profile.headers ?? {}).includes(REDACTED)) &&
+        (profile.baseURL !== stored.baseURL || profile.protocol !== stored.protocol)
+      )
+        throw new AgentSdkError("invalid_argument", "Enter the credentials again when changing the provider.");
+      const next = restoreRedacted(profile, stored, "models." + id);
+      if (profile.baseURL) resolveProfileEndpoint(id, profile.baseURL);
+      if (stored && !replace && !isDeepStrictEqual(stored, next))
+        throw new AgentSdkError(
+          "invalid_argument",
+          "Profile " + id + " already exists. Review the change before replacing it.",
+        );
+      models[id] = next;
+    }
+    if (defaultModel && !Object.hasOwn(models, defaultModel) && !inheritedDefault)
+      throw new AgentSdkError("invalid_argument", "Choose a default available in the destination scope.");
+    const selected = defaultModel === undefined ? current.model : defaultModel;
+    if (typeof selected === "string" && remove.includes(selected))
+      throw new AgentSdkError("invalid_argument", "Choose or clear the default before removing it.");
+    return {
+      models: Object.keys(models).length ? models : undefined,
+      ...(defaultModel === undefined ? {} : { model: defaultModel ?? undefined }),
+    };
+  };
+  if (scope === "project") await updateProjectSettings(cwd, patch);
+  else if (scope === "local") await updateLocalSettings(cwd, patch);
+  else await updateUserSettings(patch, cwd);
+  await loadProfiles(cwd);
+  return { saved: Object.keys(profiles) };
 }
 
 /** Save or revoke trust for the workspace. Bootstrap reads it, so it applies to the next runtime. */

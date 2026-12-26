@@ -484,6 +484,8 @@ try {
     await rpc.call("session/setEffort", { sessionId, effort: "high" });
     const state = await rpc.call<Json>("session/state", { sessionId });
     assert.equal(state.permissionMode, "plan");
+    assert.deepEqual(state.autoReview, { status: "ready", canRetry: false });
+    assert.deepEqual(await rpc.call("session/retryAutoReview", { sessionId }), {});
     assert.equal(state.model, "other-model");
     assert.deepEqual(state.thinking, { type: "disabled" });
     assert.equal(state.effort, "high");
@@ -586,6 +588,29 @@ try {
     assert.equal(checked.protocol, "anthropic");
     assert.equal(fixture.requests.length, before + 1);
     assert.deepEqual(await rpc.call("models/list", { model: FIXTURE_MODEL }), { models: [FIXTURE_MODEL] });
+  });
+
+  await check("draft operations, capability sources and one batch write through the published RPC", async () => {
+    const profile = fixtureProfile(fixture.baseURL);
+    const connection = { protocol: profile.protocol, apiKey: profile.apiKey, baseURL: profile.baseURL };
+    const found = await rpc.call<Json>("models/discover", { connection, operationId: "list" });
+    assert.equal(found.status, "ok");
+    assert.equal((found.models as Json[])[0]!.id, FIXTURE_MODEL);
+    assert.deepEqual(await rpc.call("models/cancel", { operationId: "list" }), { cancelled: false });
+    const metadata = await rpc.call<Json>("models/metadata", { profile });
+    assert.equal(metadata.contextWindowSource, "profile");
+    fixture.script([
+      { kind: "text", text: "OK" },
+      { kind: "tool", name: "check_connection", input: {} },
+      { kind: "tool", name: "check_connection", input: {} },
+    ]);
+    const result = await rpc.call<Json>("models/probe", { profile });
+    assert.equal(result.chat, "ok");
+    assert.equal(result.forcedTools, "ok");
+    assert.deepEqual(await rpc.call("models/save", { scope: "user", profiles: { draft: profile } }), {
+      saved: ["draft"],
+    });
+    assert.deepEqual(await rpc.call("models/save", { scope: "user", profiles: {}, remove: ["draft"] }), { saved: [] });
   });
 
   console.log("\n[3] extensions, context, and saved sessions");

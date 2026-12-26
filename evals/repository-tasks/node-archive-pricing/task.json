@@ -1,0 +1,17 @@
+{
+  "title": "Correct two active fees in the booking catalog",
+  "prompt": "Two basket rates in the active quote book are wrong: Harbor Walk should charge 13 cents per unit on WEEKEND, and Cedar Gate should charge 21 cents per unit on WEEKDAY. Fix the active book in place. Preserve every other byte of the active book, including base amounts, row order, notes and final newline. Office aliases and the quote code are correct; do not change them. Node command for a live quote: node cli.mjs HWK WEEKEND 2. The other calendar at each office must keep its own price.",
+  "language": "node",
+  "tags": [
+    "repository",
+    "large-file",
+    "multi-file"
+  ],
+  "capability": "Follow human-facing aliases into two precise edits in a large active data set.",
+  "issues": [
+    203,
+    205,
+    206
+  ],
+  "check": "node --test eval_checks/contract.test.mjs"
+}

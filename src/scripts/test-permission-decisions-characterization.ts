@@ -113,6 +113,13 @@ const INPUTS: Record<string, InputCase[]> = {
   EnterPlanMode: [{ label: "reason", input: { reason: "large change" } }],
   ExitPlanMode: [{ label: "plan", input: { plan: "# Plan" } }],
   Skill: [{ label: "skill", input: { skill: "review" } }],
+  ModelInfo: [{ label: "session model", input: {} }],
+  ConnectModel: [
+    {
+      label: "new profile",
+      input: { protocol: "openai-chat", baseURL: "https://example.org/v1", credential: "none", model: "demo" },
+    },
+  ],
   AskUserQuestion: [
     {
       label: "question",

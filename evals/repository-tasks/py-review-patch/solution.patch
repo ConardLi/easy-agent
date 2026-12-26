@@ -1,0 +1,52 @@
+--- a/review.py
++++ b/review.py
+@@ -1,2 +1,47 @@
+-def apply_patch(source, patch, reverse=False):
+-    return source
++import re
++
++
++def _lines(data):
++    parts = data.split(b'\n')
++    return [x + b'\n' for x in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
++
++
++def apply_patch(source, patch, reverse=False):
++    rows = _lines(patch)
++    original = _lines(source)
++    out, prev = [], 0
++    i = 0
++    while i < len(rows) and not rows[i].startswith(b'@@'):
++        i += 1
++    while i < len(rows):
++        h = re.fullmatch(rb'@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@[^\n]*\n?', rows[i])
++        if not h:
++            raise ValueError('hunk header')
++        a, na, b, nb = (int(x) if x is not None else 1 for x in h.groups())
++        before, after = [], []
++        i += 1
++        while i < len(rows) and not rows[i].startswith(b'@@'):
++            marker, data = rows[i][:1], rows[i][1:]
++            if marker not in (b' ', b'+', b'-'):
++                raise ValueError('unexpected diff line')
++            i += 1
++            if i < len(rows) and rows[i].rstrip(b'\n') == b'\\ No newline at end of file':
++                data = data.removesuffix(b'\n')
++                i += 1
++            if marker != b'+':
++                before.append(data)
++            if marker != b'-':
++                after.append(data)
++        if reverse:
++            a, na, b, nb = b, nb, a, na
++            before, after = after, before
++        pos = a - int(na != 0)
++        target = b - int(nb != 0)
++        if len(before) != na or len(after) != nb or pos < prev or pos > len(original):
++            raise ValueError('hunk bounds')
++        out.extend(original[prev:pos])
++        if len(out) != target or original[pos:pos+na] != before:
++            raise ValueError('hunk mismatch')
++        out.extend(after)
++        prev = pos + na
++    return b''.join(out + original[prev:])

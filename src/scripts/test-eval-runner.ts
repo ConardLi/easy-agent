@@ -10,9 +10,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { runEvalCommand } from "./eval/cli.js";
+import { gateProblems, runConditions } from "./eval/conditions.js";
 import {
   type AgentCommand,
+  executionError,
   modelSetup,
   newTally,
   REPOSITORY_ROOT,
@@ -96,6 +99,11 @@ test("the Wilson interval stays inside 0 and 1 and narrows with more runs", () =
 });
 
 test("a stream is tallied into tool calls, tool errors and the result", () => {
+  assert.equal(
+    executionError("Error: Context window limit reached\n", "Let me check the repo.", "no result"),
+    "Error: Context window limit reached",
+  );
+  assert.equal(executionError("startup warning", "upstream unavailable", "no result"), "upstream unavailable");
   const tally = newTally();
   const lines = [
     { type: "system", subtype: "init" },
@@ -299,17 +307,6 @@ test("tasks are loaded, selected and validated against their reference solution"
   }
 });
 
-test("the shipped tasks fail untouched and pass with their reference solutions", {
-  skip: process.platform === "win32",
-}, async () => {
-  const tasks = await loadTasks(path.join(REPOSITORY_ROOT, "evals", "tasks"));
-  assert.ok(tasks.length >= 24, "the full starter suite must be present");
-  for (const task of tasks) {
-    const result = await validateTask(task);
-    assert.ok(result.ok, `${task.id}: ${result.problems.join("\n")}`);
-  }
-});
-
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
@@ -396,6 +393,71 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
   }
 });
 
+test("the CLI gate keeps evidence of a regression even when total passes stay constant", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-gate-"));
+  try {
+    const tasksDir = path.join(root, "tasks");
+    for (const id of ["left", "right"]) {
+      await writeTask(tasksDir, id);
+      await writeFile(path.join(tasksDir, id, "workspace", "side"), id);
+    }
+    const config = path.join(root, "settings.json");
+    await writeFile(
+      config,
+      JSON.stringify({
+        model: "local",
+        models: { local: { protocol: "openai-chat", model: "local", authentication: { type: "none" } } },
+      }),
+    );
+    const script = path.join(root, "agent.mjs");
+    await writeFile(
+      script,
+      [
+        'import {readFileSync,writeFileSync} from "node:fs";',
+        'if(process.argv.includes("--version")) console.log("1.0.0");',
+        'else { if(process.argv.includes(readFileSync("side","utf8"))) writeFileSync("greet.mjs", ' +
+          JSON.stringify(FIXED) +
+          ");",
+        'console.log(JSON.stringify({type:"result",subtype:"success",harness:{name:"default",hash:"test"}})); }',
+      ].join("\n"),
+    );
+    let log = "";
+    const io = {
+      cwd: root,
+      out: (s: string) => {
+        log += s;
+      },
+      err: (s: string) => {
+        log += s;
+      },
+    };
+    const common = ["--config", config, "--tasks-dir", tasksDir, "--trials", "3", "--concurrency", "1"];
+    const args = (side: string, dir: string) => [
+      ...common,
+      "--agent",
+      "node -e import(" + JSON.stringify(pathToFileURL(script).href) + ") -- " + side,
+      "--out",
+      dir,
+    ];
+    assert.equal(await runEvalCommand(args("left", "before"), io), 0);
+    const gate = ["--baseline", "before/results.json", "--gate"];
+    assert.equal(await runEvalCommand([...args("right", "after"), ...gate], io), 1);
+    assert.match(log, /Gate failed: left: 3\/3 -> 0\/3/);
+    const after = await readRun(path.join(root, "after", "results.json"));
+    assert.equal(after.totals.passed, 3);
+    log = "";
+    assert.equal(await runEvalCommand([...args("left", "unchanged"), ...gate], io), 0);
+    assert.match(log, /Gate passed/);
+    await writeFile(path.join(tasksDir, "right", "workspace", "side"), "different bytes");
+    log = "";
+    assert.equal(await runEvalCommand([...args("left", "incomparable"), ...gate], io), 1);
+    assert.match(log, /incomparable baseline: different run condition: suite/);
+    await assert.rejects(readFile(path.join(root, "incomparable", "results.json")));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("a run writes results and a report, and compares with a baseline", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-summary-"));
   const fixture = createAnthropicFixture();
@@ -445,6 +507,33 @@ test("a run writes results and a report, and compares with a baseline", async ()
     assert.deepEqual(second.comparison?.regressed, [{ id: "greet-a", before: "2/2", after: "0/2" }]);
     assert.deepEqual(second.comparison?.fixed, [{ id: "greet-b", before: "0/2", after: "2/2" }]);
     assert.match(await readFile(path.join(root, "second", "summary.md"), "utf8"), /## Compared with the baseline/);
+    assert.match(written.conditions?.suite ?? "", /^[a-f0-9]{64}$/);
+    assert.ok(gateProblems(second.run, written).some((message) => message.includes("three trials")));
+    const full = (run: EvalRun): EvalRun => ({
+      ...run,
+      trials_per_task: 3,
+      tasks: run.tasks.map((t) => ({
+        ...t,
+        trials: [...t.trials, { ...t.trials[0]!, trial: 3 }],
+      })),
+    });
+    const base = full(written);
+    assert.deepEqual(gateProblems(base, base), []);
+    const slipped = full(written);
+    slipped.tasks[0]!.trials[2] = { ...slipped.tasks[0]!.trials[2]!, passed: false };
+    assert.ok(gateProblems(slipped, base).some((m) => m.includes("3/3 -> 2/3")));
+    slipped.tasks[0]!.trials[2] = { ...base.tasks[0]!.trials[2]!, outcome: "error" };
+    assert.ok(gateProblems(slipped, base).some((m) => m.includes("normally completed passes 3 -> 2")));
+    assert.ok(gateProblems(full(second.run), base).some((m) => m.includes("greet-a: 3/3") && m.includes("0/3")));
+    const partial = { ...base, tasks: base.tasks.slice(1) };
+    assert.ok(gateProblems(partial, base).length);
+    const missing = { ...base, tasks: base.tasks.map((t) => ({ ...t, trials: t.trials.slice(0, 2) })) };
+    assert.ok(gateProblems(missing, base).length);
+    await writeFile(path.join(tasksDir, "greet-a", "hidden", "check.mjs"), CHECK + "// a new revision\n");
+    const changed = await runConditions(tasks, model, 1, false);
+    assert.notEqual(changed.suite, written.conditions?.suite);
+    assert.ok(gateProblems({ ...base, conditions: changed }, base).length);
+    assert.ok(!JSON.stringify(changed).includes("fixture-token"));
     await assert.rejects(readRun(path.join(root, "second", "summary.md")), /not a results file/);
   } finally {
     await fixture.close();

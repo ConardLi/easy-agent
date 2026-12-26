@@ -1,0 +1,41 @@
+--- a/warehouse/store.py
++++ b/warehouse/store.py
+@@ -1,13 +1,25 @@
+-import sqlite3
+-
+-
+-def apply(path, events):
+-    db = sqlite3.connect(path)
+-    try:
+-        db.execute("CREATE TABLE IF NOT EXISTS stock (sku TEXT PRIMARY KEY, qty INTEGER NOT NULL)")
+-        for _, sku, delta in events:
+-            db.execute("INSERT INTO stock VALUES (?, ?) ON CONFLICT(sku) DO UPDATE SET qty = qty + excluded.qty", (sku, delta))
+-            db.commit()
+-        return dict(db.execute("SELECT sku, qty FROM stock"))
+-    finally:
+-        db.close()
++import sqlite3
++
++
++def apply(path, events):
++    db = sqlite3.connect(path)
++    try:
++        with db:
++            db.execute("BEGIN IMMEDIATE")
++            db.execute("CREATE TABLE IF NOT EXISTS stock (sku TEXT PRIMARY KEY, qty INTEGER NOT NULL)")
++            db.execute("CREATE TABLE IF NOT EXISTS movements (id TEXT PRIMARY KEY, sku TEXT, delta INTEGER)")
++            for key, sku, delta in events:
++                old = db.execute("SELECT sku, delta FROM movements WHERE id=?", (key,)).fetchone()
++                if old is not None:
++                    if old != (sku, delta):
++                        raise ValueError("conflict")
++                    continue
++                row = db.execute("SELECT qty FROM stock WHERE sku=?", (sku,)).fetchone()
++                qty = (row[0] if row else 0) + delta
++                if qty < 0:
++                    raise ValueError("shortage")
++                db.execute("INSERT OR REPLACE INTO stock VALUES (?,?)", (sku, qty))
++                db.execute("INSERT INTO movements VALUES (?,?,?)", (key, sku, delta))
++            return dict(db.execute("SELECT sku, qty FROM stock"))
++    finally:
++        db.close()

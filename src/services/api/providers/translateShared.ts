@@ -93,23 +93,28 @@ export function observeOpenAIChatCachedTokens(body: ReadableStream<Uint8Array>):
 }
 
 /** Normalize a provider/universal stop reason to the Anthropic vocabulary. */
-export function normalizeStopReason(raw: string | undefined): string {
+export function normalizeStopReason(raw: string | undefined, hasToolUse = false): string {
   // Providers disagree on casing — Gemini emits uppercase (STOP, MAX_TOKENS),
   // OpenAI lowercase (stop, length). Fold to lowercase before matching.
   switch (raw?.toLowerCase()) {
+    case "max_tokens":
+    case "max_output_tokens":
+    case "length":
+      return "max_tokens";
     case "tool_use":
     case "tool_calls":
       return "tool_use";
-    case "max_tokens":
-    case "length":
-      return "max_tokens";
     case "stop_sequence":
       return "stop_sequence";
+    // Some providers report a normal stop even with complete calls.
+    // Only infer tool use on a normal finish, never after truncation.
+    case "completed":
+      return hasToolUse ? "tool_use" : "completed";
     case "end_turn":
     case "stop":
     case undefined:
     case "":
-      return "end_turn";
+      return hasToolUse ? "tool_use" : "end_turn";
     default:
       return raw ?? "end_turn";
   }

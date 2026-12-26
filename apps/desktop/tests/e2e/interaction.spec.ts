@@ -223,3 +223,32 @@ test("a session exports to Markdown", async () => {
     await app.close();
   }
 });
+
+test("Auto review explains failed forced calls, then retries without replaying the pending action", async () => {
+  const first = join(world.project, "pending-review.txt");
+  const second = join(world.project, "reviewed.txt");
+  world.fixture.script([
+    { kind: "tool", name: "Write", input: { file_path: first, content: "first" } },
+    { kind: "error", status: 400, message: "unsupported tool choice" },
+    { kind: "tool", name: "Write", input: { file_path: second, content: "second" } },
+    { kind: "tool", name: "classify_result", input: { decision: "allow", reason: "workspace edit" } },
+    { kind: "text", text: "自动审核测试完成" },
+  ]);
+  const { app, page } = await openProject();
+  try {
+    await page.getByRole("button", { name: "询问", exact: true }).click();
+    await page.getByRole("menuitem", { name: /自动/ }).click();
+    await send(page, "创建两个测试文件");
+    await expect(page.getByRole("button", { name: "自动审核已暂停" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/当前连接不支持这次自动审核/)).toBeVisible();
+    await page.getByRole("button", { name: "下次调用重试自动审核" }).click();
+    await expect(page.getByRole("button", { name: "自动", exact: true })).toBeVisible();
+    expect(existsSync(first)).toBe(false);
+    await page.getByRole("button", { name: "拒绝", exact: true }).click();
+    await expect(page.getByText("自动审核测试完成")).toBeVisible({ timeout: 20_000 });
+    expect(existsSync(first)).toBe(false);
+    expect(readFileSync(second, "utf8")).toBe("second");
+  } finally {
+    await app.close();
+  }
+});

@@ -9,24 +9,14 @@
  */
 
 import { secretEnvName } from "../../../shared/contract";
-import type { Authentication, ProtocolOptions, ModelCapabilities } from "eagent/sdk";
+import type { ModelProfileConfig, EffectiveModelMetadata } from "eagent/sdk";
 import type { ConfigSnapshot } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
 import { apiKeyEntry, type KeySource, type ModelEntry, type Protocol, type ProviderConfig, templateById, templates } from "../../lib/models";
 import { WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { scopeValues } from "./agentSettings";
 
-interface RawProfile {
-  protocol?: string;
-  model?: string;
-  baseURL?: string;
-  apiKey?: string | { helper: string };
-  maxTokens?: number;
-  headers?: Record<string, string>;
-  authentication?: Authentication;
-  protocolOptions?: ProtocolOptions;
-  capabilities?: ModelCapabilities;
-}
+type RawProfile = Partial<ModelProfileConfig>;
 
 const ENV_REFERENCE = /^\$\{([A-Z0-9_]+)\}$/i;
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
@@ -96,7 +86,8 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
           name: template.id === "custom" ? (baseURL ? (hostname(baseURL) ?? t("自定义端点")) : t("自定义服务商")) : template.name,
           icon: template.icon,
           protocol,
-          baseURL: baseURL || template.baseURL,
+          baseURL: baseURL || effective?.baseURL || template.baseURL,
+          implicitEndpoint: !baseURL,
           key: keyFrom(raw.apiKey, secrets, effective?.credentialSource === "helper"),
           enabled: true,
           headers,
@@ -124,6 +115,8 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
           reasoning: effective?.metadata.reasoning ?? raw.capabilities?.reasoning ?? false,
           cache: effective?.metadata.cache ?? raw.capabilities?.cache ?? false,
         },
+        metadata: effective?.metadata,
+        discovery: raw.discovery,
         ...(raw.capabilities ? { capabilityOverrides: raw.capabilities } : {}),
         enabled: true,
         ...(effective?.metadata.pricing ? { price: effective.metadata.pricing } : {}),
@@ -136,19 +129,20 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
 }
 
 /** The `models` map a settings file holds for the providers saved to it. */
-export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Record<string, RawProfile> {
-  const out: Record<string, RawProfile> = {};
+export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Record<string, ModelProfileConfig> {
+  const out: Record<string, ModelProfileConfig> = Object.create(null);
   for (const p of providers) {
     if (p.scope !== scope || !p.enabled) continue;
     const apiKey = apiKeyEntry(p.key);
     for (const m of p.models) {
       if (!m.enabled || !m.model.trim()) continue;
-      const entry: RawProfile = { protocol: p.protocol, model: m.model.trim() };
-      if (p.baseURL.trim()) entry.baseURL = p.baseURL.trim();
+      const entry: ModelProfileConfig = { protocol: p.protocol, model: m.model.trim() };
+      if (p.baseURL.trim() && !p.implicitEndpoint) entry.baseURL = p.baseURL.trim();
       if (apiKey) entry.apiKey = apiKey;
       if (p.key.kind === "helper") entry.apiKey = p.key.command === "[redacted]" ? "[redacted]" : { helper: p.key.command };
       if (p.authentication) entry.authentication = p.authentication;
       if (m.capabilityOverrides) entry.capabilities = m.capabilityOverrides;
+      if (m.discovery) entry.discovery = m.discovery;
       if (m.maxOutput > 0) entry.maxTokens = m.maxOutput;
       const headers = p.headers.filter((h) => h.name.trim());
       if (headers.length) entry.headers = Object.fromEntries(headers.map((h) => [h.name.trim(), h.value]));
@@ -163,42 +157,54 @@ export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Re
   return out;
 }
 
-/**
- * Keep each provider's identity across reloads. Grouping is derived from the
- * profiles, so changing a provider's endpoint would otherwise turn it into a
- * different one; a provider that keeps any of its models keeps its id,
- * template, and name.
- */
 /** A changed endpoint needs its own credential declaration and protocol metadata. */
 export function changeProviderConnection(p: ProviderConfig, protocol: Protocol, baseURL: string): ProviderConfig {
-  if (protocol === p.protocol && trimSlash(baseURL) === trimSlash(p.baseURL)) return p;
+  // The controlled input must keep intermediate slashes while typing e.g. https://host/v1.
+  if (protocol === p.protocol && trimSlash(baseURL) === trimSlash(p.baseURL)) return baseURL === p.baseURL ? p : { ...p, baseURL };
   const changedProtocol = protocol !== p.protocol;
   return {
     ...p,
     protocol,
     baseURL,
+    implicitEndpoint: false,
     key: { kind: "none" },
     authentication: p.authentication?.type === "none" ? { type: "none" } : { type: "default" },
     headers: [],
-    ...(changedProtocol
-      ? {
-          protocolOptions: undefined,
-          promptCacheKey: undefined,
-          countTokens: undefined,
-          models: p.models.map((m) => ({
-            ...m,
-            capabilityOverrides: undefined,
-            capabilities: { tools: true, vision: false, reasoning: false, cache: false },
-            contextWindow: 32_000,
-            contextWindowSource: "estimate",
-            maxOutput: 0,
-            price: undefined,
-          })),
-        }
-      : {}),
+    ...(changedProtocol ? { protocolOptions: undefined, promptCacheKey: undefined, countTokens: undefined } : {}),
+    models: p.models.map((m) => ({
+      ...m,
+      ...(changedProtocol ? { capabilityOverrides: undefined, maxOutput: 0 } : {}),
+      discovery: undefined,
+      metadata: undefined,
+      capabilities: { tools: true, vision: false, reasoning: false, cache: false },
+      contextWindow: 32_000,
+      contextWindowSource: "estimate",
+      price: undefined,
+    })),
   };
 }
 
+/** Only explicit overrides and provider evidence are persisted. The SDK resolves defaults and their sources. */
+export function withMetadata(m: ModelEntry, metadata: EffectiveModelMetadata): ModelEntry {
+  const { tools, vision, reasoning, cache, contextWindow, contextWindowSource, pricing } = metadata;
+  return { ...m, metadata, contextWindow, contextWindowSource, price: pricing, capabilities: { tools, vision, reasoning, cache } };
+}
+
+export function availableHandle(model: string, existing: Iterable<string>): string {
+  const taken = new Set(existing);
+  const base =
+    model
+      .split("/")
+      .pop()
+      ?.trim()
+      .replace(/[\s:]+/g, "-") || "model";
+  let handle = base;
+  for (let i = 2; taken.has(handle) || Object.hasOwn(Object.prototype, handle) || handle === "prototype" || handle === "@environment"; i++)
+    handle = `${base}-${i}`;
+  return handle;
+}
+
+/** Keep each provider's identity across reloads by matching its saved handles. */
 export function reconcileProviders(previous: ProviderConfig[], next: ProviderConfig[]): ProviderConfig[] {
   const taken = new Set<string>();
   return next.map((p) => {
@@ -248,6 +254,78 @@ export function nextDefaultModel(
 
 /** The writable file the saved `model` comes from, if any. */
 function savedScope(config: ConfigSnapshot): WriteScope | undefined {
-  const source = config.sources.filter((s) => typeof s.values.model === "string").at(-1)?.source;
+  const source = config.sources.filter((s) => s.applied && typeof s.values.model === "string").at(-1)?.source;
   return source === "user" || source === "project" || source === "local" ? source : undefined;
+}
+
+/** A default in a shared file must also resolve outside this workspace. */
+export function visibleProviders(providers: ProviderConfig[], scope: WriteScope) {
+  return providers.filter((p) => WRITE_SCOPES.indexOf(p.scope) <= WRITE_SCOPES.indexOf(scope));
+}
+
+function defaultPlan(config: ConfigSnapshot, after: ProviderConfig[], scope: WriteScope, selection: ReturnType<typeof nextDefaultModel>, remove: string[]) {
+  const applied = config.sources.filter((s) => s.applied);
+  const enabled = after.filter((p) => applied.some((s) => s.source === p.scope));
+  const handles = (providers: ProviderConfig[]) => new Set(providers.flatMap((p) => Object.keys(modelsMapFor([p], p.scope))));
+  const available = handles(enabled);
+  const visible = handles(visibleProviders(enabled, scope));
+  const target = scopeValues(config, scope).model;
+  let defaultModel = selection?.id;
+  let blocked: string | undefined;
+  const beforeDefault = config.models.defaultModel;
+  const external = beforeDefault === "@environment" || (!!beforeDefault && ["flag", "policy"].includes(config.models.profiles[beforeDefault]?.source));
+  if (defaultModel && !visible.has(defaultModel)) {
+    // Removing a global default may leave just one project profile. It is implicit, never a global ID.
+    if ((available.size <= 1 && remove.length) || external) {
+      defaultModel = typeof target === "string" && remove.includes(target) ? null : undefined;
+    } else {
+      blocked = t("不能把「{model}」写成这个位置的默认模型。请返回并点星标选择其他默认模型，或在高级设置中更改保存位置。", { model: defaultModel });
+      defaultModel = undefined;
+    }
+  }
+  if (defaultModel === undefined && typeof target === "string" && remove.includes(target)) defaultModel = null;
+  const otherDefault = applied.find(
+    (s) => s.source !== scope && typeof s.values.model === "string" && remove.includes(s.values.model) && !available.has(s.values.model),
+  );
+  if (otherDefault) blocked = t("「{model}」仍是另一份配置的默认模型。请先在那份配置中更改默认模型，再移除它。", { model: String(otherDefault.values.model) });
+
+  // Resolve the preview in configuration order, including a higher-priority default that shadows this write.
+  let effective: string | undefined;
+  for (const layer of applied) {
+    const value = layer.source === scope && defaultModel !== undefined ? defaultModel : layer.values.model;
+    if (typeof value === "string" && value.trim()) effective = value.trim();
+  }
+  const implicit = available.size === 1 ? [...available][0] : null;
+  const afterDefault = external || blocked ? beforeDefault : (effective ?? implicit);
+  return { defaultModel, beforeDefault, afterDefault, blocked };
+}
+
+/** Preview and commit share this plan, including changes to the implicit default. */
+export function providerPlan(config: ConfigSnapshot, current: ProviderConfig[], draft: ProviderConfig, preferred?: string) {
+  const saved = current.find((item) => item.id === draft.id);
+  const before = saved ? modelsMapFor([saved], saved.scope) : {};
+  const profiles = modelsMapFor([draft], draft.scope);
+  const after = saved ? current.map((p) => (p.id === draft.id ? draft : p)) : [...current, draft];
+  const selection = preferred && Object.hasOwn(profiles, preferred) ? { id: preferred, scope: draft.scope } : nextDefaultModel(config, current, after);
+  const remove = Object.keys(before).filter((id) => !Object.hasOwn(profiles, id));
+  const add = Object.keys(profiles).filter((id) => !Object.hasOwn(before, id));
+  const update = Object.keys(profiles).filter((id) => Object.hasOwn(before, id) && JSON.stringify(before[id]) !== JSON.stringify(profiles[id]));
+  const changed = draft.key.kind === "keychain" && !!draft.key.value;
+  return {
+    scope: draft.scope,
+    profiles,
+    add,
+    update: changed ? Object.keys(profiles).filter((id) => Object.hasOwn(before, id)) : update,
+    remove,
+    ...defaultPlan(config, after, draft.scope, selection, remove),
+    after,
+  };
+}
+
+/** A typed key never replaces an existing credential, even when the provider name is reused. */
+export function draftKeyName(id: string, used: Record<string, string>): string {
+  const base = keyVariable(id).slice(0, 100);
+  let name = base;
+  for (let i = 2; Object.hasOwn(used, name); i++) name = `${base}_${i}`;
+  return name;
 }

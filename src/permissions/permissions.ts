@@ -1,4 +1,3 @@
-import { isAutoModeCircuitBroken, notifyCircuitBreakOnce } from "./autoModeState.js";
 import { buildPermissionContext, type PermissionContext } from "./context.js";
 import {
   buildFallbackPermissionRequest,
@@ -105,21 +104,9 @@ export async function checkPermission(params: PermissionCheckParams): Promise<Pe
   const gated = await runPermissionSteps(permissionStepsFor(mode).gate, context, path);
   if (gated) return gated;
 
-  // Auto Mode: replace the legacy "allow everything" short-circuit with a
-  // real decision pipeline (deny rules → Bash fast-path → AI classifier →
-  // degrade to ask). Its steps are listed separately so the default / plan
-  // paths are unchanged.
-  //
-  // If the classifier's circuit breaker has tripped (repeated failures), we
-  // skip the classifier entirely and use the default-mode steps — i.e.
-  // behave as manual confirmation — notifying once.
-  let stepMode = mode;
-  if (mode === "auto" && isAutoModeCircuitBroken()) {
-    notifyCircuitBreakOnce();
-    stepMode = "default";
-  }
-
-  const decided = await runPermissionSteps(permissionStepsFor(stepMode).mode, context, path);
+  // A failed reviewer must not switch to the default rule set: Auto's
+  // high-risk denies and restricted allow rules still apply while paused.
+  const decided = await runPermissionSteps(permissionStepsFor(mode).mode, context, path);
   if (decided) return decided;
   return {
     behavior: "ask",

@@ -1,0 +1,44 @@
+--- a/buildplan.py
++++ b/buildplan.py
+@@ -1,2 +1,39 @@
+-def plan(old, new, changed):
+-    return sorted(name for name in changed if name in new)
++from collections import defaultdict, deque
++import heapq
++
++
++def plan(old, new, changed):
++    reverse = defaultdict(set)
++    for graph in (old, new):
++        for target, deps in graph.items():
++            for d in deps:
++                reverse[d].add(target)
++    dirty = set(changed) | (old.keys() ^ new.keys())
++    dirty.update(k for k in old.keys() & new.keys() if set(old[k]) != set(new[k]))
++    todo = deque(dirty)
++    while todo:
++        for child in reverse[todo.popleft()]:
++            if child not in dirty:
++                dirty.add(child)
++                todo.append(child)
++    targets = dirty & new.keys()
++    children = defaultdict(list)
++    counts = {}
++    for k in targets:
++        deps = set(new[k]) & targets
++        counts[k] = len(deps)
++        for d in deps:
++            children[d].append(k)
++    ready = [k for k, n in counts.items() if not n]
++    heapq.heapify(ready)
++    result = []
++    while ready:
++        k = heapq.heappop(ready)
++        result.append(k)
++        for child in children[k]:
++            counts[child] -= 1
++            if not counts[child]:
++                heapq.heappush(ready, child)
++    if len(result) != len(targets):
++        raise ValueError("cycle")
++    return result

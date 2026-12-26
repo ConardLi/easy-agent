@@ -63,6 +63,7 @@ export interface UsageSummary {
 }
 
 export interface PermissionPromptState {
+  reviewReason?: string;
   render?: import("../sdk/toolDisplay.js").ToolRenderMetadata;
   toolName: string;
   summary: string;

@@ -1,7 +1,7 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { harnessSetting } from "../harness/active.js";
 import type { Usage } from "../types/message.js";
-import { getModelMetadata, UNKNOWN_CONTEXT_WINDOW } from "../config/modelMetadata.js";
+import { modelContextBudget, UNKNOWN_CONTEXT_WINDOW } from "../config/modelMetadata.js";
 
 export const MODEL_CONTEXT_WINDOW_DEFAULT = UNKNOWN_CONTEXT_WINDOW;
 export const MAX_OUTPUT_TOKENS_FOR_SUMMARY = 20_000;
@@ -18,9 +18,7 @@ const FIXED_BINARY_BLOCK_TOKENS = 2_000;
 /** The Agent's `compaction.contextWindow` when set (EASY_AGENT_MAX_CONTEXT_TOKENS), else the model's window. */
 export function getContextWindowForModel(model: string): number {
   const configured = harnessSetting<number | undefined>("compaction.contextWindow");
-  if (configured !== undefined) return configured;
-
-  return getModelMetadata(model).contextWindow;
+  return modelContextBudget(model, configured);
 }
 
 export function getEffectiveContextWindowSize(model: string): number {

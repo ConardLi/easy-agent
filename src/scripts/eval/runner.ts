@@ -18,6 +18,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialStore, fileStore } from "../../config/credentials.js";
 import { runControlledProcess } from "../../utils/controlledProcess.js";
+import { conditionProblems, runConditions, trialSetProblems } from "./conditions.js";
 import {
   compareRuns,
   EVAL_RESULTS_VERSION,
@@ -138,6 +139,16 @@ export function redact(text: string, secrets: readonly string[]): string {
   let out = text;
   for (const secret of secrets) out = out.split(secret).join("[redacted]");
   return out;
+}
+
+/** Headless may put its last assistant sentence in an error result and the actual cause on stderr. */
+export function executionError(stderr: string, reply: unknown, fallback: string): string {
+  const explicit = stderr
+    .trimEnd()
+    .split(/\r?\n/)
+    .reverse()
+    .find((line) => /^(?:Error|Fatal):\s/.test(line));
+  return explicit || (typeof reply === "string" && reply.trim()) || tail(stderr, 3) || fallback;
 }
 
 // ─── One trial ───────────────────────────────────────────────────────
@@ -354,11 +365,11 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
       outcome === "timeout"
         ? `no result after ${task.timeoutSeconds}s`
         : outcome === "error"
-          ? typeof result?.result === "string" && result.result
-            ? result.result
-            : run.spawnError
-              ? run.spawnError.message
-              : tail(run.stderr, 3) || `the Agent exited with code ${run.exitCode} and no result`
+          ? executionError(
+              run.stderr,
+              result?.result,
+              run.spawnError?.message ?? `the Agent exited with code ${run.exitCode} and no result`,
+            )
           : undefined;
 
     // What the Agent changed, whether or not it committed.
@@ -419,6 +430,7 @@ export interface EvalOptions {
   /** `results.json`, `summary.md` and `trials/<task>/<n>/` are written here. */
   outDir: string;
   baseline?: EvalRun;
+  gate?: boolean;
   sandbox?: boolean;
   keepWorkspaces?: boolean;
   env?: Record<string, string>;
@@ -441,7 +453,24 @@ async function output(
 
 export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; comparison?: EvalComparison }> {
   const startedAt = new Date();
+  const conditions = await runConditions(options.tasks, options.model, options.concurrency, !!options.sandbox);
+  const model = {
+    id: options.model.id,
+    protocol: String(options.model.profile.protocol ?? ""),
+    model: String(options.model.profile.model ?? ""),
+  };
+  if (options.gate && options.baseline) {
+    const errors = conditionProblems(conditions, model, options.trials, options.baseline);
+    errors.push(
+      ...trialSetProblems(
+        options.baseline,
+        options.tasks.map((t) => t.id),
+      ),
+    );
+    if (errors.length) throw new Error("incomparable baseline: " + errors.join("; "));
+  }
   await mkdir(options.outDir, { recursive: true });
+  if ((await readdir(options.outDir)).length) throw new Error("choose an empty output directory: " + options.outDir);
   const version = await output({ ...options.agent, args: [...options.agent.args, "--version"] }, REPOSITORY_ROOT);
   if (version === null) {
     throw new Error(
@@ -514,11 +543,8 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
     started_at: startedAt.toISOString(),
     finished_at: new Date().toISOString(),
     agent: { version: version.replace(/^eagent\s+/, ""), harness, commit },
-    model: {
-      id: options.model.id,
-      protocol: String(options.model.profile.protocol ?? ""),
-      model: String(options.model.profile.model ?? ""),
-    },
+    model,
+    conditions,
     trials_per_task: options.trials,
     tasks,
     totals: totals(tasks),

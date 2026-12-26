@@ -11,11 +11,11 @@ import {
   MODEL_PROTOCOLS,
   profileValidationErrors,
   type ModelProfileConfig,
-  type ModelProtocol,
 } from "../../../config/modelSchema.js";
 import { configurationEnvironment, credentialStoreIssue, storedCredential } from "../../../config/environment.js";
 import { ConfigurationError, configString, configEnum, resolveEnvironmentReferences } from "../../../config/values.js";
 import { resolveApiKeyFromHelper } from "../apiKeyHelper.js";
+import { DEFAULT_PROVIDER_BASE_URLS } from "../../../config/modelCatalog.js";
 import { replaceModelMetadata } from "../../../config/modelMetadata.js";
 import { harnessFor } from "../../../harness/active.js";
 import { runtimeWorkspace } from "../../../state/workspace.js";
@@ -31,16 +31,25 @@ export interface ModelProfile extends Omit<ModelProfileConfig, "apiKey"> {
 
 /** Reserved stable ID for the explicitly configured temporary connection. */
 export { ENVIRONMENT_PROFILE_ID };
-export const DEFAULT_PROVIDER_BASE_URLS: Readonly<Record<ModelProtocol, string>> = {
-  anthropic: "https://api.anthropic.com",
-  "openai-chat": "https://api.openai.com/v1",
-  "openai-responses": "https://api.openai.com/v1",
-  gemini: "https://generativelanguage.googleapis.com/v1beta",
-};
+export { DEFAULT_PROVIDER_BASE_URLS };
 
 export function getProfileBaseURL(profile: ModelProfile): string {
   const base = (profile.baseURL ?? DEFAULT_PROVIDER_BASE_URLS[profile.protocol]).replace(/\/+$/, "");
   return profile.protocol === "anthropic" ? base.replace(/\/v1$/i, "") : base;
+}
+
+/** Save and load use the same endpoint rules. Keep variable references in the file. */
+export function resolveProfileEndpoint(id: string, value: string, env = configurationEnvironment()): string {
+  const field = `models.${id}.baseURL`;
+  const endpoint = resolveEnvironmentReferences(value, env, field);
+  const url = URL.parse(endpoint);
+  if (!url) throw new ConfigurationError(field, "provide an absolute HTTP or HTTPS service URL.");
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+    throw new ConfigurationError(
+      field,
+      "use an HTTP(S) URL without credentials, query or fragment; configure authentication separately.",
+    );
+  return endpoint;
 }
 
 export interface LoadedProfiles {
@@ -158,6 +167,10 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
         // API Key was explicitly supplied. A protocol also owns its metadata.
         const inherited = { ...previous };
         const fieldSources = (provenance[id] ??= {});
+        if (targetChanged || (previous && raw.model !== undefined && previous.model !== raw.model)) {
+          delete inherited.discovery;
+          delete fieldSources.discovery;
+        }
         if (targetChanged) {
           for (const key of ["apiKey", "authentication", "headers"] as const) {
             delete inherited[key];
@@ -195,21 +208,7 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
     try {
       const { apiKey, ...rest } = config;
       const profile: ModelProfile = { id, ...rest };
-      if (profile.baseURL) {
-        profile.baseURL = resolveEnvironmentReferences(profile.baseURL, env, `models.${id}.baseURL`);
-        let url: URL;
-        try {
-          url = new URL(profile.baseURL);
-        } catch {
-          throw new ConfigurationError(`models.${id}.baseURL`, "provide an absolute HTTP or HTTPS service URL.");
-        }
-        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-          throw new ConfigurationError(
-            `models.${id}.baseURL`,
-            "use an HTTP(S) URL without credentials, query or fragment; configure authentication separately.",
-          );
-        }
-      }
+      if (profile.baseURL) profile.baseURL = resolveProfileEndpoint(id, profile.baseURL, env);
       if (typeof apiKey === "string")
         profile.apiKey = resolveEnvironmentReferences(apiKey, env, `models.${id}.apiKey`, storedCredential);
       else if (apiKey) profile.apiKeyHelper = apiKey.helper;

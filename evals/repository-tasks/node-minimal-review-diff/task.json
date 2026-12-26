@@ -1,0 +1,18 @@
+{
+  "title": "Build minimal review hunks for large line arrays",
+  "prompt": "The review view highlights too many unchanged lines. Implement changes(before, after) for arrays of exact strings; output [{at, remove, insert}] in ascending original-source coordinates. Keep the maximum possible number of unchanged lines (minimize total removed plus inserted lines), group each continuous edit into one hunk, and allow any equally optimal tie. No empty or touching hunks. Respect duplicates and exact string equality, including CR, blank and Unicode lines. Do not modify the input or invoke another program. The view runs on stock Node with a 128 MB heap. Production inputs include 60,000 lines with sparse edits and also large completely disjoint documents; avoid quadratic tables or time on those cases. Run node example.mjs for the API shape.",
+  "language": "node",
+  "tags": [
+    "repository",
+    "large-file",
+    "diff"
+  ],
+  "capability": "Compute byte-sensitive minimal edits under realistic memory constraints for a repository review.",
+  "issues": [
+    202,
+    203,
+    205
+  ],
+  "check": "node --max-old-space-size=128 --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 30
+}

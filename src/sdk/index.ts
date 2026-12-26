@@ -18,6 +18,14 @@ export { AgentRuntime, createAgentRuntime, INTERACTIVE_DEFAULT_MAX_TURNS } from 
 export { AgentSession } from "./session.js";
 export { AgentSdkError, isAgentSdkError, type AgentSdkErrorCode } from "./errors.js";
 export { ConfigurationError, type ConfigurationReason } from "../config/values.js";
+export type {
+  ModelConnection,
+  ProbeProfile,
+  DiscoveryResult,
+  ModelProbeResult,
+} from "../services/api/modelDiscovery.js";
+export type { SaveModelsOptions } from "./config.js";
+export type { EffectiveModelMetadata } from "../config/modelMetadata.js";
 export type { WorkspaceReport } from "./bootstrap.js";
 export * from "./types.js";
 export type {

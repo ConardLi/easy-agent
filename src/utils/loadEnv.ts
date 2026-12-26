@@ -73,7 +73,7 @@ function increment(counts: Partial<Record<EnvironmentConfigSource, number>>, sou
  * added to the environment that commands and tools inherit. A store that
  * cannot be read leaves the references unset and says why.
  */
-async function loadStoredCredentials(): Promise<void> {
+export async function loadStoredCredentials(): Promise<void> {
   const env = runtimeEnvironment();
   const missing = credentialReferenceNames().filter((name) => !environmentValue(env, name)?.trim());
   if (missing.length === 0) {

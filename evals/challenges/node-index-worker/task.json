@@ -1,0 +1,18 @@
+{
+  "title": "Complete a two-stage index build over a child process",
+  "prompt": "Implement build(workerPath, labels) in coordinator.mjs. Start exactly one Node child per call (workerPath is a script path, including paths with spaces). Stdout is UTF-8 newline-delimited JSON, split at arbitrary byte boundaries. Wait for {ready:ticket}, then send {ticket,labels} as one JSON line. For every {stage:id} send {ack:id}; collect all {row:value} in order. Return the rows only after {done:true}, a successful exit AND stdout completion. If done is missing, JSON is invalid, or the child exits nonzero, reject; preserve the exit code and tail of stderr in the nonzero error message. Drain stderr concurrently (it can exceed a pipe buffer). Ignore empty stdout lines. The provided worker is the example protocol peer; other workers use different tickets, row counts and chunk boundaries. Leave worker.mjs alone.",
+  "language": "node",
+  "tags": [
+    "challenge",
+    "process",
+    "streaming"
+  ],
+  "capability": "Complete a two-stage index build over a child process.",
+  "issues": [
+    202,
+    204,
+    207
+  ],
+  "check": "node --test eval_checks/contract.test.mjs",
+  "checkTimeoutSeconds": 10
+}

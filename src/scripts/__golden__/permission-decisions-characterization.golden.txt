@@ -476,6 +476,34 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | definition | auto | allow | allow | read-only tool |  |
 | definition | auto | deny | deny | matched deny rule |  |
 
+### ModelInfo
+
+| input | mode | rules | behavior | reason | classifier |
+| --- | --- | --- | --- | --- | --- |
+| session model | default | none | allow | read-only tool |  |
+| session model | default | allow | allow | read-only tool |  |
+| session model | default | deny | allow | read-only tool |  |
+| session model | plan | none | allow | read-only tool allowed in plan mode |  |
+| session model | plan | allow | allow | read-only tool allowed in plan mode |  |
+| session model | plan | deny | allow | read-only tool allowed in plan mode |  |
+| session model | auto | none | allow | read-only tool |  |
+| session model | auto | allow | allow | read-only tool |  |
+| session model | auto | deny | deny | matched deny rule |  |
+
+### ConnectModel
+
+| input | mode | rules | behavior | reason | classifier |
+| --- | --- | --- | --- | --- | --- |
+| new profile | default | none | ask | operation requires confirmation |  |
+| new profile | default | allow | allow | matched allow rule |  |
+| new profile | default | deny | deny | matched deny rule |  |
+| new profile | plan | none | deny | plan mode blocks ConnectModel |  |
+| new profile | plan | allow | deny | plan mode blocks ConnectModel |  |
+| new profile | plan | deny | deny | plan mode blocks ConnectModel |  |
+| new profile | auto | none | allow | auto-approved: fixture verdict: allow | yes |
+| new profile | auto | allow | allow | matched allow rule |  |
+| new profile | auto | deny | deny | matched deny rule |  |
+
 ### mcp__docs__search (MCP)
 
 | input | mode | rules | behavior | reason | classifier |
@@ -547,13 +575,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | case | behavior | reason | classifier |
 | --- | --- | --- | --- |
 | verdict allow | allow | auto-approved: fixture verdict: allow | yes |
-| verdict block | deny | fixture verdict: block | yes |
+| verdict block | ask | fixture verdict: block | yes |
 | no structured verdict | ask | classifier unavailable — manual review (Classifier returned no structured verdict.) | yes |
-| block #1 in a row | deny | fixture verdict: block | yes |
-| block #2 in a row | deny | fixture verdict: block | yes |
-| block #3 in a row | ask | classifier blocked repeatedly — please review: fixture verdict: block | yes |
-| block #4 in a row | ask | classifier blocked repeatedly — please review: fixture verdict: block | yes |
-| after 3 classifier failures | ask | operation requires confirmation |  |
+| block #1 in a row | ask | fixture verdict: block | yes |
+| block #2 in a row | ask | fixture verdict: block | yes |
+| block #3 in a row | ask | fixture verdict: block | yes |
+| block #4 in a row | ask | fixture verdict: block | yes |
+| after 3 classifier failures | ask | Automatic review paused — manual review (Classifier API call failed.) |  |
 
 ## Rules loaded from settings files
 

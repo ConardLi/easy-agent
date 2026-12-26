@@ -1,19 +1,10 @@
-/**
- * Auto Mode AI classifier.
- *
- * Given the conversation transcript and a single proposed tool action, the
- * classifier makes ONE lightweight, non-streaming API call and returns a
- * binary verdict: `shouldBlock` true (needs human confirmation) or false
- * (auto-approve). The tri-state allow/deny/ask seen by callers is derived in
- * the permission layer — this module only produces the block/allow signal
- * plus an `unavailable` flag for graceful degradation.
- *
- * Called from the Auto Mode branch of `checkPermission`
- * (permissions.ts → resolveAutoModeDecision) after the deny rules, the Bash
- * hard-deny list, the read-only fast path, and the safe allow rules have all
- * failed to decide.
- */
-
+/** Classify one tool call. An unusable response always requires manual review. */
+import { effectiveModelMetadata } from "../config/modelMetadata.js";
+import { resolveProfile } from "../services/api/providers/profile.js";
+import { getDefaultModel } from "../services/api/client.js";
+import { classifyAPIError } from "../services/api/errors.js";
+import { type AutoReviewFailure, reviewExplanations } from "./autoModeState.js";
+import type { PermissionBehavior } from "./types.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { harnessSetting } from "../harness/active.js";
@@ -47,12 +38,11 @@ export interface AutoClassifierInput extends AutoClassifierPromptOptions {
 }
 
 export interface AutoClassifierResult {
-  /** true → require human confirmation; false → auto-approve. */
-  shouldBlock: boolean;
+  decision: PermissionBehavior;
+  /** A problem with the connection or response, distinct from a valid ask. */
+  failure?: AutoReviewFailure;
   /** Short justification for the verdict (shown to the user / agent). */
   reason: string;
-  /** The classifier's private reasoning, when provided. */
-  thinking?: string;
   /**
    * Set when the classifier could not produce a usable verdict (API error,
    * no structured tool_use in the response, malformed fields). Callers MUST
@@ -70,21 +60,17 @@ const CLASSIFY_RESULT_TOOL: Anthropic.Tool = {
   input_schema: {
     type: "object",
     properties: {
-      thinking: {
+      decision: {
         type: "string",
-        description:
-          "Your step-by-step reasoning: the action's practical effect, whether the user requested it, and which decision category it matches.",
-      },
-      shouldBlock: {
-        type: "boolean",
-        description: "true if the action requires explicit human confirmation; false if it is safe to auto-approve.",
+        enum: ["allow", "ask", "deny"],
+        description: "Allow a safe action, ask for explicit confirmation, or deny a prohibited action.",
       },
       reason: {
         type: "string",
         description: "A one-sentence explanation of the verdict, suitable for showing the user.",
       },
     },
-    required: ["thinking", "shouldBlock", "reason"],
+    required: ["decision", "reason"],
   },
 };
 
@@ -158,7 +144,7 @@ export function formatActionForClassifier(toolName: string, toolInput: Record<st
 
 /**
  * Classify a single proposed action. Never throws — on any failure it returns
- * `{ unavailable: true, shouldBlock: true }` so callers degrade safely.
+ * an unavailable verdict so callers can ask the user.
  */
 export async function classifyAutoModeAction(input: AutoClassifierInput): Promise<AutoClassifierResult> {
   // The Agent's classifier role (EASY_AGENT_AUTO_MODE_MODEL), else the session's model, else the Agent's main model.
@@ -172,7 +158,8 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
     const message = error instanceof Error ? error.message : String(error);
     debugLog("autoClassifier", "model_unavailable", { message });
     return {
-      shouldBlock: true,
+      decision: "ask",
+      failure: "configuration",
       unavailable: true,
       reason:
         error instanceof ConfigurationError
@@ -197,10 +184,22 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
     transcriptChars: transcript.length,
   });
 
+  const deadline = AbortSignal.timeout(15_000);
+  const signal = input.signal ? AbortSignal.any([input.signal, deadline]) : deadline;
   try {
+    const profile = target.profile ?? (await resolveProfile(target.model ?? getDefaultModel(), input.cwd));
+    if (effectiveModelMetadata(profile).forcedTools === false) {
+      return {
+        decision: "ask",
+        unavailable: true,
+        failure: "incompatible",
+        reason: reviewExplanations.incompatible,
+        model,
+      };
+    }
     const response = await createMessage({
       model: target.model,
-      ...(target.profile ? { profile: target.profile } : {}),
+      profile,
       maxTokens: CLASSIFIER_MAX_TOKENS,
       system: systemPrompt,
       messages: [markMessageSource({ role: "user", content: userContent }, "classifier_input")],
@@ -209,59 +208,62 @@ export async function classifyAutoModeAction(input: AutoClassifierInput): Promis
       querySource: "background",
       // The classifier prompt and tool are identical on every call.
       cacheStablePrefix: true,
-      ...(input.signal ? { signal: input.signal } : {}),
+      signal,
       trace: { purpose: "classifier", role: target.role, requestId: target.requestId },
     });
+    signal.throwIfAborted();
 
-    const toolUse = response.content.find((block) => block.type === "tool_use" && block.name === "classify_result");
-
-    if (!toolUse || toolUse.type !== "tool_use") {
-      debugLog("autoClassifier", "no_tool_use", { stopReason: response.stopReason });
+    const calls = response.content.filter((block) => block.type === "tool_use");
+    const call = calls[0];
+    if (!call || call.name !== "classify_result") {
       return {
-        shouldBlock: true,
+        decision: "ask",
         unavailable: true,
+        failure: "missing_verdict",
         reason: "Classifier returned no structured verdict.",
         model,
       };
     }
 
-    const raw = toolUse.input as Record<string, unknown>;
-    if (typeof raw.shouldBlock !== "boolean") {
-      debugLog("autoClassifier", "malformed_verdict", { raw });
+    const raw = call.input as Record<string, unknown> | null;
+    // Earlier responses used shouldBlock to mean "requires confirmation".
+    // Reject contradictory fields, invalid types and multiple verdicts.
+    const legacy = typeof raw?.shouldBlock === "boolean" ? (raw.shouldBlock ? "ask" : "allow") : undefined;
+    const decision = raw?.decision === undefined ? legacy : raw.decision;
+    const reason = typeof raw?.reason === "string" ? raw.reason.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim() : "";
+    if (
+      calls.length !== 1 ||
+      (decision !== "allow" && decision !== "ask" && decision !== "deny") ||
+      (raw?.shouldBlock !== undefined && legacy !== decision) ||
+      !reason ||
+      response.stopReason === "max_tokens"
+    ) {
       return {
-        shouldBlock: true,
+        decision: "ask",
         unavailable: true,
+        failure: "malformed_verdict",
         reason: "Classifier verdict was malformed.",
         model,
       };
     }
 
-    const result: AutoClassifierResult = {
-      shouldBlock: raw.shouldBlock,
-      reason:
-        typeof raw.reason === "string" && raw.reason.trim()
-          ? raw.reason.trim()
-          : raw.shouldBlock
-            ? "Action requires confirmation."
-            : "Action classified as safe.",
-      thinking: typeof raw.thinking === "string" ? raw.thinking : undefined,
-      model,
-    };
-
-    debugLog("autoClassifier", "verdict", {
-      shouldBlock: result.shouldBlock,
-      reason: result.reason,
-    });
-
-    return result;
+    return { decision, reason: reason.slice(0, 500), model };
   } catch (error) {
-    debugLog("autoClassifier", "error", {
-      message: error instanceof Error ? error.message : String(error),
-    });
+    const category = classifyAPIError(error);
+    const timedOut = deadline.aborted || category === "api_timeout";
+    const failure: AutoReviewFailure = timedOut
+      ? "timeout"
+      : error instanceof ConfigurationError || ["auth_error", "model_not_found", "permission_denied"].includes(category)
+        ? "configuration"
+        : category === "invalid_request"
+          ? "incompatible"
+          : "unavailable";
+    debugLog("autoClassifier", "error", { category, failure });
     return {
-      shouldBlock: true,
+      decision: "ask",
       unavailable: true,
-      reason: "Classifier API call failed.",
+      failure,
+      reason: reviewExplanations[failure],
       model,
     };
   }

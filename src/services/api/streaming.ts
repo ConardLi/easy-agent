@@ -24,8 +24,8 @@ import type {
   Usage,
 } from "../../types/message.js";
 import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
-import { resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
-import { validateDeclaredCapabilities } from "./providers/capabilities.js";
+import { requestTokenLimit, resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
+import { allowsPromptCaching, validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
 import { defineRuntimeState } from "../../state/runtimeScope.js";
 import { harnessSetting } from "../../harness/active.js";
@@ -139,10 +139,17 @@ async function* streamOnce(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const classifier = params.trace?.purpose === "classifier";
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
 
   // ─── Thinking + interleaved beta + effort ─────────────────────────
-  const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
+  const reasoning = resolveRequestReasoning(
+    profile,
+    maxTokens,
+    params.thinking,
+    params.effortLevel,
+    classifier ? "isolated" : "session",
+  );
   const hasThinking = reasoning.enabled;
 
   let thinkingParam: Record<string, unknown> | undefined;
@@ -184,7 +191,7 @@ async function* streamOnce(
     },
   );
   validateDeclaredCapabilities(profile, params);
-  const promptCaching = profile.capabilities?.cache !== false && !isPromptCachingDisabled();
+  const promptCaching = allowsPromptCaching(profile) && !isPromptCachingDisabled();
   const baseParams = {
     model,
     max_tokens: maxTokens,
@@ -626,7 +633,8 @@ export async function createMessage(
     trace.complete(result);
     return result;
   } catch (error) {
-    trace.fail(params.signal?.aborted ? "aborted" : classifyAPIError(error));
+    const timedOut = params.signal?.reason?.name === "TimeoutError";
+    trace.fail(timedOut ? "api_timeout" : params.signal?.aborted ? "aborted" : classifyAPIError(error));
     if (error instanceof Error) {
       error.message = redactConnectionMessage(error.message, params.profile);
       if (error.stack) error.stack = redactConnectionMessage(error.stack, params.profile);
@@ -659,7 +667,11 @@ async function createMessageTraced(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = requestTokenLimit(
+    profile,
+    params.maxTokens ?? DEFAULT_MAX_TOKENS,
+    params.trace?.purpose === "classifier",
+  );
 
   validateRequestLimits(profile, maxTokens);
 
@@ -676,8 +688,7 @@ async function createMessageTraced(
     toolSearchEnabled: params.toolSearchEnabled === true,
     availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
   });
-  const cachePrefix =
-    params.cacheStablePrefix === true && profile.capabilities?.cache !== false && !isPromptCachingDisabled();
+  const cachePrefix = params.cacheStablePrefix === true && allowsPromptCaching(profile) && !isPromptCachingDisabled();
   const prompt: { system?: string | TextBlockParam[]; tools?: ApiToolParam[]; messages: MessageParam[] } = cachePrefix
     ? applyAnthropicPromptCache({
         system: params.system,

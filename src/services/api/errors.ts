@@ -108,6 +108,8 @@ export function classifyAPIError(error: unknown): APIErrorCategory {
   }
 
   if (
+    (error instanceof APIError && error.status === 408) ||
+    (error instanceof Error && error.name === "TimeoutError") ||
     error instanceof APIConnectionTimeoutError ||
     (error instanceof APIConnectionError && error.message.toLowerCase().includes("timeout"))
   ) {
