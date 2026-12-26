@@ -9,6 +9,7 @@ import {
   nextDefaultModel,
   providersFromConfig,
   reconcileProviders,
+  visibleProviders,
 } from "../../src/renderer/features/settings/providers";
 import type { ConfigSnapshot } from "../../src/shared/agent";
 
@@ -262,4 +263,39 @@ test("review changes only one provider and preserves a saved default and existin
   expect(draftKeyName("custom-localhost-2", { EASY_AGENT_KEY_CUSTOM_LOCALHOST_2: "masked" })).toBe("EASY_AGENT_KEY_CUSTOM_LOCALHOST_2_2");
   expect(availableHandle("org/m", ["m", "m-2"])).toBe("m-3");
   expect(availableHandle("__proto__", [])).toBe("__proto__-2");
+});
+
+test("a preview never turns an implicit local default into a broader default, or hides a stronger selection", () => {
+  const profile = { protocol: "openai-chat", model: "model", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } };
+  const cfg = config({});
+  const local = cfg.sources.find((s) => s.source === "local")!;
+  local.values = { models: { "local-a": profile } };
+  cfg.models.defaultModel = "local-a";
+  const current = providersFromConfig(cfg, {});
+  const [global] = providersFromConfig(config({ models: { "global-b": profile } }), {});
+  expect(visibleProviders(current, "user")).toEqual([]);
+  expect(visibleProviders(current, "project")).toEqual([]);
+  expect(visibleProviders(current, "local")).toEqual(current);
+  for (const scope of ["user", "project"] as const) {
+    const draft = { ...global, scope };
+    const plan = providerPlan(cfg, current, draft);
+    expect(plan.blocked).toContain("local-a");
+    expect(plan.defaultModel).toBeUndefined();
+    expect(providerPlan(cfg, current, draft, "global-b")).toMatchObject({ blocked: undefined, defaultModel: "global-b", afterDefault: "global-b" });
+  }
+  expect(providerPlan(cfg, current, { ...global, scope: "local" })).toMatchObject({ blocked: undefined, defaultModel: "local-a", afterDefault: "local-a" });
+  local.values.model = "local-a";
+  expect(providerPlan(cfg, current, global, "global-b")).toMatchObject({ blocked: undefined, defaultModel: "global-b", afterDefault: "local-a" });
+  expect(providerPlan(cfg, current, global)).toMatchObject({ blocked: undefined, defaultModel: undefined, afterDefault: "local-a" });
+});
+
+test("deleting a model clears its own default without leaving another layer with a missing selection", () => {
+  const profile = { protocol: "openai-chat", model: "model", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } };
+  const cfg = config({ models: { global: profile }, model: "global" }, { models: { project: profile } });
+  cfg.models.defaultModel = "global";
+  const current = providersFromConfig(cfg, {});
+  const draft = { ...current[0], enabled: false };
+  expect(providerPlan(cfg, current, draft)).toMatchObject({ blocked: undefined, defaultModel: null, afterDefault: "project" });
+  cfg.sources.find((s) => s.source === "project")!.values.model = "global";
+  expect(providerPlan(cfg, current, draft).blocked).toContain("global");
 });

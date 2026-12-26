@@ -23,7 +23,7 @@ import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib
 import { updateAgent, useSettings } from "../../state/settings";
 import { CodeBlock } from "../session/Markdown";
 import { type AgentSettings, type SettingKey, TODO_SETTINGS } from "./agentSettings";
-import { availableHandle, changeProviderConnection, draftKeyName, keyName } from "./providers";
+import { availableHandle, changeProviderConnection, draftKeyName, keyName, visibleProviders } from "./providers";
 import { DiscoverDialog, ModelFacts, ModelTest, SaveDialog } from "./ModelSetup";
 import { AgentSettingRow } from "./AgentSettingRow";
 import { EnvOnlyBadge, NumberInput, ScopeTag, Select } from "./controls";
@@ -97,9 +97,11 @@ function fromTemplate(template: ProviderTemplate): ProviderConfig {
 
 function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (v: string | undefined) => void; inherit?: string }) {
   const providers = useSettings((s) => s.providers);
+  const scope = useSettings((s) => s.writeScope);
+  const visible = visibleProviders(providers, scope);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const models = listModels(providers).filter((m) => !q || `${m.label} ${m.id} ${m.provider}`.toLowerCase().includes(q.toLowerCase()));
+  const models = listModels(visible).filter((m) => !q || `${m.label} ${m.id} ${m.provider}`.toLowerCase().includes(q.toLowerCase()));
   const current = value ? modelById(value) : null;
   const groups = [...new Set(models.map((m) => m.providerId))];
 
@@ -141,6 +143,9 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
             />
           </div>
           <div className="scroll-thin max-h-[320px] overflow-y-auto p-1">
+            {visible.length < providers.length && (
+              <p className="px-2 py-1 text-xs text-fg-3">{t("仅显示此配置可引用的模型。可切换到项目或本机配置查看更多模型。")}</p>
+            )}
             {inherit && (
               <button
                 type="button"

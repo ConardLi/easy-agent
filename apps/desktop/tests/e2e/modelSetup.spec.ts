@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { createAgentWorld, openProject, send, type AgentWorld } from "../helpers/agent";
+import { createAgentWorld, openProject, send, trustKey, type AgentWorld } from "../helpers/agent";
 
 let world: AgentWorld;
 let endpoint: Server;
@@ -244,6 +244,57 @@ test("catalog defaults survive bulk selection, a manual model ID, and an app res
     await page.getByRole("button", { name: /DeepSeek ON/ }).click();
     await expect(page.locator('[data-model="deepseek-chat"] summary')).toContainText(/128.?000 上下文 · 内置目录/);
     expect(world.fixture.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("an implicit local profile cannot leak into global settings, and a higher priority default stays visible", async () => {
+  test.setTimeout(50000);
+  mkdirSync(join(world.project, ".easy-agent"), { recursive: true });
+  writeFileSync(
+    join(world.home, ".easy-agent", "state.json"),
+    JSON.stringify({ version: 1, prefs: {}, projects: { [trustKey(world.project)]: { trusted: true } } }),
+  );
+  const localFile = join(world.project, ".easy-agent", "settings.local.json");
+  const local = { models: { "local-a": { model: "local-a", protocol: "anthropic", baseURL, authentication: { type: "none" } } } };
+  writeFileSync(localFile, JSON.stringify(local));
+  let { app, page } = await openProject(world);
+  try {
+    await modelsPage(page);
+    await button(page, "DeepSeek").click();
+    await page.getByPlaceholder("${环境变量名} 或 API Key").fill("${DEEPSEEK_API_KEY}");
+    const modal = await preview(page);
+    await expect(modal.getByRole("alert")).toContainText("local-a");
+    await expect(button(page, "确认保存")).toBeDisabled();
+    expect(settings()).toEqual({ autoTitle: false });
+    await button(page, "取消").click();
+    await page
+      .locator('[data-model="deepseek-chat"]')
+      .getByRole("button", { name: /设为默认模型/ })
+      .click();
+    await preview(page);
+    await expect(modal).toContainText("默认模型将从 local-a 改为 deepseek-v3.2");
+    await button(page, "确认保存").click();
+    await expect(modal).toHaveCount(0);
+    expect(settings().model).toBe("deepseek-v3.2");
+    expect(JSON.parse(readFileSync(localFile, "utf8"))).toEqual(local);
+    await app.close();
+    writeFileSync(localFile, JSON.stringify({ ...local, model: "local-a" }));
+    ({ app, page } = await openProject(world));
+    await modelsPage(page);
+    await page.getByRole("button", { name: /DeepSeek ON/ }).click();
+    await page
+      .locator('[data-model="deepseek-reasoner"]')
+      .getByRole("button", { name: /设为默认模型/ })
+      .click();
+    const next = await preview(page);
+    await expect(next).toContainText("默认模型保持不变 · local-a");
+    await expect(next).toContainText("这份配置的默认模型将设为「deepseek-reasoner」");
+    await button(page, "确认保存").click();
+    await expect(next).toHaveCount(0);
+    expect(settings().model).toBe("deepseek-reasoner");
+    expect(JSON.parse(readFileSync(localFile, "utf8")).model).toBe("local-a");
   } finally {
     await app.close();
   }

@@ -477,7 +477,7 @@ export function SaveDialog({ draft, preferred, onClose, onSaved }: { draft: Prov
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button variant="primary" disabled={busy} onClick={() => void commit()}>
+          <Button variant="primary" disabled={busy || !!plan.blocked} onClick={() => void commit()}>
             {busy && <Spinner />}
             {t("确认保存")}
           </Button>
@@ -502,11 +502,20 @@ export function SaveDialog({ draft, preferred, onClose, onSaved }: { draft: Prov
               </div>
             ),
         )}
-        <p className="border-t border-line pt-3">
-          {plan.beforeDefault === plan.afterDefault
-            ? t("默认模型保持不变 · {model}", { model: plan.beforeDefault || t("未设置") })
-            : t("默认模型将从 {from} 改为 {to}", { from: plan.beforeDefault || t("未设置"), to: plan.afterDefault || t("未设置") })}
-        </p>
+        {plan.blocked ? (
+          <p role="alert" className="text-warning">
+            {plan.blocked}
+          </p>
+        ) : (
+          <p className="border-t border-line pt-3">
+            {plan.beforeDefault === plan.afterDefault
+              ? t("默认模型保持不变 · {model}", { model: plan.beforeDefault || t("未设置") })
+              : t("默认模型将从 {from} 改为 {to}", { from: plan.beforeDefault || t("未设置"), to: plan.afterDefault || t("未设置") })}
+          </p>
+        )}
+        {!plan.blocked && plan.defaultModel && plan.afterDefault !== plan.defaultModel && (
+          <p className="text-warning">{t("这份配置的默认模型将设为「{model}」。更高优先级的配置仍决定当前工作区的默认模型。", { model: plan.defaultModel })}</p>
+        )}
         {error && (
           <p role="alert" className="break-words text-danger">
             {error}

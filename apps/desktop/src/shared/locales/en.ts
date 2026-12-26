@@ -1754,6 +1754,14 @@ export const en: Catalog = {
   确认保存: "Confirm and save",
   "默认模型保持不变 · {model}": "Default unchanged · {model}",
   "默认模型将从 {from} 改为 {to}": "Default changes from {from} to {to}",
+  "不能把「{model}」写成这个位置的默认模型。请返回并点星标选择其他默认模型，或在高级设置中更改保存位置。":
+    "This file cannot use “{model}” as its default. Go back and star another model, or change the save location in advanced settings.",
+  "「{model}」仍是另一份配置的默认模型。请先在那份配置中更改默认模型，再移除它。":
+    "Another settings file still uses “{model}” as its default. Change that default before removing the model.",
+  "这份配置的默认模型将设为「{model}」。更高优先级的配置仍决定当前工作区的默认模型。":
+    "This file will use “{model}” by default. Higher-priority settings still control the default in this workspace.",
+  "仅显示此配置可引用的模型。可切换到项目或本机配置查看更多模型。":
+    "Only models available to this file are shown. Switch to project or local settings for more options.",
   "还没有配置模型。从左侧选择服务商，或连接自定义地址。选择模型后即可检测并保存。":
     "No models configured. Choose a provider on the left or connect a custom endpoint, then select a model to test and save.",
   "无法为这个地址读取环境变量。可直接输入密钥试用，或先保存引用再检测。":

@@ -122,6 +122,7 @@ export async function updateAgent(fn: (a: AgentSettings) => AgentSettings, keys:
 
 /** Write just this provider. Nothing from the draft goes into the store until the Agent commits it. */
 export async function saveProvider(workspaceId: string, draft: ProviderConfig, plan: ReturnType<typeof providerPlan>): Promise<void> {
+  if (plan.blocked) throw new Error(plan.blocked);
   const { scope, profiles, remove, defaultModel, update } = plan;
   const key = draft.key;
   const hasNewKey = draft.enabled && key.kind === "keychain" && key.value && Object.keys(profiles).length > 0;

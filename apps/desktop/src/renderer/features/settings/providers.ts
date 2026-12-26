@@ -254,8 +254,50 @@ export function nextDefaultModel(
 
 /** The writable file the saved `model` comes from, if any. */
 function savedScope(config: ConfigSnapshot): WriteScope | undefined {
-  const source = config.sources.filter((s) => typeof s.values.model === "string").at(-1)?.source;
+  const source = config.sources.filter((s) => s.applied && typeof s.values.model === "string").at(-1)?.source;
   return source === "user" || source === "project" || source === "local" ? source : undefined;
+}
+
+/** A default in a shared file must also resolve outside this workspace. */
+export function visibleProviders(providers: ProviderConfig[], scope: WriteScope) {
+  return providers.filter((p) => WRITE_SCOPES.indexOf(p.scope) <= WRITE_SCOPES.indexOf(scope));
+}
+
+function defaultPlan(config: ConfigSnapshot, after: ProviderConfig[], scope: WriteScope, selection: ReturnType<typeof nextDefaultModel>, remove: string[]) {
+  const applied = config.sources.filter((s) => s.applied);
+  const enabled = after.filter((p) => applied.some((s) => s.source === p.scope));
+  const handles = (providers: ProviderConfig[]) => new Set(providers.flatMap((p) => Object.keys(modelsMapFor([p], p.scope))));
+  const available = handles(enabled);
+  const visible = handles(visibleProviders(enabled, scope));
+  const target = scopeValues(config, scope).model;
+  let defaultModel = selection?.id;
+  let blocked: string | undefined;
+  const beforeDefault = config.models.defaultModel;
+  const external = beforeDefault === "@environment" || (!!beforeDefault && ["flag", "policy"].includes(config.models.profiles[beforeDefault]?.source));
+  if (defaultModel && !visible.has(defaultModel)) {
+    // Removing a global default may leave just one project profile. It is implicit, never a global ID.
+    if ((available.size <= 1 && remove.length) || external) {
+      defaultModel = typeof target === "string" && remove.includes(target) ? null : undefined;
+    } else {
+      blocked = t("不能把「{model}」写成这个位置的默认模型。请返回并点星标选择其他默认模型，或在高级设置中更改保存位置。", { model: defaultModel });
+      defaultModel = undefined;
+    }
+  }
+  if (defaultModel === undefined && typeof target === "string" && remove.includes(target)) defaultModel = null;
+  const otherDefault = applied.find(
+    (s) => s.source !== scope && typeof s.values.model === "string" && remove.includes(s.values.model) && !available.has(s.values.model),
+  );
+  if (otherDefault) blocked = t("「{model}」仍是另一份配置的默认模型。请先在那份配置中更改默认模型，再移除它。", { model: String(otherDefault.values.model) });
+
+  // Resolve the preview in configuration order, including a higher-priority default that shadows this write.
+  let effective: string | undefined;
+  for (const layer of applied) {
+    const value = layer.source === scope && defaultModel !== undefined ? defaultModel : layer.values.model;
+    if (typeof value === "string" && value.trim()) effective = value.trim();
+  }
+  const implicit = available.size === 1 ? [...available][0] : null;
+  const afterDefault = external || blocked ? beforeDefault : (effective ?? implicit);
+  return { defaultModel, beforeDefault, afterDefault, blocked };
 }
 
 /** Preview and commit share this plan, including changes to the implicit default. */
@@ -264,8 +306,7 @@ export function providerPlan(config: ConfigSnapshot, current: ProviderConfig[], 
   const before = saved ? modelsMapFor([saved], saved.scope) : {};
   const profiles = modelsMapFor([draft], draft.scope);
   const after = saved ? current.map((p) => (p.id === draft.id ? draft : p)) : [...current, draft];
-  const defaults = nextDefaultModel(config, current, after);
-  const defaultModel = preferred && Object.hasOwn(profiles, preferred) ? preferred : defaults?.id;
+  const selection = preferred && Object.hasOwn(profiles, preferred) ? { id: preferred, scope: draft.scope } : nextDefaultModel(config, current, after);
   const remove = Object.keys(before).filter((id) => !Object.hasOwn(profiles, id));
   const add = Object.keys(profiles).filter((id) => !Object.hasOwn(before, id));
   const update = Object.keys(profiles).filter((id) => Object.hasOwn(before, id) && JSON.stringify(before[id]) !== JSON.stringify(profiles[id]));
@@ -276,9 +317,7 @@ export function providerPlan(config: ConfigSnapshot, current: ProviderConfig[], 
     add,
     update: changed ? Object.keys(profiles).filter((id) => Object.hasOwn(before, id)) : update,
     remove,
-    defaultModel,
-    beforeDefault: config.models.defaultModel,
-    afterDefault: defaultModel === undefined ? config.models.defaultModel : defaultModel,
+    ...defaultPlan(config, after, draft.scope, selection, remove),
     after,
   };
 }
