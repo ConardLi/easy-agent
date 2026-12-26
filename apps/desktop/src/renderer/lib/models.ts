@@ -13,14 +13,12 @@
  *
  * TODO(config): add a `providers` block that profiles reference by id, so
  *   baseURL / apiKey / headers are not repeated in every profile.
- * TODO(config): a model catalog (models.dev-style) to fill limits and prices
- *   for models fetched from `/models`.
  * TODO(runtime): Azure OpenAI (api-version, deployment names), AWS Bedrock
  *   (SigV4), and Vertex AI (Google Cloud auth) need their own protocols.
  */
 
 import { t } from "../../shared/i18n";
-import type { ModelCapabilities, Authentication, ProtocolOptions } from "eagent/sdk";
+import type { ModelCapabilities, Authentication, ProtocolOptions, EffectiveModelMetadata, ModelProfileConfig } from "eagent/sdk";
 import type { BrandId } from "../design/BrandIcon";
 import type { WriteScope } from "./scopes";
 
@@ -63,7 +61,9 @@ export interface ModelEntry {
   capabilities: Capabilities;
   /** Explicit overrides survive edits; displayed facts come from the runtime. */
   capabilityOverrides?: ModelCapabilities;
-  contextWindowSource?: "profile" | "catalog" | "estimate";
+  contextWindowSource?: EffectiveModelMetadata["contextWindowSource"];
+  metadata?: EffectiveModelMetadata;
+  discovery?: ModelProfileConfig["discovery"];
   /** USD per million tokens. */
   price?: { input: number; output: number; cacheRead?: number };
   enabled: boolean;
@@ -87,6 +87,8 @@ export interface ProviderConfig {
   icon: BrandId | null;
   protocol: Protocol;
   baseURL: string;
+  /** The loaded profile relies on the protocol default. Show its endpoint without changing the stored declaration. */
+  implicitEndpoint?: boolean;
   key: KeySource;
   enabled: boolean;
   headers: { name: string; value: string }[];
@@ -121,28 +123,21 @@ export interface ProviderTemplate {
   description: string;
 }
 
-const caps = (tools = true, vision = false, reasoning = false, cache = false): Capabilities => ({ tools, vision, reasoning, cache });
-
-const m = (
-  handle: string,
-  model: string,
-  name: string,
-  contextWindow: number,
-  maxOutput: number,
-  capabilities: Capabilities,
-  price?: ModelEntry["price"],
-  note?: string,
-): ModelEntry => ({
-  handle,
-  model,
-  name,
-  contextWindow,
-  maxOutput,
-  capabilities,
-  price,
-  enabled: true,
-  note,
-});
+/** Names for the picker only. Capability values come from models/metadata, never from the display name. */
+export function modelEntry(handle: string, model: string, name = model, note?: string): ModelEntry {
+  return {
+    handle,
+    model,
+    name,
+    enabled: true,
+    contextWindow: 32000,
+    contextWindowSource: "estimate",
+    maxOutput: 0,
+    capabilities: { tools: true, vision: false, reasoning: false, cache: false },
+    note,
+  };
+}
+const m = modelEntry;
 
 /** The providers the Models page offers and the models known for each, with their text in the current language. */
 export function templates(): ProviderTemplate[] {
@@ -154,22 +149,13 @@ export function templates(): ProviderTemplate[] {
       category: "official",
       protocol: "anthropic",
       baseURL: "https://api.anthropic.com",
-      envKey: "EASY_AGENT_API_KEY",
+      envKey: "ANTHROPIC_API_KEY",
       keyUrl: "console.anthropic.com/settings/keys",
       description: t("Claude 系列，通过 Anthropic Messages 连接"),
       catalog: [
-        m("claude-opus-4-1", "claude-opus-4-1", "Claude Opus 4.1", 200_000, 32_000, caps(true, true, true, true), { input: 15, output: 75, cacheRead: 1.5 }),
-        m(
-          "claude-sonnet-4-5",
-          "claude-sonnet-4-5",
-          "Claude Sonnet 4.5",
-          200_000,
-          64_000,
-          caps(true, true, true, true),
-          { input: 3, output: 15, cacheRead: 0.3 },
-          t("推荐"),
-        ),
-        m("claude-haiku-4-5", "claude-haiku-4-5", "Claude Haiku 4.5", 200_000, 64_000, caps(true, true, true, true), { input: 1, output: 5, cacheRead: 0.1 }),
+        m("claude-opus-4-1", "claude-opus-4-1", "Claude Opus 4.1"),
+        m("claude-sonnet-4-5", "claude-sonnet-4-5", "Claude Sonnet 4.5", t("推荐")),
+        m("claude-haiku-4-5", "claude-haiku-4-5", "Claude Haiku 4.5"),
       ],
     },
     {
@@ -184,11 +170,10 @@ export function templates(): ProviderTemplate[] {
       description: t("GPT-5 和 Codex 系列"),
       endpoints: [{ label: "Chat Completions", protocol: "openai-chat", baseURL: "https://api.openai.com/v1" }],
       catalog: [
-        m("gpt-5", "gpt-5", "GPT-5", 400_000, 128_000, caps(true, true, true, true), { input: 1.25, output: 10, cacheRead: 0.125 }),
-        m("gpt-5-codex", "gpt-5-codex", "GPT-5 Codex", 400_000, 128_000, caps(true, true, true, true), { input: 1.25, output: 10, cacheRead: 0.125 }),
-        m("gpt-5-mini", "gpt-5-mini", "GPT-5 mini", 400_000, 128_000, caps(true, true, true, true), { input: 0.25, output: 2, cacheRead: 0.025 }),
-        m("gpt-4.1", "gpt-4.1", "GPT-4.1", 1_000_000, 32_768, caps(true, true, false, true), { input: 2, output: 8, cacheRead: 0.5 }),
-        m("text-embedding-3-large", "text-embedding-3-large", "Embedding 3 Large", 8_192, 0, caps(false), { input: 0.13, output: 0 }, t("嵌入模型")),
+        m("gpt-5", "gpt-5", "GPT-5"),
+        m("gpt-5-codex", "gpt-5-codex", "GPT-5 Codex"),
+        m("gpt-5-mini", "gpt-5-mini", "GPT-5 mini"),
+        m("gpt-4.1", "gpt-4.1", "GPT-4.1"),
       ],
     },
     {
@@ -201,14 +186,7 @@ export function templates(): ProviderTemplate[] {
       envKey: "GEMINI_API_KEY",
       keyUrl: "aistudio.google.com/apikey",
       description: t("Gemini 2.5 系列，百万级上下文"),
-      catalog: [
-        m("gemini-2.5-pro", "gemini-2.5-pro", "Gemini 2.5 Pro", 1_048_576, 65_536, caps(true, true, true, true), { input: 1.25, output: 10, cacheRead: 0.31 }),
-        m("gemini-2.5-flash", "gemini-2.5-flash", "Gemini 2.5 Flash", 1_048_576, 65_536, caps(true, true, true, true), {
-          input: 0.3,
-          output: 2.5,
-          cacheRead: 0.075,
-        }),
-      ],
+      catalog: [m("gemini-2.5-pro", "gemini-2.5-pro", "Gemini 2.5 Pro"), m("gemini-2.5-flash", "gemini-2.5-flash", "Gemini 2.5 Flash")],
     },
     {
       id: "deepseek",
@@ -222,12 +200,8 @@ export function templates(): ProviderTemplate[] {
       description: t("{models}，也提供 Anthropic 兼容接口", { models: "DeepSeek V3.2" }),
       endpoints: [{ label: t("Anthropic 兼容"), protocol: "anthropic", baseURL: "https://api.deepseek.com/anthropic" }],
       catalog: [
-        m("deepseek-v3.2", "deepseek-chat", "DeepSeek V3.2", 128_000, 8_192, caps(true, false, false, true), { input: 0.28, output: 0.42, cacheRead: 0.028 }),
-        m("deepseek-reasoner", "deepseek-reasoner", t("{model} 思考模式", { model: "DeepSeek V3.2" }), 128_000, 65_536, caps(true, false, true, true), {
-          input: 0.28,
-          output: 0.42,
-          cacheRead: 0.028,
-        }),
+        m("deepseek-v3.2", "deepseek-chat", "DeepSeek V3.2"),
+        m("deepseek-reasoner", "deepseek-reasoner", t("{model} 思考模式", { model: "DeepSeek V3.2" })),
       ],
     },
     {
@@ -241,9 +215,9 @@ export function templates(): ProviderTemplate[] {
       keyUrl: "bailian.console.aliyun.com",
       description: t("通义千问 Qwen3 系列"),
       catalog: [
-        m("qwen3-coder-plus", "qwen3-coder-plus", "Qwen3 Coder Plus", 1_000_000, 65_536, caps(true, false, false, true), { input: 1, output: 5 }),
-        m("qwen3-max", "qwen3-max", "Qwen3 Max", 262_144, 32_768, caps(true, false, true, true), { input: 1.2, output: 6 }),
-        m("qwen-vl-max", "qwen-vl-max", "Qwen VL Max", 131_072, 8_192, caps(true, true, false, false), { input: 0.8, output: 3.2 }),
+        m("qwen3-coder-plus", "qwen3-coder-plus", "Qwen3 Coder Plus"),
+        m("qwen3-max", "qwen3-max", "Qwen3 Max"),
+        m("qwen-vl-max", "qwen-vl-max", "Qwen VL Max"),
       ],
     },
     {
@@ -258,9 +232,9 @@ export function templates(): ProviderTemplate[] {
       description: t("{models}，也提供 Anthropic 兼容接口", { models: "Kimi K2" }),
       endpoints: [{ label: t("Anthropic 兼容"), protocol: "anthropic", baseURL: "https://api.moonshot.cn/anthropic" }],
       catalog: [
-        m("kimi-k2", "kimi-k2-0905-preview", "Kimi K2", 262_144, 16_384, caps(true, false, false, true), { input: 0.6, output: 2.5, cacheRead: 0.15 }),
-        m("kimi-k2-turbo", "kimi-k2-turbo-preview", "Kimi K2 Turbo", 262_144, 16_384, caps(true, false, false, true), { input: 1.15, output: 8 }),
-        m("kimi-k2-thinking", "kimi-k2-thinking", "Kimi K2 Thinking", 262_144, 16_384, caps(true, false, true, true), { input: 0.6, output: 2.5 }),
+        m("kimi-k2", "kimi-k2-0905-preview", "Kimi K2"),
+        m("kimi-k2-turbo", "kimi-k2-turbo-preview", "Kimi K2 Turbo"),
+        m("kimi-k2-thinking", "kimi-k2-thinking", "Kimi K2 Thinking"),
       ],
     },
     {
@@ -274,11 +248,7 @@ export function templates(): ProviderTemplate[] {
       keyUrl: "bigmodel.cn/usercenter/apikeys",
       description: t("{models}，也提供 Anthropic 兼容接口", { models: "GLM-4.6" }),
       endpoints: [{ label: t("Anthropic 兼容"), protocol: "anthropic", baseURL: "https://open.bigmodel.cn/api/anthropic" }],
-      catalog: [
-        m("glm-4.6", "glm-4.6", "GLM-4.6", 200_000, 128_000, caps(true, false, true, true), { input: 0.6, output: 2.2 }),
-        m("glm-4.5-air", "glm-4.5-air", "GLM-4.5 Air", 131_072, 98_304, caps(true, false, true, true), { input: 0.2, output: 1.1 }),
-        m("glm-4.5v", "glm-4.5v", "GLM-4.5V", 65_536, 16_384, caps(true, true, true, false), { input: 0.6, output: 1.8 }),
-      ],
+      catalog: [m("glm-4.6", "glm-4.6", "GLM-4.6"), m("glm-4.5-air", "glm-4.5-air", "GLM-4.5 Air"), m("glm-4.5v", "glm-4.5v", "GLM-4.5V")],
     },
     {
       id: "minimax",
@@ -289,7 +259,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://api.minimaxi.com/anthropic",
       envKey: "MINIMAX_API_KEY",
       description: t("MiniMax-M2，推荐走 Anthropic 兼容接口"),
-      catalog: [m("minimax-m2", "MiniMax-M2", "MiniMax M2", 204_800, 131_072, caps(true, false, true, true), { input: 0.3, output: 1.2 })],
+      catalog: [m("minimax-m2", "MiniMax-M2", "MiniMax M2")],
     },
     {
       id: "volcengine",
@@ -300,10 +270,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://ark.cn-beijing.volces.com/api/v3",
       envKey: "ARK_API_KEY",
       description: t("豆包 Seed 系列"),
-      catalog: [
-        m("doubao-seed-code", "doubao-seed-code-preview", "Doubao Seed Code", 262_144, 32_768, caps(true, true, true, true), { input: 0.17, output: 1.12 }),
-        m("doubao-seed-1.6", "doubao-seed-1-6", "Doubao Seed 1.6", 262_144, 32_768, caps(true, true, true, true), { input: 0.11, output: 1.1 }),
-      ],
+      catalog: [m("doubao-seed-code", "doubao-seed-code-preview", "Doubao Seed Code"), m("doubao-seed-1.6", "doubao-seed-1-6", "Doubao Seed 1.6")],
     },
     {
       id: "siliconflow",
@@ -315,10 +282,10 @@ export function templates(): ProviderTemplate[] {
       envKey: "SILICONFLOW_API_KEY",
       description: t("国内的开源模型托管平台"),
       catalog: [
-        m("sf-deepseek-v3.2", "deepseek-ai/DeepSeek-V3.2-Exp", "DeepSeek V3.2", 163_840, 8_192, caps(true, false, false, false)),
-        m("sf-qwen3-coder", "Qwen/Qwen3-Coder-480B-A35B-Instruct", "Qwen3 Coder 480B", 262_144, 65_536, caps(true, false, false, false)),
-        m("sf-kimi-k2", "moonshotai/Kimi-K2-Instruct-0905", "Kimi K2", 262_144, 16_384, caps(true, false, false, false)),
-        m("sf-glm-4.6", "zai-org/GLM-4.6", "GLM-4.6", 200_000, 128_000, caps(true, false, true, false)),
+        m("sf-deepseek-v3.2", "deepseek-ai/DeepSeek-V3.2-Exp", "DeepSeek V3.2"),
+        m("sf-qwen3-coder", "Qwen/Qwen3-Coder-480B-A35B-Instruct", "Qwen3 Coder 480B"),
+        m("sf-kimi-k2", "moonshotai/Kimi-K2-Instruct-0905", "Kimi K2"),
+        m("sf-glm-4.6", "zai-org/GLM-4.6", "GLM-4.6"),
       ],
     },
     {
@@ -332,13 +299,10 @@ export function templates(): ProviderTemplate[] {
       keyUrl: "openrouter.ai/keys",
       description: t("一个 Key 调用几百个模型"),
       catalog: [
-        m("or-claude-sonnet-4.5", "anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5", 1_000_000, 64_000, caps(true, true, true, true), {
-          input: 3,
-          output: 15,
-        }),
-        m("or-gpt-5", "openai/gpt-5", "GPT-5", 400_000, 128_000, caps(true, true, true, true), { input: 1.25, output: 10 }),
-        m("or-grok-code-fast", "x-ai/grok-code-fast-1", "Grok Code Fast 1", 256_000, 10_000, caps(true, false, true, true), { input: 0.2, output: 1.5 }),
-        m("or-qwen3-coder", "qwen/qwen3-coder", "Qwen3 Coder", 262_144, 262_144, caps(true, false, false, false), { input: 0.22, output: 0.95 }),
+        m("or-claude-sonnet-4.5", "anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5"),
+        m("or-gpt-5", "openai/gpt-5", "GPT-5"),
+        m("or-grok-code-fast", "x-ai/grok-code-fast-1", "Grok Code Fast 1"),
+        m("or-qwen3-coder", "qwen/qwen3-coder", "Qwen3 Coder"),
       ],
     },
     {
@@ -350,10 +314,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://api.x.ai/v1",
       envKey: "XAI_API_KEY",
       description: t("Grok 系列"),
-      catalog: [
-        m("grok-code-fast-1", "grok-code-fast-1", "Grok Code Fast 1", 256_000, 10_000, caps(true, false, true, true), { input: 0.2, output: 1.5 }),
-        m("grok-4", "grok-4", "Grok 4", 256_000, 64_000, caps(true, true, true, true), { input: 3, output: 15 }),
-      ],
+      catalog: [m("grok-code-fast-1", "grok-code-fast-1", "Grok Code Fast 1"), m("grok-4", "grok-4", "Grok 4")],
     },
     {
       id: "mistral",
@@ -364,10 +325,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://api.mistral.ai/v1",
       envKey: "MISTRAL_API_KEY",
       description: t("Devstral 和 Codestral"),
-      catalog: [
-        m("devstral-medium", "devstral-medium-latest", "Devstral Medium", 131_072, 32_768, caps(true), { input: 0.4, output: 2 }),
-        m("codestral", "codestral-latest", "Codestral", 256_000, 32_768, caps(true), { input: 0.3, output: 0.9 }),
-      ],
+      catalog: [m("devstral-medium", "devstral-medium-latest", "Devstral Medium"), m("codestral", "codestral-latest", "Codestral")],
     },
     {
       id: "groq",
@@ -378,7 +336,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://api.groq.com/openai/v1",
       envKey: "GROQ_API_KEY",
       description: t("极快的推理速度"),
-      catalog: [m("groq-kimi-k2", "moonshotai/kimi-k2-instruct-0905", "Kimi K2", 262_144, 16_384, caps(true), { input: 1, output: 3 })],
+      catalog: [m("groq-kimi-k2", "moonshotai/kimi-k2-instruct-0905", "Kimi K2")],
     },
     {
       id: "azure",
@@ -423,9 +381,9 @@ export function templates(): ProviderTemplate[] {
       local: true,
       description: t("在本机运行开源模型"),
       catalog: [
-        m("qwen3-coder-30b", "qwen3-coder:30b", "Qwen3 Coder 30B", 262_144, 65_536, caps(true)),
-        m("gpt-oss-20b", "gpt-oss:20b", "gpt-oss 20B", 131_072, 32_768, caps(true, false, true)),
-        m("deepseek-r1-14b", "deepseek-r1:14b", "DeepSeek R1 14B", 131_072, 32_768, caps(false, false, true), undefined, t("不支持工具调用")),
+        m("qwen3-coder-30b", "qwen3-coder:30b", "Qwen3 Coder 30B"),
+        m("gpt-oss-20b", "gpt-oss:20b", "gpt-oss 20B"),
+        m("deepseek-r1-14b", "deepseek-r1:14b", "DeepSeek R1 14B", t("不支持工具调用")),
       ],
     },
     {
@@ -437,7 +395,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "http://localhost:1234/v1",
       local: true,
       description: t("图形化的本地模型管理"),
-      catalog: [m("lms-qwen3-coder", "qwen/qwen3-coder-30b", "Qwen3 Coder 30B", 262_144, 65_536, caps(true))],
+      catalog: [m("lms-qwen3-coder", "qwen/qwen3-coder-30b", "Qwen3 Coder 30B")],
     },
     {
       id: "vllm",
@@ -484,10 +442,11 @@ export function profileEntryLines(p: ProviderConfig): string[] {
   const enabled = p.models.filter((x) => x.enabled);
   enabled.forEach((x, i) => {
     const entry: Record<string, unknown> = { protocol: p.protocol, model: x.model };
-    if (p.baseURL) entry.baseURL = p.baseURL;
+    if (p.baseURL && !p.implicitEndpoint) entry.baseURL = p.baseURL;
     if (key) entry.apiKey = p.key.kind === "helper" && p.key.command !== "[redacted]" ? { helper: p.key.command } : key;
     if (p.authentication) entry.authentication = p.authentication;
     if (x.capabilityOverrides) entry.capabilities = x.capabilityOverrides;
+    if (x.discovery) entry.discovery = x.discovery;
     if (x.maxOutput) entry.maxTokens = x.maxOutput;
     if (p.headers.length) entry.headers = Object.fromEntries(p.headers.filter((h) => h.name).map((h) => [h.name, h.value]));
     const options = { ...p.protocolOptions };

@@ -109,6 +109,9 @@ export interface ToolContext {
   onPermissionRequest?: unknown;
   /** Parent loop's active model name (sub-agents fall back to this). */
   defaultModel?: string;
+  /** User-provided connection key for an exact URL on this turn only. */
+  modelKeyForEndpoint?: (url: string) => string | undefined;
+  modelSelection?: "session" | "default";
   /**
    * The model-assigned `tool_use` id for THIS specific invocation. Set
    * fresh per call by `runTools()` in agenticLoop.ts. AgentTool uses it

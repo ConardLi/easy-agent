@@ -1,21 +1,30 @@
 /** Shared model facts. Unknown values stay unknown; context estimates are labelled. */
-import type { ModelCapabilities, ModelProfileConfig, ModelProtocol } from "./modelSchema.js";
+import { z } from "zod";
+import { catalogForService, DEFAULT_PROVIDER_BASE_URLS } from "./modelCatalog.js";
+import {
+  ModelCapabilitiesSchema,
+  type ModelCapabilities,
+  type ModelProfileConfig,
+  type ModelProtocol,
+} from "./modelSchema.js";
 import { defineRuntimeState } from "../state/runtimeScope.js";
 
 export const UNKNOWN_CONTEXT_WINDOW = 32_000;
-export interface EffectiveModelMetadata {
-  tools: boolean;
-  vision: boolean;
-  cache: boolean;
-  reasoning: boolean;
-  adaptiveReasoning: boolean;
-  interleavedReasoning: boolean;
-  effort: boolean;
-  contextWindow: number;
-  contextWindowSource: "profile" | "catalog" | "estimate";
-  maxOutputTokens?: number;
-  pricing?: ModelCapabilities["pricing"];
-}
+const Source = z.enum(["catalog", "provider", "verified", "profile", "unknown", "estimate"]);
+export const EffectiveModelMetadataSchema = ModelCapabilitiesSchema.extend({
+  tools: z.boolean(),
+  vision: z.boolean(),
+  cache: z.boolean(),
+  reasoning: z.boolean(),
+  adaptiveReasoning: z.boolean(),
+  interleavedReasoning: z.boolean(),
+  effort: z.boolean(),
+  contextWindow: z.number().int().positive(),
+  contextWindowSource: z.enum(["profile", "provider", "catalog", "estimate"]),
+  sources: z.record(z.string(), Source),
+  conflicts: z.array(z.string()),
+});
+export type EffectiveModelMetadata = z.infer<typeof EffectiveModelMetadataSchema>;
 
 export function canonicalModelName(model: string): string {
   return model
@@ -96,53 +105,133 @@ export function catalogCapabilities(model: string, protocol?: ModelProtocol): Mo
   return {};
 }
 
-export function effectiveModelMetadata(
-  profile: Pick<ModelProfileConfig, "model" | "protocol" | "capabilities">,
-): EffectiveModelMetadata {
-  const known = catalogCapabilities(profile.model, profile.protocol);
-  const override = profile.capabilities ?? {};
-  const merged = { ...known, ...override };
+type MetadataInput = Pick<ModelProfileConfig, "model" | "protocol" | "baseURL" | "capabilities" | "discovery">;
+
+/** The catalog describes the upstream model, never a user's profile handle. */
+function knownCapabilities({ model, protocol, baseURL }: MetadataInput): ModelCapabilities {
+  const items = catalogForService(protocol, baseURL ?? DEFAULT_PROVIDER_BASE_URLS[protocol])?.models;
+  const exact = items && Object.hasOwn(items, model) ? items[model] : undefined;
+  // Only recognized upstream IDs and their version suffixes qualify. In
+  // particular, a name beginning with a known family can be a proxy alias.
+  const name = /^(?:(?:us|eu|apac|global)\.anthropic\.|publishers\/anthropic\/models\/)/i.test(model)
+    ? canonicalModelName(model)
+    : model;
+  const canonical =
+    /^(?:claude-(?:sonnet|opus|haiku)-4(?:[-.]\d{1,2})?(?:-v\d+)?|claude-3(?:-5|-7)?-(?:sonnet|opus|haiku))(?:-\d{8})?$/i.test(
+      name,
+    ) ||
+    /^(?:gpt-[\d.]+(?:-mini|-nano|-codex|-pro)?|gpt-4o(?:-mini)?|o[134](?:-mini)?)(?:-\d{4}-\d{2}-\d{2})?$/i.test(
+      name,
+    ) ||
+    /^gemini-[\d.]+-(?:pro|flash)(?:-lite)?(?:-preview(?:-\d{2}-\d{2})?)?$/i.test(name);
+  const family = canonical ? catalogCapabilities(model, protocol) : {};
+  return { ...family, ...exact };
+}
+
+export function effectiveModelMetadata(profile: MetadataInput): EffectiveModelMetadata {
+  const catalog = knownCapabilities(profile);
+  const declared = profile.discovery?.declared ?? {};
+  const verified: ModelCapabilities = profile.discovery?.verified ?? {};
+  const manual = profile.capabilities ?? {};
+  const sources: EffectiveModelMetadata["sources"] = {};
+  const conflicts: string[] = [];
+  const selected: ModelCapabilities = {};
+  for (const key of Object.keys(ModelCapabilitiesSchema.shape) as (keyof ModelCapabilities)[]) {
+    const observed = verified[key];
+    const endpoint = observed ?? declared[key];
+    const override = manual[key];
+    const fact = endpoint ?? catalog[key];
+    const source =
+      observed !== undefined
+        ? "verified"
+        : declared[key] !== undefined
+          ? "provider"
+          : catalog[key] !== undefined
+            ? "catalog"
+            : "unknown";
+    const capped =
+      endpoint !== undefined &&
+      override !== undefined &&
+      ((endpoint === false && override === true) ||
+        (Array.isArray(endpoint) && Array.isArray(override) && override.some((mode) => !endpoint.includes(mode))) ||
+        (typeof endpoint === "number" && typeof override === "number" && override > endpoint));
+    const value = capped ? endpoint : (override ?? fact);
+    sources[key] = override !== undefined && !capped ? "profile" : source;
+    if (value !== undefined) Object.assign(selected, { [key]: value });
+    if (capped) conflicts.push(`${key}: service limit ${endpoint} takes precedence over override ${override}.`);
+    if (observed !== undefined && declared[key] !== undefined && declared[key] !== observed)
+      conflicts.push(`${key}: probe result ${observed} differs from the provider declaration.`);
+    else if (endpoint !== undefined && catalog[key] !== undefined && endpoint !== catalog[key] && key !== "pricing")
+      conflicts.push(`${key}: service value ${endpoint} differs from the catalog.`);
+  }
+  // An input limit alone is a safe upper bound when no total limit was given.
+  let contextWindow = selected.contextWindow ?? UNKNOWN_CONTEXT_WINDOW;
+  let contextWindowSource = (
+    selected.contextWindow === undefined ? "estimate" : sources.contextWindow
+  ) as EffectiveModelMetadata["contextWindowSource"];
+  if (
+    selected.maxInputTokens !== undefined &&
+    (selected.maxInputTokens < contextWindow || contextWindowSource === "estimate")
+  ) {
+    if (sources.contextWindow === "profile" && sources.maxInputTokens === "provider")
+      conflicts.push(
+        `contextWindow: service input limit ${selected.maxInputTokens} takes precedence over override ${contextWindow}.`,
+      );
+    contextWindow = selected.maxInputTokens;
+    contextWindowSource = sources.maxInputTokens as EffectiveModelMetadata["contextWindowSource"];
+  }
+  sources.contextWindow = contextWindowSource;
+  const anthropic = profile.protocol === "anthropic";
+  if (selected.tools === false) {
+    selected.forcedTools = false;
+    sources.forcedTools = sources.tools!;
+  }
   return {
-    tools: merged.tools ?? true,
-    vision: merged.vision ?? false,
-    cache: merged.cache ?? false,
-    reasoning: merged.reasoning ?? false,
-    adaptiveReasoning: profile.protocol === "anthropic" && (merged.adaptiveReasoning ?? false),
-    interleavedReasoning: profile.protocol === "anthropic" && (merged.interleavedReasoning ?? false),
-    effort: merged.effort ?? false,
-    contextWindow: merged.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
-    contextWindowSource: override.contextWindow ? "profile" : known.contextWindow ? "catalog" : "estimate",
-    ...(merged.maxOutputTokens ? { maxOutputTokens: merged.maxOutputTokens } : {}),
-    ...(merged.pricing ? { pricing: merged.pricing } : {}),
+    ...selected,
+    tools: selected.tools ?? true,
+    vision: selected.vision ?? false,
+    cache: selected.cache ?? false,
+    reasoning: selected.reasoning ?? false,
+    adaptiveReasoning: anthropic && (selected.adaptiveReasoning ?? false),
+    interleavedReasoning: anthropic && (selected.interleavedReasoning ?? false),
+    effort: selected.effort ?? false,
+    contextWindow,
+    contextWindowSource,
+    sources,
+    conflicts,
   };
 }
 
-const metadata = defineRuntimeState("modelMetadata", () => new Map<string, EffectiveModelMetadata>());
+const metadata = defineRuntimeState(
+  "modelMetadata",
+  () => new Map<string, { value: EffectiveModelMetadata; serviceLimit: number }>(),
+);
 /** Snapshot metadata by profile ID for synchronous budget calculations. Never stores secrets. */
 export function registerModelMetadata(id: string, profile: ModelProfileConfig): void {
-  metadata().set(id, effectiveModelMetadata(profile));
+  const limits = profile.discovery?.declared;
+  metadata().set(id, {
+    value: effectiveModelMetadata(profile),
+    serviceLimit: Math.min(limits?.contextWindow ?? Infinity, limits?.maxInputTokens ?? Infinity),
+  });
 }
 export function replaceModelMetadata(profiles: Record<string, ModelProfileConfig>): void {
   metadata().clear();
   for (const [id, profile] of Object.entries(profiles)) registerModelMetadata(id, profile);
 }
+/** A Harness may adjust a budget, but cannot exceed a provider's explicit limit. */
+export function modelContextBudget(id: string, configured?: number): number {
+  return configured === undefined
+    ? getModelMetadata(id).contextWindow
+    : Math.min(configured, metadata().get(id)?.serviceLimit ?? Infinity);
+}
 export function getModelMetadata(id: string): EffectiveModelMetadata {
   const saved = metadata().get(id);
-  if (saved) return saved;
-  const known = catalogCapabilities(id);
-  return {
-    tools: known.tools ?? true,
-    vision: known.vision ?? false,
-    cache: known.cache ?? false,
-    reasoning: known.reasoning ?? false,
-    adaptiveReasoning: known.adaptiveReasoning ?? false,
-    interleavedReasoning: known.interleavedReasoning ?? false,
-    effort: known.effort ?? false,
-    contextWindow: known.contextWindow ?? UNKNOWN_CONTEXT_WINDOW,
-    contextWindowSource: known.contextWindow ? "catalog" : "estimate",
-    ...(known.maxOutputTokens ? { maxOutputTokens: known.maxOutputTokens } : {}),
-    ...(known.pricing ? { pricing: known.pricing } : {}),
-  };
+  if (saved) return saved.value;
+  const name = canonicalModelName(id);
+  return effectiveModelMetadata({
+    model: id,
+    protocol: name.startsWith("claude-") ? "anthropic" : name.startsWith("gemini-") ? "gemini" : "openai-chat",
+  });
 }
 
 /**

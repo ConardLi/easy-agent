@@ -488,7 +488,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
           />
           {/* Minimal footer by default; an extra row appears only when the user
               configures a `statusLine` command in settings.json. */}
-          <StatusLine permissionMode={state.permissionMode} custom={statusLineCustom} />
+          <StatusLine autoReview={state.autoReview} permissionMode={state.permissionMode} custom={statusLineCustom} />
         </>
       )}
     </Box>

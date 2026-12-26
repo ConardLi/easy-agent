@@ -42,7 +42,10 @@ export function resolveAgentTools(
   agentDefinition: Pick<AgentDefinition, "tools" | "disallowedTools">,
   availableTools: Tool[],
 ): ResolvedAgentTools {
-  const noAgentTool = availableTools.filter((t) => t.name !== AGENT_TOOL_NAME);
+  // Only the parent owns the user's interactive profile selection and setup.
+  const noAgentTool = availableTools.filter(
+    (t) => t.name !== AGENT_TOOL_NAME && t.name !== "ModelInfo" && t.name !== "ConnectModel",
+  );
   const disallowed = new Set(agentDefinition.disallowedTools ?? []);
   const afterDisallow = noAgentTool.filter((t) => !disallowed.has(t.name));
 

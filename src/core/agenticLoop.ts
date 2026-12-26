@@ -2,6 +2,7 @@
  * Agentic Loop — Core loop orchestration for one user query.
  */
 
+import { getAutoReviewStatus } from "../permissions/autoModeState.js";
 import { randomUUID } from "node:crypto";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import {
@@ -16,6 +17,7 @@ import { streamMessage } from "../services/api/streaming.js";
 import { featureSettingsOf } from "../config/features.js";
 import { getFlagSettings } from "../config/sources.js";
 import { activeHarness, harnessFor, harnessSetting, refreshHarness } from "../harness/active.js";
+import { effectiveModelMetadata } from "../config/modelMetadata.js";
 import { toolConfigOf } from "../harness/selection.js";
 import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
 import type { QuerySource } from "../services/api/withRetry.js";
@@ -425,11 +427,6 @@ async function runOneToolBlock(
 
     const liveMode = context.getPermissionMode?.() as PermissionMode | undefined;
     const effectiveMode = liveMode ?? options.permissionMode;
-    // Auto mode runs the safety classifier INSIDE checkPermission — surface
-    // that to the card as "classifier checking…" while it's in flight.
-    if (effectiveMode === "auto") {
-      setToolStatus(block.id, "classifier");
-    }
     let permission = await checkPermission({
       tool,
       input: toolInput,
@@ -444,6 +441,7 @@ async function runOneToolBlock(
       toolUseId: block.id,
     });
     const checkedBehavior = permission.behavior;
+    const autoReview = permission.resolution?.step === "auto-classifier" ? getAutoReviewStatus() : undefined;
 
     // PreToolUse hook can override the rule-based decision via its
     // `permissionBehavior` output. `deny` we
@@ -477,6 +475,7 @@ async function runOneToolBlock(
           tool: block.name,
           mode: effectiveMode ?? "default",
           checked: checkedBehavior,
+          ...(autoReview ? { autoReview } : {}),
           ...(decided.resolution
             ? {
                 step: decided.resolution.step,
@@ -505,7 +504,11 @@ async function runOneToolBlock(
 
     let surfacedRequest: PermissionRequest | undefined;
     if (permission.behavior === "ask") {
-      surfacedRequest = permission.request;
+      surfacedRequest = {
+        ...permission.request,
+        reason: permission.reason,
+        ...(autoReview && !preOutcome.permissionBehavior ? { autoReview } : {}),
+      };
 
       // Headless short-circuit: when shouldAvoidPermissionPrompts is on,
       // skip the user prompt and auto-deny. PreToolUse hooks have already
@@ -527,7 +530,7 @@ async function runOneToolBlock(
         setToolStatus(block.id, "waiting-permission");
         try {
           decision = options.onPermissionRequest
-            ? await options.onPermissionRequest({ ...permission.request, toolUseId: block.id })
+            ? await options.onPermissionRequest({ ...surfacedRequest, toolUseId: block.id })
             : "deny";
         } catch (error) {
           recordPermission("deny", "deny");
@@ -926,7 +929,6 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // in the history has loaded them; the rest are announced by name in an
     // <available-deferred-tools> block prepended to the API copy of the
     // history. `state.messages` itself is never mutated by this step.
-    const currentTools = ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema);
     const featureSettings = featureSettingsOf(await harnessFor(params.toolContext.cwd));
     // Explicit per-invocation model selection remains authoritative for child
     // agents. Main requests can route thinking or oversized context by role.
@@ -944,11 +946,15 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         : undefined;
     const requestModel = roleModel ?? params.model;
     const profile = roleModel ? await resolveProfile(requestModel, params.toolContext.cwd) : baseProfile;
+    const currentTools = effectiveModelMetadata(profile).tools
+      ? ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema)
+      : [];
     const prepared = prepareToolSearchRequest({
       tools: currentTools,
       messages: sentMessages,
       model: profile.model,
       env: {
+        profileId: profile.id,
         protocol: profile.protocol,
         baseURL: getProfileBaseURL(profile),
         settings: featureSettings,

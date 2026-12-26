@@ -24,6 +24,8 @@ const TESTS: TestDefinition[] = [
   { id: "config-contract", group: "core", file: "src/scripts/test-config-contract.ts" },
   { id: "config-connections", group: "core", file: "src/scripts/test-config-connections.ts" },
   { id: "credential-store", group: "core", file: "src/scripts/test-credential-store.ts" },
+  { id: "model-discovery", group: "core", file: "src/scripts/test-model-discovery.ts" },
+  { id: "model-setup", group: "core", file: "src/scripts/test-model-setup.ts" },
   { id: "eval-runner", group: "core", file: "src/scripts/test-eval-runner.ts" },
   { id: "config-lifecycle", group: "core", file: "src/scripts/test-config-lifecycle.ts" },
   { id: "cli-headless", group: "core", file: "src/scripts/test-cli-headless-characterization.ts" },

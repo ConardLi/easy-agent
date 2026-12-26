@@ -1,12 +1,11 @@
 import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, Minus, Plus, Search, Settings2, Star, Trash2, TriangleAlert } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { t, tc } from "../../../shared/i18n";
 import { type BrandId, BrandIcon, modelBrand } from "../../design/BrandIcon";
 import { Modal } from "../../design/Overlays";
-import { Button, cn, IconButton, Segmented, Spinner, Switch, Tooltip } from "../../design/primitives";
+import { Button, cn, IconButton, Segmented, Switch, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
-import { tokens } from "../../lib/format";
 import { listModels, modelById } from "../../lib/modelIndex";
 import {
   type ModelEntry,
@@ -14,17 +13,18 @@ import {
   type ProviderConfig,
   type ProviderTemplate,
   profileJson,
+  modelEntry,
   protocols,
   requestPath,
   templateById,
   templates,
 } from "../../lib/models";
 import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
-import { checkProvider, fetchProviderModels, updateAgent, updateProviders, useSettings } from "../../state/settings";
-import { useUi } from "../../state/ui";
+import { updateAgent, useSettings } from "../../state/settings";
 import { CodeBlock } from "../session/Markdown";
 import { type AgentSettings, type SettingKey, TODO_SETTINGS } from "./agentSettings";
-import { changeProviderConnection, keyName, keyVariable } from "./providers";
+import { availableHandle, changeProviderConnection, draftKeyName, keyName } from "./providers";
+import { DiscoverDialog, ModelFacts, ModelTest, SaveDialog } from "./ModelSetup";
 import { AgentSettingRow } from "./AgentSettingRow";
 import { EnvOnlyBadge, NumberInput, ScopeTag, Select } from "./controls";
 
@@ -57,16 +57,6 @@ function groupByFamily<T extends { model: string }>(list: T[]): [string, T[]][] 
   return [...map.entries()];
 }
 
-function Tags({ m }: { m: Pick<ModelEntry, "capabilities"> }) {
-  return (
-    <span className="flex items-center gap-1">
-      {m.capabilities.vision && <span className="rounded-[5px] bg-success/12 px-1.5 text-[10.5px] leading-[18px] text-success">{t("视觉")}</span>}
-      {m.capabilities.reasoning && <span className="rounded-[5px] bg-[#a78bfa]/15 px-1.5 text-[10.5px] leading-[18px] text-[#a78bfa]">{t("推理")}</span>}
-      {!m.capabilities.tools && <span className="rounded-[5px] bg-warning/12 px-1.5 text-[10.5px] leading-[18px] text-warning">{t("不支持工具")}</span>}
-    </span>
-  );
-}
-
 const protocolLabel = (protocol: Protocol): string =>
   ({ anthropic: "Anthropic", "openai-chat": t("OpenAI 兼容"), "openai-responses": "OpenAI Responses", gemini: "Gemini" })[protocol];
 
@@ -96,10 +86,7 @@ function fromTemplate(template: ProviderTemplate): ProviderConfig {
     ...(template.local ? { authentication: { type: "none" as const } } : {}),
     enabled: false,
     headers: [],
-    models: template.catalog.slice(0, 2).map((m) => ({
-      ...m,
-      capabilityOverrides: { ...m.capabilities, contextWindow: m.contextWindow, ...(m.price ? { pricing: m.price } : {}) },
-    })),
+    models: template.catalog.slice(0, 2),
     scope: "user",
   };
 }
@@ -210,7 +197,7 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
 /* Default models                                                      */
 /* ------------------------------------------------------------------ */
 
-function DefaultsPane() {
+function DefaultsPane({ onAdd }: { onAdd: () => void }) {
   const agent = useAgent();
   const hasModels = useSettings((state) => listModels(state.providers).length > 0);
   const sources = useSettings((s) => s.sources);
@@ -245,7 +232,10 @@ function DefaultsPane() {
       <p className="mt-1 text-[13px] text-fg-3">{t("不同的任务可以交给不同的模型。没有单独指定的，都用默认模型。")}</p>
       {!hasModels && (
         <p role="status" className="mt-4 rounded-xl border border-warning/25 bg-warning/5 p-4 text-[13px] text-fg-2">
-          {t("还没有配置模型。请先选择服务商，明确协议和上游模型，并设置 API Key 来源；本地端点可以明确选择无认证。")}
+          {t("还没有配置模型。从左侧选择服务商，或连接自定义地址。选择模型后即可检测并保存。")}
+          <button type="button" onClick={onAdd} className="mt-2 block font-medium text-accent hover:underline">
+            {t("连接自定义服务")}
+          </button>
         </p>
       )}
 
@@ -385,26 +375,15 @@ function ModelDialog({
   onSave: (m: ModelEntry) => void;
   onClose: () => void;
 }) {
-  const [m, setM] = useState<ModelEntry>(
-    entry ?? {
-      handle: "",
-      model: "",
-      name: "",
-      contextWindow: 32_000,
-      contextWindowSource: "estimate",
-      maxOutput: 8_192,
-      capabilities: { tools: true, vision: false, reasoning: false, cache: false },
-      enabled: true,
-    },
-  );
+  const [m, setM] = useState<ModelEntry>(entry ?? modelEntry("", ""));
   const [advanced, setAdvanced] = useState(false);
-  const handle = m.handle || m.model.split("/").pop()?.replace(/:/g, "-") || "";
+  const handle = m.handle.trim() || availableHandle(m.model, existing);
   const taken = existing.includes(handle) && handle !== entry?.handle;
-  const toggle = (k: "vision" | "reasoning" | "tools") =>
+  const toggle = (k: "vision" | "reasoning" | "tools", v: string) =>
     setM((x) => ({
       ...x,
-      capabilities: { ...x.capabilities, [k]: !x.capabilities[k] },
-      capabilityOverrides: { ...x.capabilityOverrides, [k]: !x.capabilities[k] },
+      metadata: undefined,
+      capabilityOverrides: { ...x.capabilityOverrides, [k]: v === "auto" ? undefined : v === "on" },
     }));
 
   return (
@@ -418,8 +397,12 @@ function ModelDialog({
           <Button variant="ghost" onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button variant="primary" disabled={!m.model.trim() || taken} onClick={() => onSave({ ...m, handle, name: m.name.trim() || m.model.trim() })}>
-            {t("保存")}
+          <Button
+            variant="primary"
+            disabled={!m.model.trim() || taken}
+            onClick={() => onSave({ ...m, handle, model: m.model.trim(), name: m.name.trim() || m.model.trim(), metadata: undefined })}
+          >
+            {t("完成")}
           </Button>
         </>
       }
@@ -430,7 +413,7 @@ function ModelDialog({
           // biome-ignore lint/a11y/noAutofocus: the dialog opens to type the id
           autoFocus
           value={m.model}
-          onChange={(e) => setM((x) => ({ ...x, model: e.target.value }))}
+          onChange={(e) => setM((x) => ({ ...x, model: e.target.value, metadata: undefined, discovery: undefined }))}
           placeholder={t("例如 deepseek-chat")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none focus:border-accent-line"
         />
@@ -444,9 +427,12 @@ function ModelDialog({
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
-      <div className="mb-4">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("能力")}</span>
-        <div className="flex gap-2">
+      <button type="button" onClick={() => setAdvanced((v) => !v)} className="flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg">
+        <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
+        {t("更多选项")}
+      </button>
+      {advanced && (
+        <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-surface p-3">
           {(
             [
               ["vision", t("视觉")],
@@ -454,28 +440,20 @@ function ModelDialog({
               ["tools", tc("工具调用", "capability")],
             ] as const
           ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => toggle(k)}
-              className={cn(
-                "flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] transition-colors",
-                m.capabilities[k] ? "border-accent-line bg-accent-softer text-fg" : "border-line text-fg-3 hover:text-fg-2",
-              )}
-            >
-              {m.capabilities[k] && <Check className="size-3.5 text-accent" />}
+            <div key={k} className="col-span-2 flex items-center justify-between gap-2 text-xs text-fg">
               {label}
-            </button>
+              <Select
+                value={m.capabilityOverrides?.[k] === undefined ? "auto" : m.capabilityOverrides[k] ? "on" : "off"}
+                onChange={(v) => toggle(k, v)}
+                options={[
+                  { value: "auto", label: t("自动") },
+                  { value: "on", label: t("开启") },
+                  { value: "off", label: tc("关闭", "off") },
+                ]}
+              />
+            </div>
           ))}
-        </div>
-        {!m.capabilities.tools && <p className="mt-2 text-[12px] text-warning">{t("不支持工具调用的模型不能读写文件和执行命令。")}</p>}
-      </div>
-      <button type="button" onClick={() => setAdvanced((v) => !v)} className="flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg">
-        <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
-        {t("更多选项")}
-      </button>
-      {advanced && (
-        <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-surface p-3">
+          {m.capabilityOverrides?.tools === false && <p className="col-span-2 text-xs text-warning">{t("不支持工具调用的模型不能读写文件和执行命令。")}</p>}
           <label className="col-span-2 block">
             <span className="mb-1 block text-[11.5px] text-fg-3">{t("Profile ID（/model 和角色选择使用）")}</span>
             <input
@@ -487,20 +465,17 @@ function ModelDialog({
             {taken && <span className="mt-1 block text-[11.5px] text-danger">{t("这个句柄已被别的模型使用")}</span>}
           </label>
           <div className="block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">
-              {m.contextWindowSource === "estimate" ? t("上下文窗口（估算，可覆盖）") : t("上下文窗口")}
-            </span>
+            <span className="mb-1 block text-[11.5px] text-fg-3">{t("上下文窗口（0 表示自动）")}</span>
             <NumberInput
-              value={m.contextWindow}
+              value={m.capabilityOverrides?.contextWindow ?? 0}
               onChange={(contextWindow) =>
                 setM((x) => ({
                   ...x,
-                  contextWindow,
-                  contextWindowSource: "profile",
-                  capabilityOverrides: { ...x.capabilityOverrides, contextWindow },
+                  metadata: undefined,
+                  capabilityOverrides: { ...x.capabilityOverrides, contextWindow: contextWindow || undefined },
                 }))
               }
-              min={1}
+              min={0}
               step={1000}
               width={200}
             />
@@ -510,124 +485,6 @@ function ModelDialog({
             <NumberInput value={m.maxOutput} onChange={(maxOutput) => setM((x) => ({ ...x, maxOutput }))} step={1024} width={200} />
           </div>
         </div>
-      )}
-    </Modal>
-  );
-}
-
-function ManageDialog({
-  p,
-  onToggle,
-  onAddAll,
-  onClose,
-}: {
-  p: ProviderConfig;
-  onToggle: (m: ModelEntry, add: boolean) => void;
-  onAddAll: (models: ModelEntry[]) => void;
-  onClose: () => void;
-}) {
-  const template = templateById(p.templateId);
-  const [fetched, setFetched] = useState<string[] | null | undefined>(undefined);
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    let current = true;
-    void fetchProviderModels(p).then((ids) => current && setFetched(ids));
-    return () => {
-      current = false;
-    };
-  }, [p]);
-  const loading = fetched === undefined;
-  const have = new Set(p.models.map((m) => m.model));
-  // The provider's own list when it answers, with catalog details where the model is known.
-  const known = new Map(template.catalog.map((m) => [m.model, m]));
-  const source: ModelEntry[] = fetched
-    ? fetched.map(
-        (id) =>
-          known.get(id) ?? {
-            handle: id.split("/").pop()!.replace(/:/g, "-"),
-            model: id,
-            name: id,
-            contextWindow: 32_000,
-            contextWindowSource: "estimate",
-            maxOutput: 0,
-            capabilities: { tools: true, vision: false, reasoning: false, cache: false },
-            enabled: true,
-          },
-      )
-    : template.catalog;
-  const list = source.filter((m) => !q || `${m.model} ${m.name}`.toLowerCase().includes(q.toLowerCase()));
-
-  return (
-    <Modal
-      open
-      onOpenChange={(v) => !v && onClose()}
-      width={560}
-      title={t("{name} 的模型", { name: p.name })}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => onAddAll(list.filter((m) => !have.has(m.model)))}>
-            {t("全部添加")}
-          </Button>
-          <Button variant="primary" onClick={onClose}>
-            {t("完成")}
-          </Button>
-        </>
-      }
-    >
-      <div className="relative mb-3">
-        <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={t("搜索模型")}
-          className="h-9 w-full rounded-[10px] border border-line bg-surface pl-9 pr-3 text-[13px] text-fg outline-none focus:border-accent-line"
-        />
-      </div>
-      {loading ? (
-        <div className="flex h-40 items-center justify-center gap-2 text-[12.5px] text-fg-3">
-          <Spinner />
-          {t("正在获取模型列表")}
-        </div>
-      ) : list.length === 0 ? (
-        <div className="py-12 text-center text-[12.5px] text-fg-3">
-          {fetched === null && p.models.length === 0
-            ? t("先添加一个模型，才能从服务商获取列表。")
-            : t("这个服务商没有返回模型列表，请用「添加」手动填写模型 ID。")}
-        </div>
-      ) : (
-        groupByFamily(list).map(([family, items]) => (
-          <div key={family} className="mb-3">
-            <div className="mb-1 px-1 text-[11.5px] font-medium text-fg-3">{family}</div>
-            <div className="overflow-hidden rounded-xl border border-line">
-              {items.map((m) => {
-                const added = have.has(m.model);
-                return (
-                  <div key={m.model} className="flex items-center gap-3 border-b border-line px-3 py-2.5 last:border-b-0">
-                    <BrandIcon id={modelBrand(m.model) ?? p.icon} size={20} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[13px] text-fg">{m.name}</span>
-                        <Tags m={m} />
-                      </div>
-                      <div className="font-mono text-[11px] text-fg-3">{m.model}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onToggle(m, !added)}
-                      className={cn(
-                        "flex size-7 items-center justify-center rounded-full transition-colors",
-                        added ? "bg-surface-2 text-fg-2 hover:bg-danger/12 hover:text-danger" : "bg-accent text-accent-fg hover:bg-accent-hover",
-                      )}
-                      aria-label={added ? t("移除") : t("添加")}
-                    >
-                      {added ? <Minus className="size-3.5" /> : <Plus className="size-3.5" />}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))
       )}
     </Modal>
   );
@@ -734,44 +591,52 @@ function HeadersEditor({ headers, onCommit }: { headers: ProviderConfig["headers
   );
 }
 
-function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderConfig) => ProviderConfig) => Promise<void> }) {
-  const agent = useAgent();
-  const updateAgent = update;
+function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: () => void }) {
   const providers = useSettings((s) => s.providers);
-  const result = useSettings((s) => s.checks[p.id]);
-  const allHandles = useMemo(() => providers.flatMap((x) => x.models.map((m) => m.handle)), [providers]);
-  const toast = useUi((s) => s.toast);
+  const saved = providers.find((x) => x.id === initial.id);
+  const secrets = useSettings((s) => s.secrets);
+  const defaultModel = useAgent().defaultModel;
+  const [draft, setDraft] = useState<ProviderConfig>();
+  const p = draft ?? initial;
+  const [preferred, setPreferred] = useState<string>();
+  const [preview, setPreview] = useState(false);
+  const [version, setVersion] = useState(0);
+  const allHandles = [...providers.filter((x) => x.id !== p.id).flatMap((x) => x.models.map((m) => m.handle)), ...p.models.map((m) => m.handle)];
   const template = templateById(p.templateId);
-  const [key, setKey] = useState(keyText(p));
-  const [baseURL, setBaseURL] = useState(p.baseURL);
+  const key = p.key.kind === "keychain" && p.key.value !== undefined ? p.key.value : keyText(p);
   const [showKey, setShowKey] = useState(false);
   const [editing, setEditing] = useState<ModelEntry | "new" | null>(null);
   const [managing, setManaging] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [json, setJson] = useState(false);
   const custom = p.templateId === "custom";
-  const checking = result?.checking === true;
   const openLink = (path: string) => void desktop.app.openExternal(`https://${path}`);
-
-  /** Keys typed here go to the keychain; `${NAME}` stays a reference to an environment variable. */
-  const commitKey = async () => {
-    const v = key.trim();
-    if (v === keyText(p)) return;
-    await save((x) => ({
+  const save = (fn: (item: ProviderConfig) => ProviderConfig) => {
+    setVersion((v) => v + 1);
+    setDraft((old) => fn(old ?? initial));
+  };
+  function editKey(value: string) {
+    const v = value.trim();
+    save((x) => ({
       ...x,
-      enabled: x.enabled || v.length > 0,
-      authentication: v && x.authentication?.type === "none" ? { type: "default" } : x.authentication,
-      key: !v ? { kind: "none" } : isEnvRef(v) ? { kind: "env", name: v.slice(2, -1) } : { kind: "keychain", name: keyVariable(x.id), masked: "", value: v },
+      enabled: x.enabled || !!v,
+      key: !value
+        ? { kind: "none" }
+        : isEnvRef(value)
+          ? { kind: "env", name: v.slice(2, -1) }
+          : { kind: "keychain", name: draftKeyName(x.id, secrets), masked: "", value },
     }));
-    if (v && !isEnvRef(v)) setKey(`${v.slice(0, 3)}••••••••${v.slice(-4)}`);
+  }
+  const setConnection = (protocol: Protocol, baseURL: string) => {
+    if (protocol !== p.protocol || baseURL.trim() !== p.baseURL.trim()) setShowKey(false);
+    save((x) => changeProviderConnection(x, protocol, baseURL));
   };
-
-  const check = async () => {
-    await commitKey();
-    const current = useSettings.getState().providers.find((x) => x.id === p.id) ?? p;
-    await checkProvider(current);
-  };
-
+  const active = preferred ?? defaultModel;
+  const dirty = !!draft || !!preferred;
+  const canSave =
+    dirty &&
+    ((p.enabled && p.models.length > 0 && !!p.baseURL.trim() && (p.authentication?.type === "none" || (p.key.kind !== "none" && !!key.trim()))) ||
+      (!!saved && (!p.enabled || !p.models.length)));
   const header = (
     <div className="flex items-center gap-3">
       <BrandIcon id={p.icon} size={32} tile />
@@ -789,8 +654,9 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
           <IconButton
             aria-label={t("删除 {name}", { name: p.name })}
             onClick={() => {
-              void updateProviders((list) => list.filter((x) => x.id !== p.id));
-              toast(t("已删除 {name}", { name: p.name }));
+              if (!saved) return onClose();
+              save((x) => ({ ...x, enabled: false }));
+              setPreview(true);
             }}
           >
             <Trash2 />
@@ -819,23 +685,6 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
     );
   }
 
-  const status = checking ? (
-    <span className="flex items-center gap-1.5 text-fg-3">
-      <Spinner className="size-3" />
-      {t("正在检测")}
-    </span>
-  ) : result?.ok ? (
-    <span className="flex items-center gap-1.5 text-success">
-      <Check className="size-3.5" />
-      {t("连接正常 · {latency}ms", { latency: result.latencyMs })}
-    </span>
-  ) : result ? (
-    <span className="flex min-w-0 items-center gap-1.5 text-danger">
-      <TriangleAlert className="size-3.5 shrink-0" />
-      <span className="truncate">{result.error}</span>
-    </span>
-  ) : null;
-
   const enabledModels = p.models;
 
   return (
@@ -857,8 +706,10 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               type={showKey || isEnvRef(key) ? "text" : "password"}
               value={key}
               disabled={p.authentication?.type === "none"}
-              onChange={(e) => setKey(e.target.value)}
-              onBlur={() => void commitKey()}
+              onChange={(e) => editKey(e.target.value)}
+              onFocus={(e) => {
+                if ((p.key.kind === "keychain" && !p.key.value) || p.key.kind === "inline" || p.key.kind === "helper") e.target.select();
+              }}
               placeholder={p.authentication?.type === "none" ? t("已明确选择无认证") : t("${环境变量名} 或 API Key")}
               className="h-10 w-full rounded-[10px] border border-line bg-surface pl-3 pr-10 font-mono text-[13px] text-fg outline-none transition-colors focus:border-accent-line focus:bg-canvas"
             />
@@ -868,12 +719,9 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               </IconButton>
             )}
           </div>
-          <Button variant="secondary" className="h-10 px-4" onClick={() => void check()} disabled={checking}>
-            {t("检测")}
-          </Button>
         </div>
         <div className="mt-1.5 flex min-h-[18px] items-center text-[12px]">
-          {status ?? (
+          {
             <span className="text-fg-3">
               {p.authentication?.type === "none"
                 ? t("这个端点不发送认证头")
@@ -883,7 +731,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                     ? t("从环境变量读取，配置文件里只写这个引用")
                     : t("API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用")}
             </span>
-          )}
+          }
         </div>
       </section>
 
@@ -893,10 +741,9 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
           value={p.authentication?.type ?? "default"}
           width={230}
           onChange={(type: "default" | "none" | "header") => {
-            if (type === "none") setKey("");
             void save((x) => ({
               ...x,
-              ...(type === "none" ? { key: { kind: "none" as const } } : {}),
+              ...(type === "none" ? { key: { kind: "none" as const }, enabled: true } : {}),
               authentication: type === "header" ? { type, name: "Authorization", prefix: "Bearer " } : { type },
             }));
           }}
@@ -947,23 +794,14 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
         <div className="mb-2 text-[13px] font-medium text-fg">{t("API 地址")}</div>
         <div className="flex gap-2">
           <input
-            value={baseURL}
-            onChange={(e) => setBaseURL(e.target.value)}
-            onBlur={() => {
-              if (baseURL.trim() === p.baseURL) return;
-              setKey("");
-              void save((x) => changeProviderConnection(x, x.protocol, baseURL.trim()));
-            }}
+            value={p.baseURL}
+            onChange={(e) => setConnection(p.protocol, e.target.value)}
             placeholder="https://api.example.com/v1"
             className="h-10 min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none transition-colors focus:border-accent-line focus:bg-canvas"
           />
           <select
             value={p.protocol}
-            onChange={(e) => {
-              setKey("");
-              const protocol = e.target.value as Protocol;
-              void save((x) => changeProviderConnection(x, protocol, x.baseURL));
-            }}
+            onChange={(e) => setConnection(e.target.value as Protocol, p.baseURL)}
             className="h-10 w-[160px] rounded-[10px] border border-line bg-surface px-2.5 text-[12.5px] text-fg outline-none focus:border-accent-line"
             title={t("接口类型")}
           >
@@ -981,16 +819,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
           </span>
           {template.endpoints?.map((e) =>
             e.baseURL === p.baseURL ? null : (
-              <button
-                key={e.label}
-                type="button"
-                onClick={() => {
-                  setBaseURL(e.baseURL);
-                  setKey("");
-                  void save((x) => changeProviderConnection(x, e.protocol, e.baseURL));
-                }}
-                className="shrink-0 text-accent hover:underline"
-              >
+              <button key={e.label} type="button" onClick={() => setConnection(e.protocol, e.baseURL)} className="shrink-0 text-accent hover:underline">
                 {t("改用{name}接口", { name: e.label })}
               </button>
             ),
@@ -1006,7 +835,7 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
         </div>
         {enabledModels.length === 0 ? (
           <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-fg-3">
-            {t("还没有模型，点「管理」从服务商获取，或者「添加」手动填写")}
+            {t("从服务商获取可用模型，或手动输入模型 ID")}
           </div>
         ) : (
           <div className="overflow-hidden rounded-xl border border-line">
@@ -1014,26 +843,35 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
               <div key={family}>
                 <div className="border-b border-line bg-surface/60 px-3.5 py-1.5 text-[11.5px] font-medium text-fg-3">{family}</div>
                 {items.map((m) => {
-                  const isDefault = agent.defaultModel === m.handle;
+                  const isDefault = active === m.handle;
                   return (
-                    <div key={m.handle} className="group flex h-12 items-center gap-3 border-b border-line px-3.5 last:border-b-0">
+                    <div key={m.handle} data-model={m.model} className="group flex items-start gap-2 border-b border-line px-3 py-3 last:border-b-0">
                       <BrandIcon id={modelBrand(m.model) ?? p.icon} size={22} />
-                      <div className="flex min-w-0 flex-1 items-center gap-2">
-                        <span className="truncate text-[13px] text-fg">{m.name}</span>
-                        <Tags m={m} />
-                        {isDefault && <span className="rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[13px] text-fg" title={m.model}>
+                            {m.name}
+                          </span>
+                          {isDefault && <span className="rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>}
+                        </div>
+                        <ModelFacts provider={p} entry={m} />
+                        <ModelTest
+                          key={version}
+                          p={p}
+                          saved={saved}
+                          m={m}
+                          accept={(updated) =>
+                            setDraft((old) => {
+                              const x = old ?? initial;
+                              return { ...x, models: x.models.map((y) => (y.handle === m.handle ? updated : y)) };
+                            })
+                          }
+                        />
                       </div>
-                      <span className="tabular text-[11.5px] text-fg-4 group-hover:hidden">
-                        {m.contextWindowSource === "estimate" ? t("约 {tokens}", { tokens: tokens(m.contextWindow) }) : tokens(m.contextWindow)}
-                      </span>
-                      <div className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+                      <div className="flex items-center gap-0.5">
                         {!isDefault && (
                           <Tooltip content={t("设为默认模型")}>
-                            <IconButton
-                              size="sm"
-                              aria-label={t("把 {name} 设为默认模型", { name: m.name })}
-                              onClick={() => updateAgent((a) => ({ ...a, defaultModel: m.handle }), ["defaultModel"])}
-                            >
+                            <IconButton size="sm" aria-label={t("把 {name} 设为默认模型", { name: m.name })} onClick={() => setPreferred(m.handle)}>
                               <Star />
                             </IconButton>
                           </Tooltip>
@@ -1062,11 +900,11 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
         )}
         <div className="mt-3 flex gap-2">
           <Button variant="secondary" onClick={() => setManaging(true)}>
-            {t("管理")}
+            {t("获取模型")}
           </Button>
           <Button variant="ghost" onClick={() => setEditing("new")}>
             <Plus />
-            {t("添加")}
+            {t("手动添加")}
           </Button>
         </div>
       </section>
@@ -1083,12 +921,18 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                 <div className="text-[13px] text-fg">{t("保存位置")}</div>
                 <div className="mt-0.5 text-[12px] text-fg-3">{t("这个服务商的配置写进哪份 settings.json")}</div>
               </div>
-              <Select
-                value={p.scope}
-                onChange={(scope: WriteScope) => void save((x) => ({ ...x, scope }))}
-                options={WRITE_SCOPES.map((s) => ({ value: s, label: `${scopeLabel(s)} · ${SCOPE_FILE[s]}` }))}
-                width={300}
-              />
+              {saved ? (
+                <span className="text-xs text-fg-2">
+                  {scopeLabel(p.scope)} · {SCOPE_FILE[p.scope]}
+                </span>
+              ) : (
+                <Select
+                  value={p.scope}
+                  onChange={(scope: WriteScope) => void save((x) => ({ ...x, scope }))}
+                  options={WRITE_SCOPES.map((s) => ({ value: s, label: `${scopeLabel(s)} · ${SCOPE_FILE[s]}` }))}
+                  width={300}
+                />
+              )}
             </div>
             <div>
               <div className="mb-1.5 text-[13px] text-fg">{t("自定义请求头")}</div>
@@ -1105,7 +949,6 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
                   onBlur={(e) => {
                     const command = e.target.value.trim();
                     if (command) {
-                      setKey(t("已绑定辅助命令"));
                       void save((x) => ({ ...x, key: { kind: "helper", command } }));
                     }
                   }}
@@ -1155,14 +998,57 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
         />
       )}
       {managing && (
-        <ManageDialog
+        <DiscoverDialog
           p={p}
+          saved={saved}
+          existing={allHandles}
           onClose={() => setManaging(false)}
-          onToggle={(m, add) =>
-            void save((x) => ({ ...x, enabled: true, models: add ? [...x.models, { ...m }] : x.models.filter((y) => y.model !== m.model) }))
-          }
-          onAddAll={(ms) => void save((x) => ({ ...x, enabled: true, models: [...x.models, ...ms.map((m) => ({ ...m }))] }))}
+          onManual={() => {
+            setManaging(false);
+            setEditing("new");
+          }}
+          onChoose={(models) => {
+            save((x) => ({ ...x, enabled: true, models }));
+            setManaging(false);
+          }}
         />
+      )}
+      {preview && (
+        <SaveDialog
+          draft={p}
+          preferred={preferred}
+          onClose={() => setPreview(false)}
+          onSaved={() => {
+            setPreview(false);
+            setDraft(undefined);
+            setPreferred(undefined);
+            setVersion((n) => n + 1);
+            setShowKey(false);
+            if (!p.enabled || !p.models.length) onClose();
+          }}
+        />
+      )}
+      {dirty && (
+        <div className="sticky bottom-0 mt-6 flex flex-wrap items-center gap-2 border-t border-line bg-canvas py-3">
+          <span className="mr-auto text-xs text-fg-3">
+            {scopeLabel(p.scope)} · {t("未保存")}
+          </span>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setDraft(undefined);
+              setPreferred(undefined);
+              setVersion((n) => n + 1);
+              setShowKey(false);
+              setAdvanced(false);
+            }}
+          >
+            {t("取消")}
+          </Button>
+          <Button variant="primary" disabled={!canSave} onClick={() => setPreview(true)}>
+            {t("预览并保存")}
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -1174,7 +1060,8 @@ function ProviderPane({ p, save }: { p: ProviderConfig; save: (fn: (x: ProviderC
 
 export function ModelsPage() {
   const providers = useSettings((s) => s.providers);
-  const checks = useSettings((s) => s.checks);
+  const scope = useSettings((s) => s.writeScope);
+  const [custom, setCustom] = useState<ProviderConfig>();
   const defaultModel = useAgent().defaultModel;
   const [selected, setSelected] = useState("defaults");
   const [q, setQ] = useState("");
@@ -1182,23 +1069,16 @@ export function ModelsPage() {
 
   /** Configured providers first (enabled on top), then the remaining templates. */
   const list = useMemo(() => {
-    const configured = [...providers].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+    const configured = [...providers, ...(custom && !providers.some((p) => p.id === custom.id) ? [custom] : [])].sort(
+      (a, b) => Number(b.enabled) - Number(a.enabled),
+    );
     const rest = templates()
       .filter((x) => x.id !== "custom" && !providers.some((p) => p.templateId === x.id))
-      .map(fromTemplate);
+      .map((x) => ({ ...fromTemplate(x), scope }));
     return [...configured, ...rest.filter((x) => !templateById(x.templateId).unsupported), ...rest.filter((x) => templateById(x.templateId).unsupported)];
-  }, [providers]);
+  }, [providers, custom, scope]);
   const shown = list.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   const current = list.find((p) => p.id === selected);
-
-  /** Save a change; a template that was only listed becomes a configured provider. */
-  const save = (id: string) => (fn: (x: ProviderConfig) => ProviderConfig) =>
-    updateProviders((ps) => {
-      const existing = ps.find((x) => x.id === id);
-      if (existing) return ps.map((x) => (x.id === id ? fn(x) : x));
-      const virtual = list.find((x) => x.id === id);
-      return virtual ? [...ps, fn(virtual)] : ps;
-    });
 
   return (
     <div className="flex h-full">
@@ -1247,12 +1127,9 @@ export function ModelsPage() {
               >
                 <BrandIcon id={p.icon} size={24} tile className={cn(!p.enabled && "opacity-70")} />
                 <span className={cn("min-w-0 flex-1 truncate text-[13px]", p.enabled ? "text-fg" : "text-fg-2")}>{p.name}</span>
-                {p.enabled &&
-                  (checks[p.id] && !checks[p.id]!.ok && !checks[p.id]!.checking ? (
-                    <span className="size-1.5 rounded-full bg-danger" />
-                  ) : (
-                    <span className="rounded-[5px] bg-success/12 px-1.5 text-[10px] font-semibold leading-[16px] text-success">ON</span>
-                  ))}
+                {p.enabled && p.models.length > 0 && (
+                  <span className="rounded-[5px] bg-success/12 px-1.5 text-[10px] font-semibold leading-[16px] text-success">ON</span>
+                )}
                 {unsupported && <span className="text-[10.5px] text-fg-4">{t("不支持")}</span>}
               </button>
             );
@@ -1267,21 +1144,29 @@ export function ModelsPage() {
       </aside>
 
       <div className="scroll-thin min-w-0 flex-1 overflow-y-auto">
-        {current ? <ProviderPane key={current.id} p={current} save={save(current.id)} /> : <DefaultsPane />}
+        {current ? (
+          <ProviderPane
+            key={current.id}
+            initial={current}
+            onClose={() => {
+              setSelected("defaults");
+              setCustom(undefined);
+            }}
+          />
+        ) : (
+          <DefaultsPane onAdd={() => setAdding(true)} />
+        )}
       </div>
 
       {adding && (
         <AddProviderDialog
           onClose={() => setAdding(false)}
           onAdd={(name, protocol, baseURL) => {
-            // Saved once it has a model; until then it lives only in this window.
-            const id = `custom-${keyName(name)}`;
-            useSettings.setState((s) => ({
-              providers: [
-                ...s.providers,
-                { id, templateId: "custom", name, icon: null, protocol, baseURL, key: { kind: "none" }, enabled: true, headers: [], models: [], scope: "user" },
-              ],
-            }));
+            const id = availableHandle(
+              `custom-${keyName(name)}`,
+              list.map((p) => p.id),
+            );
+            setCustom({ id, templateId: "custom", name, icon: null, protocol, baseURL, key: { kind: "none" }, enabled: true, headers: [], models: [], scope });
             setSelected(id);
             setAdding(false);
           }}

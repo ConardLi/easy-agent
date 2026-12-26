@@ -12,6 +12,7 @@ import { pluginMcpOffByAgent, pluginOffByAgent } from "../harness/resources.js";
 import type { Tool } from "./Tool.js";
 import { toolToApiParam } from "./Tool.js";
 import { hasValidToolInputSchema } from "./inputValidation.js";
+import { modelInfoTool, connectModelTool } from "./modelTools.js";
 import { bashTool } from "./bashTool.js";
 import { bashOutputTool, killBashTool } from "./backgroundShellTools.js";
 import { fileEditTool } from "./fileEditTool.js";
@@ -84,6 +85,8 @@ const BUILTIN_TOOLS: Tool[] = [
   // drops it when the resolved per-request policy disables ToolSearch.
   toolSearchTool,
   lspTool,
+  modelInfoTool,
+  connectModelTool,
 ];
 const VALID_BUILTIN_TOOLS = BUILTIN_TOOLS.filter(hasValidToolInputSchema);
 

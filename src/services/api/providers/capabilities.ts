@@ -1,4 +1,5 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { effectiveModelMetadata } from "../../../config/modelMetadata.js";
 import { ConfigurationError } from "../../../config/values.js";
 import type { ModelProfile } from "./profile.js";
 
@@ -7,12 +8,13 @@ export function validateDeclaredCapabilities(
   profile: ModelProfile,
   params: { tools?: readonly object[]; messages: readonly MessageParam[] },
 ): void {
-  if (profile.capabilities?.tools === false && params.tools?.length)
+  const metadata = effectiveModelMetadata(profile);
+  if (!metadata.tools && params.tools?.length)
     throw new ConfigurationError(
       `models.${profile.id}.capabilities.tools`,
       "this profile disables tool calls; select a capable profile or remove tools for this request.",
     );
-  if (profile.capabilities?.vision === false) {
+  if (!metadata.vision && metadata.sources.vision !== "unknown") {
     const image = params.messages.some(
       (message) =>
         Array.isArray(message.content) &&

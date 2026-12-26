@@ -16,6 +16,7 @@ import {
 import { configurationEnvironment, credentialStoreIssue, storedCredential } from "../../../config/environment.js";
 import { ConfigurationError, configString, configEnum, resolveEnvironmentReferences } from "../../../config/values.js";
 import { resolveApiKeyFromHelper } from "../apiKeyHelper.js";
+import { DEFAULT_PROVIDER_BASE_URLS } from "../../../config/modelCatalog.js";
 import { replaceModelMetadata } from "../../../config/modelMetadata.js";
 import { harnessFor } from "../../../harness/active.js";
 import { runtimeWorkspace } from "../../../state/workspace.js";
@@ -31,12 +32,7 @@ export interface ModelProfile extends Omit<ModelProfileConfig, "apiKey"> {
 
 /** Reserved stable ID for the explicitly configured temporary connection. */
 export { ENVIRONMENT_PROFILE_ID };
-export const DEFAULT_PROVIDER_BASE_URLS: Readonly<Record<ModelProtocol, string>> = {
-  anthropic: "https://api.anthropic.com",
-  "openai-chat": "https://api.openai.com/v1",
-  "openai-responses": "https://api.openai.com/v1",
-  gemini: "https://generativelanguage.googleapis.com/v1beta",
-};
+export { DEFAULT_PROVIDER_BASE_URLS };
 
 export function getProfileBaseURL(profile: ModelProfile): string {
   const base = (profile.baseURL ?? DEFAULT_PROVIDER_BASE_URLS[profile.protocol]).replace(/\/+$/, "");
@@ -158,6 +154,10 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
         // API Key was explicitly supplied. A protocol also owns its metadata.
         const inherited = { ...previous };
         const fieldSources = (provenance[id] ??= {});
+        if (targetChanged || (previous && raw.model !== undefined && previous.model !== raw.model)) {
+          delete inherited.discovery;
+          delete fieldSources.discovery;
+        }
         if (targetChanged) {
           for (const key of ["apiKey", "authentication", "headers"] as const) {
             delete inherited[key];

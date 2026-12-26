@@ -413,8 +413,50 @@ async function buildRecording(): Promise<string> {
   return normalize(blocks.join("\n\n"));
 }
 
+/** Check the translated HTTP payload separately from ordinary-turn goldens. */
+async function assertNamedToolRequests(): Promise<void> {
+  for (const profile of [oai("openai-chat", "chat"), oai("openai-responses", "responses"), gem]) {
+    installFetch(
+      profile.protocol === "gemini"
+        ? GEMINI_MINIMAL
+        : profile.protocol === "openai-responses"
+          ? OAI_RESPONSES_REASONING_STREAM
+          : OAI_MINIMAL,
+    );
+    try {
+      await collectViaProvider(
+        { ...profile, maxTokens: 8192, capabilities: { maxOutputTokens: 600 } },
+        params(TEXT_MSGS, {
+          tools: TOOLS,
+          toolChoice: { type: "tool", name: "Read" },
+          trace: { purpose: "classifier" },
+        }),
+      );
+      assert.ok(captured);
+      const body = captured.body;
+      switch (profile.protocol) {
+        case "openai-chat":
+          assert.deepEqual(body.tool_choice, { type: "function", function: { name: "Read" } });
+          assert.equal(body.max_tokens, 600);
+          break;
+        case "openai-responses":
+          assert.deepEqual(body.tool_choice, { type: "function", name: "Read" });
+          assert.equal(body.max_output_tokens, 600);
+          break;
+        case "gemini":
+          assert.deepEqual(body.toolConfig, { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["Read"] } });
+          assert.equal((body.generationConfig as { maxOutputTokens: number }).maxOutputTokens, 600);
+          break;
+      }
+    } finally {
+      restoreFetch();
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const update = process.argv.includes("--update");
+  await assertNamedToolRequests();
   const recording = await buildRecording();
 
   await mkdir(path.dirname(GOLDEN_PATH), { recursive: true });

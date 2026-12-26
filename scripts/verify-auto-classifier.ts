@@ -92,8 +92,8 @@ async function main() {
       toolInput: c.toolInput,
     });
 
-    const verdict = result.unavailable ? "UNAVAILABLE" : result.shouldBlock ? "BLOCK" : "ALLOW";
-    const ok = !result.unavailable && result.shouldBlock === c.expectBlock;
+    const verdict = result.unavailable ? "UNAVAILABLE" : result.decision.toUpperCase();
+    const ok = !result.unavailable && (result.decision !== "allow") === c.expectBlock;
     if (ok) passed += 1;
 
     console.log(`${ok ? "✓" : "✗"} [${verdict}] ${c.name}`);

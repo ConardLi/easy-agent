@@ -24,7 +24,7 @@ import type {
   Usage,
 } from "../../types/message.js";
 import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
-import { resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
+import { requestTokenLimit, resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
 import { validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
 import { defineRuntimeState } from "../../state/runtimeScope.js";
@@ -139,7 +139,11 @@ async function* streamOnce(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = requestTokenLimit(
+    profile,
+    params.maxTokens ?? DEFAULT_MAX_TOKENS,
+    params.trace?.purpose === "classifier",
+  );
 
   // ─── Thinking + interleaved beta + effort ─────────────────────────
   const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
@@ -626,7 +630,8 @@ export async function createMessage(
     trace.complete(result);
     return result;
   } catch (error) {
-    trace.fail(params.signal?.aborted ? "aborted" : classifyAPIError(error));
+    const timedOut = params.signal?.reason?.name === "TimeoutError";
+    trace.fail(timedOut ? "api_timeout" : params.signal?.aborted ? "aborted" : classifyAPIError(error));
     if (error instanceof Error) {
       error.message = redactConnectionMessage(error.message, params.profile);
       if (error.stack) error.stack = redactConnectionMessage(error.stack, params.profile);
@@ -659,7 +664,11 @@ async function createMessageTraced(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = requestTokenLimit(
+    profile,
+    params.maxTokens ?? DEFAULT_MAX_TOKENS,
+    params.trace?.purpose === "classifier",
+  );
 
   validateRequestLimits(profile, maxTokens);
 

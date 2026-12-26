@@ -26,6 +26,7 @@ import type { PluginInstallPreview } from "../../plugins/install.js";
 import {
   type AgentRuntime,
   type AgentSession,
+  type AutoReviewStatus,
   type BackgroundAgentInfo,
   INTERACTIVE_DEFAULT_MAX_TURNS,
   type InteractionRequest,
@@ -150,6 +151,7 @@ export function useAgentSession({
   const [permissionPrompt, setPermissionPrompt] = useState<PermissionPromptState | null>(null);
   const [questionPrompt, setQuestionPrompt] = useState<{ questions: UserQuestion[] } | null>(null);
   const [currentModel, setCurrentModel] = useState(model);
+  const [autoReview, setAutoReview] = useState<AutoReviewStatus>();
   const [activePermissionMode, setActivePermissionMode] = useState<string>(permissionMode ?? "default");
   const [todos, setTodosState] = useState<TodoItem[]>([]);
   const [tasks, setTasksState] = useState<Task[]>([]);
@@ -243,6 +245,7 @@ export function useAgentSession({
           setTaskModeState(event.state.taskMode);
           setAsyncAgents(event.state.backgroundAgents);
           setActivePermissionMode(event.state.permissionMode);
+          setAutoReview(event.state.autoReview);
           return;
         case "turn_started": {
           toolInputJson.current.clear();
@@ -448,6 +451,9 @@ export function useAgentSession({
         case "model_changed":
           setCurrentModel(event.model);
           return;
+        case "auto_review_changed":
+          setAutoReview(event.autoReview);
+          return;
         case "mode_changed":
           setActivePermissionMode(event.mode);
           setSystemNotice(modeChangeNotice(event.mode));
@@ -517,6 +523,7 @@ export function useAgentSession({
             toolName: request.toolName,
             summary: request.summary,
             risk: request.risk,
+            reviewReason: request.kind === "permission" && request.autoReview ? request.reason : undefined,
             ruleHint: request.ruleHint,
             input: request.input,
             render: request.kind === "permission" ? request.render : undefined,
@@ -755,6 +762,18 @@ export function useAgentSession({
         return { handled: result.handled };
       }
 
+      if (trimmed === "/auto retry") {
+        const session = sessionRef.current;
+        if (!session) return { handled: false };
+        session.retryAutoReview();
+        setSystemNotice({
+          tone: "info",
+          title: "Automatic review",
+          body: "The next eligible call will be reviewed again. Pending decisions are unchanged.",
+        });
+        return { handled: true };
+      }
+
       if (trimmed === "/exit" || trimmed === "/quit" || trimmed === "/bye") {
         onExit();
         return { handled: true };
@@ -847,6 +866,7 @@ export function useAgentSession({
       permissionPrompt,
       questionPrompt,
       permissionMode: activePermissionMode,
+      autoReview,
       currentModel,
       asyncAgents,
       transcriptOpen,

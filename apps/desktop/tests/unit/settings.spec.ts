@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { agentFromConfig, writesFor } from "../../src/renderer/features/settings/agentSettings";
 import {
+  providerPlan,
+  availableHandle,
+  draftKeyName,
   changeProviderConnection,
   modelsMapFor,
   nextDefaultModel,
@@ -198,4 +201,56 @@ test("saving providers keeps one default model while any profile exists", () => 
 
   // Removing every model clears the saved default.
   expect(nextDefaultModel(chosen, both, [])).toEqual({ id: null, scope: "user" });
+});
+
+test("provider declarations, test evidence and manual overrides remain separate, including across metadata refreshes", () => {
+  const models = {
+    deployment: {
+      protocol: "openai-chat",
+      model: "alias-B",
+      baseURL: "http://localhost:8800/v1",
+      authentication: { type: "none" },
+      discovery: { declared: { contextWindow: 64000, vision: true, maxOutputTokens: 8192 }, verified: { tools: true, forcedTools: false } },
+      capabilities: { contextWindow: 48000 },
+    },
+  };
+  const cfg = config({ models });
+  cfg.models.profiles.deployment = {
+    metadata: {
+      contextWindow: 48000,
+      contextWindowSource: "profile",
+      tools: true,
+      vision: true,
+      reasoning: false,
+      cache: false,
+      sources: { tools: "verified", vision: "provider" },
+      conflicts: [],
+    },
+  } as never;
+  const [provider] = providersFromConfig(cfg, {});
+  expect(provider.models[0].metadata?.sources.tools).toBe("verified");
+  expect(provider.models[0].capabilities.vision).toBe(true);
+  expect(modelsMapFor([provider], "user")).toEqual(models);
+  const changed = changeProviderConnection(provider, provider.protocol, "http://other.local/v1");
+  expect(modelsMapFor([changed], "user").deployment.discovery).toBeUndefined();
+  expect(changed.models[0].metadata).toBeUndefined();
+  expect(changed.models[0].capabilityOverrides).toEqual({ contextWindow: 48000 });
+});
+
+test("review changes only one provider and preserves a saved default and existing credentials", () => {
+  const models = {
+    a: { protocol: "openai-chat", model: "a", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } },
+    b: { protocol: "openai-chat", model: "b", baseURL: "http://localhost:8001/v1", apiKey: "${EASY_AGENT_KEY_CUSTOM_LOCALHOST_2}" },
+  };
+  const cfg = config({ models, model: "a" });
+  cfg.models.defaultModel = "a";
+  const current = providersFromConfig(cfg, { EASY_AGENT_KEY_CUSTOM_LOCALHOST_2: "masked" });
+  const draft = { ...current[1], models: [{ ...current[1].models[0], model: "alias", handle: "other" }] };
+  const plan = providerPlan(cfg, current, draft);
+  expect(plan).toMatchObject({ add: ["other"], update: [], remove: ["b"], beforeDefault: "a", afterDefault: "a" });
+  expect(Object.keys(plan.profiles)).toEqual(["other"]);
+  expect(providerPlan(cfg, current, draft, "other").defaultModel).toBe("other");
+  expect(draftKeyName("custom-localhost-2", { EASY_AGENT_KEY_CUSTOM_LOCALHOST_2: "masked" })).toBe("EASY_AGENT_KEY_CUSTOM_LOCALHOST_2_2");
+  expect(availableHandle("org/m", ["m", "m-2"])).toBe("m-3");
+  expect(availableHandle("__proto__", [])).toBe("__proto__-2");
 });

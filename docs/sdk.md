@@ -100,6 +100,10 @@ const runtime = await createAgentRuntime({
 | `writeConfig(scope, key, value)` | Set or (with `null`) delete one key in user, project, or local settings, after validation; open sessions pick up permission rules right away |
 | `setWorkspaceTrust(trusted)` | Save or revoke trust for the workspace; it applies to the next runtime |
 | `checkModel(model)`, `listModels(model)` | Send a one-token request through a model handle; list the models its provider offers |
+| `discoverModels(connection, signal?)` | List models from a `ModelConnection` before saving. Returns a `DiscoveryResult` including provider declarations. |
+| `probeModel(profile, signal?)` | Check one `ProbeProfile` with up to three billable calls. Returns a `ModelProbeResult`. No tools run. |
+| `modelMetadata(profile)` | Resolve `EffectiveModelMetadata` locally, including sources and conflicts. |
+| `saveModels(options)` | Apply a reviewed `SaveModelsOptions` batch in one scope and return the saved IDs. See [model setup](./model-profiles.md#model-setup). |
 | `getInventory({ harness? })` | Everything the runtime has loaded, see [Inventory](#inventory) |
 | `getHarness({ name?, spec? })` / `diffHarness(a, b, { prompt? })` | Resolve an Agent; compare two, and with a prompt the first request each sends; see [Agents](#agents). Experimental |
 | `reload()` | Reload skills, commands, sub-agents, output styles, and plugins from disk. Open sessions use the new set from their next turn; returns the registry sizes, plugin MCP servers started and stopped, and plugin errors |
@@ -719,6 +723,12 @@ A session created or resumed with `autoTitle: true` gets a title after its first
 ### Transcripts
 
 A persisted session's transcript holds the conversation exactly as the model sees it, including hidden context such as plan-mode reminders and background-agent notifications, so `resumeSession()` continues from the same context. Each message records the turn that added it, which is how checkpoints survive resume. `/clear`, compaction, a conversation rewind, and a plan implemented in a fresh context start a new segment; resume reads from the last one.
+
+### Automatic review
+
+`session.getState().permissionMode` is the user's selection. The separate `autoReview` object reports reviewer availability. Subscribe to `auto_review_changed` for changes. Its `status` is `ready`, `degraded` (transient failure, the next eligible action retries), `paused` (incompatible request, bad configuration or three consecutive failures), or `off` (disabled by the Agent). A failure includes a stable `reason` and a short `message`. A reviewer can approve, ask for confirmation immediately, or deny a call. A failed review requires confirmation. Auto Mode's deny rules and restrictions on allow rules remain in force.
+
+When `canRetry` is true, fix the connection and call `session.retryAutoReview()`. This resets the reviewer for the next eligible action. Pending permission requests still need a response and no tool is replayed. A different reviewer profile and a newly resumed session start with fresh review state. Review prompts include `reason` and the `autoReview` snapshot that also appears in the permission trace.
 
 ### `/resume`
 

@@ -15,6 +15,8 @@ export interface PermissionSettings extends PermissionRuleSet {
 }
 
 export interface PermissionRequest {
+  reason?: string;
+  autoReview?: import("./autoModeState.js").AutoReviewStatus;
   toolName: string;
   input: Record<string, unknown>;
   summary: string;

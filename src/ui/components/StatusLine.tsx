@@ -4,6 +4,7 @@ import { theme, getModeStyle } from "../theme.js";
 
 interface StatusLineProps {
   permissionMode: string;
+  autoReview?: import("../../sdk/index.js").AutoReviewStatus;
   /**
    * Output of a user-configured `statusLine` command. Only when this is set do
    * we render an extra status row — by default (no config) the footer stays the
@@ -18,9 +19,10 @@ interface StatusLineProps {
  * its stdout renders as an extra row above the hint. Nothing model/cwd/cost is
  * shown unless the user explicitly asks for it via that command.
  */
-export function StatusLine({ permissionMode, custom }: StatusLineProps): React.ReactNode {
+export function StatusLine({ permissionMode, custom, autoReview }: StatusLineProps): React.ReactNode {
   const mode = getModeStyle(permissionMode);
   const isDefault = permissionMode === "default";
+  const fallback = permissionMode === "auto" && autoReview?.status !== "ready" ? autoReview : undefined;
   const modeChip = mode.symbol ? `${mode.symbol} ${mode.label}` : mode.label;
   return (
     <Box flexDirection="column" marginTop={0} paddingX={1}>
@@ -30,7 +32,11 @@ export function StatusLine({ permissionMode, custom }: StatusLineProps): React.R
         </Text>
       ) : null}
       <Box>
-        {isDefault ? (
+        {fallback ? (
+          <Text color={theme.warn}>
+            {`Auto review ${fallback.status} · ${fallback.message} Manual confirmation${fallback.canRetry ? " · /auto retry" : ""}`}
+          </Text>
+        ) : isDefault ? (
           // No active mode: keep the footer calm but still advertise the
           // shortcut so the carousel is discoverable.
           <>

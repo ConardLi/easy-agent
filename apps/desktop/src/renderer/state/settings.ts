@@ -6,11 +6,11 @@
  */
 
 import { create } from "zustand";
-import type { ConfigSnapshot, ModelCheckResult } from "../../shared/agent";
+import type { ConfigSnapshot } from "../../shared/agent";
 import { t } from "../../shared/i18n";
 import { agent, describeError } from "../agent/client";
 import { type AgentSettings, agentFromConfig, type SettingKey, type SettingSources, writesFor } from "../features/settings/agentSettings";
-import { keyVariable, modelsMapFor, nextDefaultModel, providersFromConfig, reconcileProviders } from "../features/settings/providers";
+import { type providerPlan, providersFromConfig, reconcileProviders } from "../features/settings/providers";
 import { desktop } from "../lib/desktop";
 import type { ProviderConfig } from "../lib/models";
 import { SCOPE_FILE, type WriteScope } from "../lib/scopes";
@@ -45,8 +45,6 @@ interface SettingsStore {
   sources: SettingSources;
   providers: ProviderConfig[];
   secrets: Record<string, string>;
-  /** Last connection check of each provider; not saved. */
-  checks: Record<string, ModelCheckResult & { checking?: boolean }>;
   openSettings(section?: SettingsSection): void;
   closeSettings(): void;
   setWriteScope(scope: WriteScope): void;
@@ -63,7 +61,6 @@ export const useSettings = create<SettingsStore>()((set) => ({
   sources: {},
   providers: [],
   secrets: {},
-  checks: {},
   openSettings: (section) => {
     set((s) => ({ open: true, section: section ?? s.section }));
     void import("./customize").then(({ useCustomize }) => useCustomize.getState().closeCustomize());
@@ -123,60 +120,38 @@ export async function updateAgent(fn: (a: AgentSettings) => AgentSettings, keys:
   await write(writesFor(config, writeScope, current, next, keys), writeScope, quiet);
 }
 
-/**
- * Apply an edit to the providers. Keys typed into the Models page are stored
- * in the keychain first; then each affected file's `models` map is written.
- * Agent processes pick up new keychain keys when they restart.
- */
-export async function updateProviders(fn: (list: ProviderConfig[]) => ProviderConfig[]): Promise<void> {
-  const { providers: current, config } = useSettings.getState();
-  const next = fn(current);
-  let secretsChanged = false;
-  const saved: ProviderConfig[] = [];
-  for (const p of next) {
-    if (p.key.kind === "keychain" && p.key.value) {
-      const name = p.key.name || keyVariable(p.id);
-      try {
-        await desktop.secrets.set(name, p.key.value);
-      } catch (error) {
-        toast(describeError(error), "danger");
-        return;
-      }
-      secretsChanged = true;
-      saved.push({ ...p, key: { kind: "keychain", name, masked: `${p.key.value.slice(0, 3)}••••••••${p.key.value.slice(-4)}` } });
-    } else saved.push(p);
+/** Write just this provider. Nothing from the draft goes into the store until the Agent commits it. */
+export async function saveProvider(workspaceId: string, draft: ProviderConfig, plan: ReturnType<typeof providerPlan>): Promise<void> {
+  const { scope, profiles, remove, defaultModel, update } = plan;
+  const key = draft.key;
+  const hasNewKey = draft.enabled && key.kind === "keychain" && key.value && Object.keys(profiles).length > 0;
+  if (workspaceId !== useWorkspaces.getState().activeId) throw new Error(t("工作区已经切换，请重新打开模型设置"));
+  if (hasNewKey) {
+    if (Object.hasOwn(await desktop.secrets.list(), key.name)) throw new Error(t("密钥名称已被使用，请重新填写密钥"));
+    await desktop.secrets.set(key.name, key.value!.trim());
   }
-  useSettings.setState({ providers: saved });
-  let written = false;
-  const scopes = new Set([...current, ...saved].map((p) => p.scope));
-  for (const scope of scopes) {
-    const after = modelsMapFor(saved, scope);
-    const before = modelsMapFor(current, scope);
-    if (JSON.stringify(before) !== JSON.stringify(after)) {
-      written = true;
-      const raw = (config?.sources.find((source) => source.source === scope)?.values.models ?? {}) as Record<string, unknown>;
-      const unmanaged = Object.fromEntries(Object.entries(raw).filter(([id]) => !Object.hasOwn(before, id)));
-      const merged = { ...unmanaged, ...after };
-      await write([{ key: "models", value: Object.keys(merged).length ? merged : null }], scope, true);
+  try {
+    await agent.call(workspaceId, "models/save", { scope, profiles, remove, defaultModel, replace: update.length > 0 });
+  } catch (error) {
+    if (hasNewKey) await desktop.secrets.set(key.name, null);
+    throw error;
+  }
+  // Preserve the label across the readback, without publishing the typed credential.
+  if (useSettings.getState().workspaceId === workspaceId) {
+    const providers = plan.after.map((p) => (p.id === draft.id && p.key.kind === "keychain" ? { ...p, key: { ...p.key, value: undefined } } : p));
+    useSettings.setState({ providers });
+  }
+  if (hasNewKey) {
+    try {
+      await restartIdleAgents(t("密钥已存进系统凭据存储"));
+    } catch (error) {
+      toast(t("模型已保存，请重启 Agent 进程。{reason}", { reason: describeError(error) }), "danger");
+      await loadConfig();
     }
+  } else {
+    await loadConfig();
+    toast(t("已写入 {file}", { file: SCOPE_FILE[scope] }), "success");
   }
-  if (written) await keepDefaultModel(config, current, saved);
-  if (secretsChanged) await restartIdleAgents(t("密钥已存进系统凭据存储"));
-  else if (written) await loadConfig();
-  // A newly added provider or a disabled one has no active profiles to
-  // serialize yet. Keep its edits until it is enabled and complete, rather
-  // than replacing its URL with the untouched template during a refresh.
-  const pending = saved.filter((p) => Object.keys(modelsMapFor([p], p.scope)).length === 0);
-  if ((written || secretsChanged) && pending.length) {
-    const pendingIds = new Set(pending.map((p) => p.id));
-    useSettings.setState((s) => ({ providers: [...s.providers.filter((p) => !pendingIds.has(p.id)), ...pending] }));
-  }
-}
-
-async function keepDefaultModel(config: ConfigSnapshot | null, before: ProviderConfig[], after: ProviderConfig[]): Promise<void> {
-  if (!config) return;
-  const next = nextDefaultModel(config, before, after);
-  if (next) await write([{ key: "model", value: next.id }], next.scope, true);
 }
 
 /** Restart every workspace's Agent process that has no turn running, so new keys and process settings apply. */
@@ -202,34 +177,6 @@ export async function restartIdleAgents(reason: string): Promise<void> {
     "success",
   );
   await loadConfig();
-}
-
-/** Send one small request through a provider's first model. */
-export async function checkProvider(p: ProviderConfig): Promise<void> {
-  const { workspaceId } = useSettings.getState();
-  const handle = p.models.find((m) => m.enabled)?.handle;
-  if (!workspaceId || !handle) return toast(t("先保存一个模型再检测"));
-  useSettings.setState((s) => ({ checks: { ...s.checks, [p.id]: { ok: false, protocol: p.protocol, model: handle, latencyMs: 0, checking: true } } }));
-  try {
-    const result = await agent.call(workspaceId, "models/check", { model: handle });
-    useSettings.setState((s) => ({ checks: { ...s.checks, [p.id]: result } }));
-  } catch (error) {
-    useSettings.setState((s) => ({
-      checks: { ...s.checks, [p.id]: { ok: false, protocol: p.protocol, model: handle, latencyMs: 0, error: describeError(error) } },
-    }));
-  }
-}
-
-/** Model ids the provider offers; null when it has no saved model to ask through or the request fails. */
-export async function fetchProviderModels(p: ProviderConfig): Promise<string[] | null> {
-  const { workspaceId } = useSettings.getState();
-  const handle = p.models.find((m) => m.enabled)?.handle;
-  if (!workspaceId || !handle) return null;
-  try {
-    return (await agent.call(workspaceId, "models/list", { model: handle })).models;
-  } catch {
-    return null;
-  }
 }
 
 /** Save or revoke trust for a workspace, then restart its Agent so project settings apply or stop applying. */

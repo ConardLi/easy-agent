@@ -14,6 +14,13 @@ import type {
   McpApprovalResult,
   McpReconnectResult,
   ModelCheckResult,
+  ModelConnection,
+  ProbeProfile,
+  DiscoveryResult,
+  ModelProbeResult,
+  ModelProfileConfig,
+  EffectiveModelMetadata,
+  SaveModelsOptions,
   InteractionResponse,
   InterruptOutcome,
   PermissionMode,
@@ -119,6 +126,13 @@ export type {
   ConfigSnapshot,
   EffectiveSetting,
   ModelCheckResult,
+  ModelConnection,
+  ProbeProfile,
+  DiscoveryResult,
+  ModelProbeResult,
+  ModelProfileConfig,
+  EffectiveModelMetadata,
+  SaveModelsOptions,
   ModelProfileInfo,
   EffortLevel,
   ImageInput,
@@ -223,6 +237,7 @@ export interface AgentMethods {
   "session/interrupt": { params: { sessionId: string }; result: { outcome: InterruptOutcome } };
   "session/state": { params: { sessionId: string }; result: SessionState };
   "session/close": { params: { sessionId: string }; result: Record<string, never> };
+  "session/retryAutoReview": { params: { sessionId: string }; result: Record<string, never> };
   "session/setPermissionMode": { params: { sessionId: string; mode: PermissionMode }; result: Record<string, never> };
   "session/setModel": { params: { sessionId: string; model: string }; result: Record<string, never> };
   "session/setThinking": { params: { sessionId: string; thinking: "on" | "off" | number }; result: Record<string, never> };
@@ -232,6 +247,11 @@ export interface AgentMethods {
   "config/write": { params: { scope: ConfigScope; key: string; value: unknown }; result: { reload: string } };
   "workspace/trust": { params: { trusted: boolean }; result: { trusted: boolean } };
   "models/check": { params: { model: string }; result: ModelCheckResult };
+  "models/discover": { params: { connection: ModelConnection; operationId?: string }; result: DiscoveryResult };
+  "models/probe": { params: { profile: ProbeProfile; operationId?: string }; result: ModelProbeResult };
+  "models/metadata": { params: { profile: ModelProfileConfig }; result: EffectiveModelMetadata };
+  "models/save": { params: SaveModelsOptions; result: { saved: string[] } };
+  "models/cancel": { params: { operationId: string }; result: { cancelled: boolean } };
   "models/list": { params: { model: string }; result: { models: string[] } };
 }
 
@@ -291,6 +311,7 @@ export const AGENT_METHODS = [
   "session/interrupt",
   "session/state",
   "session/close",
+  "session/retryAutoReview",
   "session/setPermissionMode",
   "session/setModel",
   "session/setThinking",
@@ -300,6 +321,11 @@ export const AGENT_METHODS = [
   "config/write",
   "workspace/trust",
   "models/check",
+  "models/discover",
+  "models/probe",
+  "models/metadata",
+  "models/save",
+  "models/cancel",
   "models/list",
 ] as const satisfies readonly AgentMethod[];
 

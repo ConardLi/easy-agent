@@ -61,6 +61,7 @@ export interface SessionView {
   busy: boolean;
   model: string;
   permissionMode: PermissionMode;
+  autoReview?: SessionState["autoReview"];
   effort: Effort;
   usage: SessionUsage | null;
   messages: MessageParam[];
@@ -116,6 +117,7 @@ export function viewFromState(workspaceId: string, state: SessionState, seq: num
     busy: state.busy,
     model: state.model,
     permissionMode: state.permissionMode,
+    autoReview: state.autoReview,
     effort: effortOf(state),
     usage: state.usage ?? null,
     messages: state.messages,
@@ -396,6 +398,8 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     }
     case "usage_changed":
       return { ...next, usage: event.usage };
+    case "auto_review_changed":
+      return { ...next, autoReview: event.autoReview };
     case "mode_changed":
       return notice({ ...next, permissionMode: event.mode }, "info", "mode", tLater("已切换到{mode}模式", { mode: modeLabel(event.mode) }));
     case "model_changed":

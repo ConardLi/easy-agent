@@ -43,7 +43,7 @@ import type {
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { EffortLevel } from "../../../utils/thinking.js";
-import { resolveRequestReasoning } from "./reasoning.js";
+import { requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
 import { validateDeclaredCapabilities } from "./capabilities.js";
 import { applyCachedPromptTokens, normalizeStopReason, observeOpenAIChatCachedTokens } from "./translateShared.js";
 import { renderToolReferencesAsText, stripDeferLoading } from "../../../utils/toolSearch.js";
@@ -151,7 +151,11 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
   const providerTools = params.tools && params.tools.length > 0 ? stripDeferLoading(params.tools) : undefined;
   const providerMessages = renderToolReferencesAsText(params.messages, params.tools ?? []);
 
-  const maxTokens = profile.maxTokens ?? params.maxTokens ?? DEFAULT_MAX_TOKENS;
+  const maxTokens = requestTokenLimit(
+    profile,
+    params.maxTokens ?? DEFAULT_MAX_TOKENS,
+    params.trace?.purpose === "classifier",
+  );
   const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
   const source = {
     ...(params.system ? { system: params.system } : {}),
@@ -170,6 +174,23 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
 
   const universal = toUniversal("anthropic", anthropicBody);
   const translated = fromUniversal(provider, universal) as unknown as Record<string, unknown>;
+
+  // A named choice has a different wire shape on each API. The bridge
+  // emits a bare name on both OpenAI paths and disables calls on Gemini.
+  if (params.toolChoice?.type === "tool") {
+    const { name } = params.toolChoice;
+    switch (profile.protocol) {
+      case "openai-chat":
+        translated.tool_choice = { type: "function", function: { name } };
+        break;
+      case "openai-responses":
+        translated.tool_choice = { type: "function", name };
+        break;
+      case "gemini":
+        translated.toolConfig = { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [name] } };
+        break;
+    }
+  }
 
   const headers = profileRequestHeaders(profile);
 
@@ -338,6 +359,7 @@ export async function* streamViaProvider(
   });
 
   let response = await fetch(prepared.url, {
+    redirect: "error",
     method: "POST",
     headers: prepared.headers,
     body: bodyText,
@@ -355,6 +377,7 @@ export async function* streamViaProvider(
       writeStreamDebug("gemini_signature_recovery", { status: response.status });
       flattenGeminiToolHistory(prepared.body);
       response = await fetch(prepared.url, {
+        redirect: "error",
         method: "POST",
         headers: prepared.headers,
         body: JSON.stringify(prepared.body),

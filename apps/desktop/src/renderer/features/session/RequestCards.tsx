@@ -19,7 +19,8 @@ import { toolCall } from "../../agent/tools";
 import type { Block } from "../../agent/viewModel";
 import { Button, cn, Kbd } from "../../design/primitives";
 import { tx } from "../../lib/i18n";
-import { interrupt, respond } from "../../state/actions";
+import { reviewExplanation } from "../../lib/modes";
+import { interrupt, respond, retryAutoReview } from "../../state/actions";
 import { useExpanded } from "../../state/expanded";
 import { useSessions } from "../../state/sessions";
 import { DiffStat, DiffView } from "./DiffView";
@@ -222,6 +223,9 @@ function PermissionPreview({ view, folded = false }: { view: ReturnType<typeof p
 function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardProps<PermissionInteraction>) {
   const response = useSessions((s) => s.responses[request.id]);
   const view = permissionView(request, cwd);
+  const canRetry = useSessions((s) => s.views[sessionId]?.autoReview?.canRetry);
+  const review = request.autoReview;
+  const why = review?.status === "ready" ? request.reason : review ? reviewExplanation(review) : undefined;
   const decide = (decision: "allow_once" | "allow_always" | "deny") => void respond(sessionId, request.id, { decision });
   useRequestKeys(!resolution && latest, (key) => {
     if (key === "Enter" || key === "1") decide("allow_once");
@@ -258,7 +262,7 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
     <PendingShell
       icon={<ShieldQuestion className="size-[17px]" />}
       title={view.title}
-      subtitle={view.reason}
+      subtitle={why ? `${view.reason} · ${why}` : view.reason}
       footer={
         <>
           <Button variant="primary" onClick={() => decide("allow_once")}>
@@ -288,6 +292,11 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
       }
     >
       <PermissionPreview view={view} folded />
+      {review?.canRetry && canRetry && (
+        <Button variant="ghost" onClick={() => void retryAutoReview(sessionId)}>
+          {t("下次调用重试自动审核")}
+        </Button>
+      )}
     </PendingShell>
   );
 }
