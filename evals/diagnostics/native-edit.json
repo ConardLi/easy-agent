@@ -1,0 +1,4 @@
+{
+  "extends": "default",
+  "tools": { "include": ["Read", "Grep", "Glob", "Edit", "MultiEdit"] }
+}

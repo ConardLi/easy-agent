@@ -1,0 +1,8 @@
+{
+  "name": "accounts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/accounts.test.ts"
+  }
+}

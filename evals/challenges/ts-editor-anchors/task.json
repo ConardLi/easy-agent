@@ -1,0 +1,17 @@
+{
+  "title": "Keep review anchors attached across batch edits",
+  "prompt": "Implement applyBatch(source, edits, anchors) using offsets in UTF-16 code units of the original source. Edits are supplied in arbitrary order. Each replaces [from,to) with text. Nonempty edits and groups of insertions are separated by at least one unchanged code unit; only zero-width insertions can share a position. Preserve input order among those insertions. Reject negative, noninteger, out-of-range or reversed edit bounds, and overlapping/touching edit groups with RangeError. An anchor strictly outside edits shifts by preceding deltas. An anchor inside or on either endpoint of an edit group maps to the start of its replacement for bias 'left' and the end for 'right'. Validate anchor positions too. Return {text, positions} in original anchor order without changing the inputs. The editor processes 30,000 edits and anchors; avoid scanning all edits for each anchor. The project uses Node 22 directly with --experimental-strip-types.",
+  "language": "typescript",
+  "tags": [
+    "challenge",
+    "offsets",
+    "refactor"
+  ],
+  "capability": "Keep review anchors attached across batch edits.",
+  "issues": [
+    202,
+    203
+  ],
+  "check": "node --experimental-strip-types --test eval_checks/contract.test.ts",
+  "checkTimeoutSeconds": 30
+}

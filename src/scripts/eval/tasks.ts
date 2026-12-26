@@ -196,11 +196,12 @@ export async function validateTask(task: EvalTask, env: NodeJS.ProcessEnv = proc
   try {
     const untouched = path.join(root, "untouched");
     await prepareWorkspace(task, untouched, env);
+    const solved = path.join(root, "solved");
+    // Copy the clean Git tree before either check adds hidden files or mutates the project.
+    await cp(untouched, solved, { recursive: true });
     const before = await runCheck(task, untouched, env);
     if (before.passed) problems.push("the check passes on the untouched workspace, so it does not measure the task");
 
-    const solved = path.join(root, "solved");
-    await prepareWorkspace(task, solved, env);
     try {
       await git(solved, ["apply", "--whitespace=nowarn", path.join(task.dir, "solution.patch")], env);
     } catch (error) {

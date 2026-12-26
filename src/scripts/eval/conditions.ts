@@ -1,0 +1,135 @@
+import { createHash } from "node:crypto";
+import { lstat, readdir, readFile, readlink } from "node:fs/promises";
+import * as path from "node:path";
+import type { ModelSetup } from "./runner.js";
+import type { EvalRun } from "./summary.js";
+import type { EvalTask } from "./tasks.js";
+
+export interface RunConditions {
+  suite: string;
+  profile: string;
+  concurrency: number;
+  sandbox: boolean;
+  node: string;
+  platform: string;
+}
+
+const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+const stable = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(stable)
+    : value && typeof value === "object"
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([k, v]) => [k, stable(v)]),
+        )
+      : value;
+
+/** Fingerprint the bytes a trial uses, not the checkout path or modification times. */
+export async function runConditions(
+  tasks: readonly EvalTask[],
+  model: ModelSetup,
+  concurrency: number,
+  sandbox: boolean,
+): Promise<RunConditions> {
+  const files: string[][] = [];
+  async function visit(dir: string, key: string, file: string): Promise<void> {
+    const full = path.join(dir, file);
+    const info = await lstat(full);
+    if (info.isDirectory()) {
+      files.push([key, file, "dir"]);
+      for (const name of (await readdir(full)).sort()) await visit(dir, key, file + "/" + name);
+    } else if (info.isSymbolicLink()) files.push([key, file, "link", await readlink(full)]);
+    else files.push([key, file, info.mode & 0o111 ? "exec" : "file", hash(await readFile(full))]);
+  }
+  for (const task of [...tasks].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    for (const name of ["task.json", "workspace", "hidden", "solution.patch"]) await visit(task.dir, task.id, name);
+  }
+  // Never include credentials, headers or raw endpoints in the result.
+  const { protocol, model: upstream, baseURL, maxTokens, capabilities, protocolOptions } = model.profile;
+  return {
+    suite: hash(JSON.stringify(files)),
+    profile: hash(JSON.stringify(stable({ protocol, upstream, baseURL, maxTokens, capabilities, protocolOptions }))),
+    concurrency,
+    sandbox,
+    node: process.version,
+    platform: process.platform + "/" + process.arch,
+  };
+}
+
+export function conditionProblems(
+  conditions: RunConditions,
+  model: EvalRun["model"],
+  trials: number,
+  baseline: EvalRun,
+): string[] {
+  const errors: string[] = [];
+  if (trials < 3 || trials !== baseline.trials_per_task)
+    errors.push("use at least three trials and the same count per task");
+  if (!baseline.conditions) errors.push("baseline has no recorded run conditions");
+  else
+    for (const k of Object.keys(conditions) as (keyof RunConditions)[]) {
+      if (conditions[k] !== baseline.conditions[k]) errors.push("different run condition: " + k);
+    }
+  if (
+    model.id !== baseline.model.id ||
+    model.protocol !== baseline.model.protocol ||
+    model.model !== baseline.model.model
+  )
+    errors.push("different model");
+  return errors;
+}
+
+export function trialSetProblems(run: EvalRun, ids: readonly string[]): string[] {
+  const tasks = new Map(run.tasks.map((task) => [task.id, task]));
+  if (!ids.length || ids.length !== new Set(ids).size || tasks.size !== run.tasks.length || ids.length !== tasks.size)
+    return ["different or empty task selection"];
+  const problems: string[] = [];
+  for (const id of ids) {
+    const task = tasks.get(id);
+    if (!task) {
+      problems.push("missing task: " + id);
+      continue;
+    }
+    const seen = new Set<number>();
+    const invalid = task.trials.some((t) => {
+      if (
+        t.task !== id ||
+        typeof t.passed !== "boolean" ||
+        !Number.isInteger(t.trial) ||
+        t.trial < 1 ||
+        t.trial > run.trials_per_task ||
+        seen.has(t.trial)
+      )
+        return true;
+      seen.add(t.trial);
+      return false;
+    });
+    if (invalid || seen.size !== run.trials_per_task) problems.push("incomplete trial set: " + id);
+  }
+  return problems;
+}
+
+/** The release gate compares every task, even a 3/3 to 2/3 that is still 'solved'. */
+export function gateProblems(current: EvalRun, baseline: EvalRun): string[] {
+  const errors = current.conditions
+    ? conditionProblems(current.conditions, current.model, current.trials_per_task, baseline)
+    : ["candidate has no recorded run conditions"];
+  const ids = current.tasks.map((t) => t.id);
+  errors.push(...trialSetProblems(baseline, ids), ...trialSetProblems(current, ids));
+  if (!baseline.agent.harness || !current.agent.harness || current.agent.harness.name !== baseline.agent.harness.name)
+    errors.push("different or unknown Agent selection");
+  const before = new Map(baseline.tasks.map((t) => [t.id, t]));
+  for (const task of current.tasks) {
+    const old = before.get(task.id);
+    if (!old) continue;
+    const n = old.trials.filter((r) => r.passed).length,
+      m = task.trials.filter((r) => r.passed).length;
+    if (m < n) errors.push(task.id + ": " + n + "/" + old.trials.length + " -> " + m + "/" + task.trials.length);
+    const cleanBefore = old.trials.filter((r) => r.passed && r.outcome === "completed").length;
+    const cleanAfter = task.trials.filter((r) => r.passed && r.outcome === "completed").length;
+    if (cleanAfter < cleanBefore) errors.push(`${task.id}: normally completed passes ${cleanBefore} -> ${cleanAfter}`);
+  }
+  return errors;
+}

@@ -1,0 +1,16 @@
+{
+  "title": "Share and cancel asynchronous lookups",
+  "prompt": "Fix makePool(load). get(key, signal?) shares one in-flight load(key, internalSignal) for the exact Map key, but callers cancel independently: an aborted caller rejects with its signal.reason, including when already aborted. Aborting the last waiter aborts the internal signal and immediately lets another get start fresh. Cache successful values including undefined; never cache rejections or synchronous throws. invalidate(key) forgets a cached or pending generation without cancelling its existing callers. A stale settlement must never delete or populate a newer generation. Only get/invalidate are public; see example.mjs.",
+  "language": "node",
+  "tags": [
+    "challenge",
+    "async",
+    "concurrency"
+  ],
+  "capability": "Share and cancel asynchronous lookups.",
+  "issues": [
+    202,
+    207
+  ],
+  "check": "node --test eval_checks/contract.test.mjs"
+}

@@ -1,0 +1,46 @@
+--- a/pool.mjs
++++ b/pool.mjs
+@@ -1,10 +1,33 @@
+-export function makePool(load) {
+-  const entries = new Map();
+-  return {
+-    get(key, signal) {
+-      if (!entries.has(key)) entries.set(key, Promise.resolve(load(key, signal)));
+-      return entries.get(key);
+-    },
+-    invalidate(key) { entries.delete(key); }
+-  };
+-}
++export function makePool(load) {
++  const entries = new Map();
++  function get(key, signal) {
++    if (signal?.aborted) return Promise.reject(signal.reason);
++    let e = entries.get(key);
++    if (e?.ready) return Promise.resolve(e.value);
++    if (!e) {
++      e = {controller:new AbortController(), waiters:0};
++      entries.set(key,e);
++      e.promise = Promise.resolve().then(() => load(key,e.controller.signal)).then(value => {
++        e.ready=true; e.value=value; return value;
++      }, error => { if(entries.get(key)===e) entries.delete(key); throw error; });
++    }
++    e.waiters++;
++    return new Promise((resolve,reject) => {
++      let active=true;
++      function finish(fn,value) {
++        if (!active) return;
++        active=false; e.waiters--; signal?.removeEventListener("abort",cancel); fn(value);
++      }
++      function cancel() {
++        finish(reject,signal.reason);
++        if (!e.waiters && !e.ready) {
++          if (entries.get(key)===e) entries.delete(key);
++          e.controller.abort();
++        }
++      }
++      signal?.addEventListener("abort",cancel,{once:true});
++      e.promise.then(v=>finish(resolve,v),err=>finish(reject,err));
++    });
++  }
++  return {get, invalidate(key) { entries.delete(key); }};
++}

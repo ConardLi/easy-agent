@@ -1,0 +1,12 @@
+--- a/data/active.tsv
++++ b/data/active.tsv
+@@ -1142,3 +1142,3 @@
+ hub-0427	WEEKDAY	basket	15	25	standard price; revision 17
+-hub-0427	WEEKEND	basket	15	26	standard price; revision 17
++hub-0427	WEEKEND	basket	15	13	standard price; revision 17
+ hub-0704	WEEKDAY	basket	6	5	standard price; revision 17
+@@ -1503,3 +1503,3 @@
+ hub-0687	WEEKEND	basket	15	29	standard price; revision 17
+-hub-0164	WEEKDAY	basket	12	13	standard price; revision 17
++hub-0164	WEEKDAY	basket	12	21	standard price; revision 17
+ hub-0164	WEEKEND	basket	12	14	standard price; revision 17
