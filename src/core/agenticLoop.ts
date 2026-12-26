@@ -19,7 +19,8 @@ import { getFlagSettings } from "../config/sources.js";
 import { activeHarness, harnessFor, harnessSetting, refreshHarness } from "../harness/active.js";
 import { effectiveModelMetadata } from "../config/modelMetadata.js";
 import { toolConfigOf } from "../harness/selection.js";
-import { ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
+import { DEFAULT_MAX_TOKENS, ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
+import { requestTokenLimit } from "../services/api/providers/reasoning.js";
 import type { QuerySource } from "../services/api/withRetry.js";
 import {
   ClearedContent,
@@ -57,8 +58,8 @@ export const MAX_TOOL_TURNS = 50;
 export const INTERACTIVE_MAX_TOOL_TURNS = 200;
 
 /**
- * Injected when output is truncated and the silent 64K escalation
- * already happened — the model is asked to resume from the cut point. The
+ * When a larger output budget is unavailable or was already tried,
+ * ask the model to resume from the cut point. The
  * wording is load-bearing: it stops the model from apologizing / recapping
  * (which would waste the very tokens we're trying to conserve).
  */
@@ -1127,70 +1128,31 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       };
     }
 
-    // ─── max_output_tokens two-phase recovery ────────────────────────
-    if (stopReason === "max_tokens") {
-      // Silent escalation: retry the SAME request at 64K without
-      // touching the message history. Fires once per truncation episode.
-      if (maxOutputTokensOverride === undefined) {
-        maxOutputTokensOverride = ESCALATED_MAX_TOKENS;
+    const truncated = stopReason === "max_tokens";
+    if (truncated && maxOutputTokensOverride === undefined) {
+      // The profile may pin maxTokens or cap both requests at the same
+      // model limit. Retrying an identical request wastes an entire response.
+      const normal = requestTokenLimit(profile, DEFAULT_MAX_TOKENS, false);
+      const higher = requestTokenLimit(profile, ESCALATED_MAX_TOKENS, false);
+      if (higher > normal) {
+        maxOutputTokensOverride = higher;
         yield { type: "stream_restart", reason: "max_tokens_escalation" };
-        continue; // turnCount unchanged — same turn, higher cap
-      }
-
-      // Multi-turn continuation: commit the (truncated) assistant
-      // output, then inject a recovery prompt asking the model to resume.
-      if (maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
-        const truncatedAssistant: MessageParam = {
-          role: "assistant",
-          content: assistantContent as any,
-        };
-        state = {
-          messages: [...state.messages, truncatedAssistant],
-          turnCount: nextTurnCount,
-          aborted: false,
-        };
-        yield { type: "assistant_message", message: truncatedAssistant };
-        yield {
-          type: "turn_usage",
-          turnUsage: { ...lastCallUsage },
-          cumulativeUsage: { ...totalUsage },
-          turnCount: state.turnCount,
-        };
-
-        const recoveryMessage: MessageParam = markMessageSource(
-          { role: "user", content: MAX_OUTPUT_TOKENS_RECOVERY_PROMPT },
-          "meta",
-        );
-        state = {
-          messages: [...state.messages, recoveryMessage],
-          turnCount: state.turnCount,
-          aborted: false,
-        };
-        yield { type: "tool_result_message", message: recoveryMessage };
-
-        maxOutputTokensRecoveryCount++;
-        maxOutputTokensOverride = undefined; // let next attempt re-escalate
         continue;
       }
-      // Recovery exhausted — fall through and treat the partial output as a
-      // normal completed turn.
     }
-
-    // Reset the escalation override before a normal (non-truncated) turn so
-    // the next turn starts from the default cap.
     maxOutputTokensOverride = undefined;
 
-    const assistantMessage: MessageParam = {
-      role: "assistant",
-      content: assistantContent as any,
-    };
-    const messagesWithAssistant = [...state.messages, assistantMessage];
-    state = {
-      messages: messagesWithAssistant,
-      turnCount: nextTurnCount,
-      aborted: false,
-    };
-    yield { type: "assistant_message", message: assistantMessage };
+    // A cut-off tool call must neither execute nor become an unmatched
+    // tool_use in the next request. Keep visible partial text for resuming.
+    const committed = truncated
+      ? assistantContent.filter((block) => block.type === "text" && block.text.trim())
+      : assistantContent;
+    state = { ...state, turnCount: nextTurnCount, aborted: false };
+    if (!truncated || committed.length) {
+      const assistantMessage: MessageParam = { role: "assistant", content: committed as any };
+      state = { ...state, messages: [...state.messages, assistantMessage] };
+      yield { type: "assistant_message", message: assistantMessage };
+    }
     // Per-turn usage event — let downstream consumers (notably
     // runChildAgent → subAgentProgressStore) update live counters
     // without having to wait for the loop's final return value.
@@ -1200,6 +1162,32 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       cumulativeUsage: { ...totalUsage },
       turnCount: state.turnCount,
     };
+
+    if (truncated) {
+      if (maxOutputTokensRecoveryCount >= MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
+        const error = new Error(
+          "Model output token limit reached after repeated continuations. Resume with a smaller step or increase the model's output limit.",
+        );
+        yield { type: "error", error };
+        yield { type: "turn_complete", reason: "model_error", turnCount: state.turnCount };
+        return { state, usage: totalUsage, lastCallUsage, reason: "model_error" };
+      }
+      const retryTool = assistantContent.some((block) => block.type === "tool_use");
+      const recoveryMessage: MessageParam = markMessageSource(
+        {
+          role: "user",
+          content:
+            retryTool || !committed.length
+              ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
+              : MAX_OUTPUT_TOKENS_RECOVERY_PROMPT,
+        },
+        "meta",
+      );
+      state = { ...state, messages: [...state.messages, recoveryMessage] };
+      yield { type: "tool_result_message", message: recoveryMessage };
+      maxOutputTokensRecoveryCount++;
+      continue;
+    }
 
     if (stopReason !== "tool_use") {
       if (params.beforeModelCall && state.turnCount < maxTurns) {
