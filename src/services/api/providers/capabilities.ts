@@ -3,6 +3,12 @@ import { effectiveModelMetadata } from "../../../config/modelMetadata.js";
 import { ConfigurationError } from "../../../config/values.js";
 import type { ModelProfile } from "./profile.js";
 
+/** Preserve protocol defaults when caching is unknown, but respect a confirmed restriction. */
+export function allowsPromptCaching(profile: ModelProfile): boolean {
+  const metadata = effectiveModelMetadata(profile);
+  return metadata.cache || metadata.sources.cache === "unknown";
+}
+
 /** Explicit capability restrictions apply to generation and auxiliary requests alike. */
 export function validateDeclaredCapabilities(
   profile: ModelProfile,

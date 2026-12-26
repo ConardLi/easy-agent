@@ -44,7 +44,7 @@ import type {
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { EffortLevel } from "../../../utils/thinking.js";
 import { requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
-import { validateDeclaredCapabilities } from "./capabilities.js";
+import { allowsPromptCaching, validateDeclaredCapabilities } from "./capabilities.js";
 import { applyCachedPromptTokens, normalizeStopReason, observeOpenAIChatCachedTokens } from "./translateShared.js";
 import { renderToolReferencesAsText, stripDeferLoading } from "../../../utils/toolSearch.js";
 import {
@@ -116,7 +116,7 @@ function toGeminiThinkingLevel(level: EffortLevel): string {
 export function shouldSendPromptCacheKey(profile: ModelProfile): boolean {
   if (profile.protocol !== "openai-chat" && profile.protocol !== "openai-responses") return false;
   if (isPromptCachingDisabled()) return false;
-  if (profile.capabilities?.cache === false) return false;
+  if (!allowsPromptCaching(profile)) return false;
   const option = profile.protocolOptions?.[profile.protocol]?.promptCacheKey;
   if (option !== undefined) return option;
   try {
@@ -125,6 +125,11 @@ export function shouldSendPromptCacheKey(profile: ModelProfile): boolean {
     return false;
   }
 }
+
+type ProviderRequestParams = StreamRequestParams & {
+  /** A setup probe never inherits the current conversation's reasoning settings. */
+  connectionProbe?: boolean;
+};
 
 interface PreparedRequest {
   provider: ProviderType;
@@ -136,7 +141,7 @@ interface PreparedRequest {
 }
 
 /** Translate Anthropic-shaped params into a ready-to-fetch provider request. */
-export function prepareRequest(profile: ModelProfile, params: StreamRequestParams): PreparedRequest {
+export function prepareRequest(profile: ModelProfile, params: ProviderRequestParams): PreparedRequest {
   validateDeclaredCapabilities(profile, params);
   if (profile.protocol === "anthropic") {
     // Defensive: callers route anthropic elsewhere. Keep the type total.
@@ -156,7 +161,9 @@ export function prepareRequest(profile: ModelProfile, params: StreamRequestParam
     params.maxTokens ?? DEFAULT_MAX_TOKENS,
     params.trace?.purpose === "classifier",
   );
-  const reasoning = resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
+  const reasoning: ReturnType<typeof resolveRequestReasoning> = params.connectionProbe
+    ? { enabled: false, adaptive: false, interleaved: false }
+    : resolveRequestReasoning(profile, maxTokens, params.thinking, params.effortLevel);
   const source = {
     ...(params.system ? { system: params.system } : {}),
     ...(providerTools ? { tools: providerTools } : {}),
@@ -311,7 +318,7 @@ function parserFor(provider: ProviderType): (s: ReadableStream) => AsyncGenerato
  */
 export async function* streamViaProvider(
   profile: ModelProfile,
-  params: StreamRequestParams,
+  params: ProviderRequestParams,
   trace?: RequestTrace,
 ): AsyncGenerator<StreamEvent, StreamResult> {
   const prepared = prepareRequest(profile, params);
@@ -599,7 +606,7 @@ export async function* streamViaProvider(
  */
 export async function collectViaProvider(
   profile: ModelProfile,
-  params: StreamRequestParams,
+  params: ProviderRequestParams,
   trace?: RequestTrace,
 ): Promise<{ content: ContentBlock[]; usage: Usage; stopReason: string }> {
   const gen = streamViaProvider(profile, params, trace);

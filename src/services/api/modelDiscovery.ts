@@ -396,6 +396,7 @@ export async function probeModel(cwd: string, input: ProbeProfile, signal?: Abor
               { signal: requestSignal, maxRetries: 0, fetchOptions: { redirect: "error" } },
             )
           : await collectViaProvider(profile, {
+              connectionProbe: true,
               model: profile.model,
               messages,
               maxTokens,

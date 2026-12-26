@@ -15,7 +15,7 @@ for (const name of Object.keys(process.env)) if (/^(?:EASY_AGENT_|ANTHROPIC_)/.t
 process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.env.DRAFT_FIXTURE_KEY = "fixture-connection-key";
 
-const { effectiveModelMetadata } = await import("../config/modelMetadata.js");
+const { effectiveModelMetadata, modelContextBudget } = await import("../config/modelMetadata.js");
 const { ModelConnectionSchema, ProbeProfileSchema, DiscoveryResultSchema, ModelProbeResultSchema } = await import(
   "../services/api/modelDiscovery.js"
 );
@@ -155,6 +155,11 @@ test("catalog values are endpoint-specific and never inflate aliased windows", (
   assert.equal(metadata.sources.contextWindow, "estimate");
   assert.equal(metadata.sources.tools, "unknown");
   assert.equal(metadata.forcedTools, undefined);
+  assert.equal(effectiveModelMetadata({ protocol: "openai-chat", model: "gpt-5-private" }).contextWindow, 32_000);
+  assert.deepEqual(
+    effectiveModelMetadata({ protocol: "openai-chat", model: "gpt-4.1" }),
+    effectiveModelMetadata({ protocol: "openai-chat", model: "gpt-4.1", baseURL: "https://api.openai.com/v1/" }),
+  );
   const custom = effectiveModelMetadata({
     ...draft,
     model: "custom",
@@ -179,6 +184,14 @@ test("catalog values are endpoint-specific and never inflate aliased windows", (
   });
   assert.equal(bounded.contextWindow, 60_000);
   assert.equal(bounded.contextWindowSource, "provider");
+  const inputLimit = effectiveModelMetadata({
+    ...draft,
+    model: "B",
+    discovery: { declared: { maxInputTokens: 46000 } },
+    capabilities: { contextWindow: 128000 },
+  });
+  assert.equal(inputLimit.contextWindow, 46000);
+  assert.match(inputLimit.conflicts.join(" "), /input limit/);
 });
 
 test("an unsaved connection lists chat models, keeps metadata, probes only B and leaves no profile behind", async () => {
@@ -336,6 +349,10 @@ test("catalog, service limits and observations persist; reload, switch and resum
   await runtime.writeConfig("user", "models", next);
   await runtime.reload();
   assert.equal(session.getState().usage.context?.window, 64_000);
+  assert.equal(
+    runInScopeOf(session, () => modelContextBudget("large", 200_000)),
+    160_000,
+  );
   await session.close();
   const resumed = await runtime.resumeSession(session.id);
   assert.equal(resumed.getState().usage.context?.window, 64_000);

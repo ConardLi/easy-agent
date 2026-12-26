@@ -11,7 +11,6 @@ import {
   MODEL_PROTOCOLS,
   profileValidationErrors,
   type ModelProfileConfig,
-  type ModelProtocol,
 } from "../../../config/modelSchema.js";
 import { configurationEnvironment, credentialStoreIssue, storedCredential } from "../../../config/environment.js";
 import { ConfigurationError, configString, configEnum, resolveEnvironmentReferences } from "../../../config/values.js";

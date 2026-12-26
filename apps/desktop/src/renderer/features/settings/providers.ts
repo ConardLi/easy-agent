@@ -159,7 +159,8 @@ export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Re
 
 /** A changed endpoint needs its own credential declaration and protocol metadata. */
 export function changeProviderConnection(p: ProviderConfig, protocol: Protocol, baseURL: string): ProviderConfig {
-  if (protocol === p.protocol && trimSlash(baseURL) === trimSlash(p.baseURL)) return p;
+  // The controlled input must keep intermediate slashes while typing e.g. https://host/v1.
+  if (protocol === p.protocol && trimSlash(baseURL) === trimSlash(p.baseURL)) return baseURL === p.baseURL ? p : { ...p, baseURL };
   const changedProtocol = protocol !== p.protocol;
   return {
     ...p,

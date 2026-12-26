@@ -156,6 +156,15 @@ test("changing a connection clears its credential and incompatible protocol decl
     {},
   );
   expect(changeProviderConnection(provider!, provider!.protocol, provider!.baseURL)).toBe(provider);
+  const slash = changeProviderConnection(provider!, provider!.protocol, "https://old.example/");
+  expect(slash.baseURL).toBe("https://old.example/");
+  expect(slash.key).toBe(provider!.key);
+  const typed = [..."https://new.example/v1"].reduce(
+    (p, char) => changeProviderConnection(p, p.protocol, p.baseURL + char),
+    changeProviderConnection(provider!, provider!.protocol, ""),
+  );
+  expect(typed.baseURL).toBe("https://new.example/v1");
+  expect(typed.key.kind).toBe("none");
   const changed = changeProviderConnection(provider!, "openai-chat", "https://new.example/v1");
   expect(changed.key.kind).toBe("none");
   expect(changed.protocolOptions).toBeUndefined();

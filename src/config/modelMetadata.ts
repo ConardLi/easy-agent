@@ -182,7 +182,8 @@ export function effectiveModelMetadata(profile: MetadataInput): EffectiveModelMe
   }
   sources.contextWindow = contextWindowSource;
   const anthropic = profile.protocol === "anthropic";
-  if (selected.tools === false) {
+  if (selected.tools === false && selected.forcedTools !== false) {
+    if (selected.forcedTools) conflicts.push("forcedTools: tool calls are disabled for this connection.");
     selected.forcedTools = false;
     sources.forcedTools = sources.tools!;
   }

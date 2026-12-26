@@ -25,7 +25,7 @@ import type {
 } from "../../types/message.js";
 import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
 import { requestTokenLimit, resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
-import { validateDeclaredCapabilities } from "./providers/capabilities.js";
+import { allowsPromptCaching, validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
 import { defineRuntimeState } from "../../state/runtimeScope.js";
 import { harnessSetting } from "../../harness/active.js";
@@ -188,7 +188,7 @@ async function* streamOnce(
     },
   );
   validateDeclaredCapabilities(profile, params);
-  const promptCaching = profile.capabilities?.cache !== false && !isPromptCachingDisabled();
+  const promptCaching = allowsPromptCaching(profile) && !isPromptCachingDisabled();
   const baseParams = {
     model,
     max_tokens: maxTokens,
@@ -685,8 +685,7 @@ async function createMessageTraced(
     toolSearchEnabled: params.toolSearchEnabled === true,
     availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
   });
-  const cachePrefix =
-    params.cacheStablePrefix === true && profile.capabilities?.cache !== false && !isPromptCachingDisabled();
+  const cachePrefix = params.cacheStablePrefix === true && allowsPromptCaching(profile) && !isPromptCachingDisabled();
   const prompt: { system?: string | TextBlockParam[]; tools?: ApiToolParam[]; messages: MessageParam[] } = cachePrefix
     ? applyAnthropicPromptCache({
         system: params.system,
