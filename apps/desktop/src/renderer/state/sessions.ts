@@ -1,13 +1,13 @@
 import { create } from "zustand";
 import type { InteractionResponse, SessionEvent, SessionHarnessCheck } from "../../shared/agent";
 import { applyEvent, type SessionView, viewFromState } from "../agent/projector/session";
-import type { Effort, PermissionMode } from "../agent/viewModel";
+import type { Effort, StandardMode } from "../agent/viewModel";
 
 /** Composer settings for a session that has not been created yet. */
 export interface Draft {
   /** Unset means the workspace's default model. */
   model?: string;
-  mode: PermissionMode;
+  mode?: StandardMode;
   effort: Effort;
   /** Unset means the workspace's default Agent. */
   agent?: string;
@@ -34,7 +34,7 @@ interface SessionsStore {
 export const useSessions = create<SessionsStore>()((set) => ({
   views: {},
   activeId: null,
-  draft: { mode: "default", effort: "default" },
+  draft: { effort: "default" },
   unread: {},
   responses: {},
   agentOf: {},

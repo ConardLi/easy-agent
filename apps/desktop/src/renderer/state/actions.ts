@@ -13,10 +13,12 @@ import { blocksOf, endedByExit, statusOf, viewFromState } from "../agent/project
 import { titleOf } from "../features/workspace/sessionList";
 import { modes, nextMode } from "../lib/modes";
 import type { UiAction } from "../lib/slash";
-import type { Effort, PermissionMode } from "../agent/viewModel";
+import type { Effort, StandardMode } from "../agent/viewModel";
 import { desktop } from "../lib/desktop";
-import { startQueue, useQueue } from "./queue";
+import { clearDraft, draftKey } from "./composerDraft";
+import { cancelTask, recoverOnExit, startQueue, useQueue } from "./queue";
 import { useSessions } from "./sessions";
+import { draftMode } from "./draftMode";
 import { type ResumeModelRequest, type RewindRequest, useUi } from "./ui";
 import { defaultAgentOf, primaryAgentOf, useWorkspaces } from "./workspaces";
 
@@ -112,12 +114,13 @@ export async function bootstrap(): Promise<void> {
  */
 function endTurnsOf(sessionIds: readonly string[]): void {
   if (sessionIds.length === 0) return;
+  recoverOnExit(sessionIds);
   flushEvents();
   useSessions.setState((s) => {
     let views = s.views;
     for (const id of sessionIds) {
       const view = views[id];
-      if (view?.busy) views = { ...views, [id]: endedByExit(view) };
+      if (view && (view.busy || view.pendingRequests.length || view.progress?.background)) views = { ...views, [id]: endedByExit(view) };
     }
     return views === s.views ? s : { views };
   });
@@ -242,7 +245,7 @@ function remember(workspaceId: string, sessionId: string): void {
 export function newSession(): void {
   sessionSelection++;
   useUi.setState({ resumeModel: null });
-  useSessions.setState((s) => ({ activeId: null, draft: { ...s.draft, agent: undefined } }));
+  useSessions.setState((s) => ({ activeId: null, draft: { ...s.draft, agent: undefined, mode: undefined } }));
 }
 
 /** What to tell the user when a session continues with an Agent other than the one it last ran with, or a changed one. */
@@ -346,6 +349,77 @@ async function applyEffort(workspaceId: string, sessionId: string, effort: Effor
   if (effort !== "off") await agent.call(workspaceId, "session/setEffort", { sessionId, effort: effort === "default" ? null : effort });
 }
 
+/** Prepare an empty session without switching away from the draft until the user accepts. */
+async function prepareDraft(workspaceId: string) {
+  const selection = sessionSelection;
+  const { draft } = useSessions.getState();
+  const runtime = useWorkspaces.getState().runtime[workspaceId];
+  const runsWith = draft.agent ?? defaultAgentOf(runtime);
+  const created = await agent.call(workspaceId, "session/create", {
+    ...(draft.mode ? { permissionMode: draft.mode } : {}),
+    autoTitle: true,
+    ...(draft.model ? { model: draft.model } : {}),
+    ...(runsWith !== primaryAgentOf(runtime) ? { agent: runsWith } : {}),
+  });
+  const id = created.sessionId;
+  let activated = false;
+  const isCurrent = () => selection === sessionSelection && activeWorkspaceId() === workspaceId && !useSessions.getState().activeId;
+  const discard = async () => {
+    if (activated) return;
+    await agent.call(workspaceId, "session/close", { sessionId: id }).catch(fail);
+    flushEvents();
+    useSessions.setState((s) => {
+      const { [id]: _, ...views } = s.views;
+      return { views };
+    });
+  };
+  const activate = () => {
+    if (!isCurrent()) return false;
+    activated = true;
+    useSessions.setState((s) => ({
+      activeId: id,
+      views: s.views[id] ? s.views : { ...s.views, [id]: viewFromState(workspaceId, created.state, -1) },
+      agentOf: { ...s.agentOf, [id]: runsWith },
+    }));
+    remember(workspaceId, id);
+    return true;
+  };
+  try {
+    if (draft.effort !== "default") await applyEffort(workspaceId, id, draft.effort);
+    return { id, state: created.state, activate, discard, isCurrent };
+  } catch (error) {
+    await discard();
+    throw error;
+  }
+}
+
+/** Bind the confirmation to the session whose actual execution boundaries are on screen. */
+export async function previewYolo(workspaceId: string, activeId: string | null) {
+  const draft = activeId ? null : await prepareDraft(workspaceId);
+  const sessionId = activeId ?? draft!.id;
+  const state = draft?.state ?? (await agent.call(workspaceId, "session/state", { sessionId }));
+  const current = () => (draft ? draft.isCurrent() : activeWorkspaceId() === workspaceId && useSessions.getState().activeId === sessionId);
+  return {
+    scope: state.permissionScope,
+    pending: state.pendingRequests.length > 0,
+    discard: () => draft?.discard(),
+    confirm: async () => {
+      if (!current() || !state.permissionScope || state.permissionScope.yoloBlockedReason) return false;
+      const live = await agent.call(workspaceId, "session/state", { sessionId });
+      if (!current() || JSON.stringify(live.permissionScope) !== JSON.stringify(state.permissionScope))
+        throw new Error(t("访问范围已变化，请重新查看后确认。"));
+      await agent.call(workspaceId, "session/setPermissionMode", { sessionId, mode: "yolo", confirmYolo: true, scopeRevision: state.permissionScope.revision });
+      return draft ? draft.activate() : true;
+    },
+  };
+}
+
+export async function revokeGrant(sessionId: string, grantId: string) {
+  const view = activeView();
+  if (!view || view.id !== sessionId) return;
+  await agent.call(view.workspaceId, "session/revokePermissionGrant", { sessionId, grantId }).catch(fail);
+}
+
 export async function sendMessage(text: string, images: ImageInput[] = []): Promise<boolean> {
   const workspaceId = activeWorkspaceId();
   const input = text.trim();
@@ -353,24 +427,12 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
   let sessionId = useSessions.getState().activeId;
   try {
     if (!sessionId) {
-      const { draft } = useSessions.getState();
-      const runtime = useWorkspaces.getState().runtime[workspaceId];
-      const runsWith = draft.agent ?? defaultAgentOf(runtime);
-      const created = await agent.call(workspaceId, "session/create", {
-        permissionMode: draft.mode,
-        autoTitle: true,
-        ...(draft.model ? { model: draft.model } : {}),
-        ...(runsWith !== primaryAgentOf(runtime) ? { agent: runsWith } : {}),
-      });
-      sessionId = created.sessionId;
-      const id = sessionId;
-      useSessions.setState((s) => ({
-        activeId: id,
-        views: s.views[id] ? s.views : { ...s.views, [id]: viewFromState(workspaceId, created.state, -1) },
-        agentOf: { ...s.agentOf, [id]: runsWith },
-      }));
-      remember(workspaceId, id);
-      if (draft.effort !== "default") await applyEffort(workspaceId, id, draft.effort);
+      const draft = await prepareDraft(workspaceId);
+      if (!draft.activate()) {
+        await draft.discard();
+        return false;
+      }
+      sessionId = draft.id;
     }
     // The reply streams in as events; the returned turn result is not needed.
     void agent.call(workspaceId, "session/send", { sessionId, input, ...(images.length ? { images } : {}) }).catch(fail);
@@ -389,15 +451,7 @@ export async function sendMessage(text: string, images: ImageInput[] = []): Prom
 export async function interrupt({ sendQueued = false } = {}): Promise<void> {
   const view = useSessions.getState().activeId ? useSessions.getState().views[useSessions.getState().activeId!] : undefined;
   if (!view) return;
-  if (!sendQueued) {
-    const queued = useQueue.getState().take(view.id);
-    if (queued.length > 0)
-      useUi.getState().injectComposer(
-        queued.map((m) => m.text).join("\n\n"),
-        queued.flatMap((m) => m.images),
-        { append: true },
-      );
-  }
+  if (!sendQueued) return cancelTask(view.id);
   await agent.call(view.workspaceId, "session/interrupt", { sessionId: view.id }).catch(fail);
 }
 
@@ -405,11 +459,20 @@ export async function interrupt({ sendQueued = false } = {}): Promise<void> {
 async function changeActive(
   apply: (workspaceId: string, sessionId: string) => Promise<unknown>,
   draftPatch: Parameters<ReturnType<typeof useSessions.getState>["setDraft"]>[0],
-): Promise<void> {
+): Promise<boolean> {
   const { activeId, views, setDraft } = useSessions.getState();
   const view = activeId ? views[activeId] : undefined;
-  if (!view) return setDraft(draftPatch);
-  await apply(view.workspaceId, view.id).catch(fail);
+  if (!view) {
+    setDraft(draftPatch);
+    return !draftPatch.mode || draftMode() === draftPatch.mode;
+  }
+  try {
+    await apply(view.workspaceId, view.id);
+    return useSessions.getState().activeId === view.id;
+  } catch (error) {
+    fail(error);
+    return false;
+  }
 }
 
 export async function retryAutoReview(sessionId: string): Promise<void> {
@@ -423,30 +486,39 @@ export async function retryAutoReview(sessionId: string): Promise<void> {
   }
 }
 
-export const setMode = (mode: PermissionMode) =>
+export const setMode = (mode: StandardMode) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setPermissionMode", { sessionId, mode }), { mode });
 /** Step to the next permission mode, as ⇧Tab in the composer and ⌘. anywhere in the window do. */
 export function cycleMode(): void {
   const view = activeView();
-  const mode = nextMode(view ? view.permissionMode : useSessions.getState().draft.mode);
-  void setMode(mode);
-  toast(t("权限模式：{mode}", { mode: modes().find((m) => m.id === mode)?.label ?? mode }));
+  const mode = nextMode(view ? view.permissionMode : draftMode());
+  void setMode(mode).then((changed) => {
+    if (changed) toast(t("权限模式：{mode}", { mode: modes().find((m) => m.id === mode)?.label ?? mode }));
+  });
 }
 
 export const setModel = (model: string) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setModel", { sessionId, model }), { model });
 export const setEffort = (effort: Effort) => changeActive((workspaceId, sessionId) => applyEffort(workspaceId, sessionId, effort), { effort });
 
+// The resolve event is rendered next frame. A second keypress in the meantime
+// must not overwrite the decision that the Agent actually accepted.
+const answering = new Set<string>();
+
 /** Answer a permission, plan, or question request; the card resolves when the Agent says so. */
 export async function respond(sessionId: string, requestId: string, response: InteractionResponse): Promise<void> {
-  const view = useSessions.getState().views[sessionId];
-  if (!view) return;
-  useSessions.setState((s) => ({ responses: { ...s.responses, [requestId]: response } }));
+  const { views, responses } = useSessions.getState();
+  const view = views[sessionId];
+  if (!view?.pendingRequests.some((request) => request.id === requestId) || answering.has(requestId) || responses[requestId]) return;
+  answering.add(requestId);
   try {
     const { outcome } = await agent.call(view.workspaceId, "session/respond", { sessionId, requestId, response });
-    if (outcome === "stale") toast(t("这个请求已经结束了"));
+    if (outcome === "resolved") useSessions.setState((s) => ({ responses: { ...s.responses, [requestId]: response } }));
+    else toast(t("这个请求已经结束了"));
   } catch (error) {
     fail(error);
+  } finally {
+    answering.delete(requestId);
   }
 }
 
@@ -663,7 +735,8 @@ export async function deleteSession(workspaceId: string, sessionId: string): Pro
       });
     }
     await agent.call(workspaceId, "session/delete", { sessionId });
-    useQueue.getState().take(sessionId);
+    useQueue.getState().take(sessionId, "all");
+    clearDraft(draftKey(workspaceId, sessionId));
     await refreshSessions(workspaceId);
     toast(t("会话已删除"));
   } catch (error) {

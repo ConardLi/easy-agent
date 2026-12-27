@@ -1,0 +1,332 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { type AgentWorld, createAgentWorld, openProject, send, sessionRow } from "../helpers/agent";
+import { longConversation, seedTranscript, type SeedMessage } from "../helpers/transcript";
+
+let world: AgentWorld;
+test.beforeEach(async () => {
+  world = await createAgentWorld();
+});
+test.afterEach(async () => {
+  await world.fixture.close();
+});
+const scroller = (page: Page) => page.locator("[data-conversation-scroller]");
+const bottom = (page: Page) => scroller(page).evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+const latest = (page: Page) => page.getByRole("button", { name: "回到最新" });
+const sessionId = "89898989-2323-4234-8765-898989898989";
+const seed = (messages: SeedMessage[]) => seedTranscript(world, { sessionId, model: "fixture-model", messages });
+const call = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input });
+const result = (id: string, content: string, is_error = false) => ({ type: "tool_result", tool_use_id: id, content, is_error });
+const lines = (count: number) => Array.from({ length: count }, (_, i) => `Line ${i + 1}`).join("\n");
+
+test("a collapsed 200-line command lets three real wheel events reach the conversation; explicit details have an exit", async () => {
+  const seeded = seed([
+    ...longConversation(8),
+    { role: "user", content: "检查所有条目" },
+    { role: "assistant", content: [call("list", "Bash", { command: "print-200-lines" })] },
+    { role: "user", content: [result("list", lines(200))] },
+    { role: "assistant", content: "核对完成。\n\n第一项就绪。\n\n第二项就绪。\n\n最后一项。" },
+  ]);
+  const { page, app } = await seeded.launch();
+  try {
+    const cmd = page.locator('[data-command="list"]');
+    await expect(cmd).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await cmd.hover();
+    await page.mouse.wheel(0, -150);
+    await expect.poll(() => bottom(page)).toBeGreaterThan(130);
+    expect(await bottom(page)).toBeLessThan(180);
+    const before = await scroller(page).evaluate((el) => el.scrollTop);
+    await expect(cmd.locator("[data-tool-output]")).toHaveCount(0);
+    await cmd.hover();
+    for (let n = 0; n < 3; n++) await page.mouse.wheel(0, 350);
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    expect(await scroller(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 130);
+    await expect(page.getByText("最后一项。")).toBeInViewport();
+    await expect(latest(page)).toHaveCount(0);
+    const toggle = cmd.getByRole("button", { name: /print-200-lines/ });
+    const top = await toggle.evaluate((el) => el.getBoundingClientRect().top);
+    await toggle.click();
+    const details = cmd.locator("[data-tool-output]");
+    await expect(details).toBeInViewport();
+    await expect(details).toContainText("Line 200");
+    await expect.poll(() => bottom(page)).toBeGreaterThan(150);
+    expect(Math.abs((await toggle.evaluate((el) => el.getBoundingClientRect().top)) - top)).toBeLessThan(4);
+    await details.hover({ position: { x: 30, y: 35 } });
+    await page.mouse.wheel(0, 350);
+    await expect.poll(() => details.evaluate((el) => el.scrollTop)).toBeGreaterThan(250);
+    await details.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(details).toHaveCount(0);
+    await expect.poll(() => bottom(page)).toBeLessThan(4);
+  } finally {
+    await app.close();
+  }
+});
+
+// One open SSE response gives the test deterministic control over each append.
+async function streamFixture() {
+  let out: ServerResponse | undefined;
+  const emit = (type: string, fields: Record<string, unknown> = {}) => out!.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
+  const append = (text: string) => emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  const server = createServer((req, res) => {
+    if (req.url !== "/v1/messages") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    req.resume();
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    out = res;
+    emit("message_start", {
+      message: {
+        id: "msg_scroll",
+        type: "message",
+        role: "assistant",
+        model: "fixture-model",
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: { input_tokens: 30, output_tokens: 0 },
+      },
+    });
+    emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+    append(`起始行。\n\n${"逐行生成。\n\n".repeat(35)}第一段末尾。\n\n`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("No fixture port");
+  writeFileSync(
+    join(world.home, ".easy-agent", "settings.json"),
+    JSON.stringify({
+      autoTitle: false,
+      model: "fixture-model",
+      models: { "fixture-model": { model: "fixture-model", protocol: "anthropic", baseURL: `http://127.0.0.1:${address.port}`, apiKey: "fixture-token" } },
+    }),
+  );
+  return {
+    append,
+    finish: () => {
+      emit("content_block_stop", { index: 0 });
+      emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 800 } });
+      emit("message_stop");
+      out!.end();
+    },
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+test("streaming preserves a 140px reading offset and a moving return target, with real wheel interruption and reduced motion", async () => {
+  test.setTimeout(45000);
+  const stream = await streamFixture();
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "分段输出");
+    await expect(page.getByText("第一段末尾。")).toBeInViewport();
+    await expect(page.getByText("正在处理", { exact: true })).toHaveCount(0);
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -140);
+    await expect.poll(() => bottom(page)).toBeGreaterThan(125);
+    expect(await bottom(page)).toBeLessThan(165);
+    const saved = await scroller(page).evaluate((el) => el.scrollTop);
+    stream.append(`${"新增内容。\n\n".repeat(95)}第二段末尾。\n\n`);
+    await expect.poll(() => bottom(page)).toBeGreaterThan(2700);
+    await expect(latest(page)).toBeVisible();
+    expect(Math.abs((await scroller(page).evaluate((el) => el.scrollTop)) - saved)).toBeLessThan(4);
+    await latest(page).click();
+    await expect(page.getByText("第二段末尾。")).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -430);
+    await expect.poll(() => bottom(page)).toBeGreaterThan(400);
+    await latest(page).click();
+    stream.append(`${"继续跟随。\n\n".repeat(12)}第三段末尾。\n\n`);
+    await expect(page.getByText("第三段末尾。")).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -560);
+    await expect.poll(() => bottom(page)).toBeGreaterThan(510);
+    await latest(page).click();
+    await page.mouse.move(680, 310);
+    await page.mouse.wheel(0, -260);
+    await expect(latest(page)).toBeVisible();
+    await page.setViewportSize({ width: 990, height: 720 });
+    stream.append("窗口调整后仍不自动跟随。\n\n".repeat(20));
+    await expect.poll(() => bottom(page)).toBeGreaterThan(800);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await latest(page).click();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    stream.append("最终完成。");
+    stream.finish();
+    await expect(page.getByText("最终完成。")).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await expect(latest(page)).toHaveCount(0);
+  } finally {
+    await app.close();
+    stream.close();
+  }
+});
+
+test("approval requires a visible focused card. An empty composer, IME, dialogs and another session never approve", async () => {
+  test.setTimeout(45000);
+  const path = join(world.project, "approved.md");
+  world.fixture.script([
+    { kind: "text", text: `${"早先的内容。\n\n".repeat(80)}先前已完成。` },
+    { kind: "tool", name: "Write", input: { file_path: path, content: "confirmed\n" } },
+    { kind: "text", text: "已确认写入。" },
+  ]);
+  const { page, app } = await openProject(world);
+  try {
+    await send(page, "先准备一段背景");
+    await expect(page.getByText("先前已完成。")).toBeInViewport();
+    await send(page, "现在写文件");
+    const request = page.locator("[data-request-card]");
+    await expect(request).toBeInViewport({ timeout: 15000 });
+    const input = page.getByRole("textbox", { name: "消息" });
+    await input.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("1");
+    await expect(input).toHaveValue("1");
+    await input.fill("");
+    await request.focus();
+    await request.dispatchEvent("keydown", { key: "1", isComposing: true, bubbles: true, cancelable: true });
+    await page.keyboard.press("ControlOrMeta+k");
+    const dialog = page.getByRole("dialog", { name: "命令面板" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("1");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await request.focus();
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -1350);
+    const locate = page.getByRole("button", { name: "前往审批" });
+    await expect(locate).toBeInViewport();
+    await expect(request).not.toBeInViewport();
+    await page.keyboard.press("1");
+    await page.keyboard.press("Enter");
+    await expect(request).toBeAttached();
+    expect(existsSync(path)).toBe(false);
+    await locate.click();
+    await expect(request).toBeInViewport();
+    await expect(locate).toHaveCount(0);
+    await request.focus();
+    await page
+      .getByRole("button", { name: /^新建会话/ })
+      .first()
+      .click();
+    await expect(request).toHaveCount(0);
+    await input.focus();
+    await page.keyboard.press("1");
+    await input.fill("");
+    await sessionRow(page, "先准备一段背景").click();
+    await expect(request).toBeInViewport();
+    await expect(request).not.toBeFocused();
+    expect(existsSync(path)).toBe(false);
+    await request.focus();
+    await page.keyboard.press("1");
+    await expect(page.getByText("已确认写入。")).toBeInViewport({ timeout: 15000 });
+    expect(existsSync(path)).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a restored task summarizes commands, a recovery and parallel reads, keeping failures and the final answer in view", async ({
+  baseURL: _baseURL,
+}, info) => {
+  test.setTimeout(45000);
+  const calls = Array.from({ length: 32 }, (_, i) => call(`cmd-${i}`, "Bash", { command: `check target-${i}` }));
+  const reads = Array.from({ length: 4 }, (_, i) => call(`read-${i}`, "Read", { file_path: `src/item-${i}.ts` }));
+  const seeded = seed([
+    { role: "user", content: "检查本次提交" },
+    { role: "assistant", content: [call("retry", "Bash", { command: "check target-0" }), ...calls] },
+    { role: "user", content: [result("retry", "Temporary connection error", true), ...calls.map(({ id }) => result(id, `Output from ${id}`))] },
+    { role: "assistant", content: reads },
+    { role: "user", content: reads.map(({ id }) => result(id, `File contents of ${id}`)) },
+    {
+      role: "assistant",
+      content: [call("edit", "Write", { file_path: "src/changed.ts", content: lines(80) }), call("error", "Bash", { command: "verify deployment" })],
+    },
+    { role: "user", content: [result("edit", "Created file: src/changed.ts"), result("error", "Deployment unavailable", true)] },
+    { role: "assistant", content: "代码已核对，部署仍需处理。" },
+  ]);
+  for (const theme of ["dark", "light"] as const) {
+    const { app, page } = await seeded.launch({ theme });
+    try {
+      await page.setViewportSize({ width: 940, height: 760 });
+      const commands = page.locator('[data-tool-group="commands"]');
+      const files = page.locator('[data-tool-group="explore"]');
+      await expect(commands).toContainText("已执行 32 条命令");
+      await expect(commands).toContainText("1 次失败后重试成功");
+      await expect(files).toContainText("4 个文件");
+      await expect(page.getByText("Deployment unavailable", { exact: true })).toBeInViewport();
+      await expect(page.getByText("代码已核对，部署仍需处理。")).toBeInViewport();
+      await expect(page.locator('[data-message-row="m0"]')).toBeInViewport();
+      expect(await scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+      await expect(page.locator("[data-tool-output]")).toHaveCount(0);
+      expect(await page.locator("[data-message-row]").evaluateAll((rows) => rows.map((r) => r.getAttribute("data-message-row")))).toEqual([
+        "m0",
+        "retry",
+        "read-0",
+        "edit",
+        "error",
+        "m7.0",
+      ]);
+      if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath(`summary-${theme}.png`) });
+      await commands.getByRole("button").click();
+      await expect(commands.locator("[data-call]")).toHaveCount(33);
+      const chosen = commands.locator('[data-call="cmd-27"]');
+      await chosen.getByRole("button", { name: /check target-27/ }).click();
+      await expect(chosen.getByText("Output from cmd-27")).toBeVisible();
+      await commands.getByRole("button", { name: /已执行 32/ }).click();
+      await files.getByRole("button").click();
+      await files.getByRole("button", { name: /item-3/ }).click();
+      await expect(files.getByText("File contents of read-3")).toBeVisible();
+      const edit = page.locator('[data-message-row="edit"]');
+      await edit.getByRole("button", { name: /changed.ts/ }).click();
+      await edit.getByRole("button", { name: /展开剩余/ }).click();
+      await expect(edit.getByText("Line 80", { exact: true })).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test("a timeline decision opens a collapsed group at its exact child", async () => {
+  test.setTimeout(45000);
+  const paths = ["README.md", "second.md", "third.md"];
+  for (const path of paths.slice(1)) writeFileSync(join(world.project, path), `fixture contents of ${path}`);
+  world.fixture.script([
+    { kind: "tools", calls: paths.map((path) => ({ name: "Read", input: { file_path: join(world.project, path) } })) },
+    { kind: "text", text: "记录已读。" },
+  ]);
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "并行读取三个文件");
+    await expect(page.getByText("记录已读。")).toBeVisible({ timeout: 20000 });
+    const group = page.locator('[data-tool-group="explore"]');
+    await expect(group).toContainText("3 个文件");
+    await expect(group.locator("[data-call]")).toHaveCount(0);
+    await page.getByRole("button", { name: "详情面板", exact: true }).click();
+    await page.getByRole("tab", { name: "时间线", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "详情面板" });
+    const decisions = panel.getByRole("tree", { name: "记录" }).locator('[data-entry^="decision:"]').filter({ hasText: "Read" });
+    await expect(decisions).toHaveCount(3);
+    await decisions.nth(1).click();
+    await expect(panel.getByText("toolu_2", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "在对话中查看" }).click();
+    const child = group.locator('[data-call="toolu_2"]');
+    await expect(child).toBeInViewport();
+    await expect(child).toBeFocused();
+    await child.getByRole("button", { name: /second.md/ }).click();
+    await expect(child).toContainText("fixture contents of second.md");
+  } finally {
+    await app.close();
+  }
+});

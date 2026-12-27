@@ -2,7 +2,7 @@ import { ArrowUpRight, Bug, ClipboardList, FlaskConical, GitBranch, Microscope }
 import { motion } from "motion/react";
 import type { WorkspaceInfo } from "../../../shared/contract";
 import { t } from "../../../shared/i18n";
-import type { PermissionMode } from "../../agent/viewModel";
+import type { StandardMode } from "../../agent/viewModel";
 import { AppMark } from "../../design/AppMark";
 import { tx } from "../../lib/i18n";
 import { sendMessage } from "../../state/actions";
@@ -14,7 +14,7 @@ import { HostBanner } from "./HostBanner";
 import { WorkspaceAvatar } from "./WorkspaceAvatar";
 
 /** Starting points for a new session; a card sends its prompt. */
-function suggestions(): { icon: typeof Bug; title: string; prompt: string; mode?: PermissionMode; hint: string }[] {
+function suggestions(): { icon: typeof Bug; title: string; prompt: string; mode?: StandardMode; hint: string }[] {
   return [
     { icon: Microscope, title: t("讲讲这个仓库的架构"), hint: t("只读探索"), prompt: t("解释一下这个项目的整体架构，主要模块之间是怎么协作的？") },
     { icon: Bug, title: t("找找潜在的 bug"), hint: t("阅读代码 · 列出问题"), prompt: t("通读一下核心代码，列出你觉得最可能出 bug 的几个地方，说明原因。") },
@@ -46,7 +46,7 @@ export function Welcome({ workspace }: { workspace: WorkspaceInfo }) {
   const setDraft = useSessions((s) => s.setDraft);
   const draft = useSessions((s) => s.draft);
 
-  const start = (prompt: string, mode?: PermissionMode) => {
+  const start = (prompt: string, mode?: StandardMode) => {
     if (status.state !== "ready") return;
     if (mode) setDraft({ mode });
     void sendMessage(prompt);

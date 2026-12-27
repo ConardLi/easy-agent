@@ -248,6 +248,7 @@ export function modeLabel(mode: string): string {
     default: t("询问"),
     plan: t("计划"),
     auto: t("自动"),
+    yolo: t("免询问"),
     acceptEdits: t("自动接受编辑"),
     bypassPermissions: t("跳过权限检查"),
   };

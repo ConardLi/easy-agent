@@ -6,7 +6,8 @@
 
 import type { InteractionRequest, InteractionResolution } from "../../shared/agent";
 
-export type PermissionMode = "default" | "plan" | "auto";
+export type PermissionMode = import("../../shared/agent").PermissionMode;
+export type StandardMode = Exclude<PermissionMode, "yolo">;
 /** "default" leaves reasoning effort to the model. */
 export type Effort = "off" | "default" | "low" | "medium" | "high" | "max";
 export type SessionStatus = "idle" | "running" | "waiting";
@@ -36,11 +37,17 @@ export interface ToolCall {
   /** The tool's own name, shown for `other` and MCP tools. */
   label?: string;
   status: ToolStatus;
+  /** A pending proposal can have an input preview before the tool starts. */
+  waitingLabel?: string;
   /** File path, command, pattern, URL, or sub-agent description. */
   target: string;
+  /** Compare operations with equal display text, for example a search in two folders. */
+  retryKey?: string;
   /** Short result line, e.g. "248 行" or "6 处匹配". */
   summary?: string;
   output?: string;
+  /** Unabridged result for an explicitly opened detail view. */
+  rawOutput?: string;
   diff?: DiffLine[];
   added?: number;
   removed?: number;

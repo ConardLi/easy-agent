@@ -89,6 +89,7 @@ npm run licenses:check    # fail when the committed file is out of date
 
 ```sh
 npm test                  # unit and e2e tests against the development build
+npm run test:interaction  # approval, setup, progress, queue and scrolling regressions
 npm run test:visual       # layout checks in the real client
 npm run test:packaged     # package with --dir, then run a turn in the packaged app
 ```

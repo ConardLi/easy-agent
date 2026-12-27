@@ -474,6 +474,43 @@ test("requests show as cards where they were raised and keep how they ended", ()
   expect(blocksOf(restored).filter((b) => b.kind === "request")).toHaveLength(1);
 });
 
+test("a snapshot closes missing requests, keeps answers and leaves only live cards actionable", () => {
+  const view = run(start(), [
+    { type: "request_opened", request: { id: "answered", kind: "permission" } },
+    { type: "request_resolved", requestId: "answered", kind: "permission", resolution: "response" },
+    { type: "request_opened", request: { id: "missing", kind: "permission" } },
+    { type: "request_opened", request: { id: "live", kind: "question" } },
+  ]);
+  const snapshot = state({ pendingRequests: view.pendingRequests.filter((request) => request.id === "live") });
+  const restored = run(view, [{ type: "state_snapshot", state: snapshot }]);
+  const cards = blocksOf(restored).filter((b) => b.kind === "request");
+  expect(cards.map((card) => [card.id, card.resolution])).toEqual([
+    ["answered", "response"],
+    ["missing", "closed"],
+    ["live", undefined],
+  ]);
+  expect(view.pendingRequests.map((request) => request.id)).toEqual(["missing", "live"]);
+});
+
+test("a crash closes pending requests even after compaction and stops showing task controls", () => {
+  const active = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "run", source: "user", runsModel: true },
+    { type: "messages_changed", messages: [user("before"), user("more")] },
+    { type: "request_opened", request: { id: "waiting", kind: "permission" } },
+    { type: "messages_changed", messages: [user("after")] },
+    { type: "progress_changed", progress: { state: "paused", background: 1, turnId: "t1", steps: [], models: 0, completed: 0, waiting: ["permission"] } },
+  ]);
+  expect(blocksOf(active).filter((b) => b.kind === "request")).toHaveLength(1);
+  for (const busy of [true, false]) {
+    const ended = endedByExit({ ...active, busy });
+    expect(ended.pendingRequests).toEqual([]);
+    expect(ended.progress).toBeUndefined();
+    expect(blocksOf(ended).filter((b) => b.kind === "request")).toMatchObject([{ id: "waiting", resolution: "closed" }]);
+    const restarted = run(ended, [{ type: "state_snapshot", state: state({ messages: ended.messages }) }]);
+    expect(blocksOf(restarted).filter((b) => b.kind === "request" && !b.resolution)).toEqual([]);
+  }
+});
+
 test("thinking, todos, tasks, and background agents follow their events", () => {
   const view = run(start(), [
     { type: "thinking_changed", thinking: { type: "disabled" }, effort: null },

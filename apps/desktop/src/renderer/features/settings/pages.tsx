@@ -916,10 +916,10 @@ function shortcuts(): [string, string[][]][] {
       ].map(([a, b]) => [a as string, ...(b as string[])]),
     ],
     [
-      t("确认请求"),
+      t("聚焦审批卡片后"),
       [
         [t("允许一次"), ["1"]],
-        [t("总是允许"), ["2"]],
+        [t("本会话允许"), ["2"]],
         [t("拒绝"), ["3"]],
         [t("批准计划"), ["↵"]],
       ].map(([a, b]) => [a as string, ...(b as string[])]),

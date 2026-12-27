@@ -28,6 +28,7 @@ import { modes } from "../../lib/modes";
 import { uiActions } from "../../lib/slash";
 import { openSession, runUiAction, setMode, setModel, switchWorkspace } from "../../state/actions";
 import { appCommands, runAppCommand } from "../../state/commands";
+import { useDraftMode } from "../../state/draftMode";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
@@ -85,7 +86,8 @@ function useItems(): Item[] {
   const workspaces = useWorkspaces((s) => s.workspaces);
   const providers = useSettings((s) => s.providers);
   const draft = useSessions((s) => s.draft);
-  const mode = view ? view.permissionMode : draft.mode;
+  const modeForDraft = useDraftMode();
+  const mode = view ? view.permissionMode : modeForDraft;
   const model = view ? view.model : draft.model;
 
   return useMemo(() => {

@@ -16,8 +16,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { t, tc } from "../../../shared/i18n";
 import { useExpanded } from "../../state/expanded";
 import { basename, dirname, duration, tokens } from "../../lib/format";
@@ -76,14 +75,14 @@ function verbOf(name: ToolName, running: boolean): string {
   }[name];
 }
 
-export const isExploreTool = (name: ToolName): boolean => ["Read", "Grep", "Glob", "WebFetch", "WebSearch"].includes(name);
-
 function Elapsed({ tool }: { tool: ToolCall }) {
-  const running = tool.status === "running";
+  const running = tool.status === "running" && !tool.waitingLabel;
   const now = useNow(running, 100);
+  if (running && !tool.startedAt) return null;
   const ms = running ? now - tool.startedAt : (tool.durationMs ?? 0);
-  if (!running && ms < 1000) return null;
-  return <span className="tabular text-[11.5px] text-fg-3">{duration(ms)}</span>;
+  if (!running && !ms) return null;
+  if (!running && ms < 1000) return <span className="tabular shrink-0 text-[11.5px] text-fg-3">{ms}ms</span>;
+  return <span className="tabular shrink-0 text-[11.5px] text-fg-3">{duration(ms)}</span>;
 }
 
 export function StatusMark({ status }: { status: ToolCall["status"] }) {
@@ -122,20 +121,60 @@ function Path({ path, className }: { path: string; className?: string }) {
 }
 
 function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+  return open ? <div className="overflow-hidden">{children}</div> : null;
+}
+
+/** Only explicitly opened details own a scrollbar. Keep the exit control in view. */
+function ToolDetails({ tool, close, children }: { tool: ToolCall; close: () => void; children?: ReactNode }) {
+  const content = tool.output ?? tool.rawOutput;
+  const details = useRef<HTMLDivElement>(null);
+  const collapse = () => {
+    details.current?.parentElement?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+    close();
+  };
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: "auto", opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="overflow-hidden"
-        >
-          {children}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div ref={details} className="my-1 overflow-hidden rounded-lg border border-line bg-surface">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[11.5px] text-fg-3">
+        <span className="mr-auto">{tool.diff ? t("改动详情") : t("工具输出")}</span>
+        {content && <CopyButton text={tool.rawOutput ?? content} label={t("复制原始输出")} />}
+        <button type="button" className="rounded px-2 py-1 hover:bg-surface-2 hover:text-fg" onClick={collapse}>
+          {t("收起")}
+        </button>
+      </div>
+      <section
+        data-tool-output
+        className="scroll-thin max-h-[min(42vh,22rem)] overflow-auto"
+        aria-label={tool.target || t("工具输出")}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: The scroll region supports keyboard scrolling and Escape to close.
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            collapse();
+          }
+        }}
+      >
+        {children}
+        {tool.rawOutput && tool.output && (
+          <details className="border-t border-line px-3 py-2 text-xs text-fg-3">
+            <summary className="cursor-pointer">{t("查看原始输出")}</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-fg-2">{tool.rawOutput}</pre>
+          </details>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Failure({ tool }: { tool: ToolCall }) {
+  if (tool.status !== "error") return null;
+  const reason = tool.output?.trim().split("\n", 1)[0];
+  return (
+    <p className="truncate py-0.5 pl-[22px] text-xs text-danger" title={reason}>
+      {t("执行失败")}
+      {reason && <span className="ml-2 text-fg-2">{reason}</span>}
+    </p>
   );
 }
 
@@ -146,7 +185,7 @@ function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
 export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) {
   const [open, setOpen] = useExpanded(`row:${tool.id}`, false);
   const Icon = ICONS[tool.name];
-  const verb = verbOf(tool.name, tool.status === "running");
+  const verb = tool.waitingLabel ?? verbOf(tool.name, tool.status === "running");
   const expandable = !!tool.output;
   const isPath = tool.name === "Read";
 
@@ -154,6 +193,7 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
     <div>
       <button
         type="button"
+        aria-expanded={expandable ? open : undefined}
         disabled={!expandable}
         onClick={() => setOpen((v) => !v)}
         className={cn(
@@ -163,30 +203,35 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
         )}
       >
         <Icon className="size-[14px] shrink-0 text-fg-3" />
-        <span className={cn("shrink-0", tool.status === "running" ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
-        {tool.label && <span className="shrink-0 font-mono text-[12.5px] text-fg-2">{tool.server ? `${tool.server} · ${tool.label}` : tool.label}</span>}
+        <span className={cn("shrink-0", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
+        {tool.label && (
+          <span className="max-w-32 truncate font-mono text-[12.5px] text-fg-2">{tool.server ? `${tool.server} · ${tool.label}` : tool.label}</span>
+        )}
         {isPath ? <Path path={tool.target} /> : <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{tool.target}</span>}
         {tool.summary && <span className="shrink-0 text-[12px] text-fg-3">{tool.summary}</span>}
         <span className="flex-1" />
-        <Elapsed tool={tool} />
-        {tool.status !== "success" && <StatusMark status={tool.status} />}
+        {!tool.waitingLabel && <Elapsed tool={tool} />}
+        {!tool.waitingLabel && tool.status !== "success" && <StatusMark status={tool.status} />}
         {expandable && <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform group-hover/row:text-fg-3", open && "rotate-90")} />}
       </button>
-      <Collapse open={open}>
-        <pre className="scroll-thin my-1 ml-[22px] max-h-56 overflow-auto rounded-lg border border-line bg-surface px-3 py-2 font-mono text-[11.5px] leading-[1.7] text-fg-2">
-          {tool.output}
-        </pre>
-      </Collapse>
+      <Failure tool={tool} />
+      {open && (
+        <ToolDetails tool={tool} close={() => setOpen(false)}>
+          <pre className="px-3 py-2 font-mono text-[11.5px] leading-[1.7] text-fg-2">{tool.output}</pre>
+        </ToolDetails>
+      )}
     </div>
   );
 }
 
-export function ExploreGroup({ tools }: { tools: ToolCall[] }) {
-  const running = tools.some((tool) => tool.status === "running");
+export function ToolGroup({ tools }: { tools: ToolCall[] }) {
   const [open, setOpen] = useExpanded("group", false);
-  const files = tools.filter((tool) => tool.name === "Read").length;
-  const searches = tools.filter((tool) => tool.name === "Grep" || tool.name === "Glob").length;
-  const web = tools.filter((tool) => tool.name === "WebFetch" || tool.name === "WebSearch").length;
+  const commands = tools[0]!.name === "Bash";
+  const recovered = tools.filter((tool) => tool.status === "error").length;
+  const completed = tools.filter((tool) => tool.status === "success");
+  const files = completed.filter((tool) => tool.name === "Read").length;
+  const searches = completed.filter((tool) => tool.name === "Grep" || tool.name === "Glob").length;
+  const web = completed.filter((tool) => tool.name === "WebFetch" || tool.name === "WebSearch").length;
   const parts = [
     files && t("{count} 个文件", { count: files }),
     searches && t("{count} 次搜索", { count: searches }),
@@ -194,28 +239,32 @@ export function ExploreGroup({ tools }: { tools: ToolCall[] }) {
   ]
     .filter(Boolean)
     .join(t("，"));
-  const expanded = open || running;
-
+  const Icon = commands ? SquareTerminal : Search;
   return (
-    <div>
+    <div data-tool-group={commands ? "commands" : "explore"}>
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="group/row -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors hover:bg-surface-2/70"
+        className="group/row -mx-2 flex min-h-8 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 py-1 text-left text-[13px] transition-colors hover:bg-surface-2/70"
       >
-        <Search className="size-[14px] text-fg-3" />
-        <span className={running ? "text-shimmer font-medium" : "text-fg-2"}>{running ? t("正在探索代码") : t("已探索")}</span>
-        <span className="text-fg-3">{parts}</span>
-        <span className="flex-1" />
-        <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform group-hover/row:text-fg-3", expanded && "rotate-90")} />
+        <Icon className="size-[14px] shrink-0 text-fg-3" />
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium text-fg-2">{commands ? t("已执行 {count} 条命令", { count: completed.length }) : t("已探索")}</span>
+          {!commands && <span className="text-fg-3">{parts}</span>}
+          {recovered > 0 && <span className="text-xs text-success">{t("{count} 次失败后重试成功", { count: recovered })}</span>}
+        </span>
+        <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform group-hover/row:text-fg-3", open && "rotate-90")} />
       </button>
-      <Collapse open={expanded}>
-        <div className="ml-[7px] mt-0.5 border-l border-line pl-2.5">
+      {open && (
+        <div className="ml-[7px] mt-1 space-y-0.5 border-l border-line pl-3">
           {tools.map((tool) => (
-            <ToolRow key={tool.id} tool={tool} nested />
+            <div key={tool.id} data-call={tool.id} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent-line">
+              {commands ? <BashCard tool={tool} /> : <ToolRow tool={tool} nested />}
+            </div>
           ))}
         </div>
-      </Collapse>
+      )}
     </div>
   );
 }
@@ -235,7 +284,7 @@ function CardShell({ header, children, className }: { header: ReactNode; childre
 
 export function EditCard({ tool }: { tool: ToolCall }) {
   const lines = tool.diff ?? [];
-  const [open, setOpen] = useExpanded(`edit:${tool.id}`, true);
+  const [open, setOpen] = useExpanded(`edit:${tool.id}`, tool.status === "running");
   const Icon = ICONS[tool.name];
   const verb = tool.name === "Write" ? tc("新建", "file") : t("编辑");
   return (
@@ -243,6 +292,7 @@ export function EditCard({ tool }: { tool: ToolCall }) {
       header={
         <button
           type="button"
+          aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className={cn(
             "flex h-9 w-full items-center gap-2 px-3 text-left transition-colors hover:bg-surface-2/50",
@@ -250,20 +300,29 @@ export function EditCard({ tool }: { tool: ToolCall }) {
           )}
         >
           <Icon className="size-[14px] shrink-0 text-fg-3" />
-          <span className={cn("shrink-0 text-[13px]", tool.status === "running" ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
+          <span className={cn("shrink-0 text-[13px]", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
           {tool.label && <span className="truncate font-mono text-xs text-fg-3">{tool.label}</span>}
           <Path path={tool.target} />
+          {!tool.waitingLabel && <Elapsed tool={tool} />}
           <DiffStat added={tool.added} removed={tool.removed} className="ml-1" />
           <span className="flex-1" />
-          <StatusMark status={tool.status} />
+          {tool.waitingLabel ? <span className="text-xs text-fg-3">{tool.waitingLabel}</span> : <StatusMark status={tool.status} />}
           <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform", open && "rotate-90")} />
         </button>
       }
     >
-      {lines.length > 0 && (
-        <Collapse open={open}>
-          <DiffView lines={lines} className="py-1.5" />
-        </Collapse>
+      <Failure tool={tool} />
+      {open && tool.status === "running" ? (
+        <DiffView lines={lines} className="py-1.5" />
+      ) : (
+        open && (
+          <ToolDetails tool={tool} close={() => setOpen(false)}>
+            {lines.length > 0 && <DiffView lines={lines} className="py-1.5" />}
+            {(tool.output || tool.rawOutput) && (
+              <pre className="whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs text-fg-2">{tool.output ?? tool.rawOutput}</pre>
+            )}
+          </ToolDetails>
+        )
       )}
     </CardShell>
   );
@@ -278,50 +337,49 @@ function colorLine(line: string): string {
 }
 
 export function BashCard({ tool }: { tool: ToolCall }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const running = tool.status === "running";
-  const [open, setOpen] = useExpanded(`bash:${tool.id}`, true);
-
-  useEffect(() => {
-    if (running && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [tool.output, running]);
-
+  const running = tool.status === "running" && !tool.waitingLabel;
+  const [open, setOpen] = useExpanded(`bash:${tool.id}`, false);
+  const output = tool.output ?? tool.rawOutput;
   return (
-    <CardShell
-      header={
-        <div className={cn("group/bash flex h-9 items-center gap-2 pl-3 pr-1.5", open && tool.output && "border-b border-line")}>
-          <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-            <SquareTerminal className="size-[14px] shrink-0 text-fg-3" />
-            {tool.label && <span className="truncate font-mono text-xs text-fg-3">{tool.label}</span>}
-            <span className="shrink-0 font-mono text-[12.5px] text-fg-3">$</span>
-            <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{tool.target}</span>
-          </button>
-          <Elapsed tool={tool} />
-          {tool.summary && tool.status === "success" && <span className="text-[11.5px] text-fg-3">{tool.summary}</span>}
-          <StatusMark status={tool.status} />
-          <CopyButton text={tool.target} label={t("复制命令")} className="opacity-0 focus-visible:opacity-100 group-hover/bash:opacity-100" />
-        </div>
-      }
-    >
-      {tool.output !== undefined && tool.output.length > 0 && (
-        <Collapse open={open}>
-          <div ref={ref} className="scroll-thin max-h-64 overflow-auto px-3.5 py-2.5 font-mono text-[11.75px] leading-[1.75]">
-            {tool.output.split("\n").map((line, i) => (
+    <div data-command={tool.id}>
+      <div className="group/bash -mx-2 flex min-h-8 items-center gap-2 rounded-lg pl-2 pr-1 hover:bg-surface-2/70">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-left">
+          <SquareTerminal className="size-[14px] shrink-0 text-fg-3" />
+          {tool.label && <span className="max-w-32 truncate font-mono text-xs text-fg-3">{tool.label}</span>}
+          <span className={cn("shrink-0 text-[12.5px]", running ? "text-shimmer font-medium" : "text-fg-2")}>
+            {tool.waitingLabel ?? verbOf(tool.name, running)}
+          </span>
+          <span title={tool.target} className="min-w-0 truncate font-mono text-[12.5px] text-fg">
+            {tool.target}
+          </span>
+          <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform group-hover/bash:text-fg-3", open && "rotate-90")} />
+        </button>
+        {!tool.waitingLabel && <Elapsed tool={tool} />}
+        {tool.summary && <span className="shrink-0 text-[11.5px] text-fg-3">{tool.summary}</span>}
+        {!tool.waitingLabel && tool.status !== "success" && <StatusMark status={tool.status} />}
+        <CopyButton text={tool.target} label={t("复制命令")} className="opacity-0 focus-visible:opacity-100 group-hover/bash:opacity-100" />
+      </div>
+      <Failure tool={tool} />
+      {open && (
+        <ToolDetails tool={tool} close={() => setOpen(false)}>
+          <div className="px-3.5 py-2.5 font-mono text-[11.75px] leading-[1.75]">
+            <div className="mb-1 whitespace-pre-wrap break-all text-fg-3">$ {tool.target}</div>
+            {output?.split("\n").map((line, i) => (
               <div key={i} className={cn("whitespace-pre", colorLine(line))}>
                 {line || " "}
               </div>
             ))}
             {running && <span className="stream-caret inline-block" />}
           </div>
-        </Collapse>
+        </ToolDetails>
       )}
-    </CardShell>
+    </div>
   );
 }
 
 export function TaskCard({ tool }: { tool: ToolCall }) {
   const agent = tool.agent;
-  const running = tool.status === "running";
+  const running = tool.status === "running" && !tool.waitingLabel;
   const [open, setOpen] = useExpanded(`task:${tool.id}`, true);
   if (!agent) return null;
   const done = agent.steps.filter((s) => s.done).length;
@@ -331,6 +389,7 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
       header={
         <button
           type="button"
+          aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
           className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-2/50"
         >
@@ -346,7 +405,9 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
             </span>
             <span className={cn("block truncate text-[13px]", running ? "text-shimmer font-medium" : "text-fg")}>{tool.target}</span>
           </span>
-          {(tool.status === "running" || tool.status === "success") && agent.steps.length > 0 ? (
+          {tool.waitingLabel ? (
+            <span className="text-xs text-fg-3">{tool.waitingLabel}</span>
+          ) : (tool.status === "running" || tool.status === "success") && agent.steps.length > 0 ? (
             <span className="tabular text-[11.5px] text-fg-3">
               {done}/{agent.steps.length}
             </span>
@@ -361,7 +422,7 @@ export function TaskCard({ tool }: { tool: ToolCall }) {
           ) : (
             <StatusMark status={tool.status} />
           )}
-          <Elapsed tool={tool} />
+          {!tool.waitingLabel && <Elapsed tool={tool} />}
           <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform", open && "rotate-90")} />
         </button>
       }

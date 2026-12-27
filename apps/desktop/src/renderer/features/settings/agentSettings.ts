@@ -49,7 +49,7 @@ export interface AgentSettings {
   syntaxHighlightingDisabled: boolean;
   prefersReducedMotion: boolean;
   statusLine: string;
-  mode: PermissionMode;
+  mode: Exclude<PermissionMode, "yolo">;
   rules: RuleEntry[];
   additionalDirectories: { path: string; scope: WriteScope }[];
   sandbox: SandboxSettings;

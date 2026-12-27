@@ -210,6 +210,14 @@ export function toolCall(facts: ToolFacts): ToolCall {
     ...(facts.startedAt && facts.completedAt ? { durationMs: facts.completedAt - facts.startedAt } : {}),
   };
   const result = facts.result?.text;
+  if (["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Bash"].includes(name)) {
+    // Descriptions may change on a retry. A different folder, range or option is a different operation.
+    const args = Object.keys(input)
+      .filter((key) => key !== "description")
+      .sort()
+      .map((key) => [key, input[key]]);
+    out.retryKey = JSON.stringify([facts.name, args]);
+  }
 
   switch (name) {
     case "Read": {
@@ -276,5 +284,6 @@ export function toolCall(facts: ToolFacts): ToolCall {
   const output = facts.liveOutput ?? (name === "Bash" && result !== undefined ? shellOutput(result, out) : result);
   if (output && name !== "Write" && name !== "Edit") out.output = clip(output);
   else if (output && facts.result?.isError) out.output = clip(output);
+  if (result && result !== out.output) out.rawOutput = result;
   return out;
 }
