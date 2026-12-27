@@ -35,6 +35,7 @@ import type { TokenWarningResult } from "../context/autoCompact.js";
 import type { AutoReviewStatus } from "../permissions/autoModeState.js";
 export type { AutoReviewStatus, AutoReviewFailure } from "../permissions/autoModeState.js";
 import type { PermissionMode } from "../permissions/permissions.js";
+import type { PermissionGrant, PermissionScope } from "../permissions/types.js";
 import type { AsyncAgentEntry } from "../state/asyncAgentStore.js";
 export type { McpServerConfig } from "../types/mcp.js";
 export type { SessionHarnessCheck } from "../harness/session.js";
@@ -72,6 +73,8 @@ export type {
   MemoryPickerItem,
   MessageParam,
   PermissionMode,
+  PermissionGrant,
+  PermissionScope,
   PermissionsViewData,
   PluginAvailableRow,
   PluginInstalledRow,
@@ -558,7 +561,7 @@ export interface PermissionStepInventoryItem extends InventoryItemBase {
   position?: { before?: string; after?: string; replace?: string };
   /** For a replaced built-in step: the id of the custom step in its place. */
   replacedBy?: string;
-  order: { default?: number; plan?: number; auto?: number };
+  order: { default?: number; plan?: number; auto?: number; yolo?: number };
 }
 
 /** Where dynamic context comes from: AGENT.md files, memory, the environment, git status, the skill and sub-agent listings. */
@@ -682,7 +685,7 @@ export interface AgentSessionOptions {
   /** Write the session transcript and file-history checkpoints. Default true. */
   persist?: boolean;
   /**
-   * After the first turn, have the background model (`modelRoles.background`,
+   * After the first task (skipping standalone greetings), have the background model (`modelRoles.background`,
    * else the session's model) write a short title for a session that has
    * none; `runtime.subscribeSessions()` reports it. The Agent's
    * `session.autoTitle: false` turns it off. Default false.
@@ -706,7 +709,11 @@ interface ToolInteraction extends InteractionBase {
 
 /** A tool call that needs the user's confirmation. */
 export interface PermissionInteraction extends ToolInteraction {
+  /** Display metadata for ConnectModel. Only the runtime can authorize the operation. */
+  connection?: import("../permissions/types.js").ModelConnectionPreview;
   kind: "permission";
+  /** Only this exact scope can be remembered by an allow_always response. */
+  sessionGrant?: Omit<PermissionGrant, "id">;
   /** Why this request needs human confirmation. */
   reason?: string;
   /** Review status at the time of the decision, for reviewer prompts only. */
@@ -717,7 +724,7 @@ export interface PermissionInteraction extends ToolInteraction {
   input: Record<string, unknown>;
   summary: string;
   risk: string;
-  /** Rule that "allow always" would add for this session. */
+  /** Legacy display hint. Never a rule or authorization token. */
   ruleHint: string;
 }
 
@@ -805,7 +812,11 @@ export interface SessionUsage {
 /** A background agent as seen by frontends. */
 export type BackgroundAgentInfo = Omit<AsyncAgentEntry, "abortController" | "ownerScopeId">;
 
+export type { SessionProgress, ProgressStep } from "../core/sessionControl.js";
+export type { ControlReply } from "./session/controlInput.js";
+
 export interface SessionState {
+  progress?: import("../core/sessionControl.js").SessionProgress;
   /** Current tool display declarations, including tools in restored messages. */
   toolDisplay?: Record<string, import("./toolDisplay.js").ToolRenderMetadata>;
   sessionId: string;
@@ -816,6 +827,8 @@ export interface SessionState {
   model: string;
   modelSource: "default" | "session";
   permissionMode: PermissionMode;
+  permissionScope?: PermissionScope;
+  permissionGrants?: PermissionGrant[];
   autoReview?: AutoReviewStatus;
   taskMode: TaskMode;
   /** Thinking configuration the next request will use. */
@@ -896,6 +909,8 @@ export interface ImageInput {
 }
 
 export interface SendOptions {
+  /** Wait for this session to become idle before sending ordinary input. */
+  queue?: boolean;
   /** Images the model sees with the input, after the text. */
   images?: readonly ImageInput[];
 }
@@ -909,6 +924,8 @@ export type TurnSource = "user" | "background" | "plan_followup" | "feedback_fol
 export type TurnContinuation = "plan_followup" | "feedback_followup";
 
 export interface TurnResult {
+  /** Standalone control handled locally without sending a model message. */
+  control?: import("./session/controlInput.js").ControlReply;
   /** Null when the input was empty and nothing ran. */
   turnId: string | null;
   /** False when there was nothing to do. */
@@ -923,6 +940,8 @@ export interface TurnResult {
 
 /** What became of input given to `insert()`. */
 export interface InsertResult {
+  /** Standalone control handled locally without sending a model message. */
+  control?: import("./session/controlInput.js").ControlReply;
   /**
    * `inserted`: it joined the running turn before the turn's next model
    * request. `queued`: the turn made no further request (it ended, was
@@ -970,8 +989,10 @@ export type SessionEventBody =
   | { type: "state_snapshot"; state: SessionState }
   | { type: "messages_changed"; messages: MessageParam[] }
   | { type: "usage_changed"; usage: SessionUsage }
+  | { type: "progress_changed"; progress: import("../core/sessionControl.js").SessionProgress }
   | { type: "auto_review_changed"; autoReview: AutoReviewStatus }
   | { type: "mode_changed"; mode: PermissionMode; previousMode: PermissionMode }
+  | { type: "permission_grants_changed"; permissionGrants: PermissionGrant[] }
   | { type: "model_changed"; model: string; source: "default" | "session" }
   /** Extended thinking or reasoning effort changed, from `setThinking()`, `setEffort()`, `/think`, or `/effort`. */
   | { type: "thinking_changed"; thinking: ThinkingConfig; effort: EffortLevel | null }
@@ -1066,8 +1087,10 @@ export const SESSION_EVENT_TYPES = [
   "state_snapshot",
   "messages_changed",
   "usage_changed",
+  "progress_changed",
   "auto_review_changed",
   "mode_changed",
+  "permission_grants_changed",
   "model_changed",
   "thinking_changed",
   "task_mode_changed",

@@ -312,7 +312,7 @@ async function main(): Promise<void> {
     const readOnly = mcp("mcp__demo__read", { readOnlyHint: true, openWorldHint: false });
     assert.equal((await decide(readOnly, {}, { mode: "default" })).reason, "read-only tool");
     assert.equal((await decide(readOnly, {}, { mode: "plan" })).behavior, "deny");
-    assert.equal((await decide(readOnly, {}, { mode: "default", deny: ["mcp__demo__*"] })).behavior, "allow");
+    assert.equal((await decide(readOnly, {}, { mode: "default", deny: ["mcp__demo__*"] })).behavior, "deny");
     assert.equal((await decide(readOnly, {}, { mode: "auto", deny: ["mcp__demo__*"] })).behavior, "deny");
     const writing = mcp("mcp__demo__write", undefined);
     assert.equal((await decide(writing, {}, { mode: "default" })).behavior, "ask");
@@ -617,10 +617,11 @@ async function main(): Promise<void> {
         path: ["shell-deny-rules", "plan-mode"],
       },
       {
-        label: "coordination tool in auto mode",
+        label: "explicit deny overrides coordination in auto mode",
         result: await decide(byName("TodoWrite"), { todos: [] }, { mode: "auto", deny: ["TodoWrite"] }),
-        behavior: "allow",
-        path: ["coordination"],
+        behavior: "deny",
+        path: ["coordination", "deny-rules"],
+        rule: { rule: "TodoWrite", list: "deny", source: "settings" },
       },
       {
         label: "entering plan mode",

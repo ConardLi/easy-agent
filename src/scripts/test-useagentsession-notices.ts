@@ -236,10 +236,17 @@ check('"plan" → "Entered plan mode" + read-only body', () => {
   assert.ok(n.body.startsWith("Only read-only tools"));
 });
 
-check('non-plan → "Exited plan mode" + interpolated mode', () => {
-  const n = modeChangeNotice("default");
-  assert.equal(n.title, "Exited plan mode");
-  assert.equal(n.body, "Returned to default mode. Full tool access restored.");
+check("regular modes identify the selection and active grants", () => {
+  for (const mode of ["default", "auto"]) {
+    const n = modeChangeNotice(mode);
+    assert.equal(n.title, `Switched to ${mode} mode`);
+    assert.equal(n.body, "Session grants apply in default and auto modes. Use /grants to inspect or revoke them.");
+  }
+});
+check("YOLO identifies the scope and exit command", () => {
+  const n = modeChangeNotice("yolo");
+  assert.equal(n.title, "YOLO enabled for this session");
+  assert.equal(n.body, "Routine approval prompts are off. Use /mode default to exit. Session grants remain stored.");
 });
 
 console.log("=== classifyUserInput ===");

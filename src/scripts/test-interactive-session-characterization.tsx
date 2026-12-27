@@ -51,7 +51,7 @@ const { render, Text } = await import("ink");
 const { createAgentRuntime } = await import("../sdk/index.js");
 const { runInScopeOf } = await import("../sdk/session.js");
 type AgentSession = import("../sdk/index.js").AgentSession;
-const runtime = await createAgentRuntime({ cwd, services: false });
+const runtime = await createAgentRuntime({ cwd, services: false, trust: "session" });
 const { useAgentSession } = await import("../ui/hooks/useAgentSession.js");
 const { getLatestSessionId, getSessionPaths } = await import("../session/storage.js");
 const { writePlan, getPlanFilePath } = await import("../context/plans.js");
@@ -499,6 +499,23 @@ async function main(): Promise<void> {
   const update = process.argv.includes("--update");
   try {
     await buildRecording();
+    const { unmount } = await mount();
+    try {
+      const before = requests.length;
+      await current!.actions.submit("/mode yolo confirm");
+      const preview = await waitFor("YOLO scope", (s) => s.state.systemNotice?.title.includes("Enable YOLO") === true);
+      assert.equal(preview.state.permissionMode, "default", "typing confirm alone only opens the preview");
+      assert.ok(preview.state.systemNotice!.body.includes(cwd));
+      await current!.actions.submit("/mode yolo confirm");
+      await waitFor("YOLO enabled", (s) => s.state.permissionMode === "yolo");
+      await current!.actions.submit("/mode default");
+      await waitFor("YOLO exited", (s) => s.state.permissionMode === "default");
+      await current!.actions.submit("/grants");
+      await waitFor("session grants", (s) => s.state.systemNotice?.title === "Session grants");
+      assert.equal(requests.length, before, "mode and grant controls never call the model");
+    } finally {
+      unmount();
+    }
   } catch (error) {
     process.stderr.write(`Recording so far:\n${lines.join("\n")}\n\n`);
     throw error;

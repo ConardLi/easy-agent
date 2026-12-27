@@ -31,6 +31,7 @@ import {
   updateAsyncAgentProgress,
   type AsyncAgentEntry,
 } from "../state/asyncAgentStore.js";
+import { currentDispatch } from "../core/sessionControl.js";
 import { enqueuePendingNotification, formatTaskNotification } from "../state/notificationStore.js";
 import { appendTaskOutput, type TaskOutputEvent } from "../utils/taskOutput.js";
 import { hasWorktreeChanges, removeAgentWorktree, type WorktreeInfo } from "../utils/worktree.js";
@@ -119,6 +120,7 @@ export async function runAsyncAgentLifecycle(params: RunAsyncAgentLifecycleParam
     } catch {
       // Continue settling the background task if a state subscriber fails.
     }
+    if (currentDispatch()?.cancelled) return;
     try {
       enqueuePendingNotification({
         mode: "task-notification",
@@ -373,6 +375,7 @@ async function runAsyncAgentLifecycleInner(params: RunAsyncAgentLifecycleParams)
         // The team file may have been removed after the run ended.
       }
     }
-    if (notificationText) enqueuePendingNotification({ mode: "task-notification", text: notificationText });
+    if (notificationText && !currentDispatch()?.cancelled)
+      enqueuePendingNotification({ mode: "task-notification", text: notificationText });
   }
 }

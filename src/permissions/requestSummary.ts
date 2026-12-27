@@ -37,8 +37,9 @@ export function buildPermissionRuleHint(
   target: PermissionRuleTarget = builtinPermissionRuleTarget(toolName, input),
 ): string {
   if (target.kind === "command") {
-    const firstToken = target.command.split(/\s+/)[0];
-    return firstToken ? `${toolName}(${firstToken} *)` : toolName;
+    // This legacy field is only a display hint. Never synthesize a broad
+    // first-word rule from an assignment, interpreter or compound command.
+    return target.command ? `${toolName}(${target.command})` : toolName;
   }
   if (target.kind === "named") {
     return target.value ? `${toolName}(${target.value})` : toolName;

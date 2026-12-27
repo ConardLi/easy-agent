@@ -63,6 +63,7 @@ export interface UsageSummary {
 }
 
 export interface PermissionPromptState {
+  sessionGrant?: Omit<import("../sdk/index.js").PermissionGrant, "id">;
   reviewReason?: string;
   render?: import("../sdk/toolDisplay.js").ToolRenderMetadata;
   toolName: string;

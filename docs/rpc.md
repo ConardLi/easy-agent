@@ -93,14 +93,19 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/archive` | `sessionId`, `archived` (`false` brings it back) | `session`: the updated summary; an archived session can still be read, resumed, and opened |
 | `session/delete` | `sessionId` | `{}`; the session must not be open |
 | `session/send` | `sessionId`, `input`, `queue?`, `images?` | `TurnResult`, once the turn and its follow-up turns end |
-| `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook's `reason`) |
+| `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook or cancellation `reason`) |
 | `session/command` | `sessionId`, `name`, `args?` | `TurnResult` of a local command such as `mode` or `compact` |
 | `session/respond` | `sessionId`, `requestId`, `response` | `outcome`: `resolved` or `stale` |
+| `session/progress` | `sessionId` | Current `SessionProgress` snapshot |
+| `session/pause` / `session/continue` | `sessionId` | Pause new calls or continue the held work. Returns `SessionProgress` |
+| `session/cancel` | `sessionId` | Cancel pending work and signal this session’s running agents. Returns `SessionProgress` |
+| `session/control` | `sessionId`, `input`, `turnId?` | `{ action: "input" }` for ordinary text, otherwise `{ action, progress }` for `progress`, `pause`, `continue` or `cancel` |
 | `session/interrupt` | `sessionId` | `outcome`: `permission_denied`, `question_cancelled`, `turn_aborted`, or `idle` |
 | `session/state` | `sessionId` | `SessionState` |
 | `session/shell` | `sessionId`, `command` | `output`, `isError`: a shell command run without the model, under the Bash tool rules |
 | `session/retryAutoReview` | `sessionId` | `{}` resets automatic review for the next eligible call. Pending requests stay open |
-| `session/setPermissionMode` | `sessionId`, `mode` | `{}`; takes effect right away, also while a turn runs |
+| `session/setPermissionMode` | `sessionId`, `mode`, `confirmYolo?`, `scopeRevision?` | `{}` applies the mode to subsequent calls. Open approvals stay pending |
+| `session/revokePermissionGrant` | `sessionId`, `grantId` | `{}` removes one live-session approval and emits `permission_grants_changed` |
 | `session/setModel` | `sessionId`, `model` (`"default"` clears the override) | `{}`; right away, emits `model_changed` |
 | `session/setThinking` | `sessionId`, `thinking`: `"on"`, `"off"`, or a token budget | `{}`; emits `thinking_changed` |
 | `session/setEffort` | `sessionId`, `effort`: `low`, `medium`, `high`, `max`, or `null` for the model default | `{}`; emits `thinking_changed` |
@@ -121,7 +126,9 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 - `harness` (experimental): the Agent the sessions use, `{ name }` from `harnesses` in the user settings, `{ spec }` resolved over its `extends`, or `{ session }` (a session id, or `true` for the latest), the Agent that saved session last ran with (`default` when it was deleted, with a `runtime/log` warning); only one. A client that reopens a session starts a server this way, so the session continues with its Agent. Defaults to the `--harness` the server was started with, then the workspace's default Agent (`harness/setProjectDefault`), then `default`. An Agent that does not resolve fails `initialize` with `-32000` and data code `harness`; the client can call `initialize` again. See [Agent specs](./configuration.md#agent-specs-harnesses).
 - `traceEvents` (experimental): `true` sends `session/traceEvent` notifications for the sessions this connection opens (see [Records](#records)). Default: none are sent, so existing clients see no new messages.
 
-`session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, a send while the session is busy fails with error data code `busy`.
+Use `session/progress` for a local snapshot or follow the `progress_changed` events. Pass the displayed turn ID to `session/control` to protect a newer turn from stale controls. A standalone control during an active task also returns immediately in the `control` field of `session/send` or `session/insert`. See [Task progress and controls](./sdk.md#task-progress-and-controls) for the snapshot fields and cancellation behavior. `session/continue` releases paused work. `session/resume` opens a saved conversation.
+
+`session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, ordinary input while the session is busy fails with error data code `busy`.
 
 `session/insert` adds input to the running turn instead: the turn's next model request carries it, after the results of the tools running now. When the turn makes no further request (it ended, was interrupted, or ran a local command), the input runs as the next turn, ahead of `queue: true` sends. Commands, and input sent while nothing runs, are sent like `queue: true`. The response comes once the input joined the turn, or when the turn it ran as ended. See [Input during a turn](./sdk.md#input-during-a-turn).
 
@@ -133,7 +140,7 @@ Sessions opened on a connection run in this process. Tool-turn budgets follow th
 
 The server sends `session/event` notifications; `params` is one session event exactly as the SDK produces it, with `type`, `sessionId`, and a per-session sequence number `seq`. Each session's events start with a `state_snapshot`, sent before the response that opened the session. The event types and their fields are listed in the [SDK documentation](./sdk.md#events).
 
-`session/updated` notifications carry `{ session }`, a saved session's summary as `session/list` reports it, after it was renamed, archived, brought back, or titled. A session opened with `autoTitle: true` gets a title from the background model after its first turn (see [`session.autoTitle`](./configuration.md)), unless it has one; the request is recorded with the purpose `title`.
+`session/updated` notifications carry `{ session }`, a saved session's summary as `session/list` reports it, after it was renamed, archived, brought back, or titled. A session opened with `autoTitle: true` gets a title from the background model after the first task (greetings alone are skipped) (see [`session.autoTitle`](./configuration.md)), unless it has one; the request is recorded with the purpose `title`.
 
 `runtime/log` notifications carry startup warnings and errors: `{ level: "warn" | "error", message }`. They are also written to stderr.
 
@@ -169,7 +176,11 @@ A `request_resolved` event follows when the request stops being pending, whether
 
 `session/state` reports the selected `permissionMode` separately from `autoReview`. The `auto_review_changed` event carries the updated `autoReview` object. Display its `status` and `message`, and offer `session/retryAutoReview` when `canRetry` is true. A permission prompt includes its own `reason` and, when it came from the reviewer, its `autoReview` snapshot. See [automatic review](./sdk.md#automatic-review).
 
-Deny rules, the sandbox, and the Auto Mode classifier decide before a request is published. A client cannot approve a call that settings deny.
+A model connection request can carry a structured `connection` preview. Show the destination, credential source, scope, possible cost of up to three checks and change to the default. Use the supplied `summary` when the structured field is absent.
+
+The client can offer `allow_always` only when a permission request includes `sessionGrant`. Show the tool, target, directory, and session lifetime. The server derives the grant and sends its ID in `permission_grants_changed.permissionGrants` and `session/state.permissionGrants`. Denied calls cannot be approved.
+
+`session/create` and `session/resume` accept `default`, `plan`, and `auto`. Read the live `permissionScope` through `session/state` and show the [execution scope and consequences](./configuration.md#session-approvals). A `yoloBlockedReason` prevents activation. After explicit user confirmation send `session/setPermissionMode` with `mode: "yolo"`, `confirmYolo: true`, and the displayed `permissionScope.revision` as `scopeRevision`. A stale revision fails activation. Changing the scope during execution disables YOLO. Exit by switching to a regular mode. A restart or session replacement clears this choice and its temporary grants.
 
 ## Errors
 

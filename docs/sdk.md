@@ -393,7 +393,16 @@ const runtime = await createAgentRuntime({ cwd, permissionSteps: [noPush] });
 | `timeoutMs` | How long `decide` may take. Default 10,000; at most 120,000 |
 | `decide(call, context)` | Returns `"allow"`, `"ask"`, `"deny"`, `{ behavior, reason? }`, or nothing to leave the call to the next step. May be async |
 
-The built-in steps, in the order each mode runs them, are `network-domain` and `shell-deny-rules` in every mode, then `coordination`, `always-ask`, `read-only`, `deny-rules`, `allow-rules`, `sandbox-auto-allow`, `dangerous-shell`, `default-ask` in `default` mode; `coordination`, `plan-mode` in `plan` mode; and `coordination`, `always-ask`, `deny-rules`, `shell-hard-deny`, `read-only`, `safe-allow-rules`, `auto-classifier` in `auto` mode. A custom step runs in the modes that run its anchor: `before: "network-domain"` runs first in every mode, `after: "plan-mode"` only in Plan Mode. Steps with the same anchor keep the order of the list. A step that does not decide passes the call on, so it appears in `resolution.path` but not as `resolution.step`.
+The built-in checks begin with `network-domain` and `shell-deny-rules`. Explicit deny rules prevail in every mode. Each mode then uses its own sequence.
+
+| Mode | Permission steps |
+| --- | --- |
+| `default` | `coordination`, `always-ask`, `read-only`, `deny-rules`, `allow-rules`, `sandbox-auto-allow`, `dangerous-shell`, `default-ask` |
+| `plan` | `coordination`, `plan-mode` |
+| `auto` | `coordination`, `always-ask`, `deny-rules`, `shell-hard-deny`, `read-only`, `safe-allow-rules`, `auto-classifier` |
+| `yolo` | `deny-rules`, `shell-hard-deny`, `always-ask`, `coordination`, `read-only`, `yolo` |
+
+A custom step runs in the modes that run its anchor. For example, `before: "network-domain"` runs first in every mode and `after: "plan-mode"` only in Plan Mode. Steps with the same anchor keep the order of the list. Every consulted step appears in `resolution.path`, and the deciding step appears in `resolution.step`.
 
 `call` is a frozen copy: `toolName`, `input`, `mode`, `readOnly`, the declared `capabilities` (`reads`, `writes`, `exec`, `commandSyntax`, and whether it uses the `network`, always asks, or is a `coordination` tool), the `targets` read from the input (`paths`, `command`, `url`, `domain`, `ruleTarget`), `readOnlyCommand` for a parsed shell command, and the `summary` and `risk` a confirmation request would show. `context` has `cwd`, `sessionId` (a sub-agent's calls carry its own id), `toolUseId`, and `signal`, which aborts when the step's time runs out or the runtime is disposed. A step gets nothing else from the permission layer: no rules, no settings, no callbacks.
 
@@ -541,13 +550,19 @@ const session = await runtime.createSession({
 
 | Method | Purpose |
 | --- | --- |
-| `send(input, { images? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Rejects with `busy` while a turn runs |
-| `insert(input, { images? })` | Add input to the running turn; see [Input during a turn](#input-during-a-turn). Resolves with `outcome`: `inserted`, `queued` (with the `result` of the turn it ran as), or `blocked` (with the hook's `reason`) |
+| `send(input, { images?, queue? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Ordinary text rejects with `busy` while a turn runs unless `queue: true` is set |
+| `insert(input, { images? })` | Add input to the running turn; see [Input during a turn](#input-during-a-turn). Resolves with `outcome`: `inserted`, `queued` (with the `result` of the turn it ran as), or `blocked` (with the hook or cancellation `reason`) |
 | `waitForIdle()` | Resolves once no turn runs; use it to queue input |
+| `getProgress()` | Read the live turn, its outstanding work and recent steps locally |
+| `pause()` / `resume()` | Hold new calls or release the same pending calls, returning the current progress |
+| `cancel()` | Cancel this session’s pending work, dismiss interaction requests and signal its running background agents |
+| `control(input, turnId?)` | Handle a standalone task control locally. Returns `{ action, progress }` or `null` for ordinary input |
 | `interrupt()` | Stop the running turn. A pending permission request is denied, or a pending question cancelled, so the tool call gets a result; the model is not called again. Returns what it did |
 | `respond(requestId, response)` | Answer a pending request; returns `stale` if it was already settled |
 | `runCommand(name, args)` | Local commands without building strings |
-| `setPermissionMode(mode)` | Switch the permission mode right away, also while a turn runs; the next tool call uses it |
+| `refreshPermissionScope()` | Reload the workspace and sandbox boundaries before displaying the approval dialog |
+| `setPermissionMode(mode, options?)` | Apply the mode to future tool calls. Await YOLO activation while the SDK checks the user's confirmed scope |
+| `revokePermissionGrant(grantId)` | Revoke a temporary approval by its ID from `getState().permissionGrants` |
 | `setModel(model)` | Switch the model right away, also while a turn runs; `"default"` clears the override |
 | `setThinking("on" \| "off" \| budget)`, `setEffort(level \| null)` | Extended thinking and reasoning effort for the session, right away; `thinking_changed` reports the result |
 | `runShell(command)` | Run a shell command without the model, under the usual Bash permission and sandbox rules |
@@ -559,11 +574,21 @@ const session = await runtime.createSession({
 | `subscribe(listener)` / `events(signal?)` | Event stream, as a callback or an async iterator |
 | `close()` | Abort the running turn, settle pending requests, release the session |
 
+### Task progress and controls
+
+`session.getProgress()` and `session.getState().progress` report the turn ID, state, active model calls, background agent count, waiting interaction kinds, completed step count and tool steps. Steps contain an ID, name and state. The list includes all active calls and the latest 32 settled calls. Pair it with the session’s tasks or todos to show outstanding goals. Subscribe to `progress_changed` to follow changes without polling the provider.
+
+`pause()` prevents further tools and main model requests from starting. Already running operations can finish. Approval during a pause still requires `resume()` before the tool runs. Resuming releases held work at its current position. It does not replay successful writes. The pause belongs to the live session and is not restored from disk.
+
+`cancel()` also removes unsent insertions and sends waiting with `queue: true`. An insertion still waiting for a request resolves with `outcome: "blocked"`. A queued send that never started returns `turnId: null`, `handled: false` and `reason: "aborted"`. The same result appears in `result` for insertions already queued as a separate turn. Cancellation suppresses automatic background wakeups until new user input. Work that has started receives a cancellation signal. A task may remain `cancelling` until that work settles. Existing changes stay in place. Inspect the final progress for operations that completed, were cancelled before starting or ended without a confirmed outcome. Use `interrupt()` for the original foreground-only behavior.
+
 ### Input during a turn
 
-`send()` rejects with `busy` while a turn runs. Two ways to give input then:
+During an active task, standalone text such as “进度如何？” or “status?” returns local progress immediately. “暂停” or “pause” pauses the task, “继续” or “resume” resumes a paused task, and “停下来” or “stop” cancels it. Both `send()` and `insert()` return the reply in `control`. These inputs create no model request or transcript message. Longer instructions such as “stop the server”, attachments and ordinary idle chat keep their usual meaning. Clients with a local queue can call `control(input, turnId)` first. Passing the displayed turn ID protects a newer turn from a stale control.
 
-- **Queue.** Wait with `waitForIdle()`, then `send()`. The input starts the next turn.
+Ordinary `send()` input rejects with `busy` while a turn runs. Choose how to deliver it.
+
+- **Queue.** Use `send(input, { queue: true })` or wait with `waitForIdle()` and send the input yourself. The input starts the next turn.
 - **Insert.** `insert()` adds the input to the running turn. The engine takes it before the turn's next model request: after the results of the tools that are running, or, when the model has just finished its answer, as one more request in the same turn. It goes through the `UserPromptSubmit` hooks like typed input, is written to the transcript as a user message of that turn, and the request that carries it shows it in the request record.
 
 When the turn makes no further request (it ended, was interrupted, or ran a local command), inserted input that no request took runs as the next turn, before anything queued with `waitForIdle()`. Commands (`/...`), and input given while no turn runs, wait for the session to be idle and are sent then. Several inserts that miss a turn run as one: the first starts the turn and the others join it before its first request.
@@ -682,6 +707,7 @@ Every event carries `sessionId` and `seq`, a per-session sequence number. A new 
 
 | Group | Events |
 | --- | --- |
+| Progress | `progress_changed` (with a `progress` snapshot, see [Task progress and controls](#task-progress-and-controls)) |
 | Turn lifecycle | `turn_started` (with `source`: `user`, `background`, `plan_followup`, `feedback_followup`), `turn_completed` (stop `reason`, `toolTurns`, `continuation`), `turn_failed` |
 | Model output | `text_delta`, `thinking_started`, `thinking_delta`, `thinking_completed`, `redacted_thinking`, `assistant_message` |
 | Tools | `tool_started`, `tool_input_delta`, `tool_progress` (execution status, Bash output, MCP progress, sub-agent progress), `tool_completed`, `tool_results` |
@@ -718,11 +744,21 @@ Approving a plan with `clearContext` stops the planning turn and starts a fresh 
 
 ### Session titles
 
-A session created or resumed with `autoTitle: true` gets a title after its first turn that reached the model: the background model (`modelRoles.background`, else the session's model) reads the first prompt and the answer and writes a few words. The request runs beside the next turn and is recorded with the purpose `title`. A session that already has a title, one that keeps no transcript, and an Agent with `session.autoTitle: false` get none; a failed request leaves the session untitled, listed by its first prompt. `subscribeSessions()` reports the new title.
+A session created or resumed with `autoTitle: true` gets a title after the first task reaches the model. The background model (`modelRoles.background`, else the session's model) reads the first substantive prompt, skipping standalone greetings and slash commands, and the answer and writes a few words. The request runs beside the next turn and is recorded with the purpose `title`. A session that already has a title, one that keeps no transcript, and an Agent with `session.autoTitle: false` get none; a failed request leaves the session untitled, listed by its first prompt. `subscribeSessions()` reports the new title.
 
 ### Transcripts
 
 A persisted session's transcript holds the conversation exactly as the model sees it, including hidden context such as plan-mode reminders and background-agent notifications, so `resumeSession()` continues from the same context. Each message records the turn that added it, which is how checkpoints survive resume. `/clear`, compaction, a conversation rewind, and a plan implemented in a fresh context start a new segment; resume reads from the last one.
+
+### Session approvals
+
+For a validated `ConnectModel` request, display the redacted `connection` preview or its `summary`. The preview names the endpoint, credential source, target model if known, destination and default change. Approval can authorize the three checks and saving a known target in one step. A newly selected target or incomplete capability check needs a separate decision before saving.
+
+A `PermissionInteraction` includes a `reason` and may include `sessionGrant`. Offer `allow_once` and `deny` for any approval. Only offer `allow_always` when `sessionGrant` describes the tool, target and working directory. This choice lasts for the live session. The SDK derives the scope and rejects an unavailable grant. `ruleHint` is display text. Read `getState().permissionGrants` or subscribe to `permission_grants_changed` to list grant IDs. Revocation affects subsequent checks.
+
+Call `await session.refreshPermissionScope()` and read `const scope = session.getState().permissionScope` before offering YOLO. A `yoloBlockedReason` explains why the mode is unavailable. Show the [file and shell boundaries](./configuration.md#session-approvals) and ask the user explicitly before calling `await session.setPermissionMode("yolo", { confirmYolo: true, scopeRevision: scope.revision })`. The SDK checks the scope again before activation and before executing tools. A changed scope requires another confirmation.
+
+Use `session.setPermissionMode("default")` to leave. Pending requests still need individual replies. New, resumed and replacement sessions do not inherit grants or YOLO. Delegating a task does not enable YOLO in the child.
 
 ### Automatic review
 

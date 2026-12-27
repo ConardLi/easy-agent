@@ -1,4 +1,5 @@
 /** Narrow model management for the default Agent. No settings document or arbitrary credential lookup enters a tool result. */
+import { currentDispatch } from "../core/sessionControl.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { credentialStore } from "../config/credentials.js";
@@ -153,10 +154,20 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
       ? ` will be retained explicitly in ${scope} settings.`
       : " unchanged.";
   const question = `Add ${profileId} (${protocol}, ${model} at ${endpoint}) to ${scope} settings? ${status} Default ${defaultModel ?? "automatic"} (${source})${change} This session stays on its current model.`;
-  const answer = await context.requestUserQuestion({
-    questions: [{ header: "Save model", question, options: [{ label: "Save" }, { label: "Cancel" }] }],
-  });
-  if (abortSignal?.aborted || answer?.answers[question] !== "Save") return cancelled;
+  // A model chosen from the service's list, a failed capability check or a
+  // changed default needs a fresh decision about the actual result.
+  if (
+    !context.confirmedPreview ||
+    !parsed.data.model ||
+    checked.tools !== "ok" ||
+    checked.forcedTools !== "ok" ||
+    (keepImplicit && !makeDefault)
+  ) {
+    const answer = await context.requestUserQuestion({
+      questions: [{ header: "Save model", question, options: [{ label: "Save" }, { label: "Cancel" }] }],
+    });
+    if (abortSignal?.aborted || answer?.answers[question] !== "Save") return cancelled;
+  }
   const profile: ModelProfileConfig = {
     protocol,
     baseURL,
@@ -171,6 +182,9 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
   const profiles = { [profileId]: profile };
   let store: ReturnType<typeof credentialStore> | undefined;
   try {
+    const dispatch = currentDispatch();
+    while (dispatch?.paused && !abortSignal?.aborted) await dispatch.wait(abortSignal);
+    if (dispatch?.cancelled || abortSignal?.aborted) return cancelled;
     if (keyName) store = credentialStore(captureInheritedEnvironment());
     if (store && keyName) {
       await store.set(keyName, connection.apiKey!);
@@ -179,7 +193,9 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
       if (storedCredential(keyName) !== connection.apiKey) throw new Error("Credential unavailable");
     }
     const { saveModels } = await import("../sdk/config.js");
+    while (dispatch?.paused && !abortSignal?.aborted) await dispatch.wait(abortSignal);
     abortSignal?.throwIfAborted();
+    if (dispatch?.cancelled) throw new Error("Cancelled");
     await saveModels(cwd, { scope, profiles, ...(selectionToSave ? { defaultModel: selectionToSave } : {}) });
   } catch {
     if (store && keyName) {
@@ -213,12 +229,35 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
 
 export const connectModelTool: Tool = {
   name: "ConnectModel",
+  permissionPreview(input, cwd) {
+    const parsed = Input.safeParse(input);
+    if (!parsed.success) return { summary: "Invalid model setup request." };
+    const { protocol, baseURL, credential, model, profileId, scope, makeDefault } = parsed.data;
+    const url = new URL(baseURL);
+    url.username = url.password = url.search = url.hash = "";
+    const details = [
+      `${protocol} · ${url.href} · ${model ?? "list models and choose one"}`,
+      `Read profile settings for ${cwd} and use ${credential === "none" ? "no credentials" : credential === "provided" ? "the supplied key for this endpoint" : "the configured provider key"}.`,
+      "Verify chat, tools and forced tools with up to three billable requests.",
+      model
+        ? `On success save ${profileId ?? model} to ${scope} settings${credential === "provided" ? " and store the key in the credential store" : ""}.`
+        : `Confirm the selected profile before saving to ${scope} settings.`,
+      makeDefault
+        ? "Change the default for this scope. This session stays on its current model."
+        : "Keep the current default.",
+    ];
+    return {
+      summary: details.join(" "),
+      connection: { protocol, endpoint: url.href, model, profileId, credential, scope, makeDefault },
+    };
+  },
   description:
     "Set up one Easy Agent model when requested. Warn about up to 3 billable checks (chat, ordinary and forced tools). Omit model to list and let the user choose. Preview and ask before saving. Never supply secrets. Stop after success, refusal or cancellation.",
   searchHint: "add connect list verify provider model API settings",
   shouldDefer: true,
   capabilities: {
     writes: "any",
+    alwaysAsk: true,
     network: { urlKey: "baseURL" },
     targets: { urlKey: "baseURL" },
     planModeAllowed: false,

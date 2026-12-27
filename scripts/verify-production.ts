@@ -63,6 +63,8 @@ const TESTS: TestDefinition[] = [
   { id: "token-count", group: "core", file: "src/scripts/test-token-count.ts" },
   { id: "query-engine", group: "core", file: "src/scripts/test-queryengine-characterization.ts" },
   { id: "interactive-session", group: "core", file: "src/scripts/test-interactive-session-characterization.tsx" },
+  { id: "permission-sessions", group: "core", file: "src/scripts/test-permission-sessions.ts" },
+  { id: "session-progress", group: "core", file: "src/scripts/test-session-progress.ts" },
   { id: "session-sdk", group: "core", file: "src/scripts/test-sdk-session.ts" },
   { id: "sdk-tools", group: "core", file: "src/scripts/test-sdk-tools.ts" },
   { id: "sdk-prompt-sections", group: "core", file: "src/scripts/test-sdk-prompt-sections.ts" },

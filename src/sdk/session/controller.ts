@@ -16,6 +16,10 @@ import {
   subscribeAutoReview,
 } from "../../permissions/autoModeState.js";
 import { randomUUID } from "node:crypto";
+import { SessionGrants } from "../../permissions/sessionGrants.js";
+import { managedMode, permissionScopeFor } from "../../permissions/scope.js";
+import { loadPermissionSettings } from "../../permissions/rules.js";
+import type { PermissionScope } from "../../permissions/types.js";
 import * as path from "node:path";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { classifyUserInput } from "../../commands/inputClassification.js";
@@ -119,6 +123,8 @@ import type {
   TurnResult,
   TurnSource,
 } from "../types.js";
+import { SessionControl, type SessionProgress, currentDispatch } from "../../core/sessionControl.js";
+import { controlAction, type ControlReply } from "./controlInput.js";
 import { BackgroundWake } from "./backgroundWake.js";
 import { EventHub } from "./eventHub.js";
 import { InteractionBroker } from "./interactions.js";
@@ -174,7 +180,12 @@ export class SessionController {
   readonly #recorder: TranscriptRecorder | null;
   readonly #turns: TurnIndex;
   readonly #wake: BackgroundWake | null;
-  readonly #sessionRules: PermissionRuleSet = { allow: [], deny: [] };
+  readonly #grants = new SessionGrants((permissionGrants) =>
+    this.#emit({ type: "permission_grants_changed", permissionGrants }),
+  );
+  readonly #sessionRules: PermissionRuleSet = { allow: [], deny: [], grants: this.#grants };
+  #permissionScope!: PermissionScope;
+  #modeChange = 0;
   readonly #toolContext: ToolContext;
   readonly #init: SessionControllerInit;
   readonly #unsubscribers: Array<() => void> = [];
@@ -187,6 +198,7 @@ export class SessionController {
   /** Tool calls whose edits a files-only rewind restored while the conversation kept them. */
   #reverted: Set<string>;
   #busy = false;
+  readonly #control = new SessionControl(() => this.#publishProgress());
   readonly #idleWaiters: Array<() => void> = [];
   /** Callers waiting on input they gave `insert()`, by the message the engine holds. */
   readonly #inserting = new Map<
@@ -221,9 +233,14 @@ export class SessionController {
       new Set(init.options.interactions ?? ALL_INTERACTIONS),
       init.options.handlers ?? {},
       {
-        opened: (request) => this.#emit({ type: "request_opened", request }),
-        resolved: (request, resolution) =>
-          this.#emit({ type: "request_resolved", requestId: request.id, kind: request.kind, resolution }),
+        opened: (request) => {
+          this.#emit({ type: "request_opened", request });
+          this.#publishProgress();
+        },
+        resolved: (request, resolution) => {
+          this.#emit({ type: "request_resolved", requestId: request.id, kind: request.kind, resolution });
+          this.#publishProgress();
+        },
       },
     );
     this.#toolContext = this.#createToolContext();
@@ -232,20 +249,28 @@ export class SessionController {
       toolContext: this.#toolContext,
       initialMessages: init.initialMessages,
       initialUsage: init.initialUsage,
-      permissionMode: init.options.permissionMode ?? init.permissionSettings.mode,
+      permissionMode: managedMode() ?? init.options.permissionMode ?? init.permissionSettings.mode,
       permissionSettings: init.permissionSettings,
       sessionPermissionRules: this.#sessionRules,
       ...(init.options.defaultMaxTurns !== undefined ? { defaultMaxTurns: init.options.defaultMaxTurns } : {}),
       onPermissionRequest: (request) => this.#onPermissionRequest(request),
     });
     if (init.initialMessages.length) this.#usage.context = this.#contextUsage(null);
-    this.#engine.onModeChange((mode, previousMode) => this.#emit({ type: "mode_changed", mode, previousMode }));
+    this.#engine.onModeChange((mode, previousMode) => {
+      this.#modeChange++;
+      this.#emit({ type: "mode_changed", mode, previousMode });
+    });
     this.#wake =
       init.options.autoWake === false
         ? null
         : new BackgroundWake({
             hasQueuedInput: () => this.#hasQueuedBackgroundInput(),
-            isIdle: () => !this.#busy && !this.#closed && this.#broker.list().length === 0,
+            isIdle: () =>
+              !this.#busy &&
+              !this.#closed &&
+              !this.#control.paused &&
+              !this.#control.stopped &&
+              this.#broker.list().length === 0,
             startTurn: () => this.send(""),
           });
   }
@@ -253,10 +278,16 @@ export class SessionController {
   /** Build a controller inside its scope and bind file history to the session. */
   static async create(init: SessionControllerInit): Promise<SessionController> {
     return runInSessionScope(init.scope, async () => {
+      if (init.options.permissionMode === "yolo" || init.permissionSettings.mode === "yolo")
+        throw new AgentSdkError(
+          "invalid_argument",
+          "Enable YOLO on a live session after inspecting the permission scope.",
+        );
       const persist = init.options.persist !== false;
       await configureFileHistory(init.cwd, init.sessionId, { enabled: persist });
       if (persist && init.fileHistorySnapshots.length > 0) restoreFileHistorySnapshots(init.fileHistorySnapshots);
       const controller = new SessionController(init);
+      controller.#permissionScope = await permissionScopeFor(init.cwd, init.permissionSettings, getAllTools());
       controller.#observeStores();
       configureRequestTrace({
         cwd: init.cwd,
@@ -287,10 +318,13 @@ export class SessionController {
         sessionId: this.#sessionId,
         cwd: this.cwd,
         busy: this.#busy,
+        progress: this.getProgress(),
         turnId: this.#turnId,
         model: this.#model,
         modelSource: this.#modelSource,
         permissionMode: this.#engine.getPermissionMode(),
+        permissionScope: structuredClone(this.#permissionScope),
+        permissionGrants: this.#grants.list(),
         autoReview: getAutoReviewStatus(),
         taskMode: getTaskMode(),
         thinking: buildDefaultThinkingConfig(),
@@ -319,9 +353,65 @@ export class SessionController {
   // ─── Turns ──────────────────────────────────────────────────────────────
 
   /** Switch the permission mode right away; a running turn sees it at its next tool call. */
-  setPermissionMode(mode: PermissionMode): void {
+  setPermissionMode(
+    mode: PermissionMode,
+    options?: { confirmYolo?: boolean; scopeRevision?: string },
+  ): void | Promise<void> {
     this.#assertOpen();
-    this.#engine.setPermissionMode(mode);
+    const ticket = ++this.#modeChange;
+    return this.#inScope(() => {
+      if (mode === "yolo") {
+        if (options?.confirmYolo !== true)
+          throw new AgentSdkError("invalid_argument", "YOLO requires explicit confirmation (confirmYolo).");
+        if (this.#permissionScope.yoloBlockedReason)
+          throw new AgentSdkError("invalid_argument", this.#permissionScope.yoloBlockedReason);
+        const id = this.#sessionId;
+        const expected = options.scopeRevision ?? this.#permissionScope.revision;
+        return this.refreshPermissionScope().then(() => {
+          this.#assertOpen();
+          if (
+            ticket !== this.#modeChange ||
+            id !== this.#sessionId ||
+            !expected ||
+            expected !== this.#permissionScope.revision ||
+            this.#permissionScope.yoloBlockedReason
+          )
+            throw new AgentSdkError(
+              "invalid_argument",
+              "Permission scope changed. Review the current scope and confirm YOLO again.",
+            );
+          this.#engine.setPermissionMode("yolo", true);
+        });
+      }
+      const policy = managedMode();
+      if (policy && policy !== mode)
+        throw new AgentSdkError("invalid_argument", "Managed policy sets the permission mode.");
+      this.#engine.setPermissionMode(mode);
+    });
+  }
+
+  async refreshPermissionScope(): Promise<void> {
+    this.#assertOpen();
+    return this.#inScope(async () => {
+      const previous = this.#permissionScope;
+      const fresh = await permissionScopeFor(this.cwd, await loadPermissionSettings(this.cwd), getAllTools());
+      this.#assertOpen();
+      // Discard a late read if another check already installed a different snapshot.
+      if (previous !== this.#permissionScope && fresh.revision !== this.#permissionScope.revision)
+        throw new AgentSdkError("invalid_argument", "Permission scope changed during review.");
+      if (
+        this.#engine.getPermissionMode() === "yolo" &&
+        (fresh.yoloBlockedReason || fresh.revision !== previous.revision)
+      )
+        this.#engine.setPermissionMode(managedMode() ?? "default");
+      this.#permissionScope = fresh;
+    });
+  }
+
+  revokePermissionGrant(grantId: string): void {
+    this.#assertOpen();
+    if (!this.#grants.revoke(grantId))
+      throw new AgentSdkError("not_found", "This permission grant is no longer active.");
   }
 
   retryAutoReview(): void {
@@ -333,6 +423,7 @@ export class SessionController {
   reloadSettings(): Promise<void> {
     return this.#inScope(async () => {
       await this.#engine.reloadPermissionSettings();
+      await this.refreshPermissionScope();
       this.#refreshContextWindow();
     });
   }
@@ -385,7 +476,10 @@ export class SessionController {
 
   async send(input: string, options: SendOptions = {}): Promise<TurnResult> {
     this.#assertOpen();
-    return this.#sendText(this.#inputText(input, options));
+    const control = options.images?.length ? null : this.control(input);
+    if (control) return { turnId: this.#turnId, handled: true, followUps: [], control };
+    const text = this.#inputText(input, options);
+    return options.queue ? this.#queueText(text) : this.#sendText(text);
   }
 
   #inputText(input: string, options: SendOptions): string {
@@ -399,7 +493,11 @@ export class SessionController {
    */
   async insert(input: string, options: SendOptions = {}): Promise<InsertResult> {
     this.#assertOpen();
+    const control = options.images?.length ? null : this.control(input);
+    if (control) return { turnId: this.#turnId, outcome: "inserted", control };
     const text = this.#inputText(input, options);
+    if (this.#busy && this.#control.stopped)
+      return { outcome: "blocked", turnId: this.#turnId, reason: "Task cancelled." };
     if (!text) throw new AgentSdkError("invalid_argument", "There is no input to insert.");
     if (!this.#busy || text.startsWith("/")) {
       const result = await this.#queueText(text);
@@ -424,9 +522,12 @@ export class SessionController {
 
   /** Send `text` once no turn is running. */
   async #queueText(text: string): Promise<TurnResult> {
+    const generation = this.#control.generation;
     for (;;) {
       await this.waitForIdle();
       this.#assertOpen();
+      if (this.#control.generation !== generation)
+        return { handled: false, turnId: null, reason: "aborted", followUps: [] };
       try {
         return await this.#sendText(text);
       } catch (error) {
@@ -453,7 +554,7 @@ export class SessionController {
 
   #release(): void {
     // Inserted input no request took runs next, before anything else waiting.
-    const leftover = this.#closed ? undefined : this.#engine.takeLeftoverInsertion();
+    const leftover = this.#closed || this.#control.stopped ? undefined : this.#engine.takeLeftoverInsertion();
     if (leftover) {
       void this.#runLeftover(leftover);
       return;
@@ -648,6 +749,64 @@ export class SessionController {
     return new Promise((resolve) => this.#idleWaiters.push(resolve));
   }
 
+  getProgress(): SessionProgress {
+    return this.#control.snapshot(
+      this.#broker.waiting(),
+      getAsyncAgentsForScope(this.scope.id).filter((a) => a.status === "running").length,
+    );
+  }
+
+  #publishProgress(): void {
+    if (!this.#closed) this.#emit({ type: "progress_changed", progress: this.getProgress() });
+  }
+
+  control(input: string, turnId?: string): ControlReply | null {
+    this.#assertOpen();
+    const action = controlAction(input);
+    if (!action) return null;
+    const snapshot = this.getProgress();
+    const active = this.#turnId || this.#control.paused || snapshot.background;
+    // A control composed before the target turn ended must not affect a newer one.
+    if (turnId && (snapshot.turnId !== turnId || !active)) return { action: "progress", progress: snapshot };
+    if (!active || (action === "continue" && !this.#control.paused)) return null;
+    const progress =
+      action === "pause"
+        ? this.pause()
+        : action === "continue"
+          ? this.resume()
+          : action === "cancel"
+            ? this.cancel()
+            : this.getProgress();
+    return { action, progress };
+  }
+
+  pause(): SessionProgress {
+    this.#assertOpen();
+    if (this.#turnId || this.getProgress().background) this.#control.pause();
+    return this.getProgress();
+  }
+
+  resume(): SessionProgress {
+    this.#assertOpen();
+    this.#control.resume();
+    this.#wake?.poke();
+    return this.getProgress();
+  }
+
+  cancel(): SessionProgress {
+    this.#assertOpen();
+    if (!this.#busy && !this.#control.paused && !this.getProgress().background) return this.getProgress();
+    this.#continuation = null;
+    this.#control.cancel(this.#busy);
+    for (let left = this.#engine.takeLeftoverInsertion(); left; left = this.#engine.takeLeftoverInsertion())
+      left.settle({ inserted: false, blocked: "Cancelled before delivery." });
+    this.#broker.dismissAll("interrupt");
+    this.#engine.interrupt({ pending: this.#busy });
+    for (const agent of getAsyncAgentsForScope(this.scope.id))
+      if (agent.status === "running") killAsyncAgent(agent.agentId);
+    return this.getProgress();
+  }
+
   /**
    * Stop the running turn. A pending confirmation is denied (a question is
    * cancelled) first, so the tool call it guards gets a result and the
@@ -659,8 +818,9 @@ export class SessionController {
     const permission = this.#broker.find(PERMISSION_KINDS);
     const question = permission ? undefined : this.#broker.find(["question"]);
     const pending = permission ?? question;
+    this.#control.resume();
+    this.#broker.dismissAll("interrupt");
     if (pending) {
-      this.#broker.dismiss(pending.id, "interrupt");
       this.#engine.interrupt();
       return permission ? "permission_denied" : "question_cancelled";
     }
@@ -758,6 +918,7 @@ export class SessionController {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
+    this.#control.cancel(false);
     this.#wake?.dispose();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
     for (let left = this.#engine.takeLeftoverInsertion(); left; left = this.#engine.takeLeftoverInsertion()) {
@@ -778,9 +939,14 @@ export class SessionController {
 
   async #runTurn(text: string, source: TurnSource): Promise<TurnResult> {
     const turnId = randomUUID();
+    return this.#control.run(turnId, () => this.#executeTurn(turnId, text, source));
+  }
+
+  async #executeTurn(turnId: string, text: string, source: TurnSource): Promise<TurnResult> {
     const { isLlmTriggering } = classifyUserInput(text);
     this.#turnId = turnId;
     this.#emit({ type: "turn_started", turnId, input: text, source, runsModel: isLlmTriggering });
+    this.#publishProgress();
 
     let outcome: { handled: boolean; reason?: TurnResult["reason"] };
     let toolTurns: number | undefined;
@@ -802,10 +968,12 @@ export class SessionController {
         await this.#onEngineEvent(step.value);
       }
       await this.#recorder?.flush();
+      while (this.#control.paused) await this.#control.wait();
     } catch (error) {
       await this.#recorder?.flush().catch(() => {});
       this.#endTurn();
       this.#continuation = null;
+      this.#control.finish("failed");
       this.#emit({ type: "turn_failed", turnId, error: serializeError(error) });
       throw error;
     }
@@ -815,8 +983,16 @@ export class SessionController {
       if (JSON.stringify(after) !== thinkingBefore) this.#emit({ type: "thinking_changed", ...after });
     }
 
-    const continuation = this.#continuation;
+    const continuation = this.#control.stopped ? null : this.#continuation;
     this.#continuation = null;
+    if (this.#control.stopped) outcome.reason = "aborted";
+    this.#control.finish(
+      outcome.reason === "aborted"
+        ? "cancelled"
+        : outcome.reason && outcome.reason !== "completed"
+          ? "failed"
+          : "completed",
+    );
     this.#emit({
       type: "turn_completed",
       turnId,
@@ -872,10 +1048,10 @@ export class SessionController {
   }
 
   async #runContinuation(continuation: PendingContinuation | null): Promise<TurnResult | null> {
-    if (!continuation || this.#closed) return null;
+    if (!continuation || this.#closed || this.#control.stopped) return null;
     if (continuation.kind === "plan_followup") {
       const planContent = await readPlan();
-      if (!planContent) return null;
+      if (!planContent || this.#control.stopped || this.#closed) return null;
       const prompt = this.#engine.clearContextAndImplement(planContent);
       this.#messages = [];
       this.#turns.rebase([]);
@@ -889,6 +1065,7 @@ export class SessionController {
         body: "Starting fresh with the approved plan. Implementing...",
       });
       // Follow-ups are submitted like typed input, so they are trimmed too.
+      if (this.#control.stopped || this.#closed) return null;
       return this.#runTurn(prompt.trim(), "plan_followup");
     }
     return this.#runTurn(
@@ -1114,7 +1291,13 @@ export class SessionController {
     this.#titling?.abort.abort();
     this.#titling = null;
     resetAutoModeState();
+    this.#grants.clear();
+    this.#sessionRules.allow.length = 0;
+    this.#sessionRules.deny.length = 0;
+    if (this.#engine.getPermissionMode() === "yolo")
+      this.#engine.setPermissionMode(managedMode() ?? this.#init.permissionSettings.mode);
     this.#emit({ type: "session_replaced", sessionId, messages: [...messages], totalUsage: { ...totalUsage } });
+    this.#emit({ type: "state_snapshot", state: this.getState() });
     this.#emit({ type: "todos_changed", todos: getTodos(sessionId) });
     void this.#refreshTasks();
   }
@@ -1127,6 +1310,8 @@ export class SessionController {
   }
 
   async #onPermissionRequest(request: PermissionRequest): Promise<PermissionDecision> {
+    const dispatch = currentDispatch();
+    if (dispatch?.cancelled || this.#closed) return "deny";
     if (request.toolName !== "ExitPlanMode") {
       const response: PermissionResponse = await this.#broker.request<"permission">({
         kind: "permission",
@@ -1138,13 +1323,16 @@ export class SessionController {
         summary: request.summary,
         risk: request.risk,
         ruleHint: request.ruleHint,
+        ...(request.connection ? { connection: { ...request.connection } } : {}),
+        ...(request.sessionGrant ? { sessionGrant: { ...request.sessionGrant } } : {}),
         ...(request.reason ? { reason: request.reason } : {}),
         ...(request.autoReview ? { autoReview: request.autoReview } : {}),
       });
-      return response.decision;
+      return dispatch?.cancelled || this.#closed ? "deny" : response.decision;
     }
 
-    const answered = this.#broker.isAnswered("plan_approval");
+    const planContent = this.#broker.isAnswered("plan_approval") ? await readPlan() : null;
+    if (dispatch?.cancelled || this.#closed) return "deny";
     const response: PlanApprovalResponse = await this.#broker.request<"plan_approval">({
       kind: "plan_approval",
       turnId: this.#turnId,
@@ -1154,10 +1342,10 @@ export class SessionController {
       summary: request.summary,
       risk: request.risk,
       ruleHint: request.ruleHint,
-      planContent: answered ? await readPlan() : null,
+      planContent,
       planFilePath: getPlanFilePath(),
     });
-    return this.#applyPlanDecision(response);
+    return dispatch?.cancelled || this.#closed ? "deny" : this.#applyPlanDecision(response);
   }
 
   #applyPlanDecision(response: PlanApprovalResponse): PermissionDecision {
@@ -1186,17 +1374,25 @@ export class SessionController {
       cwd: this.cwd,
       fileReads: new FileReadLedger(),
       shell: new ShellSession(),
+      validateYoloScope: async () => {
+        const ticket = this.#modeChange;
+        await this.refreshPermissionScope();
+        return this.#engine.getPermissionMode() === "yolo" && ticket === this.#modeChange;
+      },
       // A live getter: `/resume` changes the id after tools captured the context.
       get sessionId() {
         return controller.#sessionId;
       },
       requestUserQuestion: async (request: UserQuestionRequest): Promise<UserQuestionResponse | null> => {
+        const dispatch = currentDispatch();
+        while (dispatch?.paused) await dispatch.wait();
+        if (dispatch?.cancelled || controller.#closed) return null;
         const response = await controller.#broker.request<"question">({
           kind: "question",
           turnId: controller.#turnId,
           questions: request.questions,
         });
-        return "answers" in response ? { answers: response.answers } : null;
+        return !dispatch?.cancelled && "answers" in response ? { answers: response.answers } : null;
       },
     };
   }
@@ -1264,6 +1460,7 @@ export class SessionController {
       subscribeAsyncAgents((_agentId, snapshot) => {
         if (snapshot === null || snapshot.ownerScopeId === this.scope.id) {
           this.#emit({ type: "background_agents_changed", agents: this.#backgroundAgents() });
+          this.#publishProgress();
         }
       }),
     );

@@ -3,10 +3,12 @@
  */
 
 import { getAutoReviewStatus } from "../permissions/autoModeState.js";
+import { currentDispatch } from "./sessionControl.js";
 import { randomUUID } from "node:crypto";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import {
   checkPermission,
+  loadPermissionSettings,
   type PermissionDecision,
   type PermissionMode,
   type PermissionRequest,
@@ -343,8 +345,33 @@ function partitionToolCalls(blocks: ToolUseBlock[], availableTools?: readonly To
 }
 
 interface RunOneToolReturn {
+  denied?: boolean;
   execution: ToolExecutionResult;
   permissionRequest?: PermissionRequest;
+}
+
+/** Track each completion immediately, without waiting for parallel siblings. */
+async function runOneToolBlock(
+  block: ToolUseBlock,
+  context: ToolContext,
+  options: RunToolsOptions,
+): Promise<RunOneToolReturn> {
+  const dispatch = currentDispatch();
+  const outcome = await executeToolBlock(block, context, options);
+  if (dispatch) {
+    const status = outcome.execution.result;
+    dispatch.step(
+      block,
+      !status.isError
+        ? "completed"
+        : context.abortSignal?.aborted || dispatch.cancelled
+          ? "interrupted"
+          : outcome.denied
+            ? "denied"
+            : "failed",
+    );
+  }
+  return outcome;
 }
 
 /**
@@ -358,11 +385,48 @@ interface RunOneToolReturn {
  * of concurrency-safe blocks can be fanned out via `Promise.all`
  * without duplicating the permission + truncation + activation logic.
  */
-async function runOneToolBlock(
+async function executeToolBlock(
   block: ToolUseBlock,
   context: ToolContext,
   options: RunToolsOptions,
 ): Promise<RunOneToolReturn> {
+  const dispatch = currentDispatch();
+  // An approved plan can interrupt its own loop to implement in a fresh context.
+  let approvedPlanExit = false;
+  const stopped = () => dispatch?.cancelled || (context.abortSignal?.aborted && !approvedPlanExit);
+  const cancelled = (): RunOneToolReturn => {
+    dispatch?.step(block, "cancelled");
+    return {
+      execution: {
+        toolUseId: block.id,
+        toolName: block.name,
+        toolInput: block.input as Record<string, unknown>,
+        result: { isError: true, content: "Cancelled before execution." },
+      },
+    };
+  };
+  // Recheck synchronously after every await: a pause may land between two
+  // parallel calls, during a hook, or while a permission answer is pending.
+  while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
+  if (stopped()) return cancelled();
+  if (dispatch && block.name === "ConnectModel") {
+    if (dispatch.modelSetupAttempted) {
+      return {
+        execution: {
+          toolUseId: block.id,
+          toolName: block.name,
+          toolInput: block.input as Record<string, unknown>,
+          result: {
+            isError: true,
+            content:
+              "No additional connection checked. Report the first result and wait for the user to request another model.",
+          },
+        },
+      };
+    }
+    dispatch.modelSetupAttempted = true;
+  }
+  dispatch?.step(block, "checking");
   const tool = options.availableTools
     ? options.availableTools.find((candidate) => candidate.name === block.name)
     : findToolByName(block.name);
@@ -401,6 +465,8 @@ async function runOneToolBlock(
   const toolInput = validated.input;
 
   try {
+    while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
+    if (stopped()) return cancelled();
     // ─── PreToolUse hooks ──────────────────────────────────────────
     // Fire user-defined PreToolUse hooks BEFORE the permission check.
     // A hook can:
@@ -426,21 +492,43 @@ async function runOneToolBlock(
       };
     }
 
+    while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
+    if (stopped()) return cancelled();
     const liveMode = context.getPermissionMode?.() as PermissionMode | undefined;
     const effectiveMode = liveMode ?? options.permissionMode;
+    let settings = options.permissionSettings;
+    if (effectiveMode === "yolo" && settings) {
+      // A running turn may still hold its original snapshot. Keep its
+      // restrictions as well as any newer denials on the workspace.
+      const latest = await loadPermissionSettings(context.cwd);
+      settings = { ...latest, deny: [...new Set([...latest.deny, ...settings.deny])] };
+    }
     let permission = await checkPermission({
       tool,
       input: toolInput,
       cwd: context.cwd,
       mode: effectiveMode,
-      settings: options.permissionSettings,
+      settings,
       sessionRules: options.sessionPermissionRules,
+      shellCwd: context.shell?.cwd,
       messages: options.conversationMessages,
       model: options.model,
       ...(context.abortSignal ? { signal: context.abortSignal } : {}),
       ...(context.sessionId ? { sessionId: context.sessionId } : {}),
       toolUseId: block.id,
     });
+    while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
+    if (stopped()) return cancelled();
+    const checkScope = effectiveMode === "yolo" ? context.validateYoloScope : undefined;
+    const scopeChanged = "Permission scope changed. Review the current scope and confirm YOLO again.";
+    if (checkScope && !(await checkScope())) {
+      permission = {
+        ...permission,
+        behavior: "deny",
+        reason: scopeChanged,
+        resolution: { step: "yolo", path: ["yolo"] },
+      };
+    }
     const checkedBehavior = permission.behavior;
     const autoReview = permission.resolution?.step === "auto-classifier" ? getAutoReviewStatus() : undefined;
 
@@ -448,7 +536,13 @@ async function runOneToolBlock(
     // `permissionBehavior` output. `deny` we
     // handle above as `blockingError`; `allow` short-circuits the
     // permission flow; `ask` upgrades a would-be `allow` into a prompt.
-    if (preOutcome.permissionBehavior === "allow") {
+    if (
+      preOutcome.permissionBehavior === "allow" &&
+      permission.behavior !== "deny" &&
+      permission.resolution?.step !== "always-ask" &&
+      permission.resolution?.step !== "plan-mode" &&
+      !permission.resolution?.boundary
+    ) {
       permission = {
         ...permission,
         behavior: "allow",
@@ -499,6 +593,7 @@ async function runOneToolBlock(
         isError: true,
       };
       return {
+        denied: true,
         execution: { toolUseId: block.id, toolName: block.name, toolInput, result },
       };
     }
@@ -510,6 +605,7 @@ async function runOneToolBlock(
         reason: permission.reason,
         ...(autoReview && !preOutcome.permissionBehavior ? { autoReview } : {}),
       };
+      if (preOutcome.permissionBehavior) delete surfacedRequest.sessionGrant;
 
       // Headless short-circuit: when shouldAvoidPermissionPrompts is on,
       // skip the user prompt and auto-deny. PreToolUse hooks have already
@@ -531,13 +627,16 @@ async function runOneToolBlock(
         setToolStatus(block.id, "waiting-permission");
         try {
           decision = options.onPermissionRequest
-            ? await options.onPermissionRequest({ ...surfacedRequest, toolUseId: block.id })
+            ? await options.onPermissionRequest({ ...structuredClone(surfacedRequest), toolUseId: block.id })
             : "deny";
         } catch (error) {
           recordPermission("deny", "deny");
           throw error;
         }
       }
+      approvedPlanExit = block.name === "ExitPlanMode" && decision !== "deny" && context.abortSignal?.aborted === true;
+      if (stopped() && decision !== "deny") decision = "deny";
+      if (decision === "allow_always" && !surfacedRequest.sessionGrant) decision = "deny";
       recordPermission(
         decision === "deny" ? "deny" : "allow",
         options.shouldAvoidPermissionPrompts === true || !options.onPermissionRequest ? "auto_deny" : decision,
@@ -553,20 +652,20 @@ async function runOneToolBlock(
           isError: true,
         };
         return {
+          denied: true,
           execution: { toolUseId: block.id, toolName: block.name, toolInput, result },
           permissionRequest: surfacedRequest,
         };
       }
 
-      if (decision === "allow_always") {
-        const allowRules = options.sessionPermissionRules?.allow;
-        if (allowRules && !allowRules.includes(permission.request.ruleHint)) {
-          allowRules.push(permission.request.ruleHint);
-        }
+      if (decision === "allow_always" && surfacedRequest.sessionGrant) {
+        options.sessionPermissionRules?.grants?.remember(surfacedRequest.sessionGrant);
       }
     }
 
-    if (permission.behavior === "allow") recordPermission("allow");
+    const waitSignal = approvedPlanExit ? undefined : context.abortSignal;
+    while (dispatch?.paused && !stopped()) await dispatch.wait(waitSignal);
+    if (stopped()) return cancelled();
 
     // Stamp the tool_use id onto the per-call context so tools that
     // need to publish out-of-band updates (currently just AgentTool's
@@ -574,6 +673,8 @@ async function runOneToolBlock(
     // the right tool-call card in the UI.
     const callContext: ToolContext = {
       ...context,
+      confirmedPreview: Boolean(surfacedRequest && tool.permissionPreview),
+      preventSandboxFallback: effectiveMode === "yolo",
       toolUseId: block.id,
       availableTools: options.availableTools ?? context.availableTools,
     };
@@ -591,9 +692,31 @@ async function runOneToolBlock(
       }
     }
 
-    // Permission cleared (or never needed) — the tool is now executing.
+    do {
+      while (dispatch?.paused && !stopped()) await dispatch.wait(waitSignal);
+      if (stopped()) return cancelled();
+      if (checkScope && !(await checkScope())) {
+        decided.reason = scopeChanged;
+        recordPermission("deny");
+        return {
+          denied: true,
+          execution: {
+            toolUseId: block.id,
+            toolName: block.name,
+            toolInput,
+            result: { content: scopeChanged, isError: true },
+          },
+        };
+      }
+    } while (dispatch?.paused);
+    if (stopped()) return cancelled();
+    if (permission.behavior === "allow") recordPermission("allow");
+    // Invoke before notifying listeners. Synchronous pause from an event
+    // handler must never let another pending call cross this boundary.
+    const invocation = tool.call(toolInput, callContext);
     setToolStatus(block.id, "running");
-    const rawResult = await tool.call(toolInput, callContext);
+    dispatch?.step(block, "running");
+    const rawResult = await invocation;
     let result: ToolResult = {
       ...rawResult,
       content: truncateToolResult(
@@ -718,6 +841,7 @@ export async function runTools(
 }> {
   const toolUseBlocks = contentBlocks.filter((block): block is ToolUseBlock => block.type === "tool_use");
 
+  currentDispatch()?.queue(toolUseBlocks);
   const executions: ToolExecutionResult[] = [];
   const permissionRequests: PermissionRequest[] = [];
 
@@ -819,8 +943,11 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema),
     );
 
+  const dispatch = currentDispatch();
+  const cancelled = () => dispatch?.cancelled || params.abortSignal?.aborted;
   while (state.turnCount < maxTurns) {
-    if (params.abortSignal?.aborted) {
+    while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
+    if (cancelled()) {
       const abortedState = { ...state, aborted: true };
       yield { type: "turn_complete", reason: "aborted", turnCount: state.turnCount };
       return { state: abortedState, usage: totalUsage, lastCallUsage, reason: "aborted" };
@@ -829,6 +956,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     if (state.turnCount > 0 && params.beforeModelCall) {
       const incoming = await params.beforeModelCall();
       if (incoming.length > 0) {
+        if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
         for (const message of incoming) yield { type: "tool_result_message", message };
       }
@@ -963,6 +1091,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       hasPendingMcpServers: hasPendingMcpServers(),
       source: params.subagentInfo ? "subagent" : "query",
     });
+    while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
+    if (cancelled()) continue;
     lastRequestId = randomUUID();
     const stream = streamMessage({
       messages: prepared.messages,
@@ -993,73 +1123,80 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // on a recovery path (reactive compact) instead of failing inline.
     let streamError: { error: Error; category?: string } | undefined;
 
-    while (true) {
-      const { value, done } = await stream.next();
-      if (done) {
-        const streamResult = value;
-        if (!streamResult) {
-          yield { type: "turn_complete", reason: "model_error", turnCount: nextTurnCount };
-          return {
-            state: { ...state, turnCount: nextTurnCount },
-            usage: totalUsage,
-            lastCallUsage,
-            reason: "model_error",
-          };
+    dispatch?.model(1);
+    try {
+      while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
+      if (cancelled()) continue;
+      while (true) {
+        const { value, done } = await stream.next();
+        if (done) {
+          const streamResult = value;
+          if (!streamResult) {
+            yield { type: "turn_complete", reason: "model_error", turnCount: nextTurnCount };
+            return {
+              state: { ...state, turnCount: nextTurnCount },
+              usage: totalUsage,
+              lastCallUsage,
+              reason: "model_error",
+            };
+          }
+
+          lastCallUsage = { ...streamResult.usage };
+          // This usage counts the conversation as cleared when it was sent.
+          cleared.markSent();
+          totalUsage.input_tokens += streamResult.usage.input_tokens;
+          totalUsage.output_tokens += streamResult.usage.output_tokens;
+          totalUsage.cache_creation_input_tokens =
+            (totalUsage.cache_creation_input_tokens ?? 0) + (streamResult.usage.cache_creation_input_tokens ?? 0);
+          totalUsage.cache_read_input_tokens =
+            (totalUsage.cache_read_input_tokens ?? 0) + (streamResult.usage.cache_read_input_tokens ?? 0);
+          assistantContent = streamResult.assistantMessage.content as ContentBlock[];
+          stopReason = streamResult.stopReason;
+          break;
         }
 
-        lastCallUsage = { ...streamResult.usage };
-        // This usage counts the conversation as cleared when it was sent.
-        cleared.markSent();
-        totalUsage.input_tokens += streamResult.usage.input_tokens;
-        totalUsage.output_tokens += streamResult.usage.output_tokens;
-        totalUsage.cache_creation_input_tokens =
-          (totalUsage.cache_creation_input_tokens ?? 0) + (streamResult.usage.cache_creation_input_tokens ?? 0);
-        totalUsage.cache_read_input_tokens =
-          (totalUsage.cache_read_input_tokens ?? 0) + (streamResult.usage.cache_read_input_tokens ?? 0);
-        assistantContent = streamResult.assistantMessage.content as ContentBlock[];
-        stopReason = streamResult.stopReason;
-        break;
+        switch (value.type) {
+          case "text":
+            yield value;
+            break;
+          case "thinking_start":
+          case "thinking_delta":
+          case "thinking_done":
+          case "redacted_thinking":
+            yield value;
+            break;
+          case "tool_use_start":
+          case "tool_use_input":
+            yield value;
+            break;
+          case "retry":
+            // The API layer is backing off before re-issuing the request.
+            // Surface it so the UI can show the countdown; no content was
+            // streamed yet, so nothing needs clearing.
+            yield {
+              type: "api_retry",
+              attempt: value.attempt,
+              maxRetries: value.maxRetries,
+              delayMs: value.delayMs,
+              message: value.errorMessage,
+            };
+            break;
+          case "error":
+            // Capture and break; the post-stream block decides whether to
+            // recover (reactive compact) or surface the error.
+            streamError = { error: value.error, category: value.category };
+            break;
+        }
+        if (streamError) break;
       }
-
-      switch (value.type) {
-        case "text":
-          yield value;
-          break;
-        case "thinking_start":
-        case "thinking_delta":
-        case "thinking_done":
-        case "redacted_thinking":
-          yield value;
-          break;
-        case "tool_use_start":
-        case "tool_use_input":
-          yield value;
-          break;
-        case "retry":
-          // The API layer is backing off before re-issuing the request.
-          // Surface it so the UI can show the countdown; no content was
-          // streamed yet, so nothing needs clearing.
-          yield {
-            type: "api_retry",
-            attempt: value.attempt,
-            maxRetries: value.maxRetries,
-            delayMs: value.delayMs,
-            message: value.errorMessage,
-          };
-          break;
-        case "error":
-          // Capture and break; the post-stream block decides whether to
-          // recover (reactive compact) or surface the error.
-          streamError = { error: value.error, category: value.category };
-          break;
-      }
-      if (streamError) break;
+    } finally {
+      dispatch?.model(-1);
     }
 
     // ─── Stream error handling (reactive compact) ────────────────────
     // An interrupt aborts the request; the provider reports that as an error,
     // but the turn ended because the user stopped it.
-    if (streamError && params.abortSignal?.aborted) {
+    if (cancelled()) {
       yield { type: "turn_complete", reason: "aborted", turnCount: nextTurnCount };
       return {
         state: { ...state, turnCount: nextTurnCount, aborted: true },
@@ -1069,6 +1206,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       };
     }
     if (streamError) {
+      while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
+      if (cancelled()) continue;
       // Prompt-too-long → summarize the history once and retry the turn,
       // unless the Agent turned automatic compaction off. Guarded by
       // hasAttemptedReactiveCompact so we never loop on it.
@@ -1190,9 +1329,12 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     }
 
     if (stopReason !== "tool_use") {
+      while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
+      if (cancelled()) continue;
       if (params.beforeModelCall && state.turnCount < maxTurns) {
         const incoming = await params.beforeModelCall();
         if (incoming.length > 0) {
+          if (dispatch) dispatch.modelSetupAttempted = false;
           state = { ...state, messages: [...state.messages, ...incoming] };
           for (const message of incoming) yield { type: "tool_result_message", message };
           continue;

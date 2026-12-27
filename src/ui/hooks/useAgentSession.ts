@@ -153,6 +153,7 @@ export function useAgentSession({
   const [currentModel, setCurrentModel] = useState(model);
   const [autoReview, setAutoReview] = useState<AutoReviewStatus>();
   const [activePermissionMode, setActivePermissionMode] = useState<string>(permissionMode ?? "default");
+  const yoloPreview = useRef<string | null>(null);
   const [todos, setTodosState] = useState<TodoItem[]>([]);
   const [tasks, setTasksState] = useState<Task[]>([]);
   const [taskMode, setTaskModeState] = useState<TaskMode>("task");
@@ -523,7 +524,8 @@ export function useAgentSession({
             toolName: request.toolName,
             summary: request.summary,
             risk: request.risk,
-            reviewReason: request.kind === "permission" && request.autoReview ? request.reason : undefined,
+            reviewReason: request.kind === "permission" ? request.reason : undefined,
+            sessionGrant: request.kind === "permission" ? request.sessionGrant : undefined,
             ruleHint: request.ruleHint,
             input: request.input,
             render: request.kind === "permission" ? request.render : undefined,
@@ -755,6 +757,69 @@ export function useAgentSession({
   const submit = useCallback(
     async (text: string): Promise<SubmitResult> => {
       const trimmed = text.trim();
+      const preview = yoloPreview.current;
+      yoloPreview.current = null;
+      if (/^\/mode\s+yolo(?:\s|$)/i.test(trimmed) || /^\/grants(?:\s|$)/.test(trimmed)) {
+        const session = sessionRef.current;
+        if (!session) return { handled: false };
+        try {
+          if (!trimmed.startsWith("/grants")) await session.refreshPermissionScope();
+          const { permissionScope: scope, sessionId, permissionGrants = [] } = session.getState();
+          if (trimmed.startsWith("/grants")) {
+            const revoke = trimmed.match(/^\/grants revoke (\S+)$/);
+            if (revoke) session.revokePermissionGrant(revoke[1]!);
+            else if (trimmed !== "/grants") throw new Error("Use /grants or /grants revoke <id>.");
+            setSystemNotice({
+              tone: "info",
+              title: "Session grants",
+              body: revoke
+                ? "Approval revoked."
+                : [
+                    ...permissionGrants.map(
+                      (grant) => `${grant.id} · ${grant.toolName} · ${grant.target} in ${grant.cwd}`,
+                    ),
+                    permissionGrants.length
+                      ? "Active in default and auto modes. Use /grants revoke <id>."
+                      : "No saved approvals.",
+                  ].join("\n"),
+            });
+          } else {
+            if (!scope || scope.yoloBlockedReason)
+              throw new Error(scope?.yoloBlockedReason ?? "Execution scope unavailable.");
+            const key = JSON.stringify({ sessionId, scope });
+            if (trimmed === "/mode yolo confirm" && key === preview) {
+              await session.setPermissionMode("yolo", { confirmYolo: true, scopeRevision: scope.revision });
+            } else {
+              yoloPreview.current = key;
+              setSystemNotice({
+                tone: "info",
+                title: "Enable YOLO for this session?",
+                body: [
+                  "Commands, network calls and file changes can run without routine approval. Explicit denials remain in force.",
+                  `File tools · ${scope.fileRoots.join(", ")}`,
+                  ...(scope.sandboxEnabled
+                    ? [
+                        `Sandboxed shell writes · ${scope.allowWrite.join(", ")}`,
+                        `Write exclusions · ${scope.denyWrite.join(", ")}`,
+                        `Read exclusions · ${scope.denyRead.join(", ") || "none"}`,
+                        `Shell network · ${scope.allowedDomains.join(", ") || "public destinations"} · denied ${scope.deniedDomains.join(", ") || "none"}`,
+                      ]
+                    : ["Shell sandbox off. Commands may access files and networks allowed by your account."]),
+                  "The shell sandbox does not restrict other tools. Pending requests stay open.",
+                  "Type /mode yolo confirm to enable. Use /mode default to exit.",
+                ].join("\n"),
+              });
+            }
+          }
+        } catch (error) {
+          setSystemNotice({
+            tone: "error",
+            title: "Permissions",
+            body: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return { handled: true };
+      }
       if (!trimmed) {
         const session = sessionRef.current;
         if (!session || session.getState().busy) return { handled: false };

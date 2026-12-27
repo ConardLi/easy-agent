@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { managedMode } from "../permissions/scope.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { query, type LoopTerminationReason } from "./agenticLoop.js";
+import { currentDispatch } from "./sessionControl.js";
 import { markLeadingSource, markMessageSource, USER_CONTEXT_PREFIX } from "./messageSources.js";
 import {
   loadPermissionSettings,
@@ -254,10 +256,13 @@ export class QueryEngine {
    * asked for; approving a plan goes back to the mode plan mode was entered
    * from (`exitPlanMode`).
    */
-  setPermissionMode(mode: PermissionMode): void {
+  setPermissionMode(mode: PermissionMode, confirmYolo = false): void {
+    const policy = managedMode();
+    if (policy && policy !== mode) throw new Error("Managed policy sets the permission mode.");
+    if (mode === "yolo" && !confirmYolo) throw new Error("YOLO requires explicit confirmation.");
     const previous = this.currentPermissionMode;
     if (mode === "plan" && previous !== "plan") {
-      this.prePlanMode = previous;
+      this.prePlanMode = previous === "yolo" ? "default" : previous;
       this.needsPlanModeExitAttachment = false;
     }
     if (mode !== "plan" && previous === "plan") {
@@ -295,8 +300,17 @@ export class QueryEngine {
   /** The held messages as user messages for the next request, through the UserPromptSubmit hooks. */
   private async drainInsertions(): Promise<MessageParam[]> {
     const taken: MessageParam[] = [];
+    // An insertion awaiting a hook or attachment is no longer in the queue
+    // that cancel() drains. Keep it out of history if its task was cancelled.
+    const dispatch = currentDispatch();
+    const cancelled = (insertion: PendingInsertion) => {
+      if (!dispatch?.cancelled) return false;
+      insertion.settle({ inserted: false, blocked: "Cancelled before delivery." });
+      return true;
+    };
     for (let insertion = this.insertions.shift(); insertion; insertion = this.insertions.shift()) {
       const outcome = await runUserPromptSubmitHooks({ prompt: insertion.text, cwd: this.toolContext.cwd });
+      if (cancelled(insertion)) continue;
       if (outcome.systemMessage) {
         this.insertionEvents.push({
           type: "command",
@@ -315,6 +329,7 @@ export class QueryEngine {
       }
       const prefix = outcome.additionalContext ? `${USER_CONTEXT_PREFIX}${outcome.additionalContext}\n\n` : null;
       const built = await buildUserMessageContent(`${prefix ?? ""}${insertion.text}`, this.toolContext.cwd);
+      if (cancelled(insertion)) continue;
       for (const error of built.errors)
         this.insertionEvents.push({ type: "notice", tone: "error", title: "Image", body: error });
       const message: MessageParam = { role: "user", content: built.content as MessageParam["content"] };
@@ -1176,7 +1191,10 @@ export class QueryEngine {
           yield {
             type: "command",
             kind: "error",
-            message: `Invalid mode: ${nextMode}. Must be default, plan, or auto.`,
+            message:
+              nextMode === "yolo"
+                ? "YOLO requires explicit confirmation on the live session."
+                : `Invalid mode: ${nextMode}. Must be default, plan, or auto.`,
           };
           return { handled: true };
         }

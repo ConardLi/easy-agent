@@ -138,7 +138,7 @@ export function formatHarness(
   const steps = components.filter((item) => item.kind === "permission_step");
   if (steps.length > 0) {
     lines.push("", "Permission steps (in evaluation order)");
-    for (const mode of ["default", "plan", "auto"] as const) {
+    for (const mode of ["default", "plan", "auto", "yolo"] as const) {
       const ordered = steps
         .filter((item) => item.order?.[mode] !== undefined)
         .sort((a, b) => a.order![mode]! - b.order![mode]!)

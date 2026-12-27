@@ -3929,6 +3929,208 @@
             },
             "method": {
               "type": "string",
+              "const": "session/progress"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/pause"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/continue"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/cancel"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/control"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "input": {
+                  "type": "string"
+                },
+                "turnId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sessionId",
+                "input"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "session/interrupt"
             },
             "params": {
@@ -4143,13 +4345,65 @@
                   "enum": [
                     "default",
                     "plan",
-                    "auto"
+                    "auto",
+                    "yolo"
                   ]
+                },
+                "confirmYolo": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "scopeRevision": {
+                  "type": "string"
                 }
               },
               "required": [
                 "sessionId",
                 "mode"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "session/revokePermissionGrant"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "grantId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId",
+                "grantId"
               ]
             }
           },
@@ -4736,8 +4990,10 @@
                     "state_snapshot",
                     "messages_changed",
                     "usage_changed",
+                    "progress_changed",
                     "auto_review_changed",
                     "mode_changed",
+                    "permission_grants_changed",
                     "model_changed",
                     "thinking_changed",
                     "task_mode_changed",
@@ -4791,6 +5047,25 @@
                         "kind": {
                           "type": "string",
                           "const": "permission"
+                        },
+                        "sessionGrant": {
+                          "type": "object",
+                          "properties": {
+                            "toolName": {
+                              "type": "string"
+                            },
+                            "target": {
+                              "type": "string"
+                            },
+                            "cwd": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "toolName",
+                            "target",
+                            "cwd"
+                          ]
                         },
                         "id": {
                           "type": "string"
@@ -6952,6 +7227,11 @@
                         "maximum": 9007199254740991
                       },
                       "auto": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "yolo": {
                         "type": "integer",
                         "minimum": -9007199254740991,
                         "maximum": 9007199254740991
@@ -11891,6 +12171,100 @@
                 "busy": {
                   "type": "boolean"
                 },
+                "progress": {
+                  "type": "object",
+                  "properties": {
+                    "turnId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "running",
+                        "paused",
+                        "cancelling",
+                        "cancelled",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "models": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "background": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "plan_approval",
+                          "question"
+                        ]
+                      }
+                    },
+                    "completed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "checking",
+                              "running",
+                              "completed",
+                              "failed",
+                              "denied",
+                              "cancelled",
+                              "interrupted"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "state"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "turnId",
+                    "state",
+                    "models",
+                    "background",
+                    "waiting",
+                    "completed",
+                    "steps"
+                  ]
+                },
                 "turnId": {
                   "anyOf": [
                     {
@@ -11909,7 +12283,98 @@
                   "enum": [
                     "default",
                     "plan",
-                    "auto"
+                    "auto",
+                    "yolo"
+                  ]
+                },
+                "permissionGrants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "cwd": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "toolName",
+                      "target",
+                      "cwd",
+                      "id"
+                    ]
+                  }
+                },
+                "permissionScope": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "string"
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "fileRoots": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sandboxEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowWrite": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "denyWrite": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "denyRead": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "allowedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "deniedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "yoloBlockedReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "workspace",
+                    "fileRoots",
+                    "sandboxEnabled",
+                    "allowWrite",
+                    "denyWrite",
+                    "denyRead",
+                    "allowedDomains",
+                    "deniedDomains"
                   ]
                 },
                 "autoReview": {
@@ -11974,6 +12439,25 @@
                           "kind": {
                             "type": "string",
                             "const": "permission"
+                          },
+                          "sessionGrant": {
+                            "type": "object",
+                            "properties": {
+                              "toolName": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "cwd": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "toolName",
+                              "target",
+                              "cwd"
+                            ]
                           },
                           "id": {
                             "type": "string"
@@ -12338,6 +12822,100 @@
                 "busy": {
                   "type": "boolean"
                 },
+                "progress": {
+                  "type": "object",
+                  "properties": {
+                    "turnId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "running",
+                        "paused",
+                        "cancelling",
+                        "cancelled",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "models": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "background": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "plan_approval",
+                          "question"
+                        ]
+                      }
+                    },
+                    "completed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "checking",
+                              "running",
+                              "completed",
+                              "failed",
+                              "denied",
+                              "cancelled",
+                              "interrupted"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "state"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "turnId",
+                    "state",
+                    "models",
+                    "background",
+                    "waiting",
+                    "completed",
+                    "steps"
+                  ]
+                },
                 "turnId": {
                   "anyOf": [
                     {
@@ -12356,7 +12934,98 @@
                   "enum": [
                     "default",
                     "plan",
-                    "auto"
+                    "auto",
+                    "yolo"
+                  ]
+                },
+                "permissionGrants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "toolName": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "cwd": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "toolName",
+                      "target",
+                      "cwd",
+                      "id"
+                    ]
+                  }
+                },
+                "permissionScope": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "string"
+                    },
+                    "workspace": {
+                      "type": "string"
+                    },
+                    "fileRoots": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sandboxEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowWrite": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "denyWrite": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "denyRead": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "allowedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "deniedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "yoloBlockedReason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "workspace",
+                    "fileRoots",
+                    "sandboxEnabled",
+                    "allowWrite",
+                    "denyWrite",
+                    "denyRead",
+                    "allowedDomains",
+                    "deniedDomains"
                   ]
                 },
                 "autoReview": {
@@ -12421,6 +13090,25 @@
                           "kind": {
                             "type": "string",
                             "const": "permission"
+                          },
+                          "sessionGrant": {
+                            "type": "object",
+                            "properties": {
+                              "toolName": {
+                                "type": "string"
+                              },
+                              "target": {
+                                "type": "string"
+                              },
+                              "cwd": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "toolName",
+                              "target",
+                              "cwd"
+                            ]
                           },
                           "id": {
                             "type": "string"
@@ -13268,6 +13956,118 @@
         "session/insert": {
           "type": "object",
           "properties": {
+            "control": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "progress",
+                    "pause",
+                    "continue",
+                    "cancel"
+                  ]
+                },
+                "progress": {
+                  "type": "object",
+                  "properties": {
+                    "turnId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "running",
+                        "paused",
+                        "cancelling",
+                        "cancelled",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "models": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "background": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "plan_approval",
+                          "question"
+                        ]
+                      }
+                    },
+                    "completed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "checking",
+                              "running",
+                              "completed",
+                              "failed",
+                              "denied",
+                              "cancelled",
+                              "interrupted"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "state"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "turnId",
+                    "state",
+                    "models",
+                    "background",
+                    "waiting",
+                    "completed",
+                    "steps"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "progress"
+              ]
+            },
             "outcome": {
               "type": "string",
               "enum": [
@@ -13314,6 +14114,510 @@
           },
           "required": [
             "outcome"
+          ]
+        },
+        "session/progress": {
+          "type": "object",
+          "properties": {
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "running",
+                "paused",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "failed"
+              ]
+            },
+            "models": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "background": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "plan_approval",
+                  "question"
+                ]
+              }
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "checking",
+                      "running",
+                      "completed",
+                      "failed",
+                      "denied",
+                      "cancelled",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "state"
+                ]
+              }
+            }
+          },
+          "required": [
+            "turnId",
+            "state",
+            "models",
+            "background",
+            "waiting",
+            "completed",
+            "steps"
+          ]
+        },
+        "session/pause": {
+          "type": "object",
+          "properties": {
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "running",
+                "paused",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "failed"
+              ]
+            },
+            "models": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "background": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "plan_approval",
+                  "question"
+                ]
+              }
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "checking",
+                      "running",
+                      "completed",
+                      "failed",
+                      "denied",
+                      "cancelled",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "state"
+                ]
+              }
+            }
+          },
+          "required": [
+            "turnId",
+            "state",
+            "models",
+            "background",
+            "waiting",
+            "completed",
+            "steps"
+          ]
+        },
+        "session/continue": {
+          "type": "object",
+          "properties": {
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "running",
+                "paused",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "failed"
+              ]
+            },
+            "models": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "background": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "plan_approval",
+                  "question"
+                ]
+              }
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "checking",
+                      "running",
+                      "completed",
+                      "failed",
+                      "denied",
+                      "cancelled",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "state"
+                ]
+              }
+            }
+          },
+          "required": [
+            "turnId",
+            "state",
+            "models",
+            "background",
+            "waiting",
+            "completed",
+            "steps"
+          ]
+        },
+        "session/cancel": {
+          "type": "object",
+          "properties": {
+            "turnId": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "running",
+                "paused",
+                "cancelling",
+                "cancelled",
+                "completed",
+                "failed"
+              ]
+            },
+            "models": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "background": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "waiting": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "permission",
+                  "plan_approval",
+                  "question"
+                ]
+              }
+            },
+            "completed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "checking",
+                      "running",
+                      "completed",
+                      "failed",
+                      "denied",
+                      "cancelled",
+                      "interrupted"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "state"
+                ]
+              }
+            }
+          },
+          "required": [
+            "turnId",
+            "state",
+            "models",
+            "background",
+            "waiting",
+            "completed",
+            "steps"
+          ]
+        },
+        "session/control": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "progress",
+                    "pause",
+                    "continue",
+                    "cancel"
+                  ]
+                },
+                "progress": {
+                  "type": "object",
+                  "properties": {
+                    "turnId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "idle",
+                        "running",
+                        "paused",
+                        "cancelling",
+                        "cancelled",
+                        "completed",
+                        "failed"
+                      ]
+                    },
+                    "models": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "background": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "waiting": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "permission",
+                          "plan_approval",
+                          "question"
+                        ]
+                      }
+                    },
+                    "completed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "steps": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "checking",
+                              "running",
+                              "completed",
+                              "failed",
+                              "denied",
+                              "cancelled",
+                              "interrupted"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "state"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "turnId",
+                    "state",
+                    "models",
+                    "background",
+                    "waiting",
+                    "completed",
+                    "steps"
+                  ]
+                }
+              },
+              "required": [
+                "action",
+                "progress"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "const": "input"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            }
           ]
         },
         "session/interrupt": {
@@ -13375,6 +14679,100 @@
             "busy": {
               "type": "boolean"
             },
+            "progress": {
+              "type": "object",
+              "properties": {
+                "turnId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "running",
+                    "paused",
+                    "cancelling",
+                    "cancelled",
+                    "completed",
+                    "failed"
+                  ]
+                },
+                "models": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "background": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "waiting": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "permission",
+                      "plan_approval",
+                      "question"
+                    ]
+                  }
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "queued",
+                          "checking",
+                          "running",
+                          "completed",
+                          "failed",
+                          "denied",
+                          "cancelled",
+                          "interrupted"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "state"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "turnId",
+                "state",
+                "models",
+                "background",
+                "waiting",
+                "completed",
+                "steps"
+              ]
+            },
             "turnId": {
               "anyOf": [
                 {
@@ -13393,7 +14791,98 @@
               "enum": [
                 "default",
                 "plan",
-                "auto"
+                "auto",
+                "yolo"
+              ]
+            },
+            "permissionGrants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "cwd": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "toolName",
+                  "target",
+                  "cwd",
+                  "id"
+                ]
+              }
+            },
+            "permissionScope": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "string"
+                },
+                "workspace": {
+                  "type": "string"
+                },
+                "fileRoots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "sandboxEnabled": {
+                  "type": "boolean"
+                },
+                "allowWrite": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "denyWrite": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "denyRead": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "allowedDomains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "deniedDomains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "yoloBlockedReason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "revision",
+                "workspace",
+                "fileRoots",
+                "sandboxEnabled",
+                "allowWrite",
+                "denyWrite",
+                "denyRead",
+                "allowedDomains",
+                "deniedDomains"
               ]
             },
             "autoReview": {
@@ -13458,6 +14947,25 @@
                       "kind": {
                         "type": "string",
                         "const": "permission"
+                      },
+                      "sessionGrant": {
+                        "type": "object",
+                        "properties": {
+                          "toolName": {
+                            "type": "string"
+                          },
+                          "target": {
+                            "type": "string"
+                          },
+                          "cwd": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "toolName",
+                          "target",
+                          "cwd"
+                        ]
                       },
                       "id": {
                         "type": "string"
@@ -13792,6 +15300,10 @@
           "properties": {}
         },
         "session/setPermissionMode": {
+          "type": "object",
+          "properties": {}
+        },
+        "session/revokePermissionGrant": {
           "type": "object",
           "properties": {}
         },
@@ -14935,12 +16447,18 @@
         "session/insert",
         "session/command",
         "session/respond",
+        "session/progress",
+        "session/pause",
+        "session/continue",
+        "session/cancel",
+        "session/control",
         "session/interrupt",
         "session/state",
         "session/shell",
         "session/close",
         "session/retryAutoReview",
         "session/setPermissionMode",
+        "session/revokePermissionGrant",
         "session/setModel",
         "session/setThinking",
         "session/setEffort",
@@ -14974,6 +16492,118 @@
         },
         "handled": {
           "type": "boolean"
+        },
+        "control": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "enum": [
+                "progress",
+                "pause",
+                "continue",
+                "cancel"
+              ]
+            },
+            "progress": {
+              "type": "object",
+              "properties": {
+                "turnId": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "running",
+                    "paused",
+                    "cancelling",
+                    "cancelled",
+                    "completed",
+                    "failed"
+                  ]
+                },
+                "models": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "background": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "waiting": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "permission",
+                      "plan_approval",
+                      "question"
+                    ]
+                  }
+                },
+                "completed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "queued",
+                          "checking",
+                          "running",
+                          "completed",
+                          "failed",
+                          "denied",
+                          "cancelled",
+                          "interrupted"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "state"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "turnId",
+                "state",
+                "models",
+                "background",
+                "waiting",
+                "completed",
+                "steps"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "progress"
+          ]
         },
         "reason": {
           "type": "string",

@@ -8,10 +8,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | workspace file | default | none | allow | read-only tool |  |
 | workspace file | default | allow | allow | read-only tool |  |
-| workspace file | default | deny | allow | read-only tool |  |
+| workspace file | default | deny | deny | matched deny rule |  |
 | workspace file | plan | none | allow | read-only tool allowed in plan mode |  |
 | workspace file | plan | allow | allow | read-only tool allowed in plan mode |  |
-| workspace file | plan | deny | allow | read-only tool allowed in plan mode |  |
+| workspace file | plan | deny | deny | matched deny rule |  |
 | workspace file | auto | none | allow | read-only tool |  |
 | workspace file | auto | allow | allow | read-only tool |  |
 | workspace file | auto | deny | deny | matched deny rule |  |
@@ -34,7 +34,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | plan file | default | deny | deny | matched deny rule |  |
 | plan file | plan | none | allow | writing to plan file is allowed in plan mode |  |
 | plan file | plan | allow | allow | writing to plan file is allowed in plan mode |  |
-| plan file | plan | deny | allow | writing to plan file is allowed in plan mode |  |
+| plan file | plan | deny | deny | matched deny rule |  |
 | plan file | auto | none | allow | auto-approved: fixture verdict: allow | yes |
 | plan file | auto | allow | allow | matched allow rule |  |
 | plan file | auto | deny | deny | matched deny rule |  |
@@ -73,10 +73,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | pattern | default | none | allow | read-only tool |  |
 | pattern | default | allow | allow | read-only tool |  |
-| pattern | default | deny | allow | read-only tool |  |
+| pattern | default | deny | deny | matched deny rule |  |
 | pattern | plan | none | allow | read-only tool allowed in plan mode |  |
 | pattern | plan | allow | allow | read-only tool allowed in plan mode |  |
-| pattern | plan | deny | allow | read-only tool allowed in plan mode |  |
+| pattern | plan | deny | deny | matched deny rule |  |
 | pattern | auto | none | allow | read-only tool |  |
 | pattern | auto | allow | allow | read-only tool |  |
 | pattern | auto | deny | deny | matched deny rule |  |
@@ -87,10 +87,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | pattern | default | none | allow | read-only tool |  |
 | pattern | default | allow | allow | read-only tool |  |
-| pattern | default | deny | allow | read-only tool |  |
+| pattern | default | deny | deny | matched deny rule |  |
 | pattern | plan | none | allow | read-only tool allowed in plan mode |  |
 | pattern | plan | allow | allow | read-only tool allowed in plan mode |  |
-| pattern | plan | deny | allow | read-only tool allowed in plan mode |  |
+| pattern | plan | deny | deny | matched deny rule |  |
 | pattern | auto | none | allow | read-only tool |  |
 | pattern | auto | allow | allow | read-only tool |  |
 | pattern | auto | deny | deny | matched deny rule |  |
@@ -151,13 +151,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | read | default | none | allow | BashOutput writes coordination-only state |  |
 | read | default | allow | allow | BashOutput writes coordination-only state |  |
-| read | default | deny | allow | BashOutput writes coordination-only state |  |
+| read | default | deny | deny | matched deny rule |  |
 | read | plan | none | allow | BashOutput writes coordination-only state |  |
 | read | plan | allow | allow | BashOutput writes coordination-only state |  |
-| read | plan | deny | allow | BashOutput writes coordination-only state |  |
+| read | plan | deny | deny | matched deny rule |  |
 | read | auto | none | allow | BashOutput writes coordination-only state |  |
 | read | auto | allow | allow | BashOutput writes coordination-only state |  |
-| read | auto | deny | allow | BashOutput writes coordination-only state |  |
+| read | auto | deny | deny | matched deny rule |  |
 
 ### KillBash
 
@@ -165,13 +165,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | stop | default | none | allow | KillBash writes coordination-only state |  |
 | stop | default | allow | allow | KillBash writes coordination-only state |  |
-| stop | default | deny | allow | KillBash writes coordination-only state |  |
+| stop | default | deny | deny | matched deny rule |  |
 | stop | plan | none | allow | KillBash writes coordination-only state |  |
 | stop | plan | allow | allow | KillBash writes coordination-only state |  |
-| stop | plan | deny | allow | KillBash writes coordination-only state |  |
+| stop | plan | deny | deny | matched deny rule |  |
 | stop | auto | none | allow | KillBash writes coordination-only state |  |
 | stop | auto | allow | allow | KillBash writes coordination-only state |  |
-| stop | auto | deny | allow | KillBash writes coordination-only state |  |
+| stop | auto | deny | deny | matched deny rule |  |
 
 ### PowerShell
 
@@ -193,13 +193,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | preapproved: docs.python.org | default | none | allow | preapproved documentation host |  |
 | preapproved: docs.python.org | default | allow | allow | preapproved documentation host |  |
-| preapproved: docs.python.org | default | deny | allow | preapproved documentation host |  |
+| preapproved: docs.python.org | default | deny | deny | matched WebFetch deny rule |  |
 | preapproved: docs.python.org | plan | none | allow | preapproved documentation host |  |
 | preapproved: docs.python.org | plan | allow | allow | preapproved documentation host |  |
-| preapproved: docs.python.org | plan | deny | allow | preapproved documentation host |  |
+| preapproved: docs.python.org | plan | deny | deny | matched WebFetch deny rule |  |
 | preapproved: docs.python.org | auto | none | allow | preapproved documentation host |  |
 | preapproved: docs.python.org | auto | allow | allow | preapproved documentation host |  |
-| preapproved: docs.python.org | auto | deny | allow | preapproved documentation host |  |
+| preapproved: docs.python.org | auto | deny | deny | matched WebFetch deny rule |  |
 | other: example.com | default | none | ask | first fetch from this domain requires confirmation |  |
 | other: example.com | default | allow | allow | matched WebFetch allow rule |  |
 | other: example.com | default | deny | deny | matched WebFetch deny rule |  |
@@ -216,10 +216,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | query | default | none | allow | read-only tool |  |
 | query | default | allow | allow | read-only tool |  |
-| query | default | deny | allow | read-only tool |  |
+| query | default | deny | deny | matched deny rule |  |
 | query | plan | none | allow | read-only tool allowed in plan mode |  |
 | query | plan | allow | allow | read-only tool allowed in plan mode |  |
-| query | plan | deny | allow | read-only tool allowed in plan mode |  |
+| query | plan | deny | deny | matched deny rule |  |
 | query | auto | none | allow | read-only tool |  |
 | query | auto | allow | allow | read-only tool |  |
 | query | auto | deny | deny | matched deny rule |  |
@@ -230,10 +230,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | all servers | default | none | allow | read-only tool |  |
 | all servers | default | allow | allow | read-only tool |  |
-| all servers | default | deny | allow | read-only tool |  |
+| all servers | default | deny | deny | matched deny rule |  |
 | all servers | plan | none | allow | read-only tool allowed in plan mode |  |
 | all servers | plan | allow | allow | read-only tool allowed in plan mode |  |
-| all servers | plan | deny | allow | read-only tool allowed in plan mode |  |
+| all servers | plan | deny | deny | matched deny rule |  |
 | all servers | auto | none | allow | read-only tool |  |
 | all servers | auto | allow | allow | read-only tool |  |
 | all servers | auto | deny | deny | matched deny rule |  |
@@ -244,10 +244,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | resource | default | none | allow | read-only tool |  |
 | resource | default | allow | allow | read-only tool |  |
-| resource | default | deny | allow | read-only tool |  |
+| resource | default | deny | deny | matched deny rule |  |
 | resource | plan | none | allow | read-only tool allowed in plan mode |  |
 | resource | plan | allow | allow | read-only tool allowed in plan mode |  |
-| resource | plan | deny | allow | read-only tool allowed in plan mode |  |
+| resource | plan | deny | deny | matched deny rule |  |
 | resource | auto | none | allow | read-only tool |  |
 | resource | auto | allow | allow | read-only tool |  |
 | resource | auto | deny | deny | matched deny rule |  |
@@ -272,13 +272,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | todos | default | none | allow | TodoWrite writes coordination-only state |  |
 | todos | default | allow | allow | TodoWrite writes coordination-only state |  |
-| todos | default | deny | allow | TodoWrite writes coordination-only state |  |
+| todos | default | deny | deny | matched deny rule |  |
 | todos | plan | none | allow | TodoWrite writes coordination-only state |  |
 | todos | plan | allow | allow | TodoWrite writes coordination-only state |  |
-| todos | plan | deny | allow | TodoWrite writes coordination-only state |  |
+| todos | plan | deny | deny | matched deny rule |  |
 | todos | auto | none | allow | TodoWrite writes coordination-only state |  |
 | todos | auto | allow | allow | TodoWrite writes coordination-only state |  |
-| todos | auto | deny | allow | TodoWrite writes coordination-only state |  |
+| todos | auto | deny | deny | matched deny rule |  |
 
 ### TaskCreate
 
@@ -286,13 +286,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | task | default | none | allow | TaskCreate writes coordination-only state |  |
 | task | default | allow | allow | TaskCreate writes coordination-only state |  |
-| task | default | deny | allow | TaskCreate writes coordination-only state |  |
+| task | default | deny | deny | matched deny rule |  |
 | task | plan | none | allow | TaskCreate writes coordination-only state |  |
 | task | plan | allow | allow | TaskCreate writes coordination-only state |  |
-| task | plan | deny | allow | TaskCreate writes coordination-only state |  |
+| task | plan | deny | deny | matched deny rule |  |
 | task | auto | none | allow | TaskCreate writes coordination-only state |  |
 | task | auto | allow | allow | TaskCreate writes coordination-only state |  |
-| task | auto | deny | allow | TaskCreate writes coordination-only state |  |
+| task | auto | deny | deny | matched deny rule |  |
 
 ### TaskUpdate
 
@@ -300,13 +300,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | task | default | none | allow | TaskUpdate writes coordination-only state |  |
 | task | default | allow | allow | TaskUpdate writes coordination-only state |  |
-| task | default | deny | allow | TaskUpdate writes coordination-only state |  |
+| task | default | deny | deny | matched deny rule |  |
 | task | plan | none | allow | TaskUpdate writes coordination-only state |  |
 | task | plan | allow | allow | TaskUpdate writes coordination-only state |  |
-| task | plan | deny | allow | TaskUpdate writes coordination-only state |  |
+| task | plan | deny | deny | matched deny rule |  |
 | task | auto | none | allow | TaskUpdate writes coordination-only state |  |
 | task | auto | allow | allow | TaskUpdate writes coordination-only state |  |
-| task | auto | deny | allow | TaskUpdate writes coordination-only state |  |
+| task | auto | deny | deny | matched deny rule |  |
 
 ### TaskGet
 
@@ -314,13 +314,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | task | default | none | allow | TaskGet writes coordination-only state |  |
 | task | default | allow | allow | TaskGet writes coordination-only state |  |
-| task | default | deny | allow | TaskGet writes coordination-only state |  |
+| task | default | deny | deny | matched deny rule |  |
 | task | plan | none | allow | TaskGet writes coordination-only state |  |
 | task | plan | allow | allow | TaskGet writes coordination-only state |  |
-| task | plan | deny | allow | TaskGet writes coordination-only state |  |
+| task | plan | deny | deny | matched deny rule |  |
 | task | auto | none | allow | TaskGet writes coordination-only state |  |
 | task | auto | allow | allow | TaskGet writes coordination-only state |  |
-| task | auto | deny | allow | TaskGet writes coordination-only state |  |
+| task | auto | deny | deny | matched deny rule |  |
 
 ### TaskList
 
@@ -328,13 +328,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | all | default | none | allow | TaskList writes coordination-only state |  |
 | all | default | allow | allow | TaskList writes coordination-only state |  |
-| all | default | deny | allow | TaskList writes coordination-only state |  |
+| all | default | deny | deny | matched deny rule |  |
 | all | plan | none | allow | TaskList writes coordination-only state |  |
 | all | plan | allow | allow | TaskList writes coordination-only state |  |
-| all | plan | deny | allow | TaskList writes coordination-only state |  |
+| all | plan | deny | deny | matched deny rule |  |
 | all | auto | none | allow | TaskList writes coordination-only state |  |
 | all | auto | allow | allow | TaskList writes coordination-only state |  |
-| all | auto | deny | allow | TaskList writes coordination-only state |  |
+| all | auto | deny | deny | matched deny rule |  |
 
 ### EnterPlanMode
 
@@ -342,13 +342,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | reason | default | none | ask | entering plan mode requires confirmation |  |
 | reason | default | allow | ask | entering plan mode requires confirmation |  |
-| reason | default | deny | ask | entering plan mode requires confirmation |  |
+| reason | default | deny | deny | matched deny rule |  |
 | reason | plan | none | ask | plan mode transition requires confirmation |  |
 | reason | plan | allow | ask | plan mode transition requires confirmation |  |
-| reason | plan | deny | ask | plan mode transition requires confirmation |  |
+| reason | plan | deny | deny | matched deny rule |  |
 | reason | auto | none | ask | entering plan mode requires confirmation |  |
 | reason | auto | allow | ask | entering plan mode requires confirmation |  |
-| reason | auto | deny | ask | entering plan mode requires confirmation |  |
+| reason | auto | deny | deny | matched deny rule |  |
 
 ### ExitPlanMode
 
@@ -359,7 +359,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | plan | default | deny | deny | matched deny rule |  |
 | plan | plan | none | ask | plan mode transition requires confirmation |  |
 | plan | plan | allow | ask | plan mode transition requires confirmation |  |
-| plan | plan | deny | ask | plan mode transition requires confirmation |  |
+| plan | plan | deny | deny | matched deny rule |  |
 | plan | auto | none | allow | auto-approved: fixture verdict: allow | yes |
 | plan | auto | allow | allow | matched allow rule |  |
 | plan | auto | deny | deny | matched deny rule |  |
@@ -384,7 +384,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | question | default | none | allow | read-only tool |  |
 | question | default | allow | allow | read-only tool |  |
-| question | default | deny | allow | read-only tool |  |
+| question | default | deny | deny | matched deny rule |  |
 | question | plan | none | deny | plan mode blocks AskUserQuestion |  |
 | question | plan | allow | deny | plan mode blocks AskUserQuestion |  |
 | question | plan | deny | deny | plan mode blocks AskUserQuestion |  |
@@ -398,7 +398,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | sub-agent | default | none | allow | read-only tool |  |
 | sub-agent | default | allow | allow | read-only tool |  |
-| sub-agent | default | deny | allow | read-only tool |  |
+| sub-agent | default | deny | deny | matched deny rule |  |
 | sub-agent | plan | none | deny | plan mode blocks Agent |  |
 | sub-agent | plan | allow | deny | plan mode blocks Agent |  |
 | sub-agent | plan | deny | deny | plan mode blocks Agent |  |
@@ -412,13 +412,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | team | default | none | allow | TeamCreate writes coordination-only state |  |
 | team | default | allow | allow | TeamCreate writes coordination-only state |  |
-| team | default | deny | allow | TeamCreate writes coordination-only state |  |
+| team | default | deny | deny | matched deny rule |  |
 | team | plan | none | allow | TeamCreate writes coordination-only state |  |
 | team | plan | allow | allow | TeamCreate writes coordination-only state |  |
-| team | plan | deny | allow | TeamCreate writes coordination-only state |  |
+| team | plan | deny | deny | matched deny rule |  |
 | team | auto | none | allow | TeamCreate writes coordination-only state |  |
 | team | auto | allow | allow | TeamCreate writes coordination-only state |  |
-| team | auto | deny | allow | TeamCreate writes coordination-only state |  |
+| team | auto | deny | deny | matched deny rule |  |
 
 ### TeamDelete
 
@@ -426,13 +426,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | team | default | none | allow | TeamDelete writes coordination-only state |  |
 | team | default | allow | allow | TeamDelete writes coordination-only state |  |
-| team | default | deny | allow | TeamDelete writes coordination-only state |  |
+| team | default | deny | deny | matched deny rule |  |
 | team | plan | none | allow | TeamDelete writes coordination-only state |  |
 | team | plan | allow | allow | TeamDelete writes coordination-only state |  |
-| team | plan | deny | allow | TeamDelete writes coordination-only state |  |
+| team | plan | deny | deny | matched deny rule |  |
 | team | auto | none | allow | TeamDelete writes coordination-only state |  |
 | team | auto | allow | allow | TeamDelete writes coordination-only state |  |
-| team | auto | deny | allow | TeamDelete writes coordination-only state |  |
+| team | auto | deny | deny | matched deny rule |  |
 
 ### SendMessage
 
@@ -440,13 +440,13 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | message | default | none | allow | SendMessage writes coordination-only state |  |
 | message | default | allow | allow | SendMessage writes coordination-only state |  |
-| message | default | deny | allow | SendMessage writes coordination-only state |  |
+| message | default | deny | deny | matched deny rule |  |
 | message | plan | none | allow | SendMessage writes coordination-only state |  |
 | message | plan | allow | allow | SendMessage writes coordination-only state |  |
-| message | plan | deny | allow | SendMessage writes coordination-only state |  |
+| message | plan | deny | deny | matched deny rule |  |
 | message | auto | none | allow | SendMessage writes coordination-only state |  |
 | message | auto | allow | allow | SendMessage writes coordination-only state |  |
-| message | auto | deny | allow | SendMessage writes coordination-only state |  |
+| message | auto | deny | deny | matched deny rule |  |
 
 ### ToolSearch
 
@@ -454,7 +454,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | query | default | none | allow | read-only tool |  |
 | query | default | allow | allow | read-only tool |  |
-| query | default | deny | allow | read-only tool |  |
+| query | default | deny | deny | matched deny rule |  |
 | query | plan | none | deny | plan mode blocks ToolSearch |  |
 | query | plan | allow | deny | plan mode blocks ToolSearch |  |
 | query | plan | deny | deny | plan mode blocks ToolSearch |  |
@@ -468,7 +468,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | definition | default | none | allow | read-only tool |  |
 | definition | default | allow | allow | read-only tool |  |
-| definition | default | deny | allow | read-only tool |  |
+| definition | default | deny | deny | matched deny rule |  |
 | definition | plan | none | deny | plan mode blocks LSP |  |
 | definition | plan | allow | deny | plan mode blocks LSP |  |
 | definition | plan | deny | deny | plan mode blocks LSP |  |
@@ -482,10 +482,10 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | session model | default | none | allow | read-only tool |  |
 | session model | default | allow | allow | read-only tool |  |
-| session model | default | deny | allow | read-only tool |  |
+| session model | default | deny | deny | matched deny rule |  |
 | session model | plan | none | allow | read-only tool allowed in plan mode |  |
 | session model | plan | allow | allow | read-only tool allowed in plan mode |  |
-| session model | plan | deny | allow | read-only tool allowed in plan mode |  |
+| session model | plan | deny | deny | matched deny rule |  |
 | session model | auto | none | allow | read-only tool |  |
 | session model | auto | allow | allow | read-only tool |  |
 | session model | auto | deny | deny | matched deny rule |  |
@@ -494,14 +494,14 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 
 | input | mode | rules | behavior | reason | classifier |
 | --- | --- | --- | --- | --- | --- |
-| new profile | default | none | ask | operation requires confirmation |  |
-| new profile | default | allow | allow | matched allow rule |  |
+| new profile | default | none | ask | This operation needs your explicit approval. |  |
+| new profile | default | allow | ask | This operation needs your explicit approval. |  |
 | new profile | default | deny | deny | matched deny rule |  |
 | new profile | plan | none | deny | plan mode blocks ConnectModel |  |
 | new profile | plan | allow | deny | plan mode blocks ConnectModel |  |
 | new profile | plan | deny | deny | plan mode blocks ConnectModel |  |
-| new profile | auto | none | allow | auto-approved: fixture verdict: allow | yes |
-| new profile | auto | allow | allow | matched allow rule |  |
+| new profile | auto | none | ask | This operation needs your explicit approval. |  |
+| new profile | auto | allow | ask | This operation needs your explicit approval. |  |
 | new profile | auto | deny | deny | matched deny rule |  |
 
 ### mcp__docs__search (MCP)
@@ -510,7 +510,7 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | --- | --- | --- | --- | --- | --- |
 | read-only hint | default | none | allow | read-only tool |  |
 | read-only hint | default | allow | allow | read-only tool |  |
-| read-only hint | default | deny | allow | read-only tool |  |
+| read-only hint | default | deny | deny | matched deny rule |  |
 | read-only hint | plan | none | deny | plan mode blocks mcp__docs__search |  |
 | read-only hint | plan | allow | deny | plan mode blocks mcp__docs__search |  |
 | read-only hint | plan | deny | deny | plan mode blocks mcp__docs__search |  |
@@ -554,12 +554,12 @@ Rules are settings rules naming the tool alone (`"Write"`). In auto mode the cla
 | WebFetch(domain:example.com) allow | default | allow | matched WebFetch allow rule |  |
 | WebFetch(domain:example.com) allow | plan | allow | matched WebFetch allow rule |  |
 | WebFetch(domain:example.com) allow | auto | allow | matched WebFetch allow rule |  |
-| WebFetch(domain:docs.python.org) deny, preapproved host | default | allow | preapproved documentation host |  |
-| WebFetch(domain:docs.python.org) deny, preapproved host | plan | allow | preapproved documentation host |  |
-| WebFetch(domain:docs.python.org) deny, preapproved host | auto | allow | preapproved documentation host |  |
-| Read(src/**) deny, read-only tool | default | allow | read-only tool |  |
-| Read(src/**) deny, read-only tool | plan | allow | read-only tool allowed in plan mode |  |
-| Read(src/**) deny, read-only tool | auto | allow | read-only tool |  |
+| WebFetch(domain:docs.python.org) deny, preapproved host | default | deny | matched WebFetch deny rule |  |
+| WebFetch(domain:docs.python.org) deny, preapproved host | plan | deny | matched WebFetch deny rule |  |
+| WebFetch(domain:docs.python.org) deny, preapproved host | auto | deny | matched WebFetch deny rule |  |
+| Read(src/**) deny, read-only tool | default | deny | matched file deny rule |  |
+| Read(src/**) deny, read-only tool | plan | deny | matched file deny rule |  |
+| Read(src/**) deny, read-only tool | auto | deny | matched file deny rule |  |
 | session allow Write | default | allow | matched allow rule |  |
 | session allow Write | plan | deny | plan mode blocks Write |  |
 | session allow Write | auto | allow | matched allow rule |  |

@@ -128,6 +128,25 @@ Plugins may declare inline `lspServers` or point `lspServers` at JSON files insi
 
 LSP processes are executable plugin components: they start only for trusted plugins. Paths cannot escape the plugin root; commands are spawned without a shell; JSON-RPC frames, queues, requests, document size, timeouts, cancellation, restarts, and process-tree cleanup are bounded. The `LSP` tool exposes read-only `definition`, `references`, `hover`, and `documentSymbol` requests. Failed replacements retain the previously ready server.
 
+## Session approvals
+
+Use Shift+Tab or `/mode` to select the approval mode. The startup setting accepts `default`, `plan`, or `auto`. Explicit deny rules take priority, including for read-only operations and documentation sites.
+
+| Mode | Reads | Writes and commands |
+| --- | --- | --- |
+| Default | Recognized safe reads run directly. New web origins can require approval. | Ask unless a rule, a session grant or the sandbox policy allows the operation. |
+| Plan | Only tools declared safe for planning run. | Allow the plan file and permitted planning operations. Block other edits and commands that are not read-only. |
+| Auto | Safe reads and explicit rules apply first. | The reviewer can approve, ask or deny. Failed reviews ask for confirmation. High-risk shell restrictions apply even when review pauses. |
+| YOLO | Routine reads and fetches run without approval. | Skip routine confirmations. High-risk shell restrictions, explicit approvals such as connecting a model, and interactive questions remain in force. |
+
+In a trusted workspace, `/mode yolo` previews the scope and consequences. Enter `/mode yolo confirm` after reviewing it. Use `/mode default` to exit. A managed mode prevents activation. Mode changes leave pending decisions open. YOLO and temporary approvals end when the session closes or is replaced. Headless keeps its separate `--dangerously-skip-permissions` option.
+
+The file tools stay within `permissionScope.fileRoots`. For example, `Write(blocked.txt)` in `deny` blocks that workspace file by relative or absolute path. File deny rules cover the named directory and its descendants, and accept `*` patterns. A file rule applies to the named tool. Configure shell isolation separately.
+
+With the shell sandbox on, `allowWrite`, `denyWrite`, `denyRead`, `allowedDomains`, and `deniedDomains` describe the managed shell. An empty domain allowlist permits unlisted public destinations unless denied. YOLO refuses to approve a sandbox escape or fallback. With the sandbox off, commands can access files and networks available to the operating-system account. Other tools have their own access controls.
+
+A one-time approval applies to just that request. A session approval covers the displayed operation and working directory. An edit targets one file, a fetch one origin including scheme and port, and a simple command its exact arguments. A line continuation can match the same simple command. Compound commands, substitutions and unrecognized programs get one-time decisions only. Session grants apply in Default and Auto. Use `/grants` to list them and `/grants revoke <id>` to remove one.
+
 ## Tool turn limit
 
 One request stops after a fixed number of model calls that end in tool use. The default is 200 in the interactive REPL and 50 for Headless runs (`-p`).
@@ -306,7 +325,7 @@ Each canonical switch resolves through the same priority order above. A process 
 
 - `features.tasks` is the task tracking a session starts with: `"task"`, the persistent task list (TaskCreate, TaskList, TaskGet, TaskUpdate), or `"todo"`, the session-only list (TodoWrite). `/tasks` marks the Agent's choice as the default. TodoWrite, TaskCreate, and TaskUpdate are sent with every request, not loaded through ToolSearch; TaskList and TaskGet still are.
 - `features.planReminder` adds a hidden `[plan-reminder]` message after eight tool rounds in which the model did not update its plan while items are still open. It lists up to ten open items and names the tool that updates them. The count restarts after each plan update or reminder, it skips a team's shared task list, and `false` turns it off.
-- `session.autoTitle` names a session after its first turn: the background model (`modelRoles.background`, else the session's model) reads the first prompt and answer and writes a short title, recorded in the trace as a `title` request. A title the user gave is never replaced, and a failed request leaves the session listed by its first prompt. It applies to sessions the terminal UI and the desktop client open, and to SDK and RPC sessions created with `autoTitle: true`.
+- `session.autoTitle` names a session after the first task. The background model (`modelRoles.background`, else the session's model) skips standalone greetings and slash commands, then reads the first task and answer to write a short title, recorded in the trace as a `title` request. A title the user gave is never replaced, and a failed request leaves the session listed by its first prompt. It applies to sessions the terminal UI and the desktop client open, and to SDK and RPC sessions created with `autoTitle: true`.
 - `features.autoModeClassifier: false` keeps Auto Mode from calling the classifier. Deny rules, the blocked shell commands, read-only tools and commands, and `allow` rules decide as before, and an action none of them decides asks you instead of the classifier.
 - `eagent harness show` lists each switch with the layer its value came from.
 

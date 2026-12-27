@@ -1,5 +1,5 @@
 /**
- * A short title for a session, written by the model after its first turn.
+ * A short title for a session, written by the model after its first substantive turn.
  *
  * The request uses the Agent's background model (`model.roles.background`),
  * else the session's model, and is recorded in the session's trace with the
@@ -23,16 +23,23 @@ const INSTRUCTIONS =
   "Use at most eight words, in the language the user wrote in. Name the task, not the tone. " +
   "Reply with the title alone: no quotes, no trailing punctuation, no explanation.";
 
-/** The first prompt the user typed and the text of the last answer, as the title request reads them. */
+// Only defer a whole greeting. A request introduced by a greeting is still a task.
+const GREETING =
+  /^(?:你好(?:呀|啊|哇|哦|吗)?|您好|在吗|早(?:上好|安)?|上午好|中午好|下午好|晚上好|嗨|哈[啰喽罗]|hi(?: there)?|hello(?: there)?|hey(?: there)?|good (?:morning|afternoon|evening)|👋\uFE0F?)(?:[\s,，.!！?？。~～…]|👋\uFE0F?)*$/iu;
+
+/** The first substantive prompt and the last answer that followed it. */
 export function titleSourceOf(messages: readonly MessageParam[]): { prompt: string; reply: string } | null {
   let prompt: string | null = null;
-  for (const message of messages) {
-    prompt = visiblePromptText(message);
-    if (prompt) break;
+  let first = 0;
+  for (; first < messages.length; first++) {
+    const text = visiblePromptText(messages[first]!);
+    if (!text || /^\/[a-z][\w-]*(?:\s|$)/i.test(text) || GREETING.test(text)) continue;
+    prompt = text;
+    break;
   }
-  if (!prompt || prompt.startsWith("/")) return null;
+  if (!prompt) return null;
   let reply = "";
-  for (let i = messages.length - 1; i >= 0 && !reply; i--) {
+  for (let i = messages.length - 1; i > first && !reply; i--) {
     const message = messages[i]!;
     if (message.role !== "assistant") continue;
     reply =

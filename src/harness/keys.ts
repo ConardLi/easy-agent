@@ -583,7 +583,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   {
     path: "session.autoTitle",
     component: "session",
-    summary: "After a session's first turn, the background model writes it a short title, unless it has one.",
+    summary: "After the first task, the background model names an untitled session. Greetings alone are skipped.",
     defaultValue: true,
     merge: "replace",
     settings: { key: "autoTitle", read: boolean("autoTitle"), scope: "trusted" },

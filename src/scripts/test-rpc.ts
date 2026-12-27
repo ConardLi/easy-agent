@@ -399,6 +399,27 @@ try {
     assert.deepEqual(await rpc.call("session/interrupt", { sessionId }), { outcome: "idle" });
   });
 
+  await check("progress and controls are local even with a pending approval", async () => {
+    const calls = fixture.requests.length;
+    const before = opened(rpc, sessionId).length;
+    fixture.script([{ kind: "tool", name: "Write", input: { file_path: "progress.txt", content: "x" } }]);
+    const turn = rpc.call("session/send", { sessionId, input: "Save a file." });
+    await until("pending progress approval", () => opened(rpc, sessionId).length === before + 1);
+    const live = await rpc.call("session/progress", { sessionId });
+    assert.deepEqual(live.waiting, ["permission"]);
+    const answer = await rpc.call("session/control", { sessionId, input: "进展如何？", turnId: live.turnId });
+    assert.equal(answer.action, "progress");
+    assert.deepEqual(await rpc.call("session/control", { sessionId, input: "Stop the server." }), { action: "input" });
+    assert.equal((await rpc.call("session/pause", { sessionId })).state, "paused");
+    assert.equal((await rpc.call("session/continue", { sessionId })).state, "running");
+    assert.equal((await rpc.call("session/cancel", { sessionId })).state, "cancelling");
+    assert.equal((await turn).reason, "aborted");
+    assert.equal((await rpc.call("session/progress", { sessionId })).state, "cancelled");
+    assert.ok(rpc.eventsOf(sessionId, "progress_changed").length > 0);
+    assert.equal(fixture.requests.length, calls + 1);
+    await assert.rejects(readFile(path.join(cwd, "progress.txt")));
+  });
+
   await check("a question is answered over RPC", async () => {
     fixture.script([
       { kind: "tool", name: "AskUserQuestion", input: QUESTION },
@@ -988,9 +1009,77 @@ try {
 
   console.log("\n[5] security boundaries");
 
+  await check(
+    "YOLO requires a trusted, live, explicitly confirmed session and leaves pending decisions untouched",
+    async () => {
+      await rejects(
+        rpc.call("session/create", { model: FIXTURE_MODEL, permissionMode: "yolo" }, { valid: false }),
+        protocol.RpcErrorCode.InvalidParams,
+      );
+      const trusted = startClient();
+      await trusted.initialize({ trust: "session" });
+      try {
+        const { sessionId: id } = await trusted.call<{ sessionId: string }>("session/create", { model: FIXTURE_MODEL });
+        const state = () => trusted.call<Json>("session/state", { sessionId: id });
+        assert.equal(((await state()).permissionScope as Json).workspace, cwd);
+        await rejects(
+          trusted.call("session/setPermissionMode", { sessionId: id, mode: "yolo" }),
+          protocol.RpcErrorCode.AgentError,
+          "invalid_argument",
+        );
+        const pending = {
+          kind: "tool" as const,
+          name: "Write",
+          input: { file_path: "rpc-pending.txt", content: "one\n" },
+        };
+        fixture.script([pending, { kind: "text", text: "Done." }]);
+        const turn = trusted.call("session/send", { sessionId: id, input: "Write it." });
+        await until("pending approval", () => opened(trusted, id).length === 1);
+        const request = opened(trusted, id)[0]!;
+        assert.match(String((request.sessionGrant as Json).target), /rpc-pending\.txt$/);
+        await trusted.call("session/setPermissionMode", { sessionId: id, mode: "yolo", confirmYolo: true });
+        assert.equal((await state()).permissionMode, "yolo");
+        assert.equal(((await state()).pendingRequests as Json[])[0]?.id, request.id);
+        await assert.rejects(readFile(path.join(cwd, "rpc-pending.txt")), { code: "ENOENT" });
+        const respond = () =>
+          trusted.call("session/respond", {
+            sessionId: id,
+            requestId: request.id,
+            response: { decision: "allow_always" },
+          });
+        assert.deepEqual(await respond(), { outcome: "resolved" });
+        assert.deepEqual(await respond(), { outcome: "stale" });
+        await turn;
+        assert.equal(trusted.eventsOf(id, "tool_completed").length, 1);
+        const grants = (await state()).permissionGrants as Json[];
+        assert.equal(grants.length, 1);
+        await trusted.call("session/revokePermissionGrant", { sessionId: id, grantId: grants[0]!.id });
+        assert.deepEqual((await state()).permissionGrants, []);
+        assert.deepEqual(trusted.eventsOf(id, "permission_grants_changed").at(-1)?.permissionGrants, []);
+        fixture.script([
+          { ...pending, input: { file_path: "rpc-yolo.txt", content: "two\n" } },
+          { kind: "text", text: "Done." },
+        ]);
+        await trusted.call("session/send", { sessionId: id, input: "Write another." });
+        assert.equal(await readFile(path.join(cwd, "rpc-yolo.txt"), "utf8"), "two\n");
+        assert.equal(opened(trusted, id).length, 1);
+        await trusted.call("session/setPermissionMode", { sessionId: id, mode: "default" });
+        assert.equal((await state()).permissionMode, "default");
+        await trusted.call("session/close", { sessionId: id });
+      } finally {
+        await trusted.shutdown();
+      }
+    },
+  );
+
   await check("deny rules hold and the workspace stays untrusted unless the client asks", async () => {
     const created = await rpc.call<{ sessionId: string }>("session/create", { model: FIXTURE_MODEL });
     const id = created.sessionId;
+    await rejects(
+      rpc.call("session/setPermissionMode", { sessionId: id, mode: "yolo", confirmYolo: true }),
+      protocol.RpcErrorCode.AgentError,
+      "invalid_argument",
+    );
     fixture.script([
       { kind: "tool", name: "WebFetch", input: { url: "https://example.com", prompt: "summarize" } },
       { kind: "tool", name: "Edit", input: { file_path: "rpc-allowed.txt", old_string: "ok", new_string: "edited" } },

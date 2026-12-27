@@ -113,6 +113,9 @@ export async function managedShellCall(
     sandboxSettings,
   );
 
+  if (context.preventSandboxFallback && sandboxSettings.enabled && sandboxDecision.mode !== "sandbox") {
+    return { content: "Permission denied. An unattended command cannot bypass the configured sandbox.", isError: true };
+  }
   if (sandboxDecision.mode === "blocked") {
     return {
       content:
@@ -179,7 +182,7 @@ export async function managedShellCall(
       // Aborted while waiting for the sandbox: the command was cancelled, not refused.
       if (context.abortSignal?.aborted) return { content: "Command aborted", isError: true };
       const reason = error instanceof Error ? error.message : String(error);
-      if (sandboxSettings.failClosed) {
+      if (sandboxSettings.failClosed || context.preventSandboxFallback) {
         return {
           content: `Sandbox preparation failed: ${reason}\nCommand was not executed.`,
           isError: true,

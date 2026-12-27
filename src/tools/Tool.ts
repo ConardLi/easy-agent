@@ -112,6 +112,12 @@ export interface ToolContext {
   /** User-provided connection key for an exact URL on this turn only. */
   modelKeyForEndpoint?: (url: string) => string | undefined;
   modelSelection?: "session" | "default";
+  /** Only for the current invocation after its complete preview was explicitly approved. */
+  confirmedPreview?: boolean;
+  /** An unattended approval cannot silently fall back to an unsandboxed process. */
+  preventSandboxFallback?: boolean;
+  /** Recheck the confirmed scope after any pause, immediately before execution. */
+  validateYoloScope?: () => Promise<boolean>;
   /**
    * The model-assigned `tool_use` id for THIS specific invocation. Set
    * fresh per call by `runTools()` in agenticLoop.ts. AgentTool uses it
@@ -186,6 +192,11 @@ export interface Tool {
 
   /** Human-readable description shown to the model. */
   readonly description: string;
+  /** Preview a single action that needs an explicit decision even in automatic modes. */
+  permissionPreview?(
+    input: Record<string, unknown>,
+    cwd: string,
+  ): Pick<import("../permissions/types.js").PermissionRequest, "summary" | "connection">;
 
   /**
    * JSON Schema describing the tool's input parameters.

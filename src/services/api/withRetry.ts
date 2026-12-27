@@ -17,6 +17,7 @@
  * immediately, so we don't amplify load 3-10× through the gateway.
  */
 
+import { currentDispatch } from "../../core/sessionControl.js";
 import { harnessSetting } from "../../harness/active.js";
 import { DEFAULT_MAX_RETRIES } from "../../harness/keys.js";
 import { classifyAPIError, getRetryAfterMs, is529Error, isRetryableError } from "./errors.js";
@@ -159,7 +160,9 @@ export async function callWithRetry<T>(
   // eslint-disable-next-line no-constant-condition
   while (true) {
     attempt++;
-    if (options.signal?.aborted) {
+    const dispatch = currentDispatch();
+    while (dispatch?.paused && !options.signal?.aborted) await dispatch.wait(options.signal);
+    if (options.signal?.aborted || dispatch?.cancelled) {
       throw new Error("Request was aborted.");
     }
     try {

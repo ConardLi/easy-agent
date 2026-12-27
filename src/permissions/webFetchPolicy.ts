@@ -21,8 +21,8 @@ export function isDomainGated(context: PermissionContext): boolean {
  * auto) and BEFORE the generic read-only fast-path — WebFetch is read-only but
  * must still gate per-domain rather than auto-allowing arbitrary hosts.
  *
- *   1. Preapproved documentation host → allow (no prompt)
- *   2. Domain deny rule               → deny
+ *   1. Domain deny rule               → deny
+ *   2. Preapproved documentation host → allow (no prompt)
  *   3. Domain allow rule (session/settings) → allow
  *   4. Otherwise                      → ask (first visit to this domain)
  *
@@ -32,16 +32,17 @@ export function resolveNetworkDomainDecision(context: PermissionContext): Permis
   const { tool, capabilities, targets } = context;
   const preapproved = typeof capabilities.network === "object" && capabilities.network.preapproved === true;
 
-  if (preapproved && targets.url && isPreapprovedUrl(targets.url)) {
-    return { behavior: "allow", reason: "preapproved documentation host" };
-  }
   const denyRule = findPermissionRule(context, "deny");
   if (denyRule) {
     return { behavior: "deny", reason: `matched ${tool.name} deny rule`, rule: denyRule };
+  }
+  if (preapproved && targets.url && isPreapprovedUrl(targets.url)) {
+    return { behavior: "allow", reason: "preapproved documentation host" };
   }
   const allowRule = findPermissionRule(context, "allow");
   if (allowRule) {
     return { behavior: "allow", reason: `matched ${tool.name} allow rule`, rule: allowRule };
   }
+  if (context.mode === "yolo") return { behavior: "allow", reason: "YOLO enabled for this session" };
   return { behavior: "ask", reason: "first fetch from this domain requires confirmation" };
 }

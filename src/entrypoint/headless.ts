@@ -210,7 +210,8 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
   // bypass flag approves it, once.
   const handlers: InteractionHandlers | undefined = options.bypassPermissions
     ? {
-        permission: () => ({ decision: "allow_once" }),
+        // Connecting a model has always required an interactive save decision.
+        permission: (request) => ({ decision: request.toolName === "ConnectModel" ? "deny" : "allow_once" }),
         plan_approval: () => ({ decision: "approve" }),
       }
     : undefined;

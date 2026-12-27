@@ -43,6 +43,9 @@ export type ScriptStep = (
 
 type ReplyStep = Exclude<ScriptStep, { kind: "error" }>;
 
+/** Fixture-side monotonic timing, kept out of request snapshots and serialized payloads. */
+export const serviceTimes = new WeakMap<RecordedRequest, { start: number; end?: number }>();
+
 export interface RecordedRequest {
   messages: unknown[];
   system?: unknown;
@@ -298,6 +301,11 @@ export function createAnthropicFixture(): AnthropicFixture {
         else send();
         return;
       }
+      const timing: { start: number; end?: number } = { start: performance.now() };
+      serviceTimes.set(recorded, timing);
+      response.once("finish", () => {
+        timing.end = performance.now();
+      });
       requests.push(recorded);
       const step = queue.shift() ?? { kind: "text", text: "(fixture script exhausted)" };
       if (step.kind === "error") {

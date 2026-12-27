@@ -73,6 +73,12 @@ export function buildPermissionContext(
       : undefined;
   const declarationRejected = metadata.conservativeFallback && tool.capabilities !== undefined;
   const readOnlyTool = !declarationRejected && tool.isReadOnly();
+  const request = buildPermissionRequest({ toolName: tool.name, input, capabilities, ruleTarget, shell, readOnlyTool });
+  if (tool.permissionPreview) {
+    const preview = tool.permissionPreview(input, params.cwd);
+    request.summary = preview.summary;
+    if (preview.connection) request.connection = preview.connection;
+  }
   return {
     params,
     tool,
@@ -86,7 +92,7 @@ export function buildPermissionContext(
     ruleTarget,
     ...(shell ? { shell } : {}),
     readOnlyTool,
-    request: buildPermissionRequest({ toolName: tool.name, input, capabilities, ruleTarget, shell, readOnlyTool }),
+    request,
   };
 }
 
