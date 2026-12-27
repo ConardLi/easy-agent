@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, Minus, Plus, Search, Settings2, Star, Trash2, TriangleAlert } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t, tc } from "../../../shared/i18n";
 import { type BrandId, BrandIcon, modelBrand } from "../../design/BrandIcon";
 import { Modal } from "../../design/Overlays";
@@ -12,7 +12,6 @@ import {
   type Protocol,
   type ProviderConfig,
   type ProviderTemplate,
-  profileJson,
   modelEntry,
   protocols,
   requestPath,
@@ -21,12 +20,10 @@ import {
 } from "../../lib/models";
 import { SCOPE_FILE, scopeLabel, WRITE_SCOPES, type WriteScope } from "../../lib/scopes";
 import { updateAgent, useSettings } from "../../state/settings";
-import { CodeBlock } from "../session/Markdown";
 import { type AgentSettings, type SettingKey, TODO_SETTINGS } from "./agentSettings";
-import { availableHandle, changeProviderConnection, draftKeyName, keyName, visibleProviders } from "./providers";
-import { DiscoverDialog, ModelFacts, ModelTest, SaveDialog } from "./ModelSetup";
-import { AgentSettingRow } from "./AgentSettingRow";
-import { EnvOnlyBadge, NumberInput, ScopeTag, Select } from "./controls";
+import { availableHandle, changeProviderConnection, draftKeyName, keyName, profilesByModel, visibleProviders } from "./providers";
+import { DiscoverDialog, ModelTest, SaveDialog } from "./ModelSetup";
+import { EnvOnlyBadge, ScopeTag, Select } from "./controls";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -232,12 +229,12 @@ function DefaultsPane({ onAdd }: { onAdd: () => void }) {
   const todo = (k: string) => (k in TODO_SETTINGS ? <EnvOnlyBadge variable={TODO_SETTINGS[k]!} /> : null);
 
   return (
-    <div className="@container/models max-w-[760px] px-10 py-8">
+    <div className="@container/models max-w-[760px] px-4 py-5 @min-[560px]/pane:px-10 @min-[560px]/pane:py-8">
       <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{t("默认模型")}</h2>
       <p className="mt-1 text-[13px] text-fg-3">{t("不同的任务可以交给不同的模型。没有单独指定的，都用默认模型。")}</p>
       {!hasModels && (
         <p role="status" className="mt-4 rounded-xl border border-warning/25 bg-warning/5 p-4 text-[13px] text-fg-2">
-          {t("还没有配置模型。从左侧选择服务商，或连接自定义地址。选择模型后即可检测并保存。")}
+          {t("还没有配置模型。选择服务商，或连接自定义地址。选择模型后即可检测并保存。")}
           <button type="button" onClick={onAdd} className="mt-2 block font-medium text-accent hover:underline">
             {t("连接自定义服务")}
           </button>
@@ -280,7 +277,6 @@ function DefaultsPane({ onAdd }: { onAdd: () => void }) {
               {t("推理模式")}
               <ScopeTag scope={sources.reasoningMode} />
             </div>
-            <div className="mt-0.5 text-[12.5px] text-fg-3">{t("自动按已知能力选择；开启或关闭会检查模型是否支持")}</div>
           </div>
           <Segmented
             value={agent.reasoningMode}
@@ -298,7 +294,6 @@ function DefaultsPane({ onAdd }: { onAdd: () => void }) {
               {t("思考强度")}
               <ScopeTag scope={sources.effortLevel} />
             </div>
-            <div className="mt-0.5 text-[12.5px] text-fg-3">{t("按所选协议转换；不支持的强度会提示修正")}</div>
           </div>
           <Segmented
             value={agent.effortLevel}
@@ -312,55 +307,7 @@ function DefaultsPane({ onAdd }: { onAdd: () => void }) {
             ]}
           />
         </div>
-        <div className="px-4">
-          <AgentSettingRow<number | undefined>
-            stack
-            title={t("推理预算")}
-            hint={t("清空可取消这项覆盖；正整数预算与输出上限和上下文窗口共同校验")}
-            path="reasoning.budgetTokens"
-            render={(value, set) => <BudgetInput key={value} value={value} onCommit={set} />}
-          />
-        </div>
       </div>
-    </div>
-  );
-}
-
-/** A token budget written when the field loses focus. */
-function BudgetInput({ value, onCommit }: { value?: number; onCommit: (v: number | undefined) => void }) {
-  const [draft, setDraft] = useState(value === undefined ? "" : String(value));
-  const [error, setError] = useState("");
-  const commit = () => {
-    if (draft === (value === undefined ? "" : String(value))) return;
-    if (draft === "") {
-      setError("");
-      onCommit(undefined);
-    } else if (/^\d+$/.test(draft) && Number.isSafeInteger(Number(draft)) && Number(draft) > 0) {
-      setError("");
-      onCommit(Number(draft));
-    } else setError(t("请输入正整数，或清空取消覆盖"));
-  };
-  return (
-    <div className="w-[160px]">
-      <div className="flex h-8 items-center gap-2 rounded-[9px] border border-line bg-surface px-2">
-        <input
-          aria-label={t("推理预算")}
-          type="number"
-          min={1}
-          step={1}
-          placeholder={t("自动")}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          className="min-w-0 flex-1 bg-transparent text-right text-[13px] tabular-nums text-fg outline-none"
-        />
-        <span className="text-[11px] text-fg-3">tokens</span>
-      </div>
-      {error && (
-        <p role="alert" className="mt-1 text-[11px] text-danger">
-          {error}
-        </p>
-      )}
     </div>
   );
 }
@@ -382,14 +329,18 @@ function ModelDialog({
 }) {
   const [m, setM] = useState<ModelEntry>(entry ?? modelEntry("", ""));
   const [advanced, setAdvanced] = useState(false);
-  const handle = m.handle.trim() || availableHandle(m.model, existing);
+  const model = m.model.trim();
+  const handle = m.handle.trim() || availableHandle(model, existing);
   const taken = existing.includes(handle) && handle !== entry?.handle;
-  const toggle = (k: "vision" | "reasoning" | "tools", v: string) =>
-    setM((x) => ({
-      ...x,
-      metadata: undefined,
-      capabilityOverrides: { ...x.capabilityOverrides, [k]: v === "auto" ? undefined : v === "on" },
-    }));
+
+  function submit() {
+    // An upstream ID may change temporarily while typing. Only a confirmed
+    // replacement should drop the previous model's overrides and discovery.
+    if (entry && model !== entry.model.trim()) {
+      const replacement = modelEntry(handle, model);
+      onSave({ ...replacement, enabled: entry.enabled });
+    } else onSave({ ...m, handle, model, name: entry?.name ?? model });
+  }
 
   return (
     <Modal
@@ -402,94 +353,43 @@ function ModelDialog({
           <Button variant="ghost" onClick={onClose}>
             {t("取消")}
           </Button>
-          <Button
-            variant="primary"
-            disabled={!m.model.trim() || taken}
-            onClick={() => onSave({ ...m, handle, model: m.model.trim(), name: m.name.trim() || m.model.trim(), metadata: undefined })}
-          >
+          <Button variant="primary" disabled={!model || taken} onClick={submit}>
             {t("完成")}
           </Button>
         </>
       }
     >
       <label className="mb-4 block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("上游模型名")}</span>
+        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("模型 ID")}</span>
         <input
           // biome-ignore lint/a11y/noAutofocus: the dialog opens to type the id
           autoFocus
           value={m.model}
-          onChange={(e) => setM((x) => ({ ...x, model: e.target.value, metadata: undefined, discovery: undefined }))}
+          onChange={(e) => setM((x) => ({ ...x, model: e.target.value }))}
           placeholder={t("例如 deepseek-chat")}
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
-      <label className="mb-4 block">
-        <span className="mb-1.5 block text-[12.5px] font-medium text-fg-2">{t("显示名称")}</span>
-        <input
-          value={m.name}
-          onChange={(e) => setM((x) => ({ ...x, name: e.target.value }))}
-          placeholder={m.model || t("可选")}
-          className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent-line"
-        />
-      </label>
-      <button type="button" onClick={() => setAdvanced((v) => !v)} className="flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg">
+      <button
+        type="button"
+        aria-expanded={advanced}
+        onClick={() => setAdvanced((v) => !v)}
+        className="flex items-center gap-1 text-[12.5px] text-fg-3 hover:text-fg"
+      >
         <ChevronRight className={cn("size-3.5 transition-transform", advanced && "rotate-90")} />
-        {t("更多选项")}
+        {t("自定义配置 ID")}
       </button>
       {advanced && (
-        <div className="mt-3 grid grid-cols-2 gap-3 rounded-xl bg-surface p-3">
-          {(
-            [
-              ["vision", t("视觉")],
-              ["reasoning", t("推理")],
-              ["tools", tc("工具调用", "capability")],
-            ] as const
-          ).map(([k, label]) => (
-            <div key={k} className="col-span-2 flex items-center justify-between gap-2 text-xs text-fg">
-              {label}
-              <Select
-                value={m.capabilityOverrides?.[k] === undefined ? "auto" : m.capabilityOverrides[k] ? "on" : "off"}
-                onChange={(v) => toggle(k, v)}
-                options={[
-                  { value: "auto", label: t("自动") },
-                  { value: "on", label: t("开启") },
-                  { value: "off", label: tc("关闭", "off") },
-                ]}
-              />
-            </div>
-          ))}
-          {m.capabilityOverrides?.tools === false && <p className="col-span-2 text-xs text-warning">{t("不支持工具调用的模型不能读写文件和执行命令。")}</p>}
-          <label className="col-span-2 block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">{t("Profile ID（/model 和角色选择使用）")}</span>
-            <input
-              value={m.handle}
-              onChange={(e) => setM((x) => ({ ...x, handle: e.target.value.replace(/\s/g, "-") }))}
-              placeholder={handle || t("跟模型 ID 相同")}
-              className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 font-mono text-[12.5px] text-fg outline-none focus:border-accent-line"
-            />
-            {taken && <span className="mt-1 block text-[11.5px] text-danger">{t("这个句柄已被别的模型使用")}</span>}
-          </label>
-          <div className="block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">{t("上下文窗口（0 表示自动）")}</span>
-            <NumberInput
-              value={m.capabilityOverrides?.contextWindow ?? 0}
-              onChange={(contextWindow) =>
-                setM((x) => ({
-                  ...x,
-                  metadata: undefined,
-                  capabilityOverrides: { ...x.capabilityOverrides, contextWindow: contextWindow || undefined },
-                }))
-              }
-              min={0}
-              step={1000}
-              width={200}
-            />
-          </div>
-          <div className="block">
-            <span className="mb-1 block text-[11.5px] text-fg-3">{t("最大输出（maxTokens，0 表示默认）")}</span>
-            <NumberInput value={m.maxOutput} onChange={(maxOutput) => setM((x) => ({ ...x, maxOutput }))} step={1024} width={200} />
-          </div>
-        </div>
+        <label className="mt-3 block">
+          <span className="mb-1 block text-[11.5px] text-fg-3">{t("配置 ID（在 /model 和角色设置中使用）")}</span>
+          <input
+            value={m.handle}
+            onChange={(e) => setM((x) => ({ ...x, handle: e.target.value.replace(/\s/g, "-") }))}
+            placeholder={handle || t("跟模型 ID 相同")}
+            className="h-8 w-full rounded-lg border border-line bg-canvas px-2.5 font-mono text-[12.5px] text-fg outline-none focus:border-accent-line"
+          />
+          {taken && <span className="mt-1 block text-[11.5px] text-danger">{t("这个句柄已被别的模型使用")}</span>}
+        </label>
       )}
     </Modal>
   );
@@ -613,7 +513,6 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
   const [editing, setEditing] = useState<ModelEntry | "new" | null>(null);
   const [managing, setManaging] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const [json, setJson] = useState(false);
   const custom = p.templateId === "custom";
   const openLink = (path: string) => void desktop.app.openExternal(`https://${path}`);
   const save = (fn: (item: ProviderConfig) => ProviderConfig) => {
@@ -645,7 +544,9 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
   const header = (
     <div className="flex items-center gap-3">
       <BrandIcon id={p.icon} size={32} tile />
-      <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-fg">{p.name}</h2>
+      <h2 className="min-w-0 truncate text-[18px] font-semibold tracking-[-0.02em] text-fg" title={p.name}>
+        {p.name}
+      </h2>
       {template.keyUrl && (
         <Tooltip content={t("打开服务商控制台")}>
           <button type="button" onClick={() => openLink(template.keyUrl!)} className="text-fg-3 hover:text-fg" aria-label={t("打开服务商控制台")}>
@@ -676,7 +577,7 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
 
   if (template.unsupported) {
     return (
-      <div className="max-w-[720px] px-10 py-8">
+      <div className="max-w-[720px] px-4 py-5 @min-[560px]/pane:px-10 @min-[560px]/pane:py-8">
         {header}
         <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/[0.06] px-4 py-3 text-[13px] leading-[1.6] text-fg-2">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -691,9 +592,10 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
   }
 
   const enabledModels = p.models;
+  const profiles = profilesByModel(enabledModels);
 
   return (
-    <div className="max-w-[720px] px-10 py-8">
+    <div className="max-w-[720px] px-4 py-5 @min-[560px]/pane:px-10 @min-[560px]/pane:py-8">
       {header}
 
       <section className="mt-7">
@@ -706,7 +608,7 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
           )}
         </div>
         <div className="flex gap-2">
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <input
               type={showKey || isEnvRef(key) ? "text" : "password"}
               value={key}
@@ -740,7 +642,7 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
         </div>
       </section>
 
-      <section className="mt-4 flex items-center justify-between gap-4">
+      <section className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <span className="text-[13px] font-medium text-fg">{t("认证策略")}</span>
         <Select
           value={p.authentication?.type ?? "default"}
@@ -797,17 +699,17 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
 
       <section className="mt-5">
         <div className="mb-2 text-[13px] font-medium text-fg">{t("API 地址")}</div>
-        <div className="flex gap-2">
+        <div className="flex flex-col gap-2 @min-[480px]/pane:flex-row">
           <input
             value={p.baseURL}
             onChange={(e) => setConnection(p.protocol, e.target.value)}
             placeholder="https://api.example.com/v1"
-            className="h-10 min-w-0 flex-1 rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none transition-colors focus:border-accent-line focus:bg-canvas"
+            className="h-10 min-w-0 rounded-[10px] @min-[480px]/pane:flex-1 border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none transition-colors focus:border-accent-line focus:bg-canvas"
           />
           <select
             value={p.protocol}
             onChange={(e) => setConnection(e.target.value as Protocol, p.baseURL)}
-            className="h-10 w-[160px] rounded-[10px] border border-line bg-surface px-2.5 text-[12.5px] text-fg outline-none focus:border-accent-line"
+            className="h-10 w-full rounded-[10px] @min-[480px]/pane:w-[160px] border border-line bg-surface px-2.5 text-[12.5px] text-fg outline-none focus:border-accent-line"
             title={t("接口类型")}
           >
             {protocols().map((x) => (
@@ -849,47 +751,53 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
                 <div className="border-b border-line bg-surface/60 px-3.5 py-1.5 text-[11.5px] font-medium text-fg-3">{family}</div>
                 {items.map((m) => {
                   const isDefault = active === m.handle;
+                  const label = profiles.get(m.model)!.length > 1 ? m.handle : m.name;
                   return (
-                    <div key={m.handle} data-model={m.model} className="group flex items-start gap-2 border-b border-line px-3 py-3 last:border-b-0">
-                      <BrandIcon id={modelBrand(m.model) ?? p.icon} size={22} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-[13px] text-fg" title={m.model}>
-                            {m.name}
-                          </span>
-                          {isDefault && <span className="rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>}
-                        </div>
-                        <ModelFacts provider={p} entry={m} />
-                        <ModelTest
-                          key={version}
-                          p={p}
-                          saved={saved}
-                          m={m}
-                          accept={(updated) =>
-                            setDraft((old) => {
-                              const x = old ?? initial;
-                              return { ...x, models: x.models.map((y) => (y.handle === m.handle ? updated : y)) };
-                            })
-                          }
-                        />
+                    <div
+                      key={m.handle}
+                      data-model={m.model}
+                      className="@container/modelrow flex h-11 items-center gap-2 border-b border-line px-3 last:border-b-0"
+                    >
+                      <BrandIcon id={modelBrand(m.model) ?? p.icon} size={18} className="shrink-0" />
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        <span className="truncate text-[13px] text-fg" title={label === m.model ? m.model : `${label} · ${m.model}`}>
+                          {label}
+                        </span>
+                        {isDefault && (
+                          <span className="shrink-0 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>
+                        )}
                       </div>
-                      <div className="flex items-center gap-0.5">
-                        {!isDefault && (
+                      <ModelTest
+                        key={version}
+                        p={p}
+                        saved={saved}
+                        m={m}
+                        accept={(updated) =>
+                          setDraft((old) => {
+                            const x = old ?? initial;
+                            return { ...x, models: x.models.map((y) => (y.handle === m.handle ? updated : y)) };
+                          })
+                        }
+                      />
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {isDefault ? (
+                          <span aria-hidden="true" className="size-6" />
+                        ) : (
                           <Tooltip content={t("设为默认模型")}>
-                            <IconButton size="sm" aria-label={t("把 {name} 设为默认模型", { name: m.name })} onClick={() => setPreferred(m.handle)}>
+                            <IconButton size="sm" aria-label={t("把 {name} 设为默认模型", { name: label })} onClick={() => setPreferred(m.handle)}>
                               <Star />
                             </IconButton>
                           </Tooltip>
                         )}
                         <Tooltip content={t("编辑")}>
-                          <IconButton size="sm" aria-label={t("编辑 {name}", { name: m.name })} onClick={() => setEditing(m)}>
+                          <IconButton size="sm" aria-label={t("编辑 {name}", { name: label })} onClick={() => setEditing(m)}>
                             <Settings2 />
                           </IconButton>
                         </Tooltip>
                         <Tooltip content={t("移除")}>
                           <IconButton
                             size="sm"
-                            aria-label={t("移除 {name}", { name: m.name })}
+                            aria-label={t("移除 {name}", { name: label })}
                             onClick={() => void save((x) => ({ ...x, models: x.models.filter((y) => y.handle !== m.handle) }))}
                           >
                             <Minus />
@@ -921,7 +829,7 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
         </button>
         {advanced && (
           <div className="mt-4 flex flex-col gap-5">
-            <div className="flex items-center justify-between gap-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-[13px] text-fg">{t("保存位置")}</div>
                 <div className="mt-0.5 text-[12px] text-fg-3">{t("这个服务商的配置写进哪份 settings.json")}</div>
@@ -960,29 +868,6 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
                 />
               </label>
             )}
-            {p.protocol.startsWith("openai") && (
-              <div className="flex items-center justify-between gap-6">
-                <div>
-                  <div className="text-[13px] text-fg">{t("发送 prompt_cache_key")}</div>
-                  <div className="mt-0.5 text-[12px] text-fg-3">{t("让同一会话的请求命中同一份缓存，接口支持才打开")}</div>
-                </div>
-                <Switch
-                  label={t("发送 prompt_cache_key")}
-                  checked={p.promptCacheKey ?? p.baseURL.includes("api.openai.com")}
-                  onChange={(promptCacheKey) => void save((x) => ({ ...x, promptCacheKey }))}
-                />
-              </div>
-            )}
-            <div>
-              <button type="button" onClick={() => setJson((v) => !v)} className="text-[12.5px] text-accent hover:underline">
-                {json ? t("收起写入的配置") : t("查看写入的配置")}
-              </button>
-              {json && (
-                <div className="mt-2">
-                  <CodeBlock code={profileJson(p, SCOPE_FILE[p.scope])} lang="json" />
-                </div>
-              )}
-            </div>
           </div>
         )}
       </section>
@@ -1071,6 +956,30 @@ export function ModelsPage() {
   const [selected, setSelected] = useState("defaults");
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+
+  // The app sidebar is resizable. Use the space left for this page.
+  useLayoutEffect(() => {
+    const el = container.current;
+    if (!el) return;
+    const resize = () => {
+      const narrow = el.clientWidth < 680;
+      setCompact(narrow);
+      if (!narrow) setPickerOpen(false);
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const selectProvider = (id: string) => {
+    setSelected(id);
+    setPickerOpen(false);
+    setQ("");
+  };
 
   /** Configured providers first (enabled on top), then the remaining templates. */
   const list = useMemo(() => {
@@ -1085,82 +994,122 @@ export function ModelsPage() {
   const shown = list.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
   const current = list.find((p) => p.id === selected);
 
-  return (
-    <div className="flex h-full">
-      <aside className="flex w-[248px] shrink-0 flex-col border-r border-line">
-        <div className="p-3">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder={t("搜索服务商")}
-              className="h-8 w-full rounded-[9px] border border-line bg-surface pl-8 pr-2 text-[12.5px] text-fg outline-none focus:border-accent-line"
-            />
-          </div>
+  const providerList = (
+    <>
+      <div className="p-3">
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-3" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t("搜索服务商")}
+            className="h-8 w-full rounded-[9px] border border-line bg-surface pl-8 pr-2 text-[12.5px] text-fg outline-none focus:border-accent-line"
+          />
         </div>
-        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-          {!q && (
+      </div>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {!q && (
+          <button
+            type="button"
+            onClick={() => selectProvider("defaults")}
+            className={cn(
+              "mb-2 flex h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left transition-colors",
+              selected === "defaults" ? "bg-fg/[0.07]" : "hover:bg-fg/[0.04]",
+            )}
+          >
+            <span className="flex size-7 items-center justify-center rounded-lg bg-accent-soft text-accent">
+              <Star className="size-3.5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium text-fg">{t("默认模型")}</span>
+              <span className="block truncate text-[11px] text-fg-3">{modelById(defaultModel).label}</span>
+            </span>
+          </button>
+        )}
+        {shown.map((p) => {
+          const unsupported = !!templateById(p.templateId).unsupported;
+          return (
             <button
+              key={p.id}
               type="button"
-              onClick={() => setSelected("defaults")}
+              onClick={() => selectProvider(p.id)}
               className={cn(
-                "mb-2 flex h-11 w-full items-center gap-2.5 rounded-[10px] px-2 text-left transition-colors",
-                selected === "defaults" ? "bg-fg/[0.07]" : "hover:bg-fg/[0.04]",
+                "flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2 text-left transition-colors",
+                selected === p.id ? "bg-fg/[0.07]" : "hover:bg-fg/[0.04]",
               )}
             >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-accent-soft text-accent">
-                <Star className="size-3.5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] font-medium text-fg">{t("默认模型")}</span>
-                <span className="block truncate text-[11px] text-fg-3">{modelById(defaultModel).label}</span>
-              </span>
+              <BrandIcon id={p.icon} size={24} tile className={cn(!p.enabled && "opacity-70")} />
+              <span className={cn("min-w-0 flex-1 truncate text-[13px]", p.enabled ? "text-fg" : "text-fg-2")}>{p.name}</span>
+              {p.enabled && p.models.length > 0 && (
+                <span className="rounded-[5px] bg-success/12 px-1.5 text-[10px] font-semibold leading-[16px] text-success">ON</span>
+              )}
+              {unsupported && <span className="text-[10.5px] text-fg-4">{t("不支持")}</span>}
             </button>
-          )}
-          {shown.map((p) => {
-            const unsupported = !!templateById(p.templateId).unsupported;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelected(p.id)}
-                className={cn(
-                  "flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2 text-left transition-colors",
-                  selected === p.id ? "bg-fg/[0.07]" : "hover:bg-fg/[0.04]",
-                )}
-              >
-                <BrandIcon id={p.icon} size={24} tile className={cn(!p.enabled && "opacity-70")} />
-                <span className={cn("min-w-0 flex-1 truncate text-[13px]", p.enabled ? "text-fg" : "text-fg-2")}>{p.name}</span>
-                {p.enabled && p.models.length > 0 && (
-                  <span className="rounded-[5px] bg-success/12 px-1.5 text-[10px] font-semibold leading-[16px] text-success">ON</span>
-                )}
-                {unsupported && <span className="text-[10.5px] text-fg-4">{t("不支持")}</span>}
-              </button>
-            );
-          })}
-        </div>
-        <div className="border-t border-line p-2.5">
-          <Button variant="ghost" className="w-full" onClick={() => setAdding(true)}>
-            <Plus />
-            {t("添加服务商")}
-          </Button>
-        </div>
-      </aside>
+          );
+        })}
+      </div>
+      <div className="border-t border-line p-2.5">
+        <Button
+          variant="ghost"
+          className="w-full"
+          onClick={() => {
+            setPickerOpen(false);
+            setAdding(true);
+          }}
+        >
+          <Plus />
+          {t("添加服务商")}
+        </Button>
+      </div>
+    </>
+  );
 
-      <div className="scroll-thin min-w-0 flex-1 overflow-y-auto">
-        {current ? (
-          <ProviderPane
-            key={current.id}
-            initial={current}
-            onClose={() => {
-              setSelected("defaults");
-              setCustom(undefined);
-            }}
-          />
-        ) : (
-          <DefaultsPane onAdd={() => setAdding(true)} />
+  return (
+    <div ref={container} className="@container/modelpage flex h-full">
+      {!compact && <aside className="flex w-[208px] shrink-0 flex-col border-r border-line @min-[830px]/modelpage:w-[248px]">{providerList}</aside>}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {compact && (
+          <div className="border-b border-line px-4 py-2">
+            <Popover.Root open={pickerOpen} onOpenChange={setPickerOpen}>
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  className="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 text-[13px] text-fg hover:border-line-strong"
+                >
+                  {current ? <BrandIcon id={current.icon} size={16} /> : <Star className="size-4 text-accent" />}
+                  <span className="min-w-0 flex-1 truncate text-left">{current?.name ?? t("默认模型")}</span>
+                  <span className="text-xs text-fg-3">{t("切换服务商")}</span>
+                  <ChevronDown className="size-3.5 text-fg-3" />
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  aria-label={t("切换服务商")}
+                  align="start"
+                  sideOffset={5}
+                  collisionPadding={10}
+                  className="pop-in z-[95] flex h-[min(460px,var(--radix-popover-content-available-height))] w-[var(--radix-popover-trigger-width)] flex-col rounded-xl border border-line bg-elevated shadow-pop outline-none"
+                >
+                  {providerList}
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
         )}
+        <div className="@container/pane scroll-thin min-h-0 flex-1 overflow-y-auto">
+          {current ? (
+            <ProviderPane
+              key={current.id}
+              initial={current}
+              onClose={() => {
+                setSelected("defaults");
+                setCustom(undefined);
+              }}
+            />
+          ) : (
+            <DefaultsPane onAdd={() => setAdding(true)} />
+          )}
+        </div>
       </div>
 
       {adding && (

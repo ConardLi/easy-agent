@@ -59,7 +59,7 @@ export interface ModelEntry {
   /** Written as `maxTokens`. */
   maxOutput: number;
   capabilities: Capabilities;
-  /** Explicit overrides survive edits; displayed facts come from the runtime. */
+  /** Retain explicit file settings separately from the runtime’s resolved values. */
   capabilityOverrides?: ModelCapabilities;
   contextWindowSource?: EffectiveModelMetadata["contextWindowSource"];
   metadata?: EffectiveModelMetadata;
@@ -94,9 +94,6 @@ export interface ProviderConfig {
   headers: { name: string; value: string }[];
   authentication?: Authentication;
   protocolOptions?: ProtocolOptions;
-  promptCacheKey?: boolean;
-  /** Anthropic protocol: count requests with the token-counting endpoint; kept as the settings file has it. */
-  countTokens?: boolean;
   models: ModelEntry[];
   /** Settings file the provider's profiles are written to. */
   scope: WriteScope;
@@ -123,7 +120,7 @@ export interface ProviderTemplate {
   description: string;
 }
 
-/** Names for the picker only. Capability values come from models/metadata, never from the display name. */
+/** Display names do not determine model capabilities. Runtime metadata replaces these defaults on load. */
 export function modelEntry(handle: string, model: string, name = model, note?: string): ModelEntry {
   return {
     handle,
@@ -185,7 +182,7 @@ export function templates(): ProviderTemplate[] {
       baseURL: "https://generativelanguage.googleapis.com/v1beta",
       envKey: "GEMINI_API_KEY",
       keyUrl: "aistudio.google.com/apikey",
-      description: t("Gemini 2.5 系列，百万级上下文"),
+      description: "Google Gemini",
       catalog: [m("gemini-2.5-pro", "gemini-2.5-pro", "Gemini 2.5 Pro"), m("gemini-2.5-flash", "gemini-2.5-flash", "Gemini 2.5 Flash")],
     },
     {
@@ -383,7 +380,7 @@ export function templates(): ProviderTemplate[] {
       catalog: [
         m("qwen3-coder-30b", "qwen3-coder:30b", "Qwen3 Coder 30B"),
         m("gpt-oss-20b", "gpt-oss:20b", "gpt-oss 20B"),
-        m("deepseek-r1-14b", "deepseek-r1:14b", "DeepSeek R1 14B", t("不支持工具调用")),
+        m("deepseek-r1-14b", "deepseek-r1:14b", "DeepSeek R1 14B"),
       ],
     },
     {
@@ -433,40 +430,4 @@ export function apiKeyEntry(key: KeySource): string | undefined {
   if (key.kind === "inline") return "[redacted]";
   if (key.kind === "helper") return "[redacted]";
   return undefined;
-}
-
-/** The `models.<handle>` entries a provider writes, indented for the `models` object. */
-export function profileEntryLines(p: ProviderConfig): string[] {
-  const key = apiKeyEntry(p.key);
-  const lines: string[] = [];
-  const enabled = p.models.filter((x) => x.enabled);
-  enabled.forEach((x, i) => {
-    const entry: Record<string, unknown> = { protocol: p.protocol, model: x.model };
-    if (p.baseURL && !p.implicitEndpoint) entry.baseURL = p.baseURL;
-    if (key) entry.apiKey = p.key.kind === "helper" && p.key.command !== "[redacted]" ? { helper: p.key.command } : key;
-    if (p.authentication) entry.authentication = p.authentication;
-    if (x.capabilityOverrides) entry.capabilities = x.capabilityOverrides;
-    if (x.discovery) entry.discovery = x.discovery;
-    if (x.maxOutput) entry.maxTokens = x.maxOutput;
-    if (p.headers.length) entry.headers = Object.fromEntries(p.headers.filter((h) => h.name).map((h) => [h.name, h.value]));
-    const options = { ...p.protocolOptions };
-    if (p.promptCacheKey !== undefined && (p.protocol === "openai-chat" || p.protocol === "openai-responses"))
-      options[p.protocol] = { ...options[p.protocol], promptCacheKey: p.promptCacheKey };
-    if (p.countTokens !== undefined && p.protocol === "anthropic") options.anthropic = { ...options.anthropic, countTokens: p.countTokens };
-    if (Object.keys(options).length) entry.protocolOptions = options;
-    const body = JSON.stringify(entry, null, 2)
-      .split("\n")
-      .slice(1, -1)
-      .map((l) => `    ${l}`);
-    lines.push(`    "${x.handle}": {`, ...body);
-    lines.push(`    }${i === enabled.length - 1 ? "" : ","}`);
-  });
-  return lines;
-}
-
-/** The provider's canonical profiles as a settings file fragment. */
-export function profileJson(p: ProviderConfig, scopeFile: string): string {
-  const head = [`// ${scopeFile}`];
-  if (p.key.kind === "keychain") head.push(`// ${t("密钥存在系统凭据存储里，命令行 eagent 也读得到")}`);
-  return [...head, "{", '  "models": {', ...profileEntryLines(p), "  }", "}"].join("\n");
 }

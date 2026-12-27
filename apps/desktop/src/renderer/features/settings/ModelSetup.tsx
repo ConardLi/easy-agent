@@ -1,5 +1,5 @@
-import type { EffectiveModelMetadata, ModelProfileConfig } from "eagent/sdk";
-import { Search } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleX, Search, TriangleAlert } from "lucide-react";
+import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import type { ResultOf } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
@@ -10,7 +10,7 @@ import { Button, Spinner } from "../../design/primitives";
 import { apiKeyEntry, modelEntry, type ModelEntry, type ProviderConfig, templateById } from "../../lib/models";
 import { SCOPE_FILE, scopeLabel } from "../../lib/scopes";
 import { saveProvider, useSettings } from "../../state/settings";
-import { availableHandle, modelsMapFor, providerPlan, withMetadata } from "./providers";
+import { availableHandle, modelsMapFor, profilesByModel, providerPlan, withMetadata } from "./providers";
 
 type Discovered = ResultOf<"models/discover">;
 type Probe = ResultOf<"models/probe">;
@@ -47,23 +47,6 @@ function connectionStatus(status: Discovered["status"] | Probe["chat"], p: Provi
   return statusLabel(status);
 }
 
-function sourceLabel(source: string) {
-  switch (source) {
-    case "catalog":
-      return t("内置目录");
-    case "profile":
-      return t("手动覆盖");
-    case "verified":
-      return t("已验证");
-    case "provider":
-      return t("服务商声明");
-    case "estimate":
-      return t("估算");
-    default:
-      return t("未知");
-  }
-}
-
 function connection(p: ProviderConfig, saved?: ProviderConfig, handle?: string) {
   const typed = p.key.kind === "keychain" && p.key.value?.trim();
   const apiKey = typed || apiKeyEntry(p.key);
@@ -85,83 +68,6 @@ function incomplete(p: ProviderConfig) {
   return !p.baseURL.trim() || (p.authentication?.type !== "none" && p.key.kind === "none");
 }
 
-/** Never send credentials to the local metadata query. */
-export function modelFacts(workspace: string, p: ProviderConfig, m: ModelEntry) {
-  const profile: ModelProfileConfig = {
-    model: m.model,
-    protocol: p.protocol,
-    baseURL: p.baseURL.trim() || undefined,
-    discovery: m.discovery,
-    capabilities: m.capabilityOverrides,
-    ...(m.maxOutput ? { maxTokens: m.maxOutput } : {}),
-  };
-  return agent.call(workspace, "models/metadata", { profile });
-}
-
-export function ModelFacts({ provider: p, entry: m }: { provider: ProviderConfig; entry: ModelEntry }) {
-  const workspace = useSettings((s) => s.workspaceId)!;
-  const [value, setValue] = useState<EffectiveModelMetadata | undefined>(m.metadata);
-  useEffect(() => {
-    let active = true;
-    setValue(m.metadata);
-    if (!m.metadata)
-      void modelFacts(workspace, p, m)
-        .then((metadata) => {
-          if (active) setValue(metadata);
-        })
-        .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [workspace, m, p.protocol, p.baseURL]);
-  if (!value) return <span className="text-xs text-fg-3">{t("未知")}</span>;
-  const fields = [
-    ["contextWindow", t("上下文窗口")],
-    ["maxInputTokens", t("输入上限")],
-    ["maxOutputTokens", t("输出上限")],
-    ["vision", t("视觉")],
-    ["reasoning", t("推理")],
-    ["tools", tc("工具调用", "capability")],
-    ["forcedTools", t("指定工具调用")],
-  ] as const;
-  return (
-    <details className="min-w-0 text-[11.5px] text-fg-3">
-      <summary className="cursor-pointer hover:text-fg">
-        {t("{tokens} 上下文 · {source}", { tokens: value.contextWindow.toLocaleString(), source: sourceLabel(value.contextWindowSource) })}
-        {value.vision && <span className="ml-2 text-success">{t("视觉")}</span>}
-        {value.reasoning && <span className="ml-2">{t("推理")}</span>}
-        {!value.tools && <span className="ml-2 text-warning">{t("不支持工具")}</span>}
-        {value.conflicts?.length > 0 && <span className="ml-2 text-warning">{t("能力声明有差异")}</span>}
-      </summary>
-      <dl className="mt-2 grid gap-1">
-        {fields.map(([field, title]) => {
-          const source = value.sources?.[field] ?? "unknown";
-          const fact = value[field];
-          return (
-            <div key={field} className="flex flex-wrap justify-between gap-1">
-              <dt>{title}</dt>
-              <dd className="text-fg-2">
-                {source === "unknown" || fact === undefined ? (
-                  t("未知")
-                ) : (
-                  <>
-                    {typeof fact === "number" ? fact.toLocaleString() : fact ? t("支持") : t("不支持")} · {sourceLabel(source)}
-                  </>
-                )}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-      {value.conflicts?.map((reason) => (
-        <p key={reason} className="mt-1 text-warning">
-          {reason}
-        </p>
-      ))}
-    </details>
-  );
-}
-
 export function DiscoverDialog({
   p,
   saved,
@@ -178,7 +84,7 @@ export function DiscoverDialog({
   onChoose: (models: ModelEntry[]) => void;
 }) {
   const workspace = useSettings((s) => s.workspaceId)!;
-  const [result, setResult] = useState<Discovered>();
+  const [result, setResult] = useState<{ status: Discovered["status"]; models: (Discovered["models"][number] | { id: string })[] }>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
@@ -195,7 +101,7 @@ export function DiscoverDialog({
       if (p.key.kind === "helper") {
         if (!saved || saved.key !== p.key || !saved.models.length) return setError(t("请先保存辅助命令，再获取模型"));
         const list = await agent.call(workspace, "models/list", { model: saved.models[0].handle });
-        const models = await Promise.all(list.models.map(async (id) => ({ id, declared: {}, metadata: await modelFacts(workspace, p, modelEntry(id, id)) })));
+        const models = list.models.map((id) => ({ id }));
         if (active) setResult({ status: models.length ? "ok" : "empty", models });
         return;
       }
@@ -216,19 +122,24 @@ export function DiscoverDialog({
   const known = new Map(catalog.map((m) => [m.model, m]));
   const source =
     result?.status === "ok"
-      ? result.models.map(({ id, metadata, declared }) => {
-          const entry = known.get(id) ?? modelEntry(id, id);
-          return withMetadata({ ...entry, discovery: { declared } }, metadata);
+      ? result.models.map((item) => {
+          const entry = known.get(item.id) ?? modelEntry(item.id, item.id);
+          return "metadata" in item ? withMetadata({ ...entry, discovery: { declared: item.declared } }, item.metadata) : entry;
         })
       : catalog;
   const list = source.filter((m) => `${m.model} ${m.name}`.toLowerCase().includes(query.toLowerCase()));
   const add = (items: ModelEntry[]) => {
     const taken = new Set([...existing, ...selection.map((m) => m.handle)]);
+    // The picker has one checkbox per upstream ID. Toggling it back on
+    // must restore every profile that shared that ID, including overrides.
+    const originals = profilesByModel(p.models);
     setSelection([
       ...selection,
       ...items
         .filter((m) => !selected.has(m.model))
-        .map((m) => {
+        .flatMap((m) => {
+          const original = originals.get(m.model);
+          if (original) return original;
           const handle = availableHandle(m.handle, taken);
           taken.add(handle);
           return { ...m, handle };
@@ -236,7 +147,7 @@ export function DiscoverDialog({
     ]);
   };
   const accept = () => {
-    const declared = new Map(result?.models.map((m) => [m.id, m.declared]));
+    const declared = new Map(result?.models.map((m) => [m.id, "declared" in m ? m.declared : undefined]));
     onChoose(
       selection.map((m) => {
         const fields = declared.get(m.model);
@@ -304,7 +215,7 @@ export function DiscoverDialog({
                   {t("全部添加")}
                 </Button>
               </div>
-              <p className="mb-2 text-xs text-fg-3">{t("显示 {count} 个模型，已选 {selected} 个", { count: list.length, selected: selection.length })}</p>
+              <p className="mb-2 text-xs text-fg-3">{t("显示 {count} 个模型，已选 {selected} 个", { count: list.length, selected: selected.size })}</p>
               <div className="divide-y divide-line rounded-xl border border-line">
                 {list.map((m) => {
                   const checked = selected.has(m.model);
@@ -320,7 +231,6 @@ export function DiscoverDialog({
                           {m.name}
                           {m.name !== m.model && <span className="ml-2 font-mono text-xs text-fg-3">{m.model}</span>}
                         </button>
-                        <ModelFacts provider={p} entry={m} />
                       </div>
                       <input
                         type="checkbox"
@@ -389,60 +299,104 @@ export function ModelTest({ p, m, saved, accept }: { p: ProviderConfig; m: Model
     }
   }
   return (
-    <div className="mt-1.5 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          title={t("只检测当前模型。会发送少量请求，不会运行工具。")}
-          className="flex items-center gap-1 font-medium text-accent hover:underline"
-          onClick={() => {
-            if (busy) {
-              cancel();
-              setBusy(false);
-            } else void check();
-          }}
-        >
-          {busy ? (
-            <>
-              <Spinner />
-              {t("取消")}
-            </>
-          ) : (
-            t("检测")
-          )}
-        </button>
-        {latency !== undefined && (
-          <span role="status" className="text-success">
-            {t("连接正常 · {latency}ms", { latency })}
-          </span>
+    <div className="flex shrink-0 items-center gap-1 text-xs">
+      <ModelCheckResult provider={p} model={m.model} error={error} latency={latency} probe={probe} />
+      <button
+        type="button"
+        title={t("只检测当前模型。会发送少量请求，不会运行工具。")}
+        className="flex h-7 items-center gap-1 rounded-md px-2 font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-accent"
+        onClick={() => {
+          if (busy) {
+            cancel();
+            setBusy(false);
+          } else void check();
+        }}
+      >
+        {busy ? (
+          <>
+            <Spinner />
+            {t("取消")}
+          </>
+        ) : (
+          t("检测")
         )}
-        {error && (
-          <span role="alert" className="text-danger">
-            {error}
-          </span>
-        )}
-      </div>
-      {probe && (
-        <div role="status" className="mt-1.5">
-          {(
-            [
-              [t("对话"), probe.chat],
-              [tc("工具调用", "capability"), probe.tools],
-              [t("指定工具调用"), probe.forcedTools],
-            ] as const
-          ).map(([title, state]) => (
-            <div key={title} className="flex flex-wrap justify-between gap-1">
-              <span className="text-fg-3">{title}</span>
-              <span className={state === "ok" ? "text-success" : "text-fg-2"}>{connectionStatus(state, p)}</span>
-            </div>
-          ))}
-          {probe.chat === "ok" && probe.tools !== "ok" && <p className="mt-1 text-warning">{t("可以对话，工具调用尚未通过检测。")}</p>}
-          {probe.tools === "ok" && probe.forcedTools !== "ok" && (
-            <p className="mt-1 text-warning">{t("普通工具可用。指定工具调用未通过检测，自动审核可能需要手动确认。")}</p>
-          )}
-        </div>
-      )}
+      </button>
     </div>
+  );
+}
+
+function ModelCheckResult({
+  provider,
+  model,
+  error,
+  latency,
+  probe,
+}: {
+  provider: ProviderConfig;
+  model: string;
+  error: string;
+  latency?: number;
+  probe?: Probe;
+}) {
+  if (!error && !probe && latency === undefined) return null;
+  const failed = error || (probe && probe.chat !== "ok" ? connectionStatus(probe.chat, provider) : "");
+  const limited = probe && (probe.tools !== "ok" || probe.forcedTools !== "ok");
+  const label = latency !== undefined ? t("连接正常 · {latency}ms", { latency }) : t("连接失败");
+  const tone = failed ? "text-danger" : limited ? "text-warning" : "text-success";
+  const Icon = failed ? CircleX : limited ? TriangleAlert : CircleCheck;
+  return (
+    <div role="status">
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button type="button" aria-label={label} title={label} className={`flex h-7 items-center gap-1 rounded-md px-1 hover:bg-surface-2 ${tone}`}>
+            <Icon className="size-3.5" />
+            <span className="hidden @min-[440px]/modelrow:inline">{label}</span>
+            <ChevronDown className="size-3" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            aria-label={label}
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+            className="pop-in z-[95] w-72 space-y-2 rounded-xl border border-line bg-elevated p-3 text-xs text-fg shadow-pop outline-none"
+          >
+            <p className="break-all font-medium">{model}</p>
+            {failed ? (
+              <p role="alert" className="break-words text-danger">
+                {failed}
+              </p>
+            ) : (
+              <p className={tone}>{label}</p>
+            )}
+            {!failed && probe && <ProbeDetails probe={probe} provider={provider} />}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  );
+}
+
+function ProbeDetails({ probe, provider }: { probe: Probe; provider: ProviderConfig }) {
+  const checks = [
+    [t("对话"), probe.chat],
+    [tc("工具调用", "capability"), probe.tools],
+    [t("指定工具调用"), probe.forcedTools],
+  ] as const;
+  return (
+    <>
+      {checks.map(([title, state]) => (
+        <div key={title} className="flex flex-wrap justify-between gap-1">
+          <span className="text-fg-3">{title}</span>
+          <span className={state === "ok" ? "text-success" : "text-fg-2"}>{connectionStatus(state, provider)}</span>
+        </div>
+      ))}
+      {probe.tools !== "ok" && <p className="text-warning">{t("可以对话，工具调用尚未通过检测。")}</p>}
+      {probe.tools === "ok" && probe.forcedTools !== "ok" && (
+        <p className="text-warning">{t("普通工具可用。指定工具调用未通过检测，自动审核可能需要手动确认。")}</p>
+      )}
+    </>
   );
 }
 

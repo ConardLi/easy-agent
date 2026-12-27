@@ -3,7 +3,8 @@ import { fixtureProfile, FIXTURE_MODEL } from "../../../../src/scripts/fixtures/
 import { unlinkSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { ModelProfileConfig } from "../../src/shared/agent";
 import { createAgentWorld, openProject, send, trustKey, type AgentWorld } from "../helpers/agent";
 
 let world: AgentWorld;
@@ -79,6 +80,40 @@ async function preview(page: Page) {
   await expect(modal).toContainText("~/.easy-agent/settings.json");
   return modal;
 }
+
+async function expectCompactModel(row: Locator) {
+  await expect(row).toBeVisible();
+  await expect(row.getByRole("button", { name: "检测", exact: true })).toBeVisible();
+  await expect(row.locator("details, summary, dl")).toHaveCount(0);
+  await expect(row).not.toContainText(/上下文|视觉|推理|工具调用|不支持工具|服务商声明|能力声明|已验证|输入上限|输出上限/);
+}
+
+async function expectIdentityFields(dialog: Locator) {
+  await expect(dialog.getByLabel("模型 ID", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "自定义配置 ID" }).click();
+  await expect(dialog.getByLabel(/配置 ID/)).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(2);
+  await expect(dialog.locator('select, input[type="number"], [role="switch"], [role="combobox"]')).toHaveCount(0);
+  await expect(dialog).not.toContainText(/上下文|视觉|推理|工具调用|输入上限|输出上限|最大输出|maxTokens/);
+}
+
+// Read capability evidence through the same SDK as the desktop, without probing a provider.
+async function metadata(page: Page, model: string | ModelProfileConfig) {
+  return page.evaluate(async (input) => {
+    const { activeId } = await window.easyAgent.workspaces.get();
+    if (!activeId) throw new Error("Expected an active workspace");
+    if (typeof input === "string") {
+      const snapshot = await window.easyAgent.agent.call(activeId, "config/read", {});
+      if (!snapshot.ok) throw new Error(snapshot.error.message);
+      return snapshot.result.models.profiles[input]?.metadata;
+    }
+    const result = await window.easyAgent.agent.call(activeId, "models/metadata", { profile: input });
+    if (!result.ok) throw new Error(result.error.message);
+    return result.result;
+  }, model);
+}
+
 test("discover and probe a draft, save the selected model and chat on the first turn after restart", async () => {
   test.setTimeout(60_000);
   unlinkSync(join(world.project, "README.md"));
@@ -91,17 +126,27 @@ test("discover and probe a draft, save the selected model and chat on the first 
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("checkbox")).toHaveCount(12);
     await expect(dialog).not.toContainText("embedding");
+    await expect(dialog.locator("details, summary, dl")).toHaveCount(0);
+    await expect(dialog).not.toContainText(/上下文|视觉|推理|工具调用|服务商声明/);
     await dialog.getByRole("checkbox", { name: "chat-B" }).check();
     await button(page, "完成").click();
     const row = page.locator('[data-model="chat-B"]');
-    await expect(row).toContainText("服务商声明");
+    await expectCompactModel(row);
+    expect(world.fixture.requests).toHaveLength(0);
     world.fixture.script([
       { kind: "text", text: "OK" },
       { kind: "tool", name: "check_connection", input: {} },
       { kind: "tool", name: "check_connection", input: {} },
     ]);
     await row.getByRole("button", { name: "检测" }).click();
-    await expect(row.getByText("已验证", { exact: true })).toHaveCount(3);
+    const result = row.getByRole("button", { name: /连接正常 · \d+ms/ });
+    await expect(result).toBeVisible();
+    await expectCompactModel(row);
+    await expect(dialog).toHaveCount(0);
+    await result.click();
+    await expect(dialog.getByText("已验证", { exact: true })).toHaveCount(3);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     expect(world.fixture.requests.map((r) => r.body.model)).toEqual(["chat-B", "chat-B", "chat-B"]);
     expect(world.fixture.requests[0]?.headers["x-api-key"]).toBe("test-connection-key");
     expect(world.fixture.requests[1]?.body.tool_choice).toBeUndefined();
@@ -150,9 +195,17 @@ test("discover and probe a draft, save the selected model and chat on the first 
       .first()
       .click();
     const restored = page.locator('[data-model="chat-B"]');
-    await expect(restored.locator("summary")).toContainText(/64.?000 上下文 · 服务商声明/);
-    await restored.locator("summary").click();
-    await expect(restored.locator("dl")).toContainText("支持 · 已验证");
+    await expectCompactModel(restored);
+    await expect(restored).not.toContainText("连接正常");
+    expect(await metadata(page, "chat-B")).toMatchObject({
+      contextWindow: 64000,
+      contextWindowSource: "provider",
+      vision: true,
+      tools: true,
+      forcedTools: true,
+      sources: { vision: "provider", tools: "verified", forcedTools: "verified" },
+    });
+    expect(world.fixture.requests).toHaveLength(4);
   } finally {
     await app.close();
   }
@@ -285,18 +338,24 @@ test("retry discovery, cancel a pending request, enter an ID manually and recove
     await expect.poll(() => cancelled).toBe(true);
     await expect(page.getByPlaceholder("${环境变量名} 或 API Key")).toHaveValue("draft-failure-key");
     await button(page, "手动添加").click();
-    await expect(dialog.getByText("视觉")).toHaveCount(0);
+    await expectIdentityFields(dialog);
     await dialog.getByPlaceholder("例如 deepseek-chat").fill("alias-B");
     await button(page, "完成").click();
     const row = page.locator('[data-model="alias-B"]');
-    await expect(row.locator("summary")).toContainText(/32.?000 上下文 · 估算/);
+    await expectCompactModel(row);
+    expect(await metadata(page, { protocol: "anthropic", baseURL, model: "alias-B" })).toMatchObject({ contextWindow: 32000, contextWindowSource: "estimate" });
+    expect(world.fixture.requests).toHaveLength(0);
     world.fixture.script([
       { kind: "text", text: "OK" },
       { kind: "text", text: "No tools" },
       { kind: "text", text: "No tools" },
     ]);
     await row.getByRole("button", { name: "检测" }).click();
-    await expect(row).toContainText("可以对话");
+    await row.getByRole("button", { name: /连接正常 · \d+ms/ }).click();
+    await expect(dialog).toContainText("可以对话");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    expect(world.fixture.requests.map((r) => r.body.model)).toEqual(["alias-B", "alias-B", "alias-B"]);
     await page
       .getByRole("combobox")
       .filter({ has: page.getByRole("option", { name: "自定义认证头" }) })
@@ -318,6 +377,8 @@ test("retry discovery, cancel a pending request, enter an ID manually and recove
 test("catalog defaults survive bulk selection, a manual model ID, and an app restart without explicit capabilities", async () => {
   test.setTimeout(50_000);
   let { app, page } = await openProject(world);
+  const qwenFacts = { contextWindow: 131072, contextWindowSource: "catalog", vision: true, sources: { vision: "catalog" } };
+  const deepseekFacts = { contextWindow: 128000, contextWindowSource: "catalog" };
   try {
     await modelsPage(page);
     await button(page, "阿里云百炼").click();
@@ -328,22 +389,22 @@ test("catalog defaults survive bulk selection, a manual model ID, and an app res
     await button(page, "全部添加").click();
     await button(page, "完成").click();
     const qwen = page.locator('[data-model="qwen-vl-max"]');
-    await expect(qwen.locator("summary")).toContainText(/131.?072 上下文 · 内置目录/);
-    await expect(qwen.locator("summary")).toContainText("视觉");
+    await expectCompactModel(qwen);
     await page.getByPlaceholder("${环境变量名} 或 API Key").fill("${DASHSCOPE_API_KEY}");
     await preview(page);
     await button(page, "确认保存").click();
     await expect(modal).toHaveCount(0);
     expect(settings().models["qwen-vl-max"].capabilities).toBeUndefined();
+    expect(await metadata(page, settings().models["qwen-vl-max"])).toMatchObject(qwenFacts);
     const first = settings().model;
     await button(page, "DeepSeek").click();
     const deepseek = page.locator('[data-model="deepseek-chat"]');
-    await expect(deepseek.locator("summary")).toContainText(/128.?000 上下文 · 内置目录/);
+    await expectCompactModel(deepseek);
     await deepseek.getByRole("button", { name: /移除/ }).click();
     await button(page, "手动添加").click();
     await modal.getByPlaceholder("例如 deepseek-chat").fill("deepseek-chat");
     await button(page, "完成").click();
-    await expect(deepseek.locator("summary")).toContainText(/128.?000 上下文 · 内置目录/);
+    await expectCompactModel(deepseek);
     await page.getByPlaceholder("${环境变量名} 或 API Key").fill("${DEEPSEEK_API_KEY}");
     await preview(page);
     await expect(modal).toContainText("默认模型保持不变");
@@ -351,13 +412,177 @@ test("catalog defaults survive bulk selection, a manual model ID, and an app res
     await expect(modal).toHaveCount(0);
     expect(settings().model).toBe(first);
     expect(settings().models["deepseek-chat"].capabilities).toBeUndefined();
+    expect(await metadata(page, settings().models["deepseek-chat"])).toMatchObject(deepseekFacts);
     await app.close();
     ({ app, page } = await openProject(world));
     await modelsPage(page);
     await page.getByRole("button", { name: /阿里云百炼 ON/ }).click();
-    await expect(page.locator('[data-model="qwen-vl-max"] summary')).toContainText(/131.?072 上下文 · 内置目录.*视觉/);
+    await expectCompactModel(page.locator('[data-model="qwen-vl-max"]'));
+    expect(await metadata(page, settings().models["qwen-vl-max"])).toMatchObject(qwenFacts);
     await page.getByRole("button", { name: /DeepSeek ON/ }).click();
-    await expect(page.locator('[data-model="deepseek-chat"] summary')).toContainText(/128.?000 上下文 · 内置目录/);
+    await expectCompactModel(page.locator('[data-model="deepseek-chat"]'));
+    expect(await metadata(page, settings().models["deepseek-chat"])).toMatchObject(deepseekFacts);
+    expect(world.fixture.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("narrow windows keep all configured models and actions reachable without showing capability settings", async () => {
+  const models = Object.fromEntries(
+    Array.from({ length: 12 }, (_, i) => {
+      const model = `deployment-${i}`;
+      return [
+        model,
+        {
+          protocol: "anthropic",
+          model,
+          baseURL,
+          authentication: { type: "none" },
+          capabilities: { contextWindow: 1048576, maxOutputTokens: 262144, vision: true, tools: true, reasoning: true },
+        },
+      ];
+    }),
+  );
+  writeFileSync(file(), JSON.stringify({ model: "deployment-0", models }));
+  const { app, page } = await openProject(world, { theme: "light" });
+  try {
+    await page.setViewportSize({ width: 940, height: 760 });
+    await modelsPage(page);
+    await page.getByRole("button", { name: /切换服务商/ }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /127\.0\.0\.1/ })
+      .click();
+    const rows = page.locator("[data-model]");
+    await expect(rows).toHaveCount(12);
+    await expectCompactModel(rows.first());
+    await expectCompactModel(rows.last());
+    expect(
+      await rows.evaluateAll((elements) =>
+        elements.every((el) => {
+          const name = el.querySelector("span[title]");
+          return name && name.clientWidth > 65 && el.clientHeight <= 48 && el.scrollWidth <= el.clientWidth + 1;
+        }),
+      ),
+    ).toBe(true);
+    await rows
+      .last()
+      .getByRole("button", { name: /设为默认模型/ })
+      .click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByRole("button", { name: /切换服务商/ })).toHaveCount(0);
+    await expect(rows.last().getByText("默认", { exact: true })).toBeVisible();
+    await preview(page);
+    await button(page, "确认保存").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(settings().model).toBe("deployment-11");
+    expect(settings().models).toEqual(models);
+    expect(world.fixture.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("reselecting a model preserves all profiles sharing the same upstream ID", async () => {
+  const connection = { protocol: "anthropic", model: "chat-A", baseURL, authentication: { type: "none" } };
+  const profiles = {
+    primary: { ...connection, capabilities: { vision: true, contextWindow: 48000 } },
+    alternate: { ...connection, maxTokens: 4096, discovery: { verified: { tools: true } } },
+  };
+  writeFileSync(file(), JSON.stringify({ model: "primary", models: profiles }));
+  const { app, page } = await openProject(world);
+  try {
+    await modelsPage(page);
+    await page
+      .getByRole("button", { name: /127\.0\.0\.1/ })
+      .first()
+      .click();
+    await button(page, "获取模型").click();
+    const choice = page.getByRole("checkbox", { name: "chat-A", exact: true });
+    await expect(choice).toBeChecked();
+    await choice.uncheck();
+    await choice.check();
+    await expect(page.getByRole("dialog")).toContainText("已选 1 个");
+    await button(page, "完成").click();
+    const rows = page.locator('[data-model="chat-A"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.getByText("primary", { exact: true })).toBeVisible();
+    await expect(rows.getByText("alternate", { exact: true })).toBeVisible();
+    await button(page, "把 alternate 设为默认模型").click();
+    await preview(page);
+    await button(page, "确认保存").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(settings().model).toBe("alternate");
+    expect(settings().models).toEqual(profiles);
+    expect(world.fixture.requests).toHaveLength(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("editing a profile keeps hidden overrides and discovery until the upstream model actually changes", async () => {
+  const connection = {
+    protocol: "openai-chat",
+    baseURL,
+    authentication: { type: "none" },
+    protocolOptions: { "openai-chat": { promptCacheKey: false } },
+  };
+  const profile = {
+    ...connection,
+    model: "deployment-A",
+    capabilities: { contextWindow: 48000, vision: false, reasoning: true, tools: true, maxOutputTokens: 8192 },
+    discovery: { declared: { contextWindow: 64000, vision: true }, verified: { tools: true, forcedTools: false } },
+    maxTokens: 4096,
+  };
+  const harnesses = { default: { reasoning: { budgetTokens: 2000 } } };
+  writeFileSync(file(), JSON.stringify({ autoTitle: false, harnesses, model: "legacy", models: { legacy: profile } }));
+  const { app, page } = await openProject(world);
+  try {
+    await modelsPage(page);
+    await expect(page.getByText("推理预算", { exact: true })).toHaveCount(0);
+    await page
+      .getByRole("button", { name: /127\.0\.0\.1/ })
+      .first()
+      .click();
+    const row = page.locator('[data-model="deployment-A"]');
+    await expectCompactModel(row);
+    await button(page, "高级设置").click();
+    await expect(page.getByText("自定义请求头", { exact: true })).toBeVisible();
+    await expect(page.getByText("发送 prompt_cache_key")).toHaveCount(0);
+    await expect(button(page, "查看写入的配置")).toHaveCount(0);
+    await row.getByRole("button", { name: /^编辑 / }).click();
+    const dialog = page.getByRole("dialog");
+    await expectIdentityFields(dialog);
+    await dialog.getByLabel("模型 ID", { exact: true }).fill("temporary");
+    await dialog.getByLabel("模型 ID", { exact: true }).fill("  deployment-A  ");
+    await dialog.getByLabel(/配置 ID/).fill("renamed");
+    await button(page, "完成").click();
+    await preview(page);
+    await expect(dialog).toContainText("renamed");
+    await button(page, "确认保存").click();
+    await expect(dialog).toHaveCount(0);
+    expect(settings().model).toBe("renamed");
+    expect(settings().models).toEqual({ renamed: profile });
+    expect(settings().harnesses).toEqual(harnesses);
+    expect(await metadata(page, "renamed")).toMatchObject({
+      contextWindow: 48000,
+      contextWindowSource: "profile",
+      reasoning: true,
+      vision: false,
+      forcedTools: false,
+      sources: { vision: "profile", forcedTools: "verified" },
+    });
+    await expectCompactModel(row);
+    await row.getByRole("button", { name: /^编辑 / }).click();
+    await dialog.getByLabel("模型 ID", { exact: true }).fill("deployment-B");
+    await button(page, "完成").click();
+    await preview(page);
+    await button(page, "确认保存").click();
+    await expect(dialog).toHaveCount(0);
+    await expectCompactModel(page.locator('[data-model="deployment-B"]'));
+    expect(settings().models).toEqual({ renamed: { ...connection, model: "deployment-B" } });
+    expect(settings().harnesses).toEqual(harnesses);
     expect(world.fixture.requests).toHaveLength(0);
   } finally {
     await app.close();
