@@ -158,8 +158,12 @@ test("discover and probe a draft, save the selected model and chat on the first 
   }
 });
 
-for (const mode of ["default", "auto"] as const) {
-  test(`${mode} in-chat setup checks only the selected model and needs one scoped decision`, async () => {
+for (const route of ["default", "auto", "auto-inconclusive"] as const) {
+  const inconclusive = route === "auto-inconclusive";
+  const title = inconclusive
+    ? "auto in-chat setup needs one decision when the optional tool probe replies with text and forced tools work"
+    : `${route} in-chat setup checks only the selected model and needs one scoped decision`;
+  test(title, async () => {
     test.setTimeout(60000);
     unlinkSync(join(world.project, "README.md"));
     writeFileSync(file(), JSON.stringify({ autoTitle: false, model: FIXTURE_MODEL, models: { [FIXTURE_MODEL]: fixtureProfile(world.fixture.baseURL) } }));
@@ -169,27 +173,30 @@ for (const mode of ["default", "auto"] as const) {
     );
     let { app, page } = await openProject(world);
     try {
-      if (mode === "auto") {
+      if (route !== "default") {
         await button(page, "询问").click();
         await page.getByRole("menuitem", { name: /^自动/ }).click();
         await expect(button(page, "自动")).toBeVisible();
       }
       const before = readFileSync(file(), "utf8");
-      world.fixture.script([
-        { kind: "tool", name: "ModelInfo", input: {} },
-        { kind: "text", text: "在设置里打开模型。" },
-      ]);
-      const info = await measure(page, world.fixture);
-      await send(page, "在哪里配置模型？");
-      await expect(page.getByText("在设置里打开模型。")).toBeVisible();
-      expect(JSON.stringify(world.fixture.requests[1]?.messages)).toContain("workspaceDefault");
-      expect(await info.finish(`${mode}-info`)).toMatchObject({ main: 2, bash: 0, calls: 1, errors: 0, prompts: 0 });
-      expect(readFileSync(file(), "utf8")).toBe(before);
+      if (!inconclusive) {
+        world.fixture.script([
+          { kind: "tool", name: "ModelInfo", input: {} },
+          { kind: "text", text: "在设置里打开模型。" },
+        ]);
+        const info = await measure(page, world.fixture);
+        await send(page, "在哪里配置模型？");
+        await expect(page.getByText("在设置里打开模型。")).toBeVisible();
+        expect(JSON.stringify(world.fixture.requests[1]?.messages)).toContain("workspaceDefault");
+        expect(await info.finish(`${route}-info`)).toMatchObject({ main: 2, bash: 0, calls: 1, errors: 0, prompts: 0 });
+        expect(readFileSync(file(), "utf8")).toBe(before);
+      }
+      const offset = world.fixture.requests.length;
       const setup = { protocol: "anthropic", baseURL, credential: "provided", model: "chat-B", profileId: "second", makeDefault: true };
       world.fixture.script([
         { kind: "tool", name: "ConnectModel", input: setup },
         { kind: "text", text: "OK" },
-        { kind: "tool", name: "check_connection", input: {} },
+        inconclusive ? { kind: "text", text: "OK" } : { kind: "tool", name: "check_connection", input: {} },
         { kind: "tool", name: "check_connection", input: {} },
         { kind: "text", text: "新连接已保存。" },
       ]);
@@ -202,18 +209,33 @@ for (const mode of ["default", "auto"] as const) {
       await expect(card).toContainText(baseURL);
       await expect(card).toContainText("chat-B");
       await expect(card).toContainText("3 次可能计费");
+      if (inconclusive) {
+        await expect(card).toContainText("普通工具");
+        await expect(card).toContainText("仍会保存");
+      }
       await expect(card).toContainText("second");
       await expect(card).toContainText("默认模型");
       await expect(card).not.toContainText("local-fake-key");
       await expect(button(page, "本会话允许")).toHaveCount(0);
-      expect(world.fixture.requests).toHaveLength(3);
+      expect(world.fixture.requests).toHaveLength(offset + 1);
+      expect(readFileSync(file(), "utf8")).toBe(before);
       await once.click();
       await expect(page.getByText("新连接已保存。")).toBeVisible({ timeout: 15000 });
-      expect(world.fixture.requests.slice(2).map((r) => r.body.model)).toEqual([FIXTURE_MODEL, "chat-B", "chat-B", "chat-B", FIXTURE_MODEL]);
-      expect(JSON.stringify(world.fixture.requests.at(-1)?.messages)).toContain("Saved and read back second");
-      const row = await clock.finish(`${mode}-connect`, "chat-B");
+      const requests = world.fixture.requests.slice(offset);
+      expect(requests.map((r) => r.body.model)).toEqual([FIXTURE_MODEL, "chat-B", "chat-B", "chat-B", FIXTURE_MODEL]);
+      expect(requests[2]?.body.tools).toMatchObject([{ name: "check_connection" }]);
+      expect(requests[2]?.body.tool_choice).toBeUndefined();
+      expect(requests[3]?.body.tool_choice).toEqual({ type: "tool", name: "check_connection" });
+      const result = JSON.stringify(requests.at(-1)?.messages);
+      expect(result).toContain("Saved and read back second");
+      if (inconclusive) expect(result).toContain("tools inconclusive");
+      const row = await clock.finish(`${route}-connect`, "chat-B");
       expect(row).toMatchObject({ main: 2, reviews: 0, probes: 3, prompts: 1, decisions: 1, errors: 0, bash: 0, calls: 1, retries: 0 });
       expect(settings().model).toBe("second");
+      const verified = settings().models.second.discovery.verified;
+      expect(verified.forcedTools).toBe(true);
+      if (inconclusive) expect(verified).not.toHaveProperty("tools");
+      else expect(verified.tools).toBe(true);
       expect(readFileSync(file(), "utf8")).not.toContain("local-fake-key");
       await app.close();
       ({ app, page } = await openProject(world));
@@ -224,8 +246,8 @@ for (const mode of ["default", "auto"] as const) {
       const firstReplyMs = Math.round(performance.now() - start);
       expect(world.fixture.requests.at(-1)?.body.model).toBe("chat-B");
       expect(world.fixture.requests.at(-1)?.headers["x-api-key"]).toBe("local-fake-key");
-      expect(await first.finish(`${mode}-first-chat`)).toMatchObject({ main: 1, bash: 0, prompts: 0 });
-      console.log("SETUP", JSON.stringify({ route: mode, firstReplyMs, waitMs: row.waitMs }));
+      expect(await first.finish(`${route}-first-chat`)).toMatchObject({ main: 1, reviews: 0, bash: 0, prompts: 0 });
+      console.log("SETUP", JSON.stringify({ route, firstReplyMs, waitMs: row.waitMs }));
     } finally {
       await app.close();
     }

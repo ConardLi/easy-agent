@@ -752,7 +752,7 @@ A persisted session's transcript holds the conversation exactly as the model see
 
 ### Session approvals
 
-For a validated `ConnectModel` request, display the redacted `connection` preview or its `summary`. The preview names the endpoint, credential source, target model if known, destination and default change. Approval can authorize the three checks and saving a known target in one step. A newly selected target or incomplete capability check needs a separate decision before saving.
+For a validated `ConnectModel` request, display the redacted `connection` preview or its `summary`. The preview names the endpoint, credential source, target model if known, destination and default change. For a known target, explain that approval covers the three checks and saving when chat and forced tool calls work. An inconclusive ordinary tool check stays unverified and is covered by the same approval. A new selection, explicit lack of support, a failed forced call or conflicting capability limits can require a separate decision before saving.
 
 A `PermissionInteraction` includes a `reason` and may include `sessionGrant`. Offer `allow_once` and `deny` for any approval. Only offer `allow_always` when `sessionGrant` describes the tool, target and working directory. This choice lasts for the live session. The SDK derives the scope and rejects an unavailable grant. `ruleHint` is display text. Read `getState().permissionGrants` or subscribe to `permission_grants_changed` to list grant IDs. Revocation affects subsequent checks.
 

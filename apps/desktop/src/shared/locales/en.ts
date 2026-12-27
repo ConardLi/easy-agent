@@ -24,7 +24,8 @@ export const en: Catalog = {
   读取工作区的模型配置: "Read model settings for this workspace",
   "只检测 {model}，最多发起 3 次可能计费的请求。": "Check only {model} with up to 3 potentially billable requests. ",
   "获取列表后由你选择一个模型，最多发起 3 次可能计费的检测。": "Choose a model from the list for up to 3 potentially billable checks.",
-  "检测通过后，将 {profile} 保存到{destination}。": "If the checks pass, save {profile} to {destination}. ",
+  "对话与指定工具调用通过后，将 {profile} 保存到{destination}。普通工具调用若无结论，仍会保存，该项保留为未验证。":
+    "If chat and forced tool calls pass, save {profile} to {destination}. An inconclusive ordinary tool check stays unverified and does not prevent saving. ",
   "写入{destination}前会再次请你确认。": "You’ll be asked to confirm before writing to {destination}. ",
   "设为该范围的默认模型，本会话继续使用原模型。": "Set it as the default for this scope. This session keeps its current model.",
   "保留当前默认模型。": "Keep the existing default.",

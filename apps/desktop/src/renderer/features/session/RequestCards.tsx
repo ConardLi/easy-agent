@@ -266,7 +266,10 @@ function ConnectionPreview({ connection, cwd }: { connection: NonNullable<Permis
       <p>{model ? t("只检测 {model}，最多发起 3 次可能计费的请求。", { model }) : t("获取列表后由你选择一个模型，最多发起 3 次可能计费的检测。")}</p>
       <p>
         {model
-          ? t("检测通过后，将 {profile} 保存到{destination}。", { profile: profileId ?? model, destination })
+          ? t("对话与指定工具调用通过后，将 {profile} 保存到{destination}。普通工具调用若无结论，仍会保存，该项保留为未验证。", {
+              profile: profileId ?? model,
+              destination,
+            })
           : t("写入{destination}前会再次请你确认。", { destination })}
         {makeDefault ? t("设为该范围的默认模型，本会话继续使用原模型。") : t("保留当前默认模型。")}
       </p>

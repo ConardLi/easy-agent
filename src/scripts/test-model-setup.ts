@@ -38,6 +38,7 @@ try {
         assert.equal(request.connection?.endpoint, new URL(provider.baseURL).href);
         assert.doesNotMatch(JSON.stringify(request.connection), /local-fake-key/);
         assert.match(request.summary, /three billable requests/);
+        if (request.connection?.model) assert.match(request.summary, /ordinary tool check is inconclusive/);
         assert.doesNotMatch(request.summary, /local-fake-key/);
         return { decision: approve ? "allow_once" : "deny" };
       },
@@ -134,11 +135,34 @@ try {
   assert.equal(confirmations, beforeConfirm + 1);
   assert.equal(saves, 1, "an exact model with successful checks uses one combined confirmation");
   assert.equal((await runtime.readConfig()).models.defaultModel, "second");
+  const beforeOptional = provider.requests.length;
+  provider.script([
+    { kind: "text", text: "OK" },
+    { kind: "text", text: "Plain reply instead of a tool call" },
+    { kind: "tool", name: "check_connection", input: {} },
+  ]);
+  await run({ ...setup, model: "optional", profileId: "optional", credential: "none", makeDefault: false });
+  assert.match(last(), /tools inconclusive, forced tools ok.*Saved and read back optional/);
+  assert.equal(confirmations, beforeConfirm + 2);
+  assert.equal(provider.requests.length, beforeOptional + 3);
+  assert.equal(saves, 1, "the exact preview covers an inconclusive ordinary call when the forced call succeeds");
+  assert.deepEqual(JSON.parse(await settings()).models.optional.discovery.verified, { forcedTools: true });
+
+  provider.script([
+    { kind: "text", text: "OK" },
+    { kind: "error", status: 400, message: "tools not supported" },
+    { kind: "tool", name: "check_connection", input: {} },
+  ]);
+  await run({ ...setup, model: "unsupported", profileId: "limited", credential: "none", makeDefault: false });
+  assert.match(last(), /tools unsupported, forced tools ok.*Saved and read back limited/);
+  assert.equal(saves, 2, "explicit lack of ordinary tool support still needs a save decision");
+  assert.equal(JSON.parse(await settings()).models.limited.discovery.verified.tools, false);
+  assert.equal((await runtime.readConfig()).models.defaultModel, "second");
   concurrentSave = true;
   prepare();
   await run({ ...setup, profileId: "race", model: "concurrent" });
   assert.match(last(), /Save failed/);
-  assert.equal(saves, 2, "degraded capabilities require a fresh confirmation");
+  assert.equal(saves, 3, "an inconclusive forced call still needs a fresh confirmation");
   assert.equal(provider.remaining(), 0);
   assert.equal(JSON.parse(await settings()).models.race.model, "user-choice");
   assert.equal((await runtime.readConfig()).models.defaultModel, "second");

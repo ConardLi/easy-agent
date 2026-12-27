@@ -154,12 +154,14 @@ async function connect(raw: Record<string, unknown>, context: ToolContext): Prom
       ? ` will be retained explicitly in ${scope} settings.`
       : " unchanged.";
   const question = `Add ${profileId} (${protocol}, ${model} at ${endpoint}) to ${scope} settings? ${status} Default ${defaultModel ?? "automatic"} (${source})${change} This session stays on its current model.`;
-  // A model chosen from the service's list, a failed capability check or a
-  // changed default needs a fresh decision about the actual result.
+  // An optional call may return text even when a forced call works. The
+  // preview covers this case, but never treat it as a verified capability.
+  const toolsCovered =
+    checked.tools === "ok" || (checked.tools === "inconclusive" && checked.metadata.forcedTools === true);
   if (
     !context.confirmedPreview ||
     !parsed.data.model ||
-    checked.tools !== "ok" ||
+    !toolsCovered ||
     checked.forcedTools !== "ok" ||
     (keepImplicit && !makeDefault)
   ) {
@@ -240,7 +242,7 @@ export const connectModelTool: Tool = {
       `Read profile settings for ${cwd} and use ${credential === "none" ? "no credentials" : credential === "provided" ? "the supplied key for this endpoint" : "the configured provider key"}.`,
       "Verify chat, tools and forced tools with up to three billable requests.",
       model
-        ? `On success save ${profileId ?? model} to ${scope} settings${credential === "provided" ? " and store the key in the credential store" : ""}.`
+        ? `Save ${profileId ?? model} to ${scope} settings${credential === "provided" ? " and store the key in the credential store" : ""} if chat and forced tool calls pass, even if the ordinary tool check is inconclusive. Inconclusive capabilities stay unverified.`
         : `Confirm the selected profile before saving to ${scope} settings.`,
       makeDefault
         ? "Change the default for this scope. This session stays on its current model."
