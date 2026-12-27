@@ -7,6 +7,7 @@
  * provider-neutral StreamEvent union consumed by the agentic loop.
  */
 
+import { currentDispatch } from "../../core/sessionControl.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageParam, TextBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAnthropicClientForProfile, getDefaultModel, DEFAULT_MAX_TOKENS } from "./client.js";
@@ -592,6 +593,8 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
           category: classifyAPIError(error),
         };
         await sleep(decision.delayMs, params.signal);
+        const dispatch = currentDispatch();
+        while (dispatch?.paused && !params.signal?.aborted) await dispatch.wait(params.signal);
         continue;
       }
 

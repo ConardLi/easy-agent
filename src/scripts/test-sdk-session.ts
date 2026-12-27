@@ -16,6 +16,7 @@
  */
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -496,6 +497,8 @@ try {
     const saved = await readFile(initialSettingsFile, "utf8");
     const hook =
       "node -e \"let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const p=JSON.parse(d).prompt;" +
+      "if(p.includes('DEFERRED')){const fs=require('fs');fs.writeFileSync('insertion-hook-started','1');" +
+      "const deadline=Date.now()+5000;const wait=setInterval(()=>{if(fs.existsSync('insertion-hook-release')||Date.now()>deadline)clearInterval(wait)},5)}" +
       "if(p.includes('BLOCK')){console.error('not this');process.exit(2)}console.log('hook saw: '+p)})\"";
     await writeFile(
       initialSettingsFile,
@@ -533,6 +536,26 @@ try {
           (event) => event.type === "command_output" && event.kind === "error" && event.message.includes("not this"),
         ),
       );
+
+      // Once the hook has taken the insertion, cancellation must still prevent
+      // its text entering history or being sent by an unrelated later turn.
+      fixture.script([
+        { kind: "tool", name: "Glob", input: { pattern: "**/*.md", path: "." }, delayMs: 200 },
+        { kind: "text", text: "Next." },
+      ]);
+      const before = fixture.requests.length;
+      const running = session.send("Read again.");
+      await until("model request", () => fixture.requests.length > before);
+      const deferred = session.insert("DEFERRED insertion");
+      await until("insertion hook", () => existsSync(path.join(cwd, "insertion-hook-started")));
+      session.cancel();
+      await writeFile(path.join(cwd, "insertion-hook-release"), "1");
+      assert.equal((await deferred).outcome, "blocked");
+      assert.equal((await running).reason, "aborted");
+      assert.equal(fixture.requests.length, before + 1);
+      assert.doesNotMatch(JSON.stringify(session.getState().messages), /DEFERRED/);
+      await session.send("Ordinary next input.");
+      assert.doesNotMatch(JSON.stringify(fixture.requests.at(-1)!.messages), /DEFERRED/);
     } finally {
       // A failed check must not leave the turn running into a disposed runtime.
       if (session) {
@@ -979,6 +1002,32 @@ try {
       assert.equal((await summaryOf(session.id))?.title, "Fix the login redirect");
     },
   );
+
+  await check("greetings defer naming until a task, including after a resume", async () => {
+    const requests = fixture.requests.length;
+    const session = await runtime.createSession({ model: FIXTURE_MODEL, autoTitle: true });
+    fixture.script([
+      { kind: "text", text: "Welcome!" },
+      { kind: "text", text: "Hi there." },
+      { kind: "text", text: "Fixed the search." },
+      { kind: "text", text: "Fix search" },
+    ]);
+    await session.send("你好呀！👋");
+    await session.send("Hello there...");
+    await session.close();
+    assert.equal(fixture.requests.length, requests + 2);
+    assert.equal((await summaryOf(session.id))?.title, undefined);
+    const resumed = await runtime.resumeSession(session.id, { model: FIXTURE_MODEL, autoTitle: true });
+    const events = sessionEvents();
+    await resumed.send("Hi, please fix search.");
+    await until("task title written", () => events.seen.some((e) => e.session.title === "Fix search"));
+    events.stop();
+    assert.equal(fixture.requests.length, requests + 4);
+    const context = JSON.stringify(fixture.requests.at(-1)?.messages);
+    assert.match(context, /Hi, please fix search/);
+    assert.doesNotMatch(context, /你好|Hello there|Welcome/);
+    await resumed.close();
+  });
 
   await check("a failed title request, a title the user set, and autoTitle: false leave the title alone", async () => {
     // The request fails: the session stays untitled and listed by its first prompt.

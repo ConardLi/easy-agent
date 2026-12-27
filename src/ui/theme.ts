@@ -54,6 +54,7 @@ export const glyph = {
 export const modeStyle: Record<string, { label: string; color: string; symbol: string }> = {
   // ⏵ caret pair = "running through" confirmations; ⏸ = paused (read-only).
   default: { label: "default", color: theme.muted, symbol: "" },
+  yolo: { label: "YOLO", color: theme.warn, symbol: "!" },
   plan: { label: "plan", color: theme.info, symbol: "\u23F8" }, // ⏸
   auto: { label: "auto", color: theme.warn, symbol: "\u23F5\u23F5" }, // ⏵⏵
 } as const;

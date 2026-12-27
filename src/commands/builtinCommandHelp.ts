@@ -16,7 +16,10 @@ export const BUILTIN_COMMAND_HELP: readonly BuiltinCommandHelp[] = [
   { usage: "/config [list|get|set]", description: "Inspect or change settings (--user/--project/--local)" },
   { usage: "/cost", description: "Show session token usage" },
   { usage: "/model [name|list|default]", description: "Inspect or override the session model" },
-  { usage: "/mode [default|plan|auto]", description: "Inspect or switch permission mode" },
+  {
+    usage: "/mode [default|plan|auto|yolo]",
+    description: "Inspect or switch permission mode (YOLO requires confirmation in the terminal)",
+  },
   { usage: "/think [on|off|<budget>]", description: "Control extended thinking" },
   { usage: "/effort [low|medium|high|max]", description: "Set reasoning effort (Anthropic)" },
   { usage: "/tasks [task|todo|reset]", description: "Switch task system or reset the task graph" },

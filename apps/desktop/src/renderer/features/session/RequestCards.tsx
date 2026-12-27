@@ -12,7 +12,7 @@ import {
   ShieldX,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEventHandler, type ReactNode, useState } from "react";
 import type { InteractionResolution, InteractionResponse, PermissionInteraction, PlanApprovalInteraction, QuestionInteraction } from "../../../shared/agent";
 import { getLocale, t } from "../../../shared/i18n";
 import { toolCall } from "../../agent/tools";
@@ -26,35 +26,42 @@ import { useSessions } from "../../state/sessions";
 import { DiffStat, DiffView } from "./DiffView";
 import { Markdown } from "./Markdown";
 
-/** Keyboard shortcuts for the request that is waiting on the user. */
-function useRequestKeys(active: boolean, onKey: (key: string, e: KeyboardEvent) => boolean) {
-  const handler = useRef(onKey);
-  handler.current = onKey;
-  useEffect(() => {
-    if (!active) return;
-    const listener = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-      const el = e.target as HTMLElement | null;
-      const typing = el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT") && (el as HTMLInputElement).value.length > 0;
-      if (typing && e.key !== "Escape") return;
-      if (el?.closest("[role=dialog]")) return;
-      if (handler.current(e.key, e)) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
-    window.addEventListener("keydown", listener, true);
-    return () => window.removeEventListener("keydown", listener, true);
-  }, [active]);
+import { requestVisible } from "./requestVisibility";
+/** Only a focused card owns shortcuts. Its buttons keep their native Enter and Space behaviour. */
+function requestKeys(active: boolean, onKey: (key: string) => boolean): KeyboardEventHandler<HTMLDivElement> {
+  return (event) => {
+    const card = event.currentTarget;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.matches("textarea, input, select, [contenteditable]")) return;
+    const blocked =
+      event.defaultPrevented ||
+      event.repeat ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      target !== document.activeElement ||
+      !requestVisible(card) ||
+      document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open]');
+    if (blocked) {
+      if (event.key === "Enter" || event.key === " ") event.preventDefault();
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (active && target === card && onKey(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 }
 
 function PendingShell({
+  shortcuts,
   icon,
   title,
   subtitle,
   children,
   footer,
 }: {
+  shortcuts: KeyboardEventHandler<HTMLDivElement>;
   icon: ReactNode;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -63,10 +70,14 @@ function PendingShell({
 }) {
   return (
     <motion.div
+      data-request-card
+      role="group"
+      tabIndex={0}
+      onKeyDownCapture={shortcuts}
       initial={{ opacity: 0, y: 6, scale: 0.995 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="relative overflow-hidden rounded-2xl border border-accent-line bg-canvas shadow-[0_0_0_4px_var(--accent-softer),0_12px_32px_-16px_color-mix(in_oklab,var(--accent)_45%,transparent)]"
+      className="relative overflow-hidden rounded-2xl border border-accent-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent bg-canvas shadow-[0_0_0_4px_var(--accent-softer),0_12px_32px_-16px_color-mix(in_oklab,var(--accent)_45%,transparent)]"
     >
       <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-accent-softer to-transparent" />
       <div className="relative flex items-start gap-3 px-4 pb-3 pt-3.5">
@@ -99,6 +110,7 @@ function ResolvedRow({
       <button
         type="button"
         disabled={!detail}
+        aria-expanded={detail ? open : undefined}
         onClick={() => setOpen((v) => !v)}
         className="group/row -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] text-fg-2 transition-colors enabled:hover:bg-surface-2/70"
       >
@@ -207,6 +219,7 @@ function PermissionPreview({ view, folded = false }: { view: ReturnType<typeof p
         {folded && (
           <button
             type="button"
+            aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
             className="ml-auto flex items-center gap-1 font-sans text-[11.5px] text-fg-3 transition-colors hover:text-fg"
           >
@@ -220,16 +233,61 @@ function PermissionPreview({ view, folded = false }: { view: ReturnType<typeof p
   );
 }
 
+function permissionReason(reason?: string): string | undefined {
+  switch (reason) {
+    case "This operation needs your explicit approval.":
+      return t("连接模型需要你明确批准");
+    case "operation requires confirmation":
+      return t("此操作尚未授权");
+    case "dangerous shell command requires confirmation":
+      return t("高风险命令需要单独确认");
+    case "first fetch from this domain requires confirmation":
+      return t("首次访问此服务需要确认");
+    case "entering plan mode requires confirmation":
+      return t("进入计划模式需要确认");
+    default:
+      return reason;
+  }
+}
+
+function ConnectionPreview({ connection, cwd }: { connection: NonNullable<PermissionInteraction["connection"]>; cwd: string }) {
+  const { model, profileId, credential, scope, makeDefault, protocol, endpoint } = connection;
+  const destination = scope === "user" ? t("用户设置") : t("项目本地设置");
+  const key = credential === "none" ? t("无需密钥") : credential === "provider" ? t("使用已配置的服务商密钥") : t("使用为此地址提供的密钥，保存时写入凭据存储");
+  return (
+    <div className="space-y-1.5 break-words rounded-xl border border-line bg-surface px-3.5 py-3 text-[13px] leading-relaxed text-fg-2">
+      <div className="break-all font-mono text-fg">
+        {protocol} · {endpoint}
+      </div>
+      <div className="break-all">
+        {t("读取工作区的模型配置")} · {cwd}
+      </div>
+      <p>{key}</p>
+      <p>{model ? t("只检测 {model}，最多发起 3 次可能计费的请求。", { model }) : t("获取列表后由你选择一个模型，最多发起 3 次可能计费的检测。")}</p>
+      <p>
+        {model
+          ? t("对话与指定工具调用通过后，将 {profile} 保存到{destination}。普通工具调用若无结论，仍会保存，该项保留为未验证。", {
+              profile: profileId ?? model,
+              destination,
+            })
+          : t("写入{destination}前会再次请你确认。", { destination })}
+        {makeDefault ? t("设为该范围的默认模型，本会话继续使用原模型。") : t("保留当前默认模型。")}
+      </p>
+    </div>
+  );
+}
+
 function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardProps<PermissionInteraction>) {
   const response = useSessions((s) => s.responses[request.id]);
   const view = permissionView(request, cwd);
   const canRetry = useSessions((s) => s.views[sessionId]?.autoReview?.canRetry);
   const review = request.autoReview;
-  const why = review?.status === "ready" ? request.reason : review ? reviewExplanation(review) : undefined;
+  const grant = request.sessionGrant;
+  const why = review && review.status !== "ready" ? reviewExplanation(review) : permissionReason(request.reason);
   const decide = (decision: "allow_once" | "allow_always" | "deny") => void respond(sessionId, request.id, { decision });
-  useRequestKeys(!resolution && latest, (key) => {
+  const shortcuts = requestKeys(!resolution && latest, (key) => {
     if (key === "Enter" || key === "1") decide("allow_once");
-    else if (key === "2") decide("allow_always");
+    else if (key === "2" && grant) decide("allow_always");
     else if (key === "Escape" || key === "3") decide("deny");
     else return false;
     return true;
@@ -248,9 +306,11 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
     }
     return (
       <ResolvedRow icon={<ShieldCheck />} tone="success" detail={<PermissionPreview view={view} />}>
-        <span>{decision === "allow_always" ? t("已总是允许") : t("已允许一次")}</span>
+        <span>{decision === "allow_always" ? t("已授权本会话") : t("已允许一次")}</span>
         {decision === "allow_always" ? (
-          <span className="rounded-md border border-line bg-surface px-1.5 py-px font-mono text-[11.5px] text-fg-2">{request.ruleHint}</span>
+          <span className="truncate rounded-md border border-line bg-surface px-1.5 py-px font-mono text-[11.5px] text-fg-2">
+            {grant?.target ?? request.ruleHint}
+          </span>
         ) : (
           <span className="truncate font-mono text-[12.5px] text-fg-3">{view.card.target}</span>
         )}
@@ -260,8 +320,9 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
 
   return (
     <PendingShell
+      shortcuts={shortcuts}
       icon={<ShieldQuestion className="size-[17px]" />}
-      title={view.title}
+      title={request.connection ? t("允许连接并保存模型？") : view.title}
       subtitle={why ? `${view.reason} · ${why}` : view.reason}
       footer={
         <>
@@ -269,19 +330,20 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
             {t("允许一次")}
             <CornerDownLeft className="!size-3.5 opacity-70" />
           </Button>
-          <Button variant="outline" onClick={() => decide("allow_always")} className="max-w-[60%]">
-            <span className="shrink-0">{t("总是允许")}</span>
-            <span className="truncate font-mono text-[11.5px] text-fg-3">{request.ruleHint}</span>
-          </Button>
+          {grant && (
+            <Button variant="outline" onClick={() => decide("allow_always")}>
+              {t("本会话允许")}
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => decide("deny")}>
             {t("拒绝")}
           </Button>
           <span className="ml-auto hidden items-center gap-1.5 text-[11.5px] text-fg-3 md:flex">
-            {tx("{keys}或{esc}拒绝", {
+            {tx("聚焦卡片后用{keys}选择，{esc}拒绝", {
               keys: (
                 <>
                   <Kbd>1</Kbd>
-                  <Kbd>2</Kbd>
+                  {grant && <Kbd>2</Kbd>}
                   <Kbd>3</Kbd>
                 </>
               ),
@@ -291,7 +353,24 @@ function PermissionCard({ sessionId, cwd, request, resolution, latest }: CardPro
         </>
       }
     >
-      <PermissionPreview view={view} folded />
+      {request.connection ? (
+        <ConnectionPreview connection={request.connection} cwd={cwd} />
+      ) : request.toolName === "ConnectModel" ? (
+        <div className="whitespace-pre-wrap break-words rounded-lg border border-line bg-surface px-3 py-2 text-[13px]">{request.summary}</div>
+      ) : (
+        <PermissionPreview view={view} folded />
+      )}
+      {grant && (
+        <div className="mt-2 min-w-0 break-all text-xs leading-5 text-fg-2">
+          {t("本会话仅记住此操作")} ·{" "}
+          <code>
+            {grant.toolName} · {grant.target}
+          </code>
+          <div className="text-fg-3">
+            {t("工作目录")} · {grant.cwd}
+          </div>
+        </div>
+      )}
       {review?.canRetry && canRetry && (
         <Button variant="ghost" onClick={() => void retryAutoReview(sessionId)}>
           {t("下次调用重试自动审核")}
@@ -333,7 +412,7 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
   const approve = () => void respond(sessionId, request.id, { decision: "approve", clearContext, acceptEdits });
   const reject = () => void respond(sessionId, request.id, { decision: "reject", ...(feedback.trim() ? { feedback: feedback.trim() } : {}) });
 
-  useRequestKeys(!resolution && latest && !revising, (key) => {
+  const shortcuts = requestKeys(!resolution && latest && !revising, (key) => {
     if (key === "Enter") approve();
     else if (key === "Escape") void interrupt();
     else return false;
@@ -341,7 +420,7 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
   });
 
   const planBox = (
-    <div className="scroll-thin max-h-[380px] overflow-y-auto rounded-xl border border-line bg-surface px-5 py-4">
+    <div className="rounded-xl border border-line bg-surface px-5 py-4">
       <Markdown text={plan} className="[--chat-size:14px]" />
     </div>
   );
@@ -371,6 +450,7 @@ function PlanCard({ sessionId, request, resolution, latest }: CardProps<PlanAppr
 
   return (
     <PendingShell
+      shortcuts={shortcuts}
       icon={<ClipboardList className="size-[17px]" />}
       title={t("计划已就绪，等你确认")}
       subtitle={t("批准后退出计划模式，按计划开始修改代码")}
@@ -451,13 +531,12 @@ function QuestionCard({ sessionId, request, resolution, latest }: CardProps<Ques
     complete && void respond(sessionId, request.id, { answers: Object.fromEntries(Object.entries(answers).map(([q, a]) => [q, a.join(", ")])) });
   const skip = () => void respond(sessionId, request.id, { cancelled: true });
 
-  useRequestKeys(!resolution && latest, (key) => {
+  const shortcuts = requestKeys(!resolution && latest, (key) => {
     const n = Number(key);
     const q = request.questions[focus];
     if (q && n >= 1 && n <= q.options.length) pick(focus, q.options[n - 1]!.label);
     else if (key === "Enter" && complete) submit();
     else if (key === "Escape") skip();
-    else if (key === "Tab") setFocus((f) => (f + 1) % request.questions.length);
     else return false;
     return true;
   });
@@ -495,6 +574,7 @@ function QuestionCard({ sessionId, request, resolution, latest }: CardProps<Ques
 
   return (
     <PendingShell
+      shortcuts={shortcuts}
       icon={<CircleHelp className="size-[17px]" />}
       title={t("需要你做个选择")}
       subtitle={t("{count} 个问题，按数字键快速选择", { count: request.questions.length })}

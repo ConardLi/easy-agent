@@ -23,6 +23,7 @@ let runtime = await start();
 const settings = () => readFile(join(home, ".easy-agent", "settings.json"), "utf8");
 try {
   let saves = 0;
+  let confirmations = 0;
   let approve = true;
   let concurrentSave = false;
   const calls: string[] = [];
@@ -31,14 +32,22 @@ try {
     handlers: {
       permission(request) {
         assert.equal(request.toolName, "ConnectModel");
-        return { decision: "allow_once" };
+        confirmations++;
+        assert.equal(request.sessionGrant, undefined);
+        assert.ok(request.summary.includes(provider.baseURL));
+        assert.equal(request.connection?.endpoint, new URL(provider.baseURL).href);
+        assert.doesNotMatch(JSON.stringify(request.connection), /local-fake-key/);
+        assert.match(request.summary, /three billable requests/);
+        if (request.connection?.model) assert.match(request.summary, /ordinary tool check is inconclusive/);
+        assert.doesNotMatch(request.summary, /local-fake-key/);
+        return { decision: approve ? "allow_once" : "deny" };
       },
       async question(request) {
         const q = request.questions[0]!;
         if (q.header === "Model") return { answers: { [q.question]: FIXTURE_MODEL } };
         saves++;
         assert.equal(q.header, "Save model");
-        assert.match(q.question, /forced tools ok/);
+        if (!concurrentSave) assert.match(q.question, /forced tools ok/);
         if (concurrentSave)
           await runtime.saveModels({
             scope: "user",
@@ -87,7 +96,9 @@ try {
     provider.script([
       { kind: "text", text: "OK" },
       { kind: "tool", name: "check_connection", input: {} },
-      { kind: "tool", name: "check_connection", input: {} },
+      concurrentSave
+        ? { kind: "text", text: "No forced tool available" }
+        : { kind: "tool", name: "check_connection", input: {} },
     ]);
   prepare();
   await run(setup);
@@ -109,18 +120,49 @@ try {
   assert.equal(saves, 1);
   assert.equal(provider.requests.length, 3);
   assert.equal(await settings(), saved);
-  prepare();
   approve = false;
   await run({ ...setup, model: "different", profileId: "other" });
-  assert.match(last(), /Cancelled/);
+  assert.match(last(), /Permission denied/);
+  assert.equal(provider.requests.length, 3, "refusal before verification sends nothing");
   assert.equal(await settings(), saved);
   assert.equal(provider.remaining(), 0);
   console.log("✓ Reconnection and refusal preserve settings.");
   approve = true;
+  const beforeConfirm = confirmations;
+  prepare();
+  await run({ ...setup, model: "different", profileId: "other", credential: "none", makeDefault: false });
+  assert.match(last(), /Saved and read back other/);
+  assert.equal(confirmations, beforeConfirm + 1);
+  assert.equal(saves, 1, "an exact model with successful checks uses one combined confirmation");
+  assert.equal((await runtime.readConfig()).models.defaultModel, "second");
+  const beforeOptional = provider.requests.length;
+  provider.script([
+    { kind: "text", text: "OK" },
+    { kind: "text", text: "Plain reply instead of a tool call" },
+    { kind: "tool", name: "check_connection", input: {} },
+  ]);
+  await run({ ...setup, model: "optional", profileId: "optional", credential: "none", makeDefault: false });
+  assert.match(last(), /tools inconclusive, forced tools ok.*Saved and read back optional/);
+  assert.equal(confirmations, beforeConfirm + 2);
+  assert.equal(provider.requests.length, beforeOptional + 3);
+  assert.equal(saves, 1, "the exact preview covers an inconclusive ordinary call when the forced call succeeds");
+  assert.deepEqual(JSON.parse(await settings()).models.optional.discovery.verified, { forcedTools: true });
+
+  provider.script([
+    { kind: "text", text: "OK" },
+    { kind: "error", status: 400, message: "tools not supported" },
+    { kind: "tool", name: "check_connection", input: {} },
+  ]);
+  await run({ ...setup, model: "unsupported", profileId: "limited", credential: "none", makeDefault: false });
+  assert.match(last(), /tools unsupported, forced tools ok.*Saved and read back limited/);
+  assert.equal(saves, 2, "explicit lack of ordinary tool support still needs a save decision");
+  assert.equal(JSON.parse(await settings()).models.limited.discovery.verified.tools, false);
+  assert.equal((await runtime.readConfig()).models.defaultModel, "second");
   concurrentSave = true;
   prepare();
   await run({ ...setup, profileId: "race", model: "concurrent" });
   assert.match(last(), /Save failed/);
+  assert.equal(saves, 3, "an inconclusive forced call still needs a fresh confirmation");
   assert.equal(provider.remaining(), 0);
   assert.equal(JSON.parse(await settings()).models.race.model, "user-choice");
   assert.equal((await runtime.readConfig()).models.defaultModel, "second");

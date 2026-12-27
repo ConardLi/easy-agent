@@ -102,6 +102,7 @@ export function DiffView({
         <div className={cn(!expanded && "absolute inset-x-0 bottom-0 bg-gradient-to-t from-surface via-surface/90 to-transparent pt-10")}>
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
             className="flex h-8 w-full items-center justify-center gap-1.5 border-t border-line font-sans text-[12px] font-medium text-fg-3 transition-colors hover:text-fg"
           >

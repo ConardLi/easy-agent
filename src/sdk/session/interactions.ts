@@ -56,6 +56,8 @@ const DISMISSED: { [K in InteractionKind]: ResponseFor<K> } = {
 
 export class InteractionBroker {
   readonly #pending = new Map<string, Pending>();
+  /** A handler owns the answer, but cancellation still has to settle the turn. */
+  readonly #handling = new Map<string, Pending>();
 
   constructor(
     private readonly frontendKinds: ReadonlySet<InteractionKind>,
@@ -74,11 +76,22 @@ export class InteractionBroker {
       | ((r: RequestFor<K>) => ResponseFor<K> | Promise<ResponseFor<K>>)
       | undefined;
     if (handler) {
+      const dismissed = new Promise<ResponseFor<K>>((resolve) => {
+        this.#handling.set(request.id, {
+          request,
+          settle: (response, resolution) => {
+            this.#handling.delete(request.id);
+            resolve(response as ResponseFor<K>);
+            this.hooks.resolved(request, resolution);
+          },
+        });
+      });
       this.hooks.opened(request);
       try {
-        return await handler(request);
+        if (!this.#handling.has(request.id)) return dismissed;
+        return await Promise.race([dismissed, handler(request)]);
       } finally {
-        this.hooks.resolved(request, "handler");
+        if (this.#handling.delete(request.id)) this.hooks.resolved(request, "handler");
       }
     }
     if (!this.frontendKinds.has(request.kind)) {
@@ -105,6 +118,10 @@ export class InteractionBroker {
     return "resolved";
   }
 
+  waiting(): InteractionKind[] {
+    return [...this.#pending.values(), ...this.#handling.values()].map((item) => item.request.kind);
+  }
+
   list(): InteractionRequest[] {
     return [...this.#pending.values()].map((pending) => pending.request);
   }
@@ -124,6 +141,7 @@ export class InteractionBroker {
 
   dismissAll(resolution: InteractionResolution): void {
     for (const id of [...this.#pending.keys()]) this.dismiss(id, resolution);
+    for (const item of [...this.#handling.values()]) item.settle(DISMISSED[item.request.kind], resolution);
   }
 }
 

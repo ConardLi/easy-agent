@@ -1,3 +1,4 @@
+import { measure } from "../helpers/interactionMetrics";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -56,6 +57,10 @@ test("capability metadata renders renamed tools and their permission previews in
     await expect(page.getByText("Capability tools finished.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Save_file", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("Run_project", { exact: true })).toBeVisible();
+    await page
+      .locator("[data-command]")
+      .getByRole("button", { name: /echo capability-terminal-output/ })
+      .click();
     await expect(page.getByText("capability-terminal-output", { exact: true })).toBeVisible();
     expect(readFileSync(join(world.project, "capability.md"), "utf8")).toBe("metadata diff preview\n");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -80,7 +85,8 @@ test("permission requests are answered from the card, and the change shows in th
     await expect(page.getByText("已允许一次")).toBeVisible();
 
     await expect(page.getByText("允许 Easy Agent 创建文件")).toBeVisible({ timeout: 20_000 });
-    // Keyboard: 3 denies the request that is waiting.
+    // A shortcut only belongs to the request that has explicit keyboard focus.
+    await page.locator("[data-request-card]").focus();
     await page.keyboard.press("3");
     await expect(page.getByRole("button", { name: "已拒绝 denied.md" })).toBeVisible();
     await expect(page.getByText("写好了一个文件。")).toBeVisible({ timeout: 20_000 });
@@ -238,7 +244,9 @@ test("Auto review explains failed forced calls, then retries without replaying t
   try {
     await page.getByRole("button", { name: "询问", exact: true }).click();
     await page.getByRole("menuitem", { name: /自动/ }).click();
+    const clock = await measure(page, world.fixture);
     await send(page, "创建两个测试文件");
+    await clock.visible(page.getByRole("button", { name: "拒绝", exact: true }));
     await expect(page.getByRole("button", { name: "自动审核已暂停" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText(/当前连接不支持这次自动审核/)).toBeVisible();
     await page.getByRole("button", { name: "下次调用重试自动审核" }).click();
@@ -248,6 +256,7 @@ test("Auto review explains failed forced calls, then retries without replaying t
     await expect(page.getByText("自动审核测试完成")).toBeVisible({ timeout: 20_000 });
     expect(existsSync(first)).toBe(false);
     expect(readFileSync(second, "utf8")).toBe("second");
+    expect(await clock.finish("auto-recover")).toMatchObject({ prompts: 1, decisions: 1, calls: 2, bash: 0, main: 3, reviews: 2, turn: "completed" });
   } finally {
     await app.close();
   }

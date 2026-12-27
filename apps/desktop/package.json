@@ -24,6 +24,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "playwright test --project=unit --project=e2e",
+    "test:interaction": "playwright test --project=unit --project=e2e interactionMetrics.spec.ts queue.spec.ts modelSetup.spec.ts interactionBench.spec.ts interaction.spec.ts sessionAccess.spec.ts conversation.spec.ts progress.spec.ts longSession.spec.ts",
     "test:e2e": "playwright test --project=e2e",
     "test:visual": "playwright test --project=visual",
     "package": "node scripts/package.mjs",

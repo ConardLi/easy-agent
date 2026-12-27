@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     );
     assert.deepEqual(
       resolvedAll.filter((r) => r.capabilities.alwaysAsk).map((r) => r.toolName),
-      ["EnterPlanMode"],
+      ["EnterPlanMode", "ConnectModel"],
     );
 
     const planPolicies = new Set(resolvedAll.map((r) => r.capabilities.planModeAllowed));

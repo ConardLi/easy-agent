@@ -208,7 +208,7 @@ export async function listedHarnessAgents(
 
 // ─── Composition ─────────────────────────────────────────────────────────
 
-const MODE_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, auto: 2 };
+const MODE_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, auto: 2, yolo: 3 };
 
 /** Keys a sub-agent always takes from its parent. */
 const INHERITED_KEYS = [
@@ -289,7 +289,8 @@ export function composeSubAgentHarness(
   }
 
   // Permission mode: the definition's, never wider than the parent's current one.
-  const requested = overlay.permissionMode ?? parentMode;
+  // Delegates do not inherit the parent's live confirmation.
+  const requested = overlay.permissionMode ?? (parentMode === "yolo" ? "default" : parentMode);
   const permissionMode = MODE_RANK[requested] > MODE_RANK[parentMode] ? parentMode : requested;
   if (permissionMode !== requested) {
     narrowed.push({

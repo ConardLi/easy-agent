@@ -181,7 +181,7 @@ Columns:
 | Key | Type | Default | Also set by | Layers | Applied | Summary |
 |---|---|---|---|---|---|---|
 | `session.checkpoints` | `boolean` | `true` | `checkpointingEnabled` (project and local need trust); `EASY_AGENT_DISABLE_CHECKPOINTING` | last wins | yes | File checkpoints before Write, Edit, and MultiEdit. |
-| `session.autoTitle` | `boolean` | `true` | `autoTitle` (project and local need trust) | last wins | yes | After a session's first turn, the background model writes it a short title, unless it has one. |
+| `session.autoTitle` | `boolean` | `true` | `autoTitle` (project and local need trust) | last wins | yes | After the first task, the background model names an untitled session. Greetings alone are skipped. |
 
 ## `trace`
 

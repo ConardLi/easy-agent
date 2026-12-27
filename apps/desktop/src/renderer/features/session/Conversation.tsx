@@ -1,51 +1,20 @@
 import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowDown } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getLocale, t } from "../../../shared/i18n";
 import { blocksOf, type SessionView } from "../../agent/projector/session";
-import type { Block, ToolCall } from "../../agent/viewModel";
+import type { Block } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
 import { ExpandedScope, expandedKey, useExpandedStore } from "../../state/expanded";
 import { usePrefs } from "../../state/prefs";
 import { useUi } from "../../state/ui";
 import { AssistantMessage, NoticeBlock, ThinkingBlock, UserMessage } from "./Messages";
 import { RequestBlock } from "./RequestCards";
-import { ExploreGroup, isExploreTool, ToolBlock } from "./ToolCards";
-
-export type Item = { key: string; kind: "block"; block: Block } | { key: string; kind: "explore"; tools: ToolCall[] };
-
-/**
- * Rows of the conversation: blocks, with consecutive reads and searches
- * folded into one group. Keys are unique; blocks kept from before a clear or
- * compaction can repeat an id of the current conversation.
- */
-export function toItems(blocks: Block[]): Item[] {
-  const items: Item[] = [];
-  const seen = new Map<string, number>();
-  const push = (item: Item) => {
-    const n = seen.get(item.key) ?? 0;
-    seen.set(item.key, n + 1);
-    items.push(n === 0 ? item : { ...item, key: `${item.key}#${n}` });
-  };
-  let run: ToolCall[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    if (run.length === 1) push({ key: run[0]!.id, kind: "block", block: { kind: "tool", id: run[0]!.id, tool: run[0]! } });
-    else push({ key: `g_${run[0]!.id}`, kind: "explore", tools: run });
-    run = [];
-  };
-  for (const b of blocks) {
-    if (b.kind === "tool" && isExploreTool(b.tool.name)) {
-      run.push(b.tool);
-      continue;
-    }
-    flush();
-    push({ key: b.id, kind: "block", block: b });
-  }
-  flush();
-  return items;
-}
+import { ToolGroup, ToolBlock } from "./ToolCards";
+import { isExploreTool, toItems, type Item } from "./conversationItems";
+import { useConversationScroll } from "./useConversationScroll";
+import { requestVisible } from "./requestVisibility";
 
 /** Space above a row. Padding rather than margin, so the measured row includes it. */
 function spacing(item: Item, prev: Item | undefined): string {
@@ -57,18 +26,18 @@ function spacing(item: Item, prev: Item | undefined): string {
   if (prevKind === "user") return "pt-1";
   const compact = (k: string, it: Item) =>
     k === "thinking" ||
-    it.kind === "explore" ||
+    it.kind === "group" ||
     (it.kind === "block" && it.block.kind === "tool" && (isExploreTool(it.block.tool.name) || it.block.tool.name === "TodoWrite"));
   if (compact(kind, item) && compact(prevKind, prev)) return "pt-1";
   if (kind === "assistant" || prevKind === "assistant") return "pt-4";
   return "pt-3";
 }
 
-const CARD_TOOLS = new Set(["Edit", "Write", "Bash", "Task"]);
+const CARD_TOOLS = new Set(["Task"]);
 
 /** First guess of a row's height before it is measured; only the scrollbar uses it. */
 function estimate(item: Item): number {
-  if (item.kind === "explore") return 32;
+  if (item.kind === "group") return 32;
   const b = item.block;
   switch (b.kind) {
     case "user":
@@ -131,7 +100,7 @@ function Row({
   latestRequest: string | null;
   lastAssistant: string | null;
 }) {
-  if (item.kind === "explore") return <ExploreGroup tools={item.tools} />;
+  if (item.kind === "group") return <ToolGroup tools={item.tools} />;
   const { block } = item;
   switch (block.kind) {
     case "user":
@@ -153,22 +122,30 @@ function Row({
  * The conversation of one session. Only the rows near the visible area are
  * in the document, so a session of thousands of messages scrolls like a
  * short one. Rows that must keep working while scrolled away stay mounted:
- * open requests (their keyboard shortcuts), the row holding focus, and a row
+ * open requests (their forms), the row holding focus, and a row
  * something just jumped to.
  */
-export function Conversation({ view, workspaceName, startedAt }: { view: SessionView; workspaceName: string; startedAt?: number }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
+interface ConversationProps {
+  view: SessionView;
+  workspaceName: string;
+  startedAt?: number;
+}
+
+export function Conversation(props: ConversationProps) {
+  return <SessionConversation key={props.view.id} {...props} />;
+}
+
+function SessionConversation({ view, workspaceName, startedAt }: ConversationProps) {
   const list = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  const [away, setAway] = useState(false);
+  const [requestAway, setRequestAway] = useState(false);
   const [margin, setMargin] = useState(0);
   const [focused, setFocused] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState<string | null>(null);
-  const reduceMotion = useReducedMotion();
+  const [revealed, setRevealed] = useState<{ key: string; call?: string } | null>(null);
   const blocks = useMemo(() => blocksOf(view), [view]);
   const showThinking = usePrefs((s) => s.showThinking);
   const items = useMemo(() => toItems(blocks), [blocks]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
 
   // Only the newest open request takes keyboard shortcuts.
   const latestRequest = useMemo(() => {
@@ -188,7 +165,7 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
   const pinned = useMemo(() => {
     const out: number[] = [];
     items.forEach((item, i) => {
-      if (item.key === focused || item.key === revealed) out.push(i);
+      if (item.key === focused || item.key === revealed?.key) out.push(i);
       else if (item.kind === "block" && item.block.kind === "request" && !item.block.resolution) out.push(i);
     });
     return out;
@@ -215,40 +192,34 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
     scrollMargin: margin,
   });
 
+  const { away, onScroll, latest, locate, reduceMotion, mode } = useConversationScroll(scroller, content, items);
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => mode.current !== "following" && item.end <= (instance.scrollOffset ?? 0);
+
   // Rows begin below the date line; the virtualizer counts offsets from the top of the scroller.
   useLayoutEffect(() => {
     const top = list.current?.offsetTop ?? 0;
     if (top !== margin) setMargin(top);
   });
 
-  const toBottom = useCallback(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, []);
-
-  // Jump to the bottom when the session changes.
   useLayoutEffect(() => {
-    stick.current = true;
-    setAway(false);
-    setRevealed(null);
-    toBottom();
-  }, [view.id, toBottom]);
-
-  // Follow new content while pinned to the bottom.
-  useLayoutEffect(() => {
-    if (stick.current) toBottom();
-  }, [items, toBottom]);
-
-  // Rows measured after they mount, streaming text, and opening cards change the height without a new item.
-  useEffect(() => {
-    const el = content.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => {
-      if (stick.current) toBottom();
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [toBottom]);
+    const viewport = scroller.current;
+    const card = latestRequest && list.current?.querySelector<HTMLElement>(`[data-request-row="${CSS.escape(latestRequest)}"] [data-request-card]`);
+    if (!viewport || !card) {
+      setRequestAway(false);
+      return;
+    }
+    const check = () => setRequestAway(!requestVisible(card));
+    const observer = new ResizeObserver(check);
+    observer.observe(card);
+    observer.observe(viewport);
+    observer.observe(content.current!);
+    viewport.addEventListener("scroll", check, { passive: true });
+    check();
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener("scroll", check);
+    };
+  }, [latestRequest, scroller, content]);
 
   // The row holding keyboard focus stays mounted, so scrolling with the wheel never drops the focus.
   useEffect(() => {
@@ -288,36 +259,25 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
       return;
     }
     const item = items[index]!;
-    if (item.kind === "explore") useExpandedStore.getState().set(expandedKey(`${view.id}/${item.key}`, "group"), true);
-    stick.current = false;
-    setRevealed(item.key);
-    virtualizer.scrollToIndex(index, { align: "center" });
-  }, [reveal, items, view.id, virtualizer]);
+    if (item.kind === "group") useExpandedStore.getState().set(expandedKey(`${view.id}/${item.key}`, "group"), true);
+    setRevealed({ key: item.key, call: item.kind === "group" ? reveal.blockId : undefined });
+  }, [reveal, items, view.id]);
 
-  // The revealed row is always drawn (see `pinned`); move focus there so the keyboard continues from it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!revealed) return;
-    scroller.current?.querySelector<HTMLElement>(`[data-message-row="${CSS.escape(revealed)}"]`)?.focus({ preventScroll: true });
+    const row = scroller.current?.querySelector<HTMLElement>(`[data-message-row="${CSS.escape(revealed.key)}"]`);
+    const call = revealed.call && row?.querySelector<HTMLElement>(`[data-call="${CSS.escape(revealed.call)}"]`);
+    if (row) locate(call || row);
     const timer = setTimeout(() => setRevealed(null), REVEAL_MS);
     return () => clearTimeout(timer);
-  }, [revealed]);
+  }, [revealed, locate, scroller]);
 
   const started = new Date(startedAt ?? Date.now());
   const rows = virtualizer.getVirtualItems();
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div
-        ref={scroller}
-        data-conversation-scroller
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-          stick.current = distance < 64;
-          setAway(distance > 240);
-        }}
-        className="scroll-thin relative h-full overflow-y-auto"
-      >
+      <div ref={scroller} data-conversation-scroller onScroll={onScroll} className="scroll-thin relative h-full overflow-y-auto [overflow-anchor:none]">
         <div ref={content} className="mx-auto w-full max-w-[796px] px-8 pb-10 pt-8">
           <div className="mb-8 flex items-center justify-center gap-2 text-[11.5px] text-fg-3">
             <span>{started.toLocaleString(getLocale(), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</span>
@@ -336,9 +296,10 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
                   key={row.key}
                   ref={virtualizer.measureElement}
                   data-index={row.index}
+                  data-request-row={item.kind === "block" && item.block.kind === "request" && !item.block.resolution ? item.block.id : undefined}
                   data-message-row={item.key}
-                  data-revealed={item.key === revealed || undefined}
-                  tabIndex={item.key === revealed || item.key === focused ? -1 : undefined}
+                  data-revealed={item.key === revealed?.key || undefined}
+                  tabIndex={item.key === revealed?.key || item.key === focused ? -1 : undefined}
                   className={cn("absolute left-0 top-0 w-full outline-none", spacing(item, items[row.index - 1]))}
                   style={{ transform: `translateY(${row.start - virtualizer.options.scrollMargin}px)` }}
                 >
@@ -362,22 +323,26 @@ export function Conversation({ view, workspaceName, startedAt }: { view: Session
 
       <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
         <AnimatePresence>
+          {requestAway && latestRequest && (
+            <button
+              key="request"
+              type="button"
+              onClick={() => useUi.getState().revealBlock(view.id, latestRequest)}
+              className="pointer-events-auto mr-2 flex h-8 items-center gap-1.5 rounded-full bg-accent px-3 text-xs font-medium text-accent-fg shadow-pop hover:brightness-105"
+            >
+              <ArrowUpRight className="size-3.5" />
+              {view.pendingRequests.find((r) => r.id === latestRequest)?.kind === "question" ? t("前往回答") : t("前往审批")}
+            </button>
+          )}
           {away && (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              key="latest"
+              initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              onClick={() => {
-                const el = scroller.current;
-                if (!el) return;
-                const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-                // Rows far up have only estimated heights; a long smooth scroll would land short of the end.
-                if (reduceMotion || distance > el.clientHeight * 3) {
-                  stick.current = true;
-                  toBottom();
-                } else el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-              }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.12 }}
+              onClick={latest}
               className="pointer-events-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-elevated px-3 text-[12px] font-medium text-fg-2 shadow-pop transition-colors hover:text-fg"
             >
               <ArrowDown className="size-3.5" />

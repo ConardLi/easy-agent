@@ -328,11 +328,15 @@ export const PERMISSION_OPTIONS = {
 export function permissionOptions(request: PermissionInteraction): PermissionOption[] {
   return [
     { optionId: PERMISSION_OPTIONS.allowOnce, name: "Allow", kind: "allow_once" },
-    {
-      optionId: PERMISSION_OPTIONS.allowAlways,
-      name: `Always allow ${request.ruleHint} this session`,
-      kind: "allow_always",
-    },
+    ...(request.sessionGrant
+      ? [
+          {
+            optionId: PERMISSION_OPTIONS.allowAlways,
+            name: `Allow ${request.toolName} · ${request.sessionGrant.target} in ${request.sessionGrant.cwd} for this session`,
+            kind: "allow_always" as const,
+          },
+        ]
+      : []),
     { optionId: PERMISSION_OPTIONS.reject, name: "Reject", kind: "reject_once" },
   ];
 }

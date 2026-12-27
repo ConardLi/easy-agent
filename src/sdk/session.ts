@@ -30,6 +30,8 @@ import type {
   SessionEventListener,
   SessionHarnessCheck,
   SessionState,
+  SessionProgress,
+  ControlReply,
   ShellResult,
   ThinkingSetting,
   TurnResult,
@@ -112,6 +114,31 @@ export class AgentSession {
     return this.#active().insert(input, options);
   }
 
+  /** Read a local snapshot without a model request. */
+  getProgress(): SessionProgress {
+    return this.#active().getProgress();
+  }
+
+  /** Stop starting more calls. In-flight operations may still complete. */
+  pause(): SessionProgress {
+    return this.#active().pause();
+  }
+
+  /** Release paused calls from their existing execution point. */
+  resume(): SessionProgress {
+    return this.#active().resume();
+  }
+
+  /** Cancel work in this session, including queued input and owned background agents. */
+  cancel(): SessionProgress {
+    return this.#active().cancel();
+  }
+
+  /** Recognize a standalone task control. Null means the input is ordinary text. */
+  control(input: string, turnId?: string): ControlReply | null {
+    return this.#active().control(input, turnId);
+  }
+
   /** Resolves once no turn is running; pair with `send()` to queue input. */
   waitForIdle(): Promise<void> {
     return this.#controller.waitForIdle();
@@ -135,8 +162,21 @@ export class AgentSession {
   }
 
   /** Switch the permission mode now, also while a turn runs; the next tool call uses it. */
-  setPermissionMode(mode: PermissionMode): void {
-    this.#active().setPermissionMode(mode);
+  setPermissionMode(
+    mode: PermissionMode,
+    options?: { confirmYolo?: boolean; scopeRevision?: string },
+  ): void | Promise<void> {
+    return this.#active().setPermissionMode(mode, options);
+  }
+
+  /** Refresh the live scope before presenting a confirmation. */
+  refreshPermissionScope(): Promise<void> {
+    return this.#active().refreshPermissionScope();
+  }
+
+  /** Remove an exact approval from this live conversation. */
+  revokePermissionGrant(grantId: string): void {
+    this.#active().revokePermissionGrant(grantId);
   }
 
   /** Re-enable automatic review for the next call. Does not answer or replay pending approvals. */

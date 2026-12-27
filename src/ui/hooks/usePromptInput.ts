@@ -33,6 +33,7 @@ export interface TaskModeSuggestion {
 interface UsePromptInputOptions {
   isLoading: boolean;
   hasPermissionPrompt: boolean;
+  canGrantSession?: boolean;
   /** True while an AskUserQuestion dialog owns the keyboard. */
   hasQuestionPrompt?: boolean;
   /** True while the Ctrl+O transcript overlay owns the keyboard. */
@@ -91,7 +92,8 @@ const BUILTIN_COMMANDS: CommandSuggestion[] = [
   { name: "/config", description: "Inspect or change settings (list/get/set, --user/--project/--local)" },
   { name: "/cost", description: "Show session token usage" },
   { name: "/model", description: "Inspect current model or override it for this session" },
-  { name: "/mode", description: "Inspect or switch permission mode (default/plan/auto)" },
+  { name: "/mode", description: "Inspect or switch permission mode (default/plan/auto/yolo)" },
+  { name: "/grants", description: "List or revoke approvals for this session" },
   { name: "/think", description: "Control extended thinking (on/off/<budget>)" },
   { name: "/effort", description: "Set reasoning effort (low/medium/high/max, Anthropic)" },
   { name: "/tasks", description: "Switch task tracking (persistent or session-only)" },
@@ -122,6 +124,7 @@ const MODE_OPTIONS: { mode: PermissionMode; description: string }[] = [
   { mode: "default", description: "Confirm destructive operations" },
   { mode: "plan", description: "Read-only exploration, then plan" },
   { mode: "auto", description: "AI classifier auto-approves safe operations" },
+  { mode: "yolo", description: "Skip routine approvals for this session after confirmation" },
 ];
 
 const TASK_MODE_OPTIONS: { mode: TaskMode; description: string }[] = [
@@ -218,6 +221,7 @@ function computeFileSuggestions(query: string, cwd: string): FileSuggestion[] {
 export function usePromptInput({
   isLoading,
   hasPermissionPrompt,
+  canGrantSession = false,
   hasQuestionPrompt,
   hasTranscript,
   hasCommandPanel,
@@ -387,10 +391,10 @@ export function usePromptInput({
   const choosePermissionOption = useCallback(
     (index: number) => {
       if (index === 0) onPermissionDecision("allow_once");
-      else if (index === 1) onPermissionDecision("allow_always");
+      else if (index === 1 && canGrantSession) onPermissionDecision("allow_always");
       else onPermissionDecision("deny");
     },
-    [onPermissionDecision],
+    [onPermissionDecision, canGrantSession],
   );
 
   // Splice text in at the current caret, mirroring what the user sees. Reads
@@ -625,16 +629,16 @@ export function usePromptInput({
         if (key.escape) {
           onPermissionDecision("deny");
         } else if (key.upArrow) {
-          setSelectedPermissionIndex((prev) => (prev <= 0 ? 2 : prev - 1));
+          setSelectedPermissionIndex((prev) => (prev <= 0 ? (canGrantSession ? 2 : 1) : prev - 1));
         } else if (key.downArrow) {
-          setSelectedPermissionIndex((prev) => (prev >= 2 ? 0 : prev + 1));
+          setSelectedPermissionIndex((prev) => (prev >= (canGrantSession ? 2 : 1) ? 0 : prev + 1));
         } else if (key.return) {
           choosePermissionOption(selectedPermissionIndex);
         } else if (normalized === "y" || normalized === "1") {
           onPermissionDecision("allow_once");
-        } else if (normalized === "a" || normalized === "2") {
+        } else if (canGrantSession && (normalized === "a" || normalized === "2")) {
           onPermissionDecision("allow_always");
-        } else if (normalized === "n" || normalized === "3") {
+        } else if (normalized === "n" || normalized === (canGrantSession ? "3" : "2")) {
           onPermissionDecision("deny");
         }
       }
@@ -765,7 +769,7 @@ export function usePromptInput({
           return;
         }
       }
-      if (input === "1" || input === "2" || input === "3") {
+      if (input === "1" || input === "2" || input === "3" || input === "4") {
         const idx = Number(input) - 1;
         const selected = MODE_OPTIONS[idx];
         if (selected) {

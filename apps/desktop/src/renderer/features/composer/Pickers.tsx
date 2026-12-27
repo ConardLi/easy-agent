@@ -1,14 +1,17 @@
-import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, Settings2, ShieldCheck, Zap } from "lucide-react";
+import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, Settings2, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { HarnessSummary } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
-import type { Effort, PermissionMode } from "../../agent/viewModel";
+import type { Effort, PermissionMode, StandardMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
 import { modes, reviewExplanation } from "../../lib/modes";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
+import { SessionGrants, YoloConfirmation } from "./SessionAccess";
+import { useActiveView } from "../../state/sessions";
+import { useWorkspaces } from "../../state/workspaces";
 import { SHIFT } from "../../lib/platform";
 
 const pill =
@@ -28,6 +31,7 @@ export function efforts(): { id: Effort; label: string; budget: string }[] {
 }
 
 export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: string }> = {
+  yolo: { icon: ShieldAlert, className: "!text-danger bg-danger/10 hover:!bg-danger/15" },
   default: { icon: ShieldCheck, className: "" },
   plan: { icon: ClipboardList, className: "!text-info bg-info/10 hover:!bg-info/15" },
   auto: { icon: Zap, className: "!text-warning bg-warning/10 hover:!bg-warning/15" },
@@ -36,66 +40,101 @@ export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: s
 export function ModePicker({
   mode,
   onChange,
+  onDraftActivated,
   review,
   onRetry,
 }: {
   mode: PermissionMode;
-  onChange: (m: PermissionMode) => void;
+  onChange: (m: StandardMode) => void;
+  onDraftActivated: () => void;
   review?: import("../../../shared/agent").SessionState["autoReview"];
   onRetry?: () => void;
 }) {
+  const workspaceId = useWorkspaces((s) => s.activeId);
+  const view = useActiveView();
+  const sessionId = view?.id ?? null;
+  const [panel, setPanel] = useState<{ kind: "yolo" | "grants"; workspaceId: string; sessionId: string | null }>();
+  const openPanel = (kind: "yolo" | "grants") => workspaceId && setPanel({ kind, workspaceId, sessionId });
+  const close = () => setPanel(undefined);
+  const visible = panel && workspaceId === panel.workspaceId && sessionId === panel.sessionId;
+  useEffect(() => {
+    if (panel && !visible) setPanel(undefined);
+  }, [panel, visible]);
+  const grants = view?.permissionGrants?.length ?? 0;
   const fallback = mode === "auto" && review?.status !== "ready" ? review : undefined;
   const all = modes();
-  const current = all.find((m) => m.id === mode) ?? all[0]!;
+  const current = mode === "yolo" ? "YOLO" : (all.find((m) => m.id === mode) ?? all[0]!).label;
   const Icon = MODE_STYLE[mode].icon;
   return (
-    <Menu>
-      <Tooltip content={fallback ? reviewExplanation(fallback) : t("权限模式")} keys={[SHIFT, "Tab"]} side="top">
-        <MenuTrigger asChild>
-          <button type="button" className={cn(pill, MODE_STYLE[mode].className)}>
-            <Icon />
-            {fallback
-              ? fallback.status === "paused"
-                ? t("自动审核已暂停")
-                : fallback.status === "off"
-                  ? t("自动审核已关闭")
-                  : t("自动审核异常")
-              : current.label}
-          </button>
-        </MenuTrigger>
-      </Tooltip>
-      <MenuContent side="top" className="w-[300px]">
-        <MenuLabel>{t("权限模式")}</MenuLabel>
-        {fallback && (
-          <>
-            <p className="px-2 py-1 text-xs text-warning">{reviewExplanation(fallback)}</p>
-            {fallback.canRetry && <MenuItem onSelect={onRetry}>{t("下次调用重试自动审核")}</MenuItem>}
-            <MenuSeparator />
-          </>
-        )}
-        {all.map((m) => {
-          const MIcon = MODE_STYLE[m.id].icon;
-          return (
-            <MenuItem
-              key={m.id}
-              onSelect={() => onChange(m.id)}
-              className="h-auto items-start py-2"
-              icon={<MIcon className={cn("mt-0.5", m.id === "plan" && "text-info", m.id === "auto" && "text-warning")} />}
-              hint={m.id === mode ? <Check className="mt-0.5 size-3.5 text-accent" /> : undefined}
-            >
-              <span className="block font-medium">{m.label}</span>
-              <span className="block whitespace-normal text-[12px] text-fg-3">{m.hint}</span>
+    <>
+      <Menu>
+        <Tooltip
+          content={mode === "yolo" ? t("本次会话跳过常规审批，点击切换模式") : fallback ? reviewExplanation(fallback) : t("权限模式")}
+          keys={[SHIFT, "Tab"]}
+          side="top"
+        >
+          <MenuTrigger asChild>
+            <button type="button" className={cn(pill, MODE_STYLE[mode].className)}>
+              <Icon />
+              {fallback ? (fallback.status === "paused" ? t("自动审核已暂停") : fallback.status === "off" ? t("自动审核已关闭") : t("自动审核异常")) : current}
+            </button>
+          </MenuTrigger>
+        </Tooltip>
+        <MenuContent side="top" className="w-[300px]">
+          <MenuLabel>{t("权限模式")}</MenuLabel>
+          {fallback && (
+            <>
+              <p className="px-2 py-1 text-xs text-warning">{reviewExplanation(fallback)}</p>
+              {fallback.canRetry && <MenuItem onSelect={onRetry}>{t("下次调用重试自动审核")}</MenuItem>}
+              <MenuSeparator />
+            </>
+          )}
+          {all.map((m) => {
+            const MIcon = MODE_STYLE[m.id].icon;
+            return (
+              <MenuItem
+                key={m.id}
+                onSelect={() => onChange(m.id)}
+                className="h-auto items-start py-2"
+                icon={<MIcon className={cn("mt-0.5", m.id === "plan" && "text-info", m.id === "auto" && "text-warning")} />}
+                hint={m.id === mode ? <Check className="mt-0.5 size-3.5 text-accent" /> : undefined}
+              >
+                <span className="block font-medium">{m.label}</span>
+                <span className="block whitespace-normal text-[12px] text-fg-3">{m.hint}</span>
+              </MenuItem>
+            );
+          })}
+          {mode !== "yolo" ? (
+            <MenuItem onSelect={() => openPanel("yolo")} className="h-auto items-start py-2" icon={<ShieldAlert className="mt-0.5 text-danger" />}>
+              <span className="block font-medium">{t("YOLO · 免询问")}</span>
+              <span className="block whitespace-normal text-[12px] text-fg-3">{t("仅本次会话跳过常规审批，沙箱范围不变")}</span>
             </MenuItem>
-          );
-        })}
-        <MenuSeparator />
-        <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11.5px] text-fg-3">
-          <Kbd>{SHIFT}</Kbd>
-          <Kbd>Tab</Kbd>
-          {t("在模式之间切换")}
-        </div>
-      </MenuContent>
-    </Menu>
+          ) : (
+            <MenuItem onSelect={() => onChange("default")} icon={<ShieldAlert className="text-danger" />}>
+              {t("退出 YOLO，恢复询问")}
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          {grants > 0 && (
+            <MenuItem onSelect={() => openPanel("grants")} icon={<ShieldCheck />}>
+              {t("本会话授权 · {count}", { count: grants })}
+              <span className="block whitespace-normal text-[12px] text-fg-3">
+                {mode === "plan" || mode === "yolo" ? t("当前暂停使用，点击查看或撤销") : t("在询问与自动模式下生效，点击撤销")}
+              </span>
+            </MenuItem>
+          )}
+          <div className="flex items-center gap-1.5 px-2 py-1.5 text-[11.5px] text-fg-3">
+            <Kbd>{SHIFT}</Kbd>
+            <Kbd>Tab</Kbd>
+            {t("在模式之间切换")}
+          </div>
+        </MenuContent>
+      </Menu>
+      {visible && panel.kind === "yolo" && (
+        <YoloConfirmation workspaceId={panel.workspaceId} sessionId={sessionId} onClose={close} onDraftActivated={onDraftActivated} />
+      )}
+      {visible && panel.kind === "grants" && <SessionGrants onClose={close} />}
+    </>
   );
 }
 

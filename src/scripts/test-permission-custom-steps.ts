@@ -348,7 +348,7 @@ async function main(): Promise<void> {
         description: "Never push.",
         replaceable: false,
         position: { before: "deny-rules" },
-        order: { default: 5, auto: 4 },
+        order: { default: 5, auto: 4, yolo: 2 },
       });
       const replaced = byId.get("permission_step:default-ask");
       assert.equal(replaced?.enabled, false);

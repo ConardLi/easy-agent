@@ -1,8 +1,8 @@
 import { t } from "../../shared/i18n";
-import type { PermissionMode } from "../agent/viewModel";
+import type { PermissionMode, StandardMode } from "../agent/viewModel";
 
 /** Permission modes in the order ⇧Tab and ⌘. step through them. */
-export function modes(): { id: PermissionMode; label: string; hint: string }[] {
+export function modes(): { id: StandardMode; label: string; hint: string }[] {
   return [
     { id: "default", label: t("询问"), hint: t("编辑文件和执行命令前先问你") },
     { id: "plan", label: t("计划"), hint: t("只读分析，先给出计划，批准后再动手") },
@@ -10,7 +10,8 @@ export function modes(): { id: PermissionMode; label: string; hint: string }[] {
   ];
 }
 
-export function nextMode(mode: PermissionMode): PermissionMode {
+export function nextMode(mode: PermissionMode): StandardMode {
+  if (mode === "yolo") return "default";
   const order = modes().map((m) => m.id);
   return order[(order.indexOf(mode) + 1) % order.length]!;
 }

@@ -60,6 +60,7 @@ export const REPLACEABLE_PERMISSION_STEPS: readonly PermissionStepName[] = [
 
 /** Built-in step names a custom step may be placed against. */
 export const ANCHOR_PERMISSION_STEPS: readonly PermissionStepName[] = [
+  "yolo",
   "network-domain",
   "shell-deny-rules",
   "coordination",
@@ -285,19 +286,22 @@ interface Boundary {
 }
 
 /** A deny rule matching the call, or for a parsed shell command, any of its subcommands. */
-function denyRuleFor(context: PermissionContext): PermissionMatchedRule | undefined {
+export function denyRuleFor(context: PermissionContext): PermissionMatchedRule | undefined {
   const direct = findPermissionRule(context, "deny");
   if (direct || !context.shell) return direct;
   let subcommands: string[];
   try {
-    subcommands = splitCommand(context.shell.command);
+    subcommands = splitCommand(context.shell.command.replace(/\\\n/g, "").replace(/\r?\n/g, ";"));
   } catch {
     return undefined;
   }
   for (const command of subcommands) {
+    const plain = command.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)+/, "").replace(/[ \t]+/g, " ");
     for (const source of ["session", "settings"] as const) {
       const rules = source === "session" ? context.sessionRules.deny : context.settings.deny;
-      const rule = findFirstMatchingRule(rules, context.tool.name, { command }, { kind: "command", command });
+      const rule =
+        findFirstMatchingRule(rules, context.tool.name, { command }, { kind: "command", command }) ??
+        findFirstMatchingRule(rules, context.tool.name, { command: plain }, { kind: "command", command: plain });
       if (rule !== undefined) return { rule, list: "deny", source };
     }
   }
@@ -329,7 +333,11 @@ export async function boundaryFor(
       return { name: "plan-mode", behavior: "ask", reason: plan.reason };
     }
   }
-  if (context.mode === "auto" && context.shell && isHardDeniedBashCommand(context.shell.command)) {
+  if (
+    (context.mode === "auto" || context.mode === "yolo") &&
+    context.shell &&
+    isHardDeniedBashCommand(context.shell.command)
+  ) {
     return { name: "shell-hard-deny", behavior: "deny", reason: "high-risk shell command blocked in auto mode" };
   }
   if (behavior === "ask") return undefined;

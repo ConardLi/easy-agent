@@ -179,10 +179,21 @@ export function apiRetryNotice(retry: {
 
 /** Notice for entering/leaving plan mode (engine `onModeChange`). */
 export function modeChangeNotice(newMode: string): SystemNotice {
-  const title = newMode === "plan" ? "Entered plan mode" : "Exited plan mode";
-  const body =
-    newMode === "plan"
-      ? "Only read-only tools are available. Explore the codebase and write your plan."
-      : `Returned to ${newMode} mode. Full tool access restored.`;
-  return { tone: "info", title, body };
+  if (newMode === "yolo")
+    return {
+      tone: "info",
+      title: "YOLO enabled for this session",
+      body: "Routine approval prompts are off. Use /mode default to exit. Session grants remain stored.",
+    };
+  if (newMode !== "plan")
+    return {
+      tone: "info",
+      title: `Switched to ${newMode} mode`,
+      body: "Session grants apply in default and auto modes. Use /grants to inspect or revoke them.",
+    };
+  return {
+    tone: "info",
+    title: "Entered plan mode",
+    body: "Only read-only tools and plan-file edits are available. Session grants are paused.",
+  };
 }

@@ -105,6 +105,35 @@ The 95% Wilson score interval describes sampling uncertainty in a proportion und
 
 Turns, tool calls, tool errors, elapsed time, tokens and known cost help explain a change in score. A missing turn count means the Agent did not report a final result. A missing price means unknown cost, not zero. The total adds known trial costs only. See [headless output](./headless-output.md) for token and pricing details.
 
+## Check interactive behavior in Electron
+
+A headless coding run cannot measure approval prompts, input focus, or scrolling. Build the root package and the desktop app with their own dependencies installed. Run the interaction checks from the desktop directory.
+
+```sh
+npm run build
+cd apps/desktop
+npm run build
+npm run test:interaction
+npm run test:visual
+```
+
+The scenarios use temporary homes, local scripted HTTP responses and the real Electron client. They cover a service with 12 chat models and an embedding model, a configuration question, in-chat setup, reviewer failure and recovery, an equivalent multiline command, revocation, partial shell failure, long outputs, pause and cancellation. The setup tests check the actual model IDs, saved profile and first reply after restart. The command tests check file effects and the result returned to the model. YOLO has its own opt-in and isolation tests. The ordinary scenarios exercise the default and Auto approval paths.
+
+Each `INTERACTION` line reports one fixture turn. The clock starts just before sending the input. Times are in milliseconds and missing observations are `null`.
+
+| Field | Measurement |
+| --- | --- |
+| `visibleMs`, `decisionMs`, `waitMs` | First observed button in the viewport, first resolution event, and union of visible-to-resolved intervals by request ID. The wait includes test automation and IPC. |
+| `dispatchMs`, `toolMs` | First running step and the union of running-to-result intervals by tool call ID. A proposed or denied call alone provides no dispatch timestamp. |
+| `replyMs`, `endMs`, `turn` | First nonempty answer delta, terminal event and reason. Scenarios assert the expected answer separately. A completed turn can still include failed operations. |
+| `calls`, `bash`, `errors`, `repeated`, `retries` | Distinct proposals, Bash proposals, error results, repeated Bash commands after removing line continuations, and API retry events. |
+| `main`, `reviews`, `probes`, `tokenCounts` | Main messages, forced reviewer calls, requests to the separate probe model and token-count endpoint hits. Fixture titles are off. |
+| `serviceMs` | Union of mock message service intervals from request parsing to response flush. This can overlap tool execution. |
+
+`SETUP.firstReplyMs` is measured through the first visible reply on the saved connection, including an application restart. The settings route starts before opening Settings and includes a cancelled preview. The chat route starts with the connection request. The routes cover different actions. These checks have no external latency threshold.
+
+For a comparison, use the same model, task, environment and approval choices on both revisions. Report repetitions, service delay and human wait separately. Record any missing phase as unknown and report live runs separately from fixtures. Keep raw logs, traces and screenshots outside the repository.
+
 ## Run it in GitHub Actions
 
 In **Settings → Secrets and variables → Actions**, set repository variables `EVAL_PROTOCOL` and `EVAL_MODEL` to the wire protocol and provider's model name. Add the repository secret `EVAL_API_KEY` and, for a custom endpoint, the secret `EVAL_BASE_URL`. Then choose **Actions → Agent evaluation → Run workflow**. The optional task filter and trial count also allow a one-task smoke run.

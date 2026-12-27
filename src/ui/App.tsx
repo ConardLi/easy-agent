@@ -180,6 +180,7 @@ export function App({ runtime, model, permissionMode, shouldResume, resumeSessio
   } = usePromptInput({
     isLoading: state.isLoading,
     hasPermissionPrompt: Boolean(state.permissionPrompt) && !isPlanExitActive,
+    canGrantSession: Boolean(state.permissionPrompt?.sessionGrant),
     hasQuestionPrompt: Boolean(state.questionPrompt),
     isPlanExitPrompt: false,
     permissionMode: state.permissionMode,

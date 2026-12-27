@@ -64,7 +64,21 @@ export const RpcErrorCode = {
 const RequestId = z.union([z.string(), z.number()]);
 const SessionId = z.string().min(1);
 const InteractionKind = z.enum(["permission", "plan_approval", "question"]);
-const PermissionMode = z.enum(["default", "plan", "auto"]);
+const InitialPermissionMode = z.enum(["default", "plan", "auto"]);
+const PermissionMode = z.enum(["default", "plan", "auto", "yolo"]);
+const SessionGrant = z.object({ toolName: z.string(), target: z.string(), cwd: z.string() });
+const PermissionScope = z.object({
+  revision: z.string(),
+  workspace: z.string(),
+  fileRoots: z.array(z.string()),
+  sandboxEnabled: z.boolean(),
+  allowWrite: z.array(z.string()),
+  denyWrite: z.array(z.string()),
+  denyRead: z.array(z.string()),
+  allowedDomains: z.array(z.string()),
+  deniedDomains: z.array(z.string()),
+  yoloBlockedReason: z.string().optional(),
+});
 
 const AutoReviewStatus = z.object({
   status: z.enum(["ready", "degraded", "paused", "off"]),
@@ -110,6 +124,7 @@ const ToolInteractionFields = {
 export const InteractionRequestSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("permission"),
+    sessionGrant: SessionGrant.optional(),
     ...ToolInteractionFields,
     reason: z.string().optional(),
     autoReview: AutoReviewStatus.optional(),
@@ -137,10 +152,31 @@ export const InteractionRequestSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const SessionProgressSchema = z.object({
+  turnId: z.string().nullable(),
+  state: z.enum(["idle", "running", "paused", "cancelling", "cancelled", "completed", "failed"]),
+  models: z.number().int().nonnegative(),
+  background: z.number().int().nonnegative(),
+  waiting: z.array(z.enum(["permission", "plan_approval", "question"])),
+  completed: z.number().int().nonnegative(),
+  steps: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      state: z.enum(["queued", "checking", "running", "completed", "failed", "denied", "cancelled", "interrupted"]),
+    }),
+  ),
+});
+const ControlReplySchema = z.object({
+  action: z.enum(["progress", "pause", "continue", "cancel"]),
+  progress: SessionProgressSchema,
+});
+
 const TurnResultSchema: z.ZodType = z.lazy(() =>
   z.object({
     turnId: z.string().nullable(),
     handled: z.boolean(),
+    control: ControlReplySchema.optional(),
     reason: z.enum(["completed", "aborted", "model_error", "max_turns", "blocking_limit"]).optional(),
     toolTurns: z.number().int().optional(),
     followUps: z.array(TurnResultSchema),
@@ -148,6 +184,7 @@ const TurnResultSchema: z.ZodType = z.lazy(() =>
 );
 
 const InsertResultSchema = z.object({
+  control: ControlReplySchema.optional(),
   outcome: z.enum(["inserted", "queued", "blocked"]),
   turnId: z.string().nullable(),
   result: TurnResultSchema.optional(),
@@ -179,9 +216,12 @@ const SessionStateSchema = z
     sessionId: z.string(),
     cwd: z.string(),
     busy: z.boolean(),
+    progress: SessionProgressSchema.optional(),
     turnId: z.string().nullable(),
     model: z.string(),
     permissionMode: PermissionMode,
+    permissionGrants: z.array(SessionGrant.extend({ id: z.string() })).optional(),
+    permissionScope: PermissionScope.optional(),
     autoReview: AutoReviewStatus.optional(),
     messages: z.array(z.object({ role: z.string(), content: z.unknown() }).loose()),
     pendingRequests: z.array(InteractionRequestSchema),
@@ -387,6 +427,7 @@ const RuntimeInventorySchema = z
           default: z.number().int().optional(),
           plan: z.number().int().optional(),
           auto: z.number().int().optional(),
+          yolo: z.number().int().optional(),
         }),
       }),
     ),
@@ -777,7 +818,7 @@ const HarnessDiffSchema = z
 const OpenSessionOptions = {
   /** Model name or profile id; defaults to the workspace model setting. */
   model: z.string().min(1).optional(),
-  permissionMode: PermissionMode.optional(),
+  permissionMode: InitialPermissionMode.optional(),
   /** Title the session after its first turn; `session/updated` reports it. Default false. */
   autoTitle: z.boolean().optional(),
 };
@@ -937,13 +978,24 @@ export const MethodParams = {
   }),
   "session/command": z.object({ sessionId: SessionId, name: z.string().min(1), args: z.array(z.string()).optional() }),
   "session/respond": z.object({ sessionId: SessionId, requestId: z.string(), response: InteractionResponseSchema }),
+  "session/progress": z.object({ sessionId: SessionId }),
+  "session/pause": z.object({ sessionId: SessionId }),
+  "session/continue": z.object({ sessionId: SessionId }),
+  "session/cancel": z.object({ sessionId: SessionId }),
+  "session/control": z.object({ sessionId: SessionId, input: z.string(), turnId: z.string().optional() }),
   "session/interrupt": z.object({ sessionId: SessionId }),
   "session/state": z.object({ sessionId: SessionId }),
   "session/shell": z.object({ sessionId: SessionId, command: z.string().min(1) }),
   "session/close": z.object({ sessionId: SessionId }),
   /** Takes effect right away, also while a turn runs. */
   "session/retryAutoReview": z.object({ sessionId: SessionId }),
-  "session/setPermissionMode": z.object({ sessionId: SessionId, mode: PermissionMode }),
+  "session/setPermissionMode": z.object({
+    sessionId: SessionId,
+    mode: PermissionMode,
+    confirmYolo: z.literal(true).optional(),
+    scopeRevision: z.string().optional(),
+  }),
+  "session/revokePermissionGrant": z.object({ sessionId: SessionId, grantId: z.string().min(1) }),
   /** Model name or profile id; `"default"` clears the session override. */
   "session/setModel": z.object({ sessionId: SessionId, model: z.string().min(1) }),
   "session/setThinking": z.object({
@@ -1185,6 +1237,11 @@ export const MethodResults = {
   "session/insert": InsertResultSchema,
   "session/command": TurnResultSchema,
   "session/respond": z.object({ outcome: z.enum(["resolved", "stale"]) }),
+  "session/progress": SessionProgressSchema,
+  "session/pause": SessionProgressSchema,
+  "session/continue": SessionProgressSchema,
+  "session/cancel": SessionProgressSchema,
+  "session/control": ControlReplySchema.or(z.object({ action: z.literal("input") })),
   "session/interrupt": z.object({
     outcome: z.enum(["permission_denied", "question_cancelled", "turn_aborted", "idle"]),
   }),
@@ -1193,6 +1250,7 @@ export const MethodResults = {
   "session/close": z.object({}),
   "session/retryAutoReview": z.object({}),
   "session/setPermissionMode": z.object({}),
+  "session/revokePermissionGrant": z.object({}),
   "session/setModel": z.object({}),
   "session/setThinking": z.object({}),
   "session/setEffort": z.object({}),

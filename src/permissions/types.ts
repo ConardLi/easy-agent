@@ -2,19 +2,55 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { Tool } from "../tools/Tool.js";
 
 export type PermissionBehavior = "allow" | "ask" | "deny";
-export type PermissionMode = "default" | "plan" | "auto";
+export type PermissionMode = "default" | "plan" | "auto" | "yolo";
+export interface PermissionScope {
+  /** Identity of the effective permissions and sandbox shown in this preview. */
+  revision: string;
+  workspace: string;
+  fileRoots: string[];
+  /** This boundary applies to managed shell commands, not to every tool. */
+  sandboxEnabled: boolean;
+  allowWrite: string[];
+  denyWrite: string[];
+  denyRead: string[];
+  allowedDomains: string[];
+  deniedDomains: string[];
+  yoloBlockedReason?: string;
+}
+
+export interface PermissionGrant {
+  id: string;
+  toolName: string;
+  target: string;
+  cwd: string;
+}
 export type PermissionDecision = "allow_once" | "allow_always" | "deny" | "allow_clear_context" | "allow_accept_edits";
 
 export interface PermissionRuleSet {
   allow: string[];
   deny: string[];
+  /** Exact, revocable choices only. Never add them to the string rule list. */
+  grants?: import("./sessionGrants.js").SessionGrants;
 }
 
 export interface PermissionSettings extends PermissionRuleSet {
   mode: PermissionMode;
 }
 
+/** Display-only metadata for a validated connection. Excludes credentials and URL parameters. */
+export interface ModelConnectionPreview {
+  protocol: string;
+  endpoint: string;
+  model?: string;
+  profileId?: string;
+  credential: "none" | "provided" | "provider";
+  scope: "user" | "local";
+  makeDefault: boolean;
+}
+
 export interface PermissionRequest {
+  connection?: ModelConnectionPreview;
+  sessionGrant?: Omit<PermissionGrant, "id">;
   reason?: string;
   autoReview?: import("./autoModeState.js").AutoReviewStatus;
   toolName: string;
@@ -28,6 +64,7 @@ export interface PermissionRequest {
 
 /** Built-in permission steps, in the order `checkPermission` may consult them. */
 export type PermissionStepName =
+  | "yolo"
   | "resolve-capabilities"
   | "network-domain"
   | "shell-deny-rules"
@@ -95,6 +132,8 @@ export interface PermissionCheckParams {
   tool: Tool;
   input: Record<string, unknown>;
   cwd: string;
+  /** The shell's remembered directory after earlier cd calls. */
+  shellCwd?: string;
   mode?: PermissionMode;
   sessionRules?: PermissionRuleSet;
   settings?: PermissionSettings;

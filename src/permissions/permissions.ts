@@ -4,8 +4,11 @@ import {
   buildPermissionRuleHint,
   summarizePermissionRequest,
 } from "./requestSummary.js";
-import { loadPermissionSettings, matchesPermissionRule } from "./rules.js";
+import { deniedFileRule, loadPermissionSettings, matchesPermissionRule } from "./rules.js";
 import { logWarn } from "../utils/log.js";
+import { denyRuleFor } from "./customSteps.js";
+import { sessionGrantFor } from "./sessionGrants.js";
+import { yoloRestriction } from "./scope.js";
 import { permissionStepOrder, permissionStepsFor, type PermissionStep } from "./steps.js";
 import type { PermissionCheckParams, PermissionResponse, PermissionStepId } from "./types.js";
 
@@ -48,6 +51,25 @@ async function runPermissionSteps(
     try {
       if (step.applies && !step.applies(context)) continue;
       path.push(step.name);
+      if (
+        !step.source &&
+        (step.name === "allow-rules" || step.name === "safe-allow-rules" || step.name === "network-domain")
+      ) {
+        const candidate = context.request.sessionGrant;
+        const grantId = candidate && context.sessionRules.grants?.matchingId(candidate);
+        if (grantId && !denyRuleFor(context)) {
+          return {
+            behavior: "allow",
+            reason: "matched exact session grant",
+            request: context.request,
+            resolution: {
+              step: step.name,
+              path: [...path],
+              rule: { source: "session", list: "allow", rule: "grant:" + grantId },
+            },
+          };
+        }
+      }
       const outcome = await step.run(context);
       if (!outcome) continue;
       return {
@@ -101,12 +123,44 @@ export async function checkPermission(params: PermissionCheckParams): Promise<Pe
     };
   }
 
-  const gated = await runPermissionSteps(permissionStepsFor(mode).gate, context, path);
-  if (gated) return gated;
+  const deniedFile = await deniedFileRule(context);
+  if (deniedFile)
+    return {
+      behavior: "deny",
+      reason: "matched file deny rule",
+      request: context.request,
+      resolution: { step: "deny-rules", path: ["deny-rules"], rule: deniedFile },
+    };
+  if (mode === "yolo") {
+    const reason = await yoloRestriction(context).catch(() => "Cannot verify YOLO execution boundaries.");
+    if (reason)
+      return { behavior: "deny", reason, request: context.request, resolution: { step: "yolo", path: ["yolo"] } };
+  }
+  const candidate = await sessionGrantFor(context);
+  if (candidate) context.request.sessionGrant = candidate;
+  const steps = permissionStepsFor(mode);
+  const gated = await runPermissionSteps(steps.gate, context, path);
 
   // A failed reviewer must not switch to the default rule set: Auto's
   // high-risk denies and restricted allow rules still apply while paused.
-  const decided = await runPermissionSteps(permissionStepsFor(mode).mode, context, path);
+  const decided = gated ?? (await runPermissionSteps(steps.mode, context, path));
+  // Explicit prohibitions also outrank read-only, preapproved domains, and
+  // commands with several statements or leading environment assignments.
+  const denied = denyRuleFor(context);
+  if (denied && decided?.behavior !== "deny") {
+    return {
+      behavior: "deny",
+      reason: "matched deny rule",
+      request: context.request,
+      resolution: { step: "deny-rules", path: [...path, "deny-rules"], rule: denied },
+    };
+  }
+  if (
+    decided?.behavior === "ask" &&
+    (decided.resolution?.source ||
+      !["network-domain", "auto-classifier", "default-ask"].includes(decided.resolution?.step ?? ""))
+  )
+    delete decided.request.sessionGrant;
   if (decided) return decided;
   return {
     behavior: "ask",

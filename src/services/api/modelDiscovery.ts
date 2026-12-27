@@ -1,5 +1,6 @@
 /** Stateless connection checks. Drafts never enter workspace settings or run a credential helper. */
 import { z } from "zod";
+import { currentDispatch } from "../../core/sessionControl.js";
 import { catalogForService } from "../../config/modelCatalog.js";
 import { configurationEnvironment, storedCredential } from "../../config/environment.js";
 import { effectiveModelMetadata, EffectiveModelMetadataSchema } from "../../config/modelMetadata.js";
@@ -309,6 +310,10 @@ export async function discoverModels(
     for (;;) {
       if (pages.has(url.href) || pages.size >= 100) throw new SyntaxError();
       pages.add(url.href);
+      const dispatch = currentDispatch();
+      while (dispatch?.paused && !requestSignal.aborted) await dispatch.wait(requestSignal);
+      if (dispatch?.cancelled) return { status: "cancelled", models: [], error: remedies.cancelled };
+      requestSignal.throwIfAborted();
       const res = await fetch(url, { headers, signal: requestSignal, redirect: "error" });
       if (!res.ok) {
         await res.body?.cancel();
@@ -387,6 +392,13 @@ export async function probeModel(cwd: string, input: ProbeProfile, signal?: Abor
     const tools = step === "chat" ? undefined : [probeTool];
     const toolChoice = step === "forcedTools" ? { type: "tool" as const, name: probeTool.name } : undefined;
     try {
+      const dispatch = currentDispatch();
+      while (dispatch?.paused && !requestSignal.aborted) await dispatch.wait(requestSignal);
+      if (dispatch?.cancelled) {
+        result[step] = "cancelled";
+        result.error = remedies.cancelled;
+        break;
+      }
       requestSignal.throwIfAborted();
       const maxTokens = Math.min(256, result.metadata.maxOutputTokens ?? Infinity);
       const response =

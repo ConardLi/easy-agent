@@ -11,7 +11,7 @@
  */
 
 import type { BackgroundAgentInfo, InteractionRequest, MessageParam, SessionEvent, SessionState, SessionUsage, Task, TodoItem } from "../../../shared/agent";
-import { getLocale, type LaterText, type Locale, shown, tLater, type Wording } from "../../../shared/i18n";
+import { getLocale, type LaterText, type Locale, shown, t, tLater, type Wording } from "../../../shared/i18n";
 import { partialInput } from "../../lib/partialJson";
 import { toolCall } from "../tools";
 import type { Block, Effort, NoticeAction, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
@@ -59,9 +59,12 @@ export interface SessionView {
   seq: number;
   cwd: string;
   busy: boolean;
+  progress?: SessionState["progress"];
   model: string;
   permissionMode: PermissionMode;
   autoReview?: SessionState["autoReview"];
+  permissionGrants?: SessionState["permissionGrants"];
+  permissionScope?: SessionState["permissionScope"];
   effort: Effort;
   usage: SessionUsage | null;
   messages: MessageParam[];
@@ -87,7 +90,7 @@ export interface SessionView {
 const EMPTY_STREAM: StreamState = { text: "", thinking: null, tools: [] };
 
 function modeLabel(mode: PermissionMode): LaterText {
-  return { default: tLater("询问"), plan: tLater("计划"), auto: tLater("自动") }[mode];
+  return { default: tLater("询问"), plan: tLater("计划"), auto: tLater("自动"), yolo: tLater("免询问") }[mode];
 }
 
 /** Commands the composer's pickers run; their text output is replaced by a notice of the change. */
@@ -107,6 +110,16 @@ function withRequestBlocks(view: SessionView): SessionView {
   return { ...view, extras: [...view.extras, ...blocks] };
 }
 
+/** A restarted process cannot resolve old requests. Keep their history without leaving actionable cards. */
+function closeMissingRequests(extras: Extra[], pending: InteractionRequest[]): Extra[] {
+  const open = new Set(pending.map((request) => request.id));
+  return extras.map((extra) => {
+    const { block } = extra;
+    if (block.kind !== "request" || block.resolution || open.has(block.id)) return extra;
+    return { ...extra, block: { ...block, resolution: "closed" } };
+  });
+}
+
 export function viewFromState(workspaceId: string, state: SessionState, seq: number, previous?: SessionView): SessionView {
   return withRequestBlocks({
     toolDisplay: state.toolDisplay,
@@ -115,14 +128,17 @@ export function viewFromState(workspaceId: string, state: SessionState, seq: num
     seq,
     cwd: state.cwd,
     busy: state.busy,
+    progress: state.progress,
     model: state.model,
     permissionMode: state.permissionMode,
     autoReview: state.autoReview,
+    permissionGrants: state.permissionGrants,
+    permissionScope: state.permissionScope,
     effort: effortOf(state),
     usage: state.usage ?? null,
     messages: state.messages,
     archived: previous?.archived ?? [],
-    extras: previous && previous.messages.length <= state.messages.length ? previous.extras : [],
+    extras: previous && previous.messages.length <= state.messages.length ? closeMissingRequests(previous.extras, state.pendingRequests) : [],
     stream: EMPTY_STREAM,
     tools: previous?.tools ?? {},
     thinkingMs: previous?.thinkingMs ?? {},
@@ -236,7 +252,9 @@ function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
 }
 
 function archive(view: SessionView): ArchivedPart {
-  const { messages, extras, tools, thinkingMs, cwd, toolDisplay } = view;
+  const { messages, tools, thinkingMs, cwd, toolDisplay } = view;
+  // Outstanding requests move with the active conversation, so they can still resolve.
+  const extras = view.extras.filter(({ block }) => block.kind !== "request" || block.resolution);
   return { messages, extras, tools, thinkingMs, cwd, ...(toolDisplay ? { toolDisplay } : {}) };
 }
 
@@ -319,6 +337,17 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
   );
 }
 
+/** Prefer a specific pending decision to the general "checking" phase. */
+export function waitingLabel(view: SessionView, id: string): string | undefined {
+  const request = view.pendingRequests.find((r) => "toolUseId" in r && r.toolUseId === id);
+  if (request) return request.kind === "question" ? t("等待你的回答") : t("等待批准");
+  const step = view.progress?.steps.find((s) => s.id === id);
+  if (step?.state === "checking" || step?.state === "queued") {
+    if (view.progress?.state === "paused") return t("已暂停");
+    return step.state === "checking" ? t("正在检查权限") : t("尚未执行");
+  }
+}
+
 /** Everything the conversation shows, top to bottom. */
 export function blocksOf(view: SessionView): Block[] {
   const blocks = [...view.archived.flatMap(archivedBlocks), ...committedBlocks(view, view.busy)];
@@ -356,6 +385,13 @@ export function blocksOf(view: SessionView): Block[] {
       }),
     });
   }
+  if (view.busy) {
+    for (const [index, block] of blocks.entries()) {
+      if (block.kind !== "tool" || block.tool.status !== "running") continue;
+      const label = waitingLabel(view, block.id);
+      if (label) blocks[index] = { ...block, tool: { ...block.tool, waitingLabel: label } };
+    }
+  }
   return blocks;
 }
 
@@ -377,8 +413,16 @@ function settleStream(view: SessionView): SessionView {
  * and no event will say so; the restarted process reopens the session idle.
  */
 export function endedByExit(view: SessionView): SessionView {
-  if (!view.busy) return view;
-  return notice(settleStream({ ...view, busy: false, turn: null }), "warning", "interrupt", tLater("Agent 进程退出了，这一轮停下了"));
+  if (!view.busy && !view.pendingRequests.length && !view.progress?.background && view.progress?.state !== "paused") return view;
+  const ended = settleStream({
+    ...view,
+    busy: false,
+    turn: null,
+    progress: undefined,
+    pendingRequests: [],
+    extras: closeMissingRequests(view.extras, []),
+  });
+  return notice(ended, "warning", "interrupt", tLater("Agent 进程退出了，这一轮停下了"));
 }
 
 export function applyEvent(view: SessionView, event: SessionEvent, now = Date.now()): SessionView {
@@ -391,13 +435,25 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "messages_changed": {
       let out = next;
       // A shorter conversation means it was cleared or compacted; keep showing what came before.
-      if (event.messages.length < view.messages.length) out = { ...out, archived: [...out.archived, archive(view)], extras: [] };
+      if (event.messages.length < view.messages.length)
+        out = withRequestBlocks({ ...out, messages: event.messages, archived: [...out.archived, archive(view)], extras: [] });
       const last = event.messages[event.messages.length - 1];
       if (last?.role === "assistant") out = { ...out, stream: EMPTY_STREAM };
       return { ...out, messages: event.messages };
     }
     case "usage_changed":
       return { ...next, usage: event.usage };
+    case "permission_grants_changed":
+      return { ...next, permissionGrants: event.permissionGrants };
+    case "progress_changed": {
+      let out = next;
+      // Approval and queue time do not belong to execution time.
+      for (const step of event.progress.steps) {
+        if (step.state !== "running" || !next.tools[step.id] || view.progress?.steps.some((s) => s.id === step.id && s.state === "running")) continue;
+        out = patchTool(out, step.id, { startedAt: now });
+      }
+      return { ...out, progress: event.progress };
+    }
     case "auto_review_changed":
       return { ...next, autoReview: event.autoReview };
     case "mode_changed":

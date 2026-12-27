@@ -22,7 +22,7 @@ function safeAllowRules(context: PermissionContext): { session: string[]; settin
 
 export function resolveShellHardDeny(context: PermissionContext): PermissionStepOutcome | undefined {
   if (context.shell && isHardDeniedBashCommand(context.shell.command)) {
-    return { behavior: "deny", reason: "high-risk shell command blocked in auto mode" };
+    return { behavior: "deny", reason: `high-risk shell command blocked in ${context.mode} mode` };
   }
   return undefined;
 }

@@ -181,20 +181,14 @@ export class RpcServer {
         ...(fromMessage !== undefined ? { fromMessage } : {}),
       }),
     }),
-    "session/send": async ({ sessionId, input, queue, images }) => {
-      const session = this.#session(sessionId);
-      const options = images ? { images } : {};
-      if (!queue) return session.send(input, options);
-      for (;;) {
-        await session.waitForIdle();
-        try {
-          return await session.send(input, options);
-        } catch (error) {
-          // Lost a race with a turn the session started on its own; wait again.
-          if (!(error instanceof AgentSdkError && error.code === "busy")) throw error;
-        }
-      }
-    },
+    "session/send": async ({ sessionId, input, queue, images }) =>
+      this.#session(sessionId).send(input, { queue, images }),
+    "session/progress": async ({ sessionId }) => this.#session(sessionId).getProgress(),
+    "session/pause": async ({ sessionId }) => this.#session(sessionId).pause(),
+    "session/continue": async ({ sessionId }) => this.#session(sessionId).resume(),
+    "session/cancel": async ({ sessionId }) => this.#session(sessionId).cancel(),
+    "session/control": async ({ sessionId, input, turnId }) =>
+      this.#session(sessionId).control(input, turnId) ?? { action: "input" },
     "session/insert": async ({ sessionId, input, images }) =>
       this.#session(sessionId).insert(input, images ? { images } : {}),
     "session/command": async ({ sessionId, name, args }) => this.#session(sessionId).runCommand(name, args ?? []),
@@ -202,14 +196,22 @@ export class RpcServer {
       outcome: this.#session(sessionId).respond(requestId, response as InteractionResponse),
     }),
     "session/interrupt": async ({ sessionId }) => ({ outcome: this.#session(sessionId).interrupt() }),
-    "session/state": async ({ sessionId }) => this.#session(sessionId).getState(),
+    "session/state": async ({ sessionId }) => {
+      const session = this.#session(sessionId);
+      await session.refreshPermissionScope();
+      return session.getState();
+    },
     "session/shell": async ({ sessionId, command }) => this.#session(sessionId).runShell(command),
     "session/retryAutoReview": async ({ sessionId }) => {
       this.#session(sessionId).retryAutoReview();
       return {};
     },
-    "session/setPermissionMode": async ({ sessionId, mode }) => {
-      this.#session(sessionId).setPermissionMode(mode);
+    "session/setPermissionMode": async ({ sessionId, mode, confirmYolo, scopeRevision }) => {
+      await this.#session(sessionId).setPermissionMode(mode, { confirmYolo, scopeRevision });
+      return {};
+    },
+    "session/revokePermissionGrant": async ({ sessionId, grantId }) => {
+      this.#session(sessionId).revokePermissionGrant(grantId);
       return {};
     },
     "session/setModel": async ({ sessionId, model }) => {

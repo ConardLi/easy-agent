@@ -197,12 +197,18 @@ function actionQuestion(toolName: string): string {
   }
 }
 
-function PermissionOptions({ toolName, selectedIndex }: { toolName: string; selectedIndex: number }): React.ReactNode {
-  const sessionLabel =
-    toolName === "WebFetch" ? "Yes, allow this domain during this session" : "Yes, allow this tool during this session";
+function PermissionOptions({
+  grant,
+  selectedIndex,
+}: {
+  grant?: PermissionPromptState["sessionGrant"];
+  selectedIndex: number;
+}): React.ReactNode {
   const options = [
-    { label: "Yes", shortcut: "y" },
-    { label: sessionLabel, shortcut: "a" },
+    { label: "Allow once", shortcut: "y" },
+    ...(grant
+      ? [{ label: `Allow ${grant.toolName} · ${grant.target} in ${grant.cwd} this session`, shortcut: "a" }]
+      : []),
     { label: "No", shortcut: "n" },
   ];
 
@@ -254,7 +260,7 @@ export function PermissionRequestCard({
         <Box marginTop={1} flexDirection="column" paddingX={1}>
           {prompt.reviewReason && <Text color={theme.warn}>{prompt.reviewReason}</Text>}
           <Text>{actionQuestion(display.name)}</Text>
-          <PermissionOptions toolName={prompt.toolName} selectedIndex={selectedOptionIndex} />
+          <PermissionOptions grant={prompt.sessionGrant} selectedIndex={selectedOptionIndex} />
         </Box>
       </Box>
       <Box paddingX={1} marginTop={1}>

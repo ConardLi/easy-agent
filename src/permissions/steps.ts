@@ -7,6 +7,7 @@ import { currentRuntimeScope } from "../state/runtimeScope.js";
 import {
   type ComposedStep,
   composeSteps,
+  denyRuleFor,
   customPermissionSteps,
   REPLACEABLE_PERMISSION_STEPS,
   runCustomStep,
@@ -28,11 +29,12 @@ export interface PermissionStep {
 const hasShellCommand = (context: PermissionContext) => context.shell !== undefined;
 
 function denyRules(context: PermissionContext): Outcome {
-  const rule = findPermissionRule(context, "deny");
+  const rule = denyRuleFor(context);
   return rule ? { behavior: "deny", reason: "matched deny rule", rule } : undefined;
 }
 
 const STEPS: { readonly [Name in Exclude<PermissionStepName, "resolve-capabilities">]: PermissionStep } = {
+  yolo: { name: "yolo", run: () => ({ behavior: "allow", reason: "YOLO enabled for this session" }) },
   // Per-domain permission runs in all modes, before any read-only
   // fast-path. (Read-only status alone must NOT auto-allow arbitrary domains.)
   "network-domain": { name: "network-domain", applies: isDomainGated, run: resolveNetworkDomainDecision },
@@ -58,11 +60,16 @@ const STEPS: { readonly [Name in Exclude<PermissionStepName, "resolve-capabiliti
 
   "plan-mode": { name: "plan-mode", run: resolvePlanModeDecision },
 
-  // EnterPlanMode always requires user approval
+  // Plan transitions and connection setup always require user approval.
   "always-ask": {
     name: "always-ask",
     applies: (context) => context.capabilities.alwaysAsk,
-    run: () => ({ behavior: "ask", reason: "entering plan mode requires confirmation" }),
+    run: (context) => ({
+      behavior: "ask",
+      reason: context.tool.permissionPreview
+        ? "This operation needs your explicit approval."
+        : "entering plan mode requires confirmation",
+    }),
   },
 
   "shell-hard-deny": { name: "shell-hard-deny", applies: hasShellCommand, run: resolveShellHardDeny },
@@ -112,6 +119,7 @@ const GATE_STEPS: readonly StepName[] = ["network-domain", "shell-deny-rules"];
 
 /** Steps that follow the gate steps. Each list ends with a step that always decides. */
 const MODE_STEPS: { readonly [Mode in PermissionMode]: readonly StepName[] } = {
+  yolo: ["deny-rules", "shell-hard-deny", "always-ask", "coordination", "read-only", "yolo"],
   default: [
     "coordination",
     "always-ask",
@@ -182,12 +190,13 @@ export function permissionStepOrder(mode: PermissionMode): PermissionStepId[] {
 }
 
 const BUILT_IN_DESCRIPTIONS: Record<StepName, string> = {
+  yolo: "Skips routine confirmations for the explicitly enabled live session.",
   "network-domain": "Per-domain decision for fetch-like tools: preapproved hosts, domain deny and allow rules.",
   "shell-deny-rules": "Deny rules for shell commands, before any read-only fast path.",
   coordination: "Allows tools whose side effects stay in Easy Agent's own coordination state.",
   "plan-mode": "Plan Mode: read-only tools and commands, and writes to the plan file.",
   "always-ask": "Tools that always ask for confirmation, such as entering Plan Mode.",
-  "shell-hard-deny": "High-risk shell commands that Auto Mode never runs.",
+  "shell-hard-deny": "High-risk shell commands blocked in Auto and YOLO.",
   "read-only": "Allows read-only tools and read-only shell commands.",
   "deny-rules": "Deny rules from the session and the settings.",
   "allow-rules": "Allow rules from the session and the settings.",
@@ -221,7 +230,7 @@ export interface PermissionStepListing {
  */
 export function listPermissionSteps(): PermissionStepListing[] {
   const items = new Map<string, PermissionStepListing>();
-  for (const mode of ["default", "auto", "plan"] as const) {
+  for (const mode of ["default", "auto", "plan", "yolo"] as const) {
     const composed = composeSteps(GATE_STEPS, MODE_STEPS[mode]);
     [...composed.gate, ...composed.mode].forEach((entry, index) => {
       if (entry.kind === "built-in") {

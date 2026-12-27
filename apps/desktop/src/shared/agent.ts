@@ -38,6 +38,8 @@ import type {
   SessionEvent,
   SessionHarnessCheck,
   SessionState,
+  SessionProgress,
+  ControlReply,
   StoredSession,
   StoredSessionSummary,
   TurnResult,
@@ -85,6 +87,8 @@ export type {
 } from "eagent/sdk/experimental";
 
 export type {
+  SessionProgress,
+  ControlReply,
   AgentInventoryItem,
   RequestDiff,
   BackgroundAgentInfo,
@@ -169,8 +173,8 @@ export interface InitializeResult {
 
 interface OpenSession {
   model?: string;
-  permissionMode?: PermissionMode;
-  /** Title the session after its first turn; `session/updated` reports it. */
+  permissionMode?: Exclude<PermissionMode, "yolo">;
+  /** Title the session after its first task; `session/updated` reports it. */
   autoTitle?: boolean;
   /**
    * The Agent whose process opens the session; unset means the workspace's
@@ -234,11 +238,20 @@ export interface AgentMethods {
   "session/insert": { params: { sessionId: string; input: string; images?: ImageInput[] }; result: InsertResult };
   "session/command": { params: { sessionId: string; name: string; args?: string[] }; result: TurnResult };
   "session/respond": { params: { sessionId: string; requestId: string; response: InteractionResponse }; result: { outcome: RespondOutcome } };
+  "session/progress": { params: { sessionId: string }; result: SessionProgress };
+  "session/pause": { params: { sessionId: string }; result: SessionProgress };
+  "session/continue": { params: { sessionId: string }; result: SessionProgress };
+  "session/cancel": { params: { sessionId: string }; result: SessionProgress };
+  "session/control": { params: { sessionId: string; input: string; turnId?: string }; result: ControlReply | { action: "input" } };
   "session/interrupt": { params: { sessionId: string }; result: { outcome: InterruptOutcome } };
   "session/state": { params: { sessionId: string }; result: SessionState };
   "session/close": { params: { sessionId: string }; result: Record<string, never> };
   "session/retryAutoReview": { params: { sessionId: string }; result: Record<string, never> };
-  "session/setPermissionMode": { params: { sessionId: string; mode: PermissionMode }; result: Record<string, never> };
+  "session/setPermissionMode": {
+    params: { sessionId: string; mode: PermissionMode; confirmYolo?: true; scopeRevision?: string };
+    result: Record<string, never>;
+  };
+  "session/revokePermissionGrant": { params: { sessionId: string; grantId: string }; result: Record<string, never> };
   "session/setModel": { params: { sessionId: string; model: string }; result: Record<string, never> };
   "session/setThinking": { params: { sessionId: string; thinking: "on" | "off" | number }; result: Record<string, never> };
   "session/setEffort": { params: { sessionId: string; effort: EffortLevel | null }; result: Record<string, never> };
@@ -308,11 +321,17 @@ export const AGENT_METHODS = [
   "session/insert",
   "session/command",
   "session/respond",
+  "session/progress",
+  "session/pause",
+  "session/continue",
+  "session/cancel",
+  "session/control",
   "session/interrupt",
   "session/state",
   "session/close",
   "session/retryAutoReview",
   "session/setPermissionMode",
+  "session/revokePermissionGrant",
   "session/setModel",
   "session/setThinking",
   "session/setEffort",

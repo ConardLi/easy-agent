@@ -1,4 +1,8 @@
 import { harnessFor } from "../harness/active.js";
+import path from "node:path";
+import { resolveSafePath, resolveWorkspacePathForWrite } from "../tools/pathUtils.js";
+import type { PermissionContext } from "./context.js";
+import type { PermissionMatchedRule } from "./types.js";
 import { harnessValue } from "../harness/resolve.js";
 import { extractToolPermissionTargets, type ResolvedToolMetadata } from "../tools/capabilities.js";
 import type { PermissionMode, PermissionSettings } from "./types.js";
@@ -218,4 +222,42 @@ export function findFirstMatchingRule(
   target?: PermissionRuleTarget,
 ): string | undefined {
   return rules.find((rule) => matchesPermissionRule(rule, toolName, input, target));
+}
+
+/** A file deny addresses any declared path. Never turn path patterns into grants. */
+export async function deniedFileRule(context: PermissionContext): Promise<PermissionMatchedRule | undefined> {
+  if (context.ruleTarget.kind !== "tool" || !context.targets.paths.length || context.capabilities.exec) return;
+  const cwd = context.params.cwd;
+  const prefix = context.tool.name + "(";
+  const normalized = async (value: string) => {
+    const absolute = resolveSafePath(value, cwd);
+    // A new file under a symlinked parent can fail the write resolver's
+    // dangling-link check. Match that parent separately for deny rules only.
+    for (let candidate = absolute; ; candidate = path.dirname(candidate)) {
+      try {
+        const { resolvedPath } = await resolveWorkspacePathForWrite(candidate, cwd);
+        return [absolute, path.resolve(resolvedPath, path.relative(candidate, absolute))];
+      } catch {
+        if (path.dirname(candidate) === candidate) return [absolute];
+      }
+    }
+  };
+  let targets: string[] | undefined;
+  for (const source of ["session", "settings"] as const) {
+    const rules = source === "session" ? context.sessionRules.deny : context.settings.deny;
+    for (const rule of rules) {
+      const trimmed = rule.trim();
+      if (!trimmed.startsWith(prefix) || !trimmed.endsWith(")")) continue;
+      const value = trimmed.slice(prefix.length, -1).trim();
+      if (!value) continue;
+      targets ??= (await Promise.all(context.targets.paths.map(normalized))).flat();
+      const patterns = await normalized(value);
+      for (const pattern of patterns) {
+        const match = wildcardToRegExp(pattern);
+        if (targets.some((target) => match.test(target) || target.startsWith(pattern + path.sep)))
+          return { rule, list: "deny", source };
+      }
+    }
+  }
+  return;
 }

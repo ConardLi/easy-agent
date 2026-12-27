@@ -312,7 +312,7 @@ async function main(): Promise<void> {
     const readOnly = mcp("mcp__demo__read", { readOnlyHint: true, openWorldHint: false });
     assert.equal((await decide(readOnly, {}, { mode: "default" })).reason, "read-only tool");
     assert.equal((await decide(readOnly, {}, { mode: "plan" })).behavior, "deny");
-    assert.equal((await decide(readOnly, {}, { mode: "default", deny: ["mcp__demo__*"] })).behavior, "allow");
+    assert.equal((await decide(readOnly, {}, { mode: "default", deny: ["mcp__demo__*"] })).behavior, "deny");
     assert.equal((await decide(readOnly, {}, { mode: "auto", deny: ["mcp__demo__*"] })).behavior, "deny");
     const writing = mcp("mcp__demo__write", undefined);
     assert.equal((await decide(writing, {}, { mode: "default" })).behavior, "ask");
@@ -361,6 +361,21 @@ async function main(): Promise<void> {
       "dangerous shell command requires confirmation",
     );
 
+    const managed = renamed(byName("Bash"), "ManagedShell");
+    async function checkCompoundDeny() {
+      const rule = "ManagedShell(git push*)";
+      const compound = await decide(
+        managed,
+        { command: "echo hi && git push origin main" },
+        { mode: "default", deny: [rule] },
+      );
+      assert.equal(compound.behavior, "deny", "explicit subcommand denies apply regardless of sandbox availability");
+      assert.equal(compound.resolution?.step, "shell-deny-rules");
+      assert.deepEqual(compound.resolution?.rule, { rule, list: "deny", source: "settings" });
+      assert.ok(!compound.resolution?.path.includes("sandbox-auto-allow"));
+    }
+    await checkCompoundDeny();
+
     // The fixture's model profile lives in the same file; keep it.
     const settingsPath = path.join(home, ".easy-agent", "settings.json");
     const original = await readFile(settingsPath, "utf8");
@@ -372,22 +387,9 @@ async function main(): Promise<void> {
       const input = { command: "npm install left-pad" };
       const bash = await decide(byName("Bash"), input, { mode: "default" });
       const custom = await decide(tool, input, { mode: "default" });
-      const managed = renamed(byName("Bash"), "ManagedShell");
       const managedDecision = await decide(managed, input, { mode: "default" });
       assert.equal(managedDecision.behavior, bash.behavior, "managed executor auto-allow is independent of name");
-      const compound = await decide(
-        managed,
-        { command: "echo hi && git push origin main" },
-        {
-          mode: "default",
-          deny: ["ManagedShell(git push*)"],
-        },
-      );
-      assert.equal(
-        compound.behavior,
-        getSandboxCapability().available ? "deny" : "ask",
-        "sandbox subcommand denies use the actual tool name",
-      );
+      await checkCompoundDeny();
       assert.equal(bash.behavior, getSandboxCapability().available ? "allow" : "ask");
       assert.equal(custom.behavior, "ask", "only the tool that runs in the sandbox is auto-allowed");
       assert.ok(!custom.resolution?.path.includes("sandbox-auto-allow"));
@@ -617,10 +619,11 @@ async function main(): Promise<void> {
         path: ["shell-deny-rules", "plan-mode"],
       },
       {
-        label: "coordination tool in auto mode",
+        label: "explicit deny overrides coordination in auto mode",
         result: await decide(byName("TodoWrite"), { todos: [] }, { mode: "auto", deny: ["TodoWrite"] }),
-        behavior: "allow",
-        path: ["coordination"],
+        behavior: "deny",
+        path: ["coordination", "deny-rules"],
+        rule: { rule: "TodoWrite", list: "deny", source: "settings" },
       },
       {
         label: "entering plan mode",

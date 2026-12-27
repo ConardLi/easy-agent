@@ -22,7 +22,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ImageInput } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
-import type { Attachment } from "../../agent/viewModel";
+import { describeError } from "../../agent/client";
+import { clearSubmitted, draftKey, useDraftField } from "../../state/composerDraft";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuTrigger, MOD, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
 import { basename, dirname, uid } from "../../lib/format";
@@ -31,16 +32,16 @@ import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
 import { retryAutoReview, cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
-import { insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
+import { controlBeforeQueue, insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
+import { useDraftMode } from "../../state/draftMode";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
 import { useUi } from "../../state/ui";
 import { defaultAgentOf, hostStatusOf, useActiveWorkspace, useRuntime } from "../../state/workspaces";
+import { TurnProgress } from "./TurnProgress";
 import { AgentPicker, EffortPicker, ModelPicker, ModePicker } from "./Pickers";
 
 type Suggest = { kind: "slash"; query: string } | { kind: "mention"; query: string; start: number } | null;
-
-type Pending = Attachment & { image: ImageInput };
 
 const GROUP_ICON: Record<SlashGroup, typeof Sparkles> = { skill: Sparkles, command: SquareSlash, agent: Bot, action: ArrowUpRight };
 
@@ -68,6 +69,7 @@ function readAsBase64(file: Blob): Promise<string> {
 export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const view = useActiveView();
   const draft = useSessions((s) => s.draft);
+  const modeForDraft = useDraftMode();
   const workspace = useActiveWorkspace();
   const runtime = useRuntime(workspace?.id);
   const toast = useUi((s) => s.toast);
@@ -75,14 +77,17 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const setPicker = useUi((s) => s.setPicker);
   const sendWith = usePrefs((s) => s.sendWith);
 
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<Pending[]>([]);
+  const key = draftKey(view?.workspaceId ?? workspace?.id, view?.id);
+  const [text, setText] = useDraftField(key, "text");
+  const [attachments, setAttachments] = useDraftField(key, "attachments");
   const [suggest, setSuggest] = useState<Suggest>(null);
   const [files, setFiles] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [focused, setFocused] = useState(false);
   const [sending, setSending] = useState(false);
+  const [expandedTurn, setExpandedTurn] = useState<string>();
+  const turnKey = view?.progress?.turnId ? `${view.id}/${view.progress.turnId}` : undefined;
   const input = useRef<HTMLTextAreaElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   const attachmentsRef = useRef(attachments);
@@ -95,8 +100,8 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
   const ready = status.state === "ready";
   const running = view?.busy ?? false;
   const waiting = (view?.pendingRequests.length ?? 0) > 0;
-  const queued = useQueued(view?.id);
-  const settings = view ? { model: view.model, mode: view.permissionMode, effort: view.effort } : draft;
+  const queued = useQueued(view?.id).filter((m) => !m.checking);
+  const settings = view ? { model: view.model, mode: view.permissionMode, effort: view.effort } : { ...draft, mode: modeForDraft };
   const settingsConfig = useSettings((s) => (workspace && s.workspaceId === workspace.id ? s.config : null));
   const customizeConfig = useCustomize((s) => (workspace ? s.configs[workspace.id] : undefined));
   const models = (settingsConfig ?? customizeConfig)?.models;
@@ -224,11 +229,24 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
       toast(t("先选一个模型再发送"));
       return;
     }
+    // Reserve a queue position immediately, even if the previous control RPC is still in flight.
+    if (view && (running || view.progress?.background || view.progress?.state === "paused") && !attachments.length && !value.startsWith("/")) {
+      clearSubmitted(key, { text, attachments });
+      setSuggest(null);
+      try {
+        const reply = await controlBeforeQueue(view.workspaceId, view.id, value, view.progress?.turnId ?? undefined);
+        if (reply.action !== "input" && useSessions.getState().activeId === view.id) {
+          setExpandedTurn(`${view.id}/${reply.progress.turnId}`);
+        }
+      } catch (error) {
+        toast(describeError(error), "danger");
+      }
+      return;
+    }
     // While the Agent works, the message waits its turn; it goes out once this turn ends.
-    if ((running || queued.length > 0) && view) {
+    if ((running || view?.progress?.state === "paused" || queued.length > 0) && view) {
       useQueue.getState().add(view.id, { text: value, images: attachments.map((a) => a.image) });
-      setText("");
-      setAttachments([]);
+      clearSubmitted(key, { text, attachments });
       setSuggest(null);
       return;
     }
@@ -239,8 +257,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
     );
     setSending(false);
     if (!sent) return;
-    setText("");
-    setAttachments([]);
+    clearSubmitted(key, { text, attachments });
     setSuggest(null);
   };
 
@@ -473,6 +490,13 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           </div>
         )}
 
+        {view && (
+          <TurnProgress
+            view={view}
+            open={!!turnKey && expandedTurn === turnKey}
+            toggle={() => setExpandedTurn(expandedTurn === turnKey ? undefined : turnKey)}
+          />
+        )}
         {view && queued.length > 0 && <QueuedList sessionId={view.id} busy={view.busy} items={queued} onEdit={(m) => editQueued(view.id, m)} />}
 
         <AnimatePresence initial={false}>
@@ -605,6 +629,13 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
           />
           <ModePicker
             mode={settings.mode}
+            onDraftActivated={() => {
+              if (text || attachments.length)
+                useUi.getState().injectComposer(
+                  text,
+                  attachments.map((item) => item.image),
+                );
+            }}
             review={view?.autoReview}
             onRetry={() => view && void retryAutoReview(view.id)}
             onChange={(mode) => void setMode(mode)}
@@ -637,7 +668,7 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
             </Tooltip>
           )}
           {running ? (
-            <Tooltip content={t("中断")} keys={["Esc"]} side="top">
+            <Tooltip content={t("取消任务")} keys={["Esc"]} side="top">
               <button
                 type="button"
                 onClick={() => void interrupt()}

@@ -105,9 +105,9 @@ test("a 1,000-message session keeps a bounded number of rows, scrolls smoothly, 
       el.scrollTop = 0;
     });
     const first = page.locator('[data-message-row="toolu_seed_1"]');
-    await expect(first.getByText("module-1.test.ts")).toBeVisible();
-    await first.getByRole("button", { name: /ls src\/module-1$/ }).click();
     await expect(first.getByText("module-1.test.ts")).toHaveCount(0);
+    await first.getByRole("button", { name: /ls src\/module-1$/ }).click();
+    await expect(first.getByText("module-1.test.ts")).toBeVisible();
     // The row holding focus stays drawn; let go of it so it can leave.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await scroller(page).evaluate((el) => {
@@ -118,6 +118,8 @@ test("a 1,000-message session keeps a bounded number of rows, scrolls smoothly, 
       el.scrollTop = 0;
     });
     await expect(first.getByRole("button", { name: /ls src\/module-1$/ })).toBeVisible();
+    await expect(first.getByText("module-1.test.ts")).toBeVisible();
+    await first.getByRole("button", { name: /ls src\/module-1$/ }).click();
     await expect(first.getByText("module-1.test.ts")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "回到最新" })).toBeVisible();
     await page.getByRole("button", { name: "回到最新" }).click();

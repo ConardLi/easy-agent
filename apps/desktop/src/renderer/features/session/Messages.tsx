@@ -153,6 +153,7 @@ export function ThinkingBlock({ block, showThinking = true }: { block: Of<"think
     <div>
       <button
         type="button"
+        aria-expanded={!!expanded}
         onClick={() => setOpen((v) => !v)}
         className="group/row -mx-2 flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] transition-colors hover:bg-surface-2/70"
       >
