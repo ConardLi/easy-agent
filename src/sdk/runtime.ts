@@ -59,7 +59,25 @@ import { getActiveOutputStyleName } from "../styles/registry.js";
 import { logWarn } from "../utils/log.js";
 import type { McpServerConfig } from "../types/mcp.js";
 import { activateWorkspace, agentErrors, consoleLogger, loadWorkspace, type WorkspaceReport } from "./bootstrap.js";
-import { checkModel, listModels, readConfig, setWorkspaceTrust, writeConfig } from "./config.js";
+import { effectiveModelMetadata, type EffectiveModelMetadata } from "../config/modelMetadata.js";
+import type { ModelProfileConfig } from "../config/modelSchema.js";
+import {
+  discoverModels,
+  probeModel,
+  type ModelConnection,
+  type ProbeProfile,
+  type DiscoveryResult,
+  type ModelProbeResult,
+} from "../services/api/modelDiscovery.js";
+import {
+  checkModel,
+  listModels,
+  saveModels,
+  type SaveModelsOptions,
+  readConfig,
+  setWorkspaceTrust,
+  writeConfig,
+} from "./config.js";
 import { ConfigurationError } from "../config/values.js";
 import { registerDefinedHooks } from "./defineHook.js";
 import { registerDefinedPermissionSteps } from "./definePermissionStep.js";
@@ -165,6 +183,10 @@ export class AgentRuntime {
     this.setWorkspaceTrust = bindRuntimeScope(this.setWorkspaceTrust.bind(this));
     this.checkModel = bindRuntimeScope(this.checkModel.bind(this));
     this.listModels = bindRuntimeScope(this.listModels.bind(this));
+    this.discoverModels = bindRuntimeScope(this.discoverModels.bind(this));
+    this.probeModel = bindRuntimeScope(this.probeModel.bind(this));
+    this.saveModels = bindRuntimeScope(this.saveModels.bind(this));
+    this.modelMetadata = bindRuntimeScope(this.modelMetadata.bind(this));
     this.getInventory = bindRuntimeScope(this.getInventory.bind(this));
     this.getHarness = bindRuntimeScope(this.getHarness.bind(this));
     this.diffHarness = bindRuntimeScope(this.diffHarness.bind(this));
@@ -226,7 +248,8 @@ export class AgentRuntime {
     this.#assertActive();
     const permissionSettings = await this.#loadPermissionSettings();
     const harness = await refreshHarness();
-    const model = options.model ?? (await this.resolveModel());
+    const loaded = await loadProfiles(this.cwd);
+    const model = options.model ?? (harnessValue<string>(harness, "model.main") || loaded.defaultModel || "");
     const sessionId = createSessionId();
     if (options.persist !== false) {
       const startedAt = new Date().toISOString();
@@ -555,6 +578,32 @@ export class AgentRuntime {
     return listModels(this.cwd, model);
   }
 
+  discoverModels(connection: ModelConnection, signal?: AbortSignal): Promise<DiscoveryResult> {
+    this.#assertActive();
+    return discoverModels(
+      this.cwd,
+      connection,
+      signal ? AbortSignal.any([signal, this.#scope.signal]) : this.#scope.signal,
+    );
+  }
+
+  probeModel(profile: ProbeProfile, signal?: AbortSignal): Promise<ModelProbeResult> {
+    this.#assertActive();
+    return probeModel(this.cwd, profile, signal ? AbortSignal.any([signal, this.#scope.signal]) : this.#scope.signal);
+  }
+
+  modelMetadata(profile: ModelProfileConfig): EffectiveModelMetadata {
+    this.#assertActive();
+    return effectiveModelMetadata(profile);
+  }
+
+  async saveModels(options: SaveModelsOptions): Promise<{ saved: string[] }> {
+    this.#assertActive();
+    const result = await saveModels(this.cwd, options);
+    await Promise.all(this.listOpenSessions().map((session) => reloadSettingsOf(session)));
+    return result;
+  }
+
   // ─── Extensions ─────────────────────────────────────────────────────────
 
   /**
@@ -625,9 +674,11 @@ export class AgentRuntime {
   }
 
   /** Reload skills, commands, sub-agents, output styles, and plugins; open sessions use them from their next turn. */
-  reload(): Promise<ReloadResult> {
+  async reload(): Promise<ReloadResult> {
     this.#assertActive();
-    return reloadExtensions(this.cwd);
+    const result = await reloadExtensions(this.cwd);
+    await Promise.all(this.listOpenSessions().map((session) => reloadSettingsOf(session)));
+    return result;
   }
 
   /**

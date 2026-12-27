@@ -30,7 +30,7 @@ import { aliasFor, groupLabel, listSlash, matchSlash, type SlashEntry, type Slas
 import { keyOf, loadAgent, useAgents } from "../../state/agents";
 import { useCustomize } from "../../state/customize";
 import { usePrefs } from "../../state/prefs";
-import { cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
+import { retryAutoReview, cycleMode, interrupt, runUiAction, sendMessage, setEffort, setMode, setModel } from "../../state/actions";
 import { insertQueued, type QueuedMessage, useQueue, useQueued } from "../../state/queue";
 import { useActiveView, useSessions } from "../../state/sessions";
 import { useSettings } from "../../state/settings";
@@ -603,7 +603,12 @@ export function Composer({ variant = "dock" }: { variant?: "dock" | "hero" }) {
             locked={!!view}
             onChange={(agent) => useSessions.getState().setDraft({ agent })}
           />
-          <ModePicker mode={settings.mode} onChange={(mode) => void setMode(mode)} />
+          <ModePicker
+            mode={settings.mode}
+            review={view?.autoReview}
+            onRetry={() => view && void retryAutoReview(view.id)}
+            onChange={(mode) => void setMode(mode)}
+          />
           <ModelPicker
             model={settings.model}
             onChange={(model) => void setModel(model)}

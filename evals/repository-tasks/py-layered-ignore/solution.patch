@@ -1,0 +1,81 @@
+--- a/ignore_rules.py
++++ b/ignore_rules.py
+@@ -1,5 +1,73 @@
+-import fnmatch
+-
+-
+-def ignored(path, is_dir, sources):
+-    return any(fnmatch.fnmatch(path, rule) for _, lines in sources for rule in lines)
++import re
++from functools import lru_cache
++
++
++@lru_cache(maxsize=1024)
++def _segment(pattern):
++    i, out = 0, []
++    while i < len(pattern):
++        c = pattern[i]
++        if c == "\\" and i + 1 < len(pattern):
++            i += 1
++            out.append(re.escape(pattern[i]))
++        elif c == "*":
++            out.append(".*")
++        elif c == "?":
++            out.append(".")
++        else:
++            out.append(re.escape(c))
++        i += 1
++    return re.compile("".join(out) + r"\Z", re.DOTALL)
++
++
++def _match(rule, parts, is_dir):
++    while rule.endswith(" "):
++        back = len(rule[:-1]) - len(rule[:-1].rstrip("\\"))
++        if back % 2:
++            break
++        rule = rule[:-1]
++    if not rule or rule.startswith("#"):
++        return None
++    negative = rule.startswith("!")
++    if negative:
++        rule = rule[1:]
++    if rule.endswith("/"):
++        if not is_dir:
++            return None
++        rule = rule[:-1]
++    relative = "/" in rule
++    rule = rule.lstrip("/")
++    if not rule:
++        return None
++    if not relative:
++        ok = _segment(rule).fullmatch(parts[-1]) is not None
++    else:
++        pattern = rule.split("/")
++        @lru_cache(None)
++        def walk(i, j):
++            if i == len(pattern):
++                return j == len(parts)
++            if pattern[i] == "**":
++                if i == len(pattern)-1:
++                    return j < len(parts)
++                return walk(i+1,j) or (j < len(parts) and walk(i,j+1))
++            return j < len(parts) and _segment(pattern[i]).fullmatch(parts[j]) and walk(i+1,j+1)
++        ok = walk(0,0)
++    return not negative if ok else None
++
++
++def ignored(path, is_dir, sources):
++    parts = path.split("/")
++    scopes = sorted(((d.split("/") if d else [], lines) for d, lines in sources), key=lambda p:len(p[0]))
++    for depth in range(1,len(parts)+1):
++        hidden = False
++        for prefix, rules in scopes:
++            if len(prefix) >= depth or parts[:len(prefix)] != prefix:
++                continue
++            for rule in rules:
++                result = _match(rule,parts[len(prefix):depth],depth < len(parts) or is_dir)
++                if result is not None:
++                    hidden = result
++        if hidden:
++            return True
++    return False

@@ -96,6 +96,54 @@ function alive(pid: number): boolean {
   }
 }
 
+await check("the process exit never certifies an HTTP response or a previous command", async () => {
+  for (const command of [
+    "false; echo success",
+    "printf 'HTTP 403 Forbidden\\n'; true",
+    "echo 'error count: 0'",
+    "printf 'first OK\\nsecond failed\\n' | cat",
+  ]) {
+    const output = await ok({ command });
+    assert.match(output, /Exit code: 0\nGoal unverified/);
+    assert.match(output, /STDOUT:/);
+  }
+  const denied = await run({ command: "echo 'Permission denied' >&2; exit 13" });
+  assert.equal(denied.isError, true);
+  assert.match(text(denied), /Exit code: 13\nExecution failed/);
+  assert.match(text(denied), /STDERR:\nPermission denied/);
+});
+await check("sandbox probes collapse while policy targets and original events remain available", async () => {
+  const { shellDiagnostics } = await import("../tools/shellExecution.js");
+  const events = [
+    "<sandbox_violations>",
+    ...Array.from({ length: 200 }, (_, i) => "Sandbox: shell(" + i + ") deny(1) sysctl-read hw.ncpu"),
+    "deny file-write-create /blocked/output",
+    "deny network-outbound test.invalid",
+    "</sandbox_violations>",
+  ].join("\n");
+  const shell = new ShellSession();
+  const stderr = "literal <sandbox_violations> in stderr";
+  const summary = shellDiagnostics(stderr, 0, events, shell);
+  assert.ok(summary.startsWith(stderr));
+  assert.match(summary, /sysctl-read ×200/);
+  assert.match(summary, /\/blocked\/output/);
+  assert.match(summary, /test.invalid/);
+  const file = /Full sandbox log: (.*)/.exec(summary)![1]!;
+  assert.equal(await readFile(file, "utf8"), events);
+  console.log(
+    "sandbox bytes / lines",
+    Buffer.byteLength(events),
+    events.split("\n").length,
+    "→",
+    Buffer.byteLength(summary),
+    summary.split("\n").length,
+  );
+  assert.ok(Buffer.byteLength(summary) < Buffer.byteLength(events) / 8);
+  assert.ok(summary.split("\n").length <= 6);
+  await shell.close();
+  await assert.rejects(stat(file), { code: "ENOENT" });
+});
+
 console.log("Bash: working directory");
 
 await check("cd carries over to the next call, and the result names the directory", async () => {

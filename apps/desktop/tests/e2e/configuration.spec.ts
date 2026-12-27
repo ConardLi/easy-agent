@@ -12,6 +12,11 @@ async function models(page: Page) {
   await page.getByRole("button", { name: "模型", exact: true }).click();
   await expect(page.getByRole("heading", { name: "默认模型", exact: true })).toBeVisible();
 }
+async function saveProvider(page: Page) {
+  await page.getByRole("button", { name: "预览并保存" }).click();
+  await page.getByRole("button", { name: "确认保存" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 20_000 });
+}
 test.beforeEach(async () => {
   world = await createAgentWorld();
 });
@@ -135,6 +140,7 @@ test("custom authentication and a profile helper survive reload; no-auth removes
     const name = page.getByLabel("认证头名称");
     await name.fill("X-Second-Credential");
     await name.blur();
+    await saveProvider(page);
     await expect.poll(() => profile().authentication).toEqual({ type: "header", name: "X-Second-Credential", prefix: "Key " });
     await page.getByRole("button", { name: "高级设置", exact: true }).click();
     await expect(page.getByText("API Key 辅助命令", { exact: true })).toBeVisible();
@@ -153,6 +159,7 @@ test("custom authentication and a profile helper survive reload; no-auth removes
       .getByRole("combobox")
       .filter({ has: page.getByRole("option", { name: "自定义认证头", exact: true }) })
       .selectOption("none");
+    await saveProvider(page);
     await expect.poll(() => profile().authentication).toEqual({ type: "none" });
     expect(profile().apiKey).toBeUndefined();
     expect(profile().protocolOptions).toEqual({ anthropic: { countTokens: false, adaptiveThinking: false } });
@@ -167,7 +174,8 @@ test("custom authentication and a profile helper survive reload; no-auth removes
 });
 
 test("a provider added to an empty setup becomes the default, so the first message reaches the model", async () => {
-  writeFileSync(file(), "{}");
+  // Keep the empty profile list, but do not let a title request race the first-reply check.
+  writeFileSync(file(), JSON.stringify({ autoTitle: false }));
   world.fixture.script([{ kind: "text", text: "pong" }]);
   const { app, page } = await openProject(world);
   try {
@@ -179,6 +187,7 @@ test("a provider added to an empty setup becomes the default, so the first messa
     const key = page.getByPlaceholder("${环境变量名} 或 API Key");
     await key.fill("${EASY_AGENT_API_KEY}");
     await key.blur();
+    await saveProvider(page);
     // The template adds two enabled models; the first becomes the default.
     await expect.poll(() => Object.keys((settings().models ?? {}) as object).length).toBe(2);
     await expect.poll(() => settings().model).toBe(Object.keys(settings().models as object)[0]);
@@ -193,7 +202,8 @@ test("a provider added to an empty setup becomes the default, so the first messa
 });
 
 test("a key typed on the Models page goes to the credential store and the settings file keeps only a reference", async () => {
-  writeFileSync(file(), "{}");
+  // Keep the empty profile list, but do not let a title request race the first-reply check.
+  writeFileSync(file(), JSON.stringify({ autoTitle: false }));
   world.fixture.script([{ kind: "text", text: "pong" }]);
   const { app, page } = await openProject(world);
   try {
@@ -205,6 +215,7 @@ test("a key typed on the Models page goes to the credential store and the settin
     const key = page.getByPlaceholder("${环境变量名} 或 API Key");
     await key.fill("sk-typed-0123456789");
     await key.blur();
+    await saveProvider(page);
     await expect(page.getByText("API Key 存在系统凭据存储里，命令行 eagent 也读得到；也可以填写环境变量引用")).toBeVisible();
     await expect.poll(() => Object.keys((settings().models ?? {}) as object).length).toBe(2);
     const profiles = Object.values(settings().models as Record<string, { apiKey?: string }>);

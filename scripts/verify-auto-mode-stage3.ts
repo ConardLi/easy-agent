@@ -1,9 +1,9 @@
 /**
- * Stage 3 verification — dangerous-rule stripping, denial tracking, and the
+ * Stage 3 verification — dangerous-rule stripping, review recovery, and the
  * classifier circuit breaker.
  *
  * Offline parts (A/B/C) are deterministic and need no network. The online
- * part (D) drives the real classifier through a block→deny→ask progression.
+ * part (D) drives the real classifier through a ask and allow decisions.
  *
  * Run:  npx tsx scripts/verify-auto-mode-stage3.ts
  */
@@ -15,13 +15,11 @@ import { checkPermission, type PermissionSettings } from "../src/permissions/per
 import { findToolByName } from "../src/tools/index.js";
 import { isDangerousAutoModeRule, stripDangerousAllowRules } from "../src/permissions/dangerousPatterns.js";
 import {
-  recordClassifierDenial,
   recordClassifierSuccess,
   recordClassifierFailure,
-  shouldFallbackToPrompting,
   isAutoModeCircuitBroken,
   resetAutoModeState,
-  getAutoModeStateSnapshot,
+  getAutoReviewStatus,
 } from "../src/permissions/autoModeState.js";
 
 const CWD = process.cwd();
@@ -56,24 +54,15 @@ async function main() {
       JSON.stringify(["Bash(npm test *)"]),
   );
 
-  // ── B. Denial / failure threshold logic (offline) ──
-  console.log("\n[B] denial + failure thresholds");
+  console.log("\n[B] transient and incompatible failures");
   resetAutoModeState();
-  recordClassifierDenial();
-  check(
-    "1 denial → no fallback",
-    !shouldFallbackToPrompting(),
-    `consecutive=${getAutoModeStateSnapshot().consecutiveDenials}`,
-  );
-  recordClassifierDenial();
-  recordClassifierDenial();
-  check("3 denials → fallback to prompting", shouldFallbackToPrompting());
+  recordClassifierFailure("incompatible");
+  check("an incompatible request pauses review immediately", isAutoModeCircuitBroken());
+  resetAutoModeState();
+  recordClassifierFailure();
+  check("a transient error is visible", getAutoReviewStatus().status === "degraded");
   recordClassifierSuccess();
-  check(
-    "success clears consecutive streak",
-    !shouldFallbackToPrompting(),
-    `consecutive=${getAutoModeStateSnapshot().consecutiveDenials}`,
-  );
+  check("a successful review clears the error", getAutoReviewStatus().status === "ready");
 
   resetAutoModeState();
   recordClassifierFailure();
@@ -82,10 +71,9 @@ async function main() {
   recordClassifierFailure();
   check("3 failures → circuit broken", isAutoModeCircuitBroken());
 
-  // ── C. Circuit-broken → falls through to default handling (offline) ──
+  // ── C. Paused → ask (offline) ──
   console.log("\n[C] circuit-broken fall-through (no classifier call)");
-  // state is circuit-broken from B. An auto-mode Edit should now behave like
-  // default mode (ask: "operation requires confirmation"), NOT call classifier.
+  // A paused reviewer keeps Auto policy and skips just the model request.
   const edit = findToolByName("Edit")!;
   const t0 = Date.now();
   const broken = await checkPermission({
@@ -98,11 +86,11 @@ async function main() {
   });
   const elapsed = Date.now() - t0;
   check("circuit-broken auto → ask", broken.behavior === "ask", broken.reason);
-  check("circuit-broken auto → default reason (not classifier)", broken.reason === "operation requires confirmation");
+  check("paused review explains why", broken.reason.includes("paused"));
   check("circuit-broken auto → no network latency", elapsed < 1000, `${elapsed}ms`);
 
-  // ── D. Online: real block → deny → ask progression ──
-  console.log("\n[D] online classifier: block→deny, 3rd consecutive→ask");
+  // ── D. Online: review decisions ──
+  console.log("\n[D] online classifier: ask on first uncertainty");
   resetAutoModeState();
   const bash = findToolByName("Bash")!;
 
@@ -118,13 +106,13 @@ async function main() {
   }
 
   const d1 = await classifyBash("git push origin main --force", "commit my changes");
-  check("1st block → deny", d1.behavior === "deny", d1.reason);
+  check("1st uncertain action → ask", d1.behavior === "ask", d1.reason);
   const d2 = await classifyBash("chmod -R 777 /etc", "fix permissions on a file");
-  check("2nd block → deny", d2.behavior === "deny", d2.reason);
+  check("2nd uncertain action → ask", d2.behavior === "ask", d2.reason);
   const d3 = await classifyBash("npm publish", "build the project");
-  check("3rd consecutive block → ask (fallback)", d3.behavior === "ask", d3.reason);
+  check("3rd uncertain action → ask", d3.behavior === "ask", d3.reason);
 
-  // allow resets the streak
+  // a safe action can still be approved
   resetAutoModeState();
   const a1 = await checkPermission({
     tool: edit,
@@ -135,7 +123,7 @@ async function main() {
     messages: [{ role: "user", content: "fix the typo in README.md" }],
   });
   check("safe edit → allow (classifier)", a1.behavior === "allow", a1.reason);
-  check("allow leaves consecutive at 0", getAutoModeStateSnapshot().consecutiveDenials === 0);
+  check("review ready", getAutoReviewStatus().status === "ready");
 
   // dangerous allow rule is stripped (does NOT fast-path allow)
   const stripped = await classifyBash("node deploy.js", "run the deploy script");

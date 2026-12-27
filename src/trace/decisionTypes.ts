@@ -32,6 +32,7 @@ export interface InputSummary {
 }
 
 export interface PermissionDecisionDetail {
+  autoReview?: import("../permissions/autoModeState.js").AutoReviewStatus;
   tool: string;
   mode: string;
   /** What the permission check decided, before a hook or the user changed it. */

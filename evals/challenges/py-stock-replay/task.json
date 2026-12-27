@@ -1,0 +1,16 @@
+{
+  "title": "Replay stock movements atomically",
+  "prompt": "The warehouse CLI retries deliveries after restarts. Fix warehouse.store.apply(path, events), which accepts an iterable of (id, sku, signed integer delta) tuples and returns all balances (including zero) as a dict. Commit the entire batch or none of it. Repeating an identical id/sku/delta, even inside a batch or after reopening the database, is a no-op; reusing an id with different data raises ValueError('conflict'). A new SKU starts at zero; if any new movement would make stock negative, raise ValueError('shortage'). Preserve order, and roll back on iterator errors too. Keep existing stock rows created by the legacy CLI; that schema had no event journal. The command in example.py and the Python API must use the same durable store.",
+  "language": "python",
+  "tags": [
+    "challenge",
+    "transaction",
+    "multi-file"
+  ],
+  "capability": "Replay stock movements atomically.",
+  "issues": [
+    202,
+    203
+  ],
+  "check": "python3 -m unittest discover -s eval_checks"
+}

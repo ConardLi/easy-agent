@@ -1,0 +1,37 @@
+--- a/coordinator.mjs
++++ b/coordinator.mjs
+@@ -1,7 +1,27 @@
+-import { execFile } from "node:child_process";
+-import { promisify } from "node:util";
+-
+-export async function build(workerPath, labels) {
+-  const { stdout } = await promisify(execFile)(process.execPath, [workerPath, ...labels]);
+-  return stdout.trim().split("\n").map(line => JSON.parse(line).row);
+-}
++import { spawn } from "node:child_process";
++import { createInterface } from "node:readline";
++
++export async function build(workerPath, labels) {
++  const child=spawn(process.execPath,[workerPath],{stdio:["pipe","pipe","pipe"]});
++  let tail="", done=false, malformed=false;
++  const rows=[];
++  child.stderr.setEncoding("utf8").on("data",chunk=>{tail=(tail+chunk).slice(-4096);});
++  child.stdin.on("error",()=>{});
++  const closed=new Promise((resolve,reject)=>{child.on("error",reject);child.on("close",resolve);});
++  const send = obj=>child.stdin.write(JSON.stringify(obj)+"\n");
++  const lines=createInterface({input:child.stdout,crlfDelay:Infinity});
++  lines.on("line",line=>{
++    if (!line.trim() || malformed) return;
++    try {
++      const msg=JSON.parse(line);
++      if ("ready" in msg) send({ticket:msg.ready,labels});
++      else if ("stage" in msg) send({ack:msg.stage});
++      else if ("row" in msg) rows.push(msg.row);
++      else if (msg.done===true) done=true;
++    } catch { malformed=true;child.kill(); }
++  });
++  const code=await closed;
++  if(code!==0) throw Error("worker exit "+code+": "+tail);
++  if (!done || malformed) throw Error("invalid or incomplete output");
++  return rows;
++}

@@ -26,6 +26,8 @@ const GOLDEN_PATH = path.join(import.meta.dirname, "__golden__", "cli-headless-c
 const TSX_IMPORT = import.meta.resolve("tsx");
 const FIXTURE_MODEL = "fixture-model";
 const FIXTURE_REPLY = "fixture reply";
+const LIMITED_MODEL = "fixture-limited";
+const TRUNCATED_WRITE = "must-not-be-written.txt";
 
 interface CliResult {
   code: number | null;
@@ -45,7 +47,7 @@ function event(type: string, value: unknown): string {
   return `event: ${type}\ndata: ${JSON.stringify(value)}\n\n`;
 }
 
-function anthropicStream(): string {
+function anthropicStream(truncated = false): string {
   return [
     event("message_start", {
       type: "message_start",
@@ -68,13 +70,32 @@ function anthropicStream(): string {
     event("content_block_delta", {
       type: "content_block_delta",
       index: 0,
-      delta: { type: "text_delta", text: FIXTURE_REPLY },
+      delta: { type: "text_delta", text: truncated ? "Partial answer" : FIXTURE_REPLY },
     }),
     event("content_block_stop", { type: "content_block_stop", index: 0 }),
+    // Even parseable arguments must not trigger a tool when the turn was cut short.
+    ...(truncated
+      ? [
+          event("content_block_start", {
+            type: "content_block_start",
+            index: 1,
+            content_block: { type: "tool_use", id: "toolu_truncated", name: "Write", input: {} },
+          }),
+          event("content_block_delta", {
+            type: "content_block_delta",
+            index: 1,
+            delta: {
+              type: "input_json_delta",
+              partial_json: JSON.stringify({ file_path: TRUNCATED_WRITE, content: "unexpected" }),
+            },
+          }),
+          event("content_block_stop", { type: "content_block_stop", index: 1 }),
+        ]
+      : []),
     event("message_delta", {
       type: "message_delta",
-      delta: { stop_reason: "end_turn", stop_sequence: null },
-      usage: { output_tokens: 3 },
+      delta: { stop_reason: truncated ? "max_tokens" : "end_turn", stop_sequence: null },
+      usage: { output_tokens: truncated ? 8192 : 3 },
     }),
     event("message_stop", { type: "message_stop" }),
   ].join("");
@@ -179,6 +200,7 @@ async function buildRecording(): Promise<string> {
   const cwd = path.join(root, "project");
   const home = path.join(root, "home");
   const requests: CapturedRequest[] = [];
+  let truncationsRemaining = 0;
   await Promise.all([mkdir(cwd, { recursive: true }), mkdir(home, { recursive: true })]);
 
   const server = createServer((request, response) => {
@@ -203,7 +225,9 @@ async function buildRecording(): Promise<string> {
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(anthropicStream());
+      const truncated = requests.at(-1)?.body.model === LIMITED_MODEL && truncationsRemaining > 0;
+      if (truncated) truncationsRemaining--;
+      response.end(anthropicStream(truncated));
     });
   });
 
@@ -221,6 +245,7 @@ async function buildRecording(): Promise<string> {
       toolSearch: "off",
       models: {
         [FIXTURE_MODEL]: fixtureProfile(baseURL),
+        [LIMITED_MODEL]: { ...fixtureProfile(baseURL, LIMITED_MODEL), maxTokens: 8192 },
         "fixture-failure": fixtureProfile(baseURL, "fixture-failure"),
         "fixture-priced": {
           ...fixtureProfile(baseURL, "fixture-priced"),
@@ -370,6 +395,45 @@ async function buildRecording(): Promise<string> {
       assert.equal(result.is_error, true);
       assert.equal(result.total_cost_usd, null);
       assert.ok(typeof result.result === "string" && result.result.length > 0, "failure carries actionable text");
+    }
+    for (const exhausted of [true, false]) {
+      const before = requests.length;
+      truncationsRemaining = exhausted ? 4 : 1;
+      const run = await runCli(cwd, home, baseURL, [
+        "-p",
+        "Finish the answer.",
+        "--model",
+        LIMITED_MODEL,
+        "--output-format",
+        "stream-json",
+        "--dangerously-skip-permissions",
+      ]);
+      const attempts = requests.slice(before);
+      assert.deepEqual(
+        attempts.map(({ body }) => body.max_tokens),
+        Array(exhausted ? 4 : 2).fill(8192),
+        "a fixed profile cannot benefit from retrying the same turn with a higher cap",
+      );
+      const payloads = run.stdout
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      payloads.forEach(assertOutput);
+      const history = [...attempts.map(({ body }) => body.messages), ...payloads.map(({ message }) => message)];
+      assert.doesNotMatch(JSON.stringify(history), /toolu_truncated|"type":"tool_use"/);
+      assert.match(JSON.stringify(attempts[1]!.body.messages), /Partial answer/, "continue from the visible text");
+      await assert.rejects(readFile(path.join(cwd, TRUNCATED_WRITE)), { code: "ENOENT" });
+      const result = payloads.at(-1)!;
+      assert.equal(result.type, "result");
+      assert.equal(run.code, exhausted ? 1 : 0, run.stderr);
+      assert.equal(result.is_error, exhausted);
+      if (exhausted) {
+        assert.equal(result.subtype, "error_during_execution");
+        assert.match(String(result.result), /output token limit/i);
+      } else {
+        assert.equal(result.subtype, "success");
+        assert.equal(result.result, FIXTURE_REPLY);
+      }
     }
     for (const format of ["json", "stream-json"]) {
       const before = requests.length;

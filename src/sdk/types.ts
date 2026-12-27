@@ -32,6 +32,8 @@ import type { PluginMutation } from "../core/queryEngine/commands/plugin.js";
 import type { PluginInstallPreview } from "../plugins/install.js";
 import type { SettingSource } from "../config/sources.js";
 import type { TokenWarningResult } from "../context/autoCompact.js";
+import type { AutoReviewStatus } from "../permissions/autoModeState.js";
+export type { AutoReviewStatus, AutoReviewFailure } from "../permissions/autoModeState.js";
 import type { PermissionMode } from "../permissions/permissions.js";
 import type { AsyncAgentEntry } from "../state/asyncAgentStore.js";
 export type { McpServerConfig } from "../types/mcp.js";
@@ -705,6 +707,10 @@ interface ToolInteraction extends InteractionBase {
 /** A tool call that needs the user's confirmation. */
 export interface PermissionInteraction extends ToolInteraction {
   kind: "permission";
+  /** Why this request needs human confirmation. */
+  reason?: string;
+  /** Review status at the time of the decision, for reviewer prompts only. */
+  autoReview?: AutoReviewStatus;
   toolName: string;
   /** Presentation only; never an authorization grant. */
   render?: import("./toolDisplay.js").ToolRenderMetadata;
@@ -810,6 +816,7 @@ export interface SessionState {
   model: string;
   modelSource: "default" | "session";
   permissionMode: PermissionMode;
+  autoReview?: AutoReviewStatus;
   taskMode: TaskMode;
   /** Thinking configuration the next request will use. */
   thinking: ThinkingConfig;
@@ -963,6 +970,7 @@ export type SessionEventBody =
   | { type: "state_snapshot"; state: SessionState }
   | { type: "messages_changed"; messages: MessageParam[] }
   | { type: "usage_changed"; usage: SessionUsage }
+  | { type: "auto_review_changed"; autoReview: AutoReviewStatus }
   | { type: "mode_changed"; mode: PermissionMode; previousMode: PermissionMode }
   | { type: "model_changed"; model: string; source: "default" | "session" }
   /** Extended thinking or reasoning effort changed, from `setThinking()`, `setEffort()`, `/think`, or `/effort`. */
@@ -1058,6 +1066,7 @@ export const SESSION_EVENT_TYPES = [
   "state_snapshot",
   "messages_changed",
   "usage_changed",
+  "auto_review_changed",
   "mode_changed",
   "model_changed",
   "thinking_changed",

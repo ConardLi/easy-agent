@@ -32,7 +32,8 @@ Set each referenced variable before starting the runtime, or save the key once i
 | `authentication` | `{ "type": "default" }`, `{ "type": "header", "name": "X-Gateway-Key", "prefix": "Key " }`, or explicit `{ "type": "none" }` |
 | `headers` | Extra non-authentication headers, including declared environment references |
 | `maxTokens` | Output limit, separately validated from context and reasoning budgets |
-| `capabilities` | Explicit overrides: tools, vision, cache, reasoning, adaptiveReasoning, interleavedReasoning, effort, contextWindow, maxOutputTokens and optional pricing |
+| `capabilities` | Advanced overrides for inputModalities, outputModalities, tools, forcedTools, vision, cache, reasoning, adaptiveReasoning, interleavedReasoning, effort, contextWindow, maxInputTokens, maxOutputTokens and pricing |
+| `discovery` | Provider facts in `declared`, confirmed tool capabilities in `verified`. Keep these separate from manual overrides. |
 | `protocolOptions` | Options under the selected protocol only |
 
 Anthropic uses `x-api-key`, OpenAI uses Bearer, Gemini uses `x-goog-api-key`. Custom authentication still uses the same `apiKey`. No-auth profiles must omit `apiKey`. Ordinary headers cannot add another authentication secret. Changing a saved profile's protocol or address requires its own explicit credential source or a no-auth policy, so lower-layer keys cannot leak to another destination.
@@ -55,6 +56,20 @@ Anthropic uses `x-api-key`, OpenAI uses Bearer, Gemini uses `x-goog-api-key`. Cu
 ```
 
 The helper belongs to this profile, has a 10-second timeout, and never writes a global provider credential. Failure of an explicitly selected source is reported; another profile's secret is never borrowed. Shared project files use credential references.
+
+If a model stops at its output limit, the Agent retries the same request only when it can raise the effective budget. An explicit `maxTokens` value stays fixed. The Agent can ask for up to three continuations, keeping partial text and discarding unfinished tool calls. If the response is still truncated, the session returns `model_error` and Headless reports `error_during_execution`.
+
+## Model setup
+
+Open **Settings → Models**. Choose a provider or enter a protocol and endpoint. Supply the connection's authentication details, or explicitly select no authentication for a service that accepts it. You can list models without an existing profile. If the endpoint has no listing API, enter the upstream ID directly. Review the selected profiles, destination file and default before saving.
+
+A connection check sends up to three potentially billable requests for the selected model. The first needs a nonempty text reply. The next two request an ordinary and a forced call of a dummy tool. The client inspects the returned call without executing it. A plain text response to a tool request is inconclusive. The check does not measure context length or image understanding. Retry a timeout or network failure after checking the endpoint. An authentication failure calls for checking access. A protocol error calls for checking the API type and model ID.
+
+The SDK and RPC accept a connection draft with a protocol, optional base URL, authentication and related profile options. Add `model` for a probe. Drafts accept string keys, and an existing `savedProfileId` can reuse credentials at the same endpoint with matching authentication. Drafts cannot run helper commands. Discovery, metadata lookup and probing do not write settings. Forward an abort signal or use an RPC operation ID to cancel.
+
+A save merges `profiles` by ID into one `user`, `project` or `local` file. Only IDs in `remove` are deleted. Changing an existing entry requires `replace: true`. Omit `defaultModel` to preserve the layer's selection or send `null` to clear it. A single file lock covers validation and the atomic replacement. The endpoint must resolve to a valid HTTP(S) URL before a replacement can be written. A user default must resolve in user settings. A project default cannot depend on a local-only profile. A saved default can still be overridden by a higher layer. The current conversation retains its selected profile.
+
+The default Agent can answer location questions directly. `ModelInfo` reports the active profile and workspace default without network access. `ConnectModel` can list, select and check a single model in an interactive parent session. It asks before saving a new user or local profile. Repeating a completed setup reuses the existing entry. Use the settings page to replace existing profiles, change credentials or edit advanced options. An Agent can omit either tool with `tools.exclude`.
 
 ## Credential store
 
@@ -79,7 +94,7 @@ The runtime looks up a key when it starts, only for references in trusted profil
 
 General reasoning uses `reasoning.mode: auto|on|off`, optional positive `budgetTokens`, and `effort: low|medium|high|max`. Unknown models send no unconfirmed automatic reasoning parameters. Explicit unsupported intent reports its limitation. Anthropic manual reasoning needs at least 1024 tokens and a budget below the output limit; output must fit the context window. Protocol adapters validate effort mappings. Plain `ultrathink` text does not change configuration.
 
-Metadata follows explicit capability overrides, then known catalog facts. Unknown context windows use a labelled 32000-token estimate; prices remain unknown. Explicit `tools:false`, `vision:false` and `cache:false` restrict the corresponding requests. A model's known name does not add cloud authentication support.
+The SDK records the source of each field as `profile`, `verified`, `provider`, `catalog`, `estimate` or `unknown`. Manual settings can narrow capabilities. Observed tool support and declared service limits constrain wider overrides. The metadata includes conflicts for review. The catalog uses the upstream model and service, never the profile ID. Unknown context windows use a labelled 32,000-token estimate. Unknown prices stay unset. Explicit `tools:false`, `vision:false` and `cache:false` restrict the corresponding requests. A model's known name does not add cloud authentication support.
 
 `modelRoles` supports background, think, longContext, compaction, webFetch and classifier; Harness specs use `model.roles.<role>`, and `EASY_AGENT_AUTO_MODE_MODEL` also selects the classifier. An unset role inherits the session's profile (the main profile without one); an invalid explicit role fails with the setting and the layer that set it. The classifier, compaction and webFetch requests resolve their role's profile with its own connection, credentials and capabilities, follow the turn's cancellation, and record the role and its source in their request records (see [Model roles](./configuration.md#model-roles)). Credentials are re-resolved on session restore and never saved in the transcript.
 

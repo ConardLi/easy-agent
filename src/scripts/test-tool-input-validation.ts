@@ -246,6 +246,8 @@ try {
     AskUserQuestion: {
       questions: [{ question: "Continue?", header: "Next", options: [{ label: "Yes" }, { label: "No" }] }],
     },
+    ModelInfo: {},
+    ConnectModel: { protocol: "openai-chat", baseURL: "https://example.com/v1", credential: "none", model: "demo" },
     Agent: { prompt: "Review this file", description: "review" },
     ToolSearch: { query: "read files" },
   };

@@ -9,6 +9,12 @@
  * moves the conversation to another session id.
  */
 
+import {
+  getAutoReviewStatus,
+  resetAutoModeState,
+  reviewGeneration,
+  subscribeAutoReview,
+} from "../../permissions/autoModeState.js";
 import { randomUUID } from "node:crypto";
 import * as path from "node:path";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
@@ -84,7 +90,8 @@ import {
   setSessionThinkingConfig,
   type ThinkingConfig,
 } from "../../utils/thinking.js";
-import { buildTokenBudgetSnapshot } from "../../utils/tokens.js";
+import { getModelMetadata } from "../../config/modelMetadata.js";
+import { buildTokenBudgetSnapshot, getContextWindowForModel } from "../../utils/tokens.js";
 import { AgentSdkError } from "../errors.js";
 import { ConfigurationError, configurationErrorData } from "../../config/values.js";
 import type {
@@ -231,6 +238,7 @@ export class SessionController {
       ...(init.options.defaultMaxTurns !== undefined ? { defaultMaxTurns: init.options.defaultMaxTurns } : {}),
       onPermissionRequest: (request) => this.#onPermissionRequest(request),
     });
+    if (init.initialMessages.length) this.#usage.context = this.#contextUsage(null);
     this.#engine.onModeChange((mode, previousMode) => this.#emit({ type: "mode_changed", mode, previousMode }));
     this.#wake =
       init.options.autoWake === false
@@ -283,6 +291,7 @@ export class SessionController {
         model: this.#model,
         modelSource: this.#modelSource,
         permissionMode: this.#engine.getPermissionMode(),
+        autoReview: getAutoReviewStatus(),
         taskMode: getTaskMode(),
         thinking: buildDefaultThinkingConfig(),
         effort: effort ?? null,
@@ -300,7 +309,11 @@ export class SessionController {
 
   /** Names of the tools the model is offered in the current mode. */
   getToolNames(): string[] {
-    return this.#inScope(() => getToolsApiParams(this.#engine.getPermissionMode()).map((tool) => tool.name));
+    return this.#inScope(() =>
+      getModelMetadata(this.#model).tools
+        ? getToolsApiParams(this.#engine.getPermissionMode()).map((tool) => tool.name)
+        : [],
+    );
   }
 
   // ─── Turns ──────────────────────────────────────────────────────────────
@@ -311,9 +324,17 @@ export class SessionController {
     this.#engine.setPermissionMode(mode);
   }
 
+  retryAutoReview(): void {
+    this.#assertOpen();
+    this.#inScope(resetAutoModeState);
+  }
+
   /** Re-read permission rules and mode from the settings files. */
   reloadSettings(): Promise<void> {
-    return this.#inScope(() => this.#engine.reloadPermissionSettings());
+    return this.#inScope(async () => {
+      await this.#engine.reloadPermissionSettings();
+      this.#refreshContextWindow();
+    });
   }
 
   /** Switch the model for this session now, also while a turn runs; `"default"` clears the override. */
@@ -322,9 +343,11 @@ export class SessionController {
     const name = model.trim();
     if (!name) throw new AgentSdkError("invalid_argument", "The model name is empty.");
     const next = this.#inScope(() => this.#engine.setSessionModel(name === "default" ? null : name));
+    this.#inScope(() => reviewGeneration(next.model));
     this.#model = next.model;
     this.#modelSource = next.source;
     this.#emit({ type: "model_changed", model: next.model, source: next.source });
+    this.#inScope(() => this.#refreshContextWindow());
   }
 
   /** Turn extended thinking on (adaptive where the model supports it), off, or to a token budget. */
@@ -999,9 +1022,11 @@ export class SessionController {
         await this.#recorder?.compacted(event.trigger, this.#engine.getState().messages);
         return;
       case "model_changed":
+        reviewGeneration(event.model);
         this.#model = event.model;
         this.#modelSource = event.source;
         this.#emit({ type: "model_changed", model: event.model, source: event.source });
+        this.#refreshContextWindow();
         return;
       case "mode_changed":
       case "task_mode_changed":
@@ -1068,7 +1093,12 @@ export class SessionController {
     this.#messages = [...messages];
     this.#reverted = new Set(reverted);
     this.#turns.seed(messages, messageIds);
-    this.#usage = { total: { ...totalUsage }, turn: null, lastCall: null, context: null };
+    this.#usage = {
+      total: { ...totalUsage },
+      turn: null,
+      lastCall: null,
+      context: messages.length ? this.#contextUsage(null) : null,
+    };
     // The restored messages are already in the target session's file.
     this.#recorder?.rebase(this.#engine.getState().messages);
     if (this.#persist) {
@@ -1083,6 +1113,7 @@ export class SessionController {
     // The conversation it switched to gets its own chance at a title.
     this.#titling?.abort.abort();
     this.#titling = null;
+    resetAutoModeState();
     this.#emit({ type: "session_replaced", sessionId, messages: [...messages], totalUsage: { ...totalUsage } });
     this.#emit({ type: "todos_changed", todos: getTodos(sessionId) });
     void this.#refreshTasks();
@@ -1107,6 +1138,8 @@ export class SessionController {
         summary: request.summary,
         risk: request.risk,
         ruleHint: request.ruleHint,
+        ...(request.reason ? { reason: request.reason } : {}),
+        ...(request.autoReview ? { autoReview: request.autoReview } : {}),
       });
       return response.decision;
     }
@@ -1212,6 +1245,7 @@ export class SessionController {
         ),
       ),
     );
+    track(subscribeAutoReview(scoped((autoReview) => this.#emit({ type: "auto_review_changed", autoReview }))));
     track(subscribeTaskMode(scoped((mode) => this.#emit({ type: "task_mode_changed", mode }))));
     track(
       subscribeTodos((sessionId, todos) => {
@@ -1285,10 +1319,21 @@ export class SessionController {
     clearAllToolStatus();
   }
 
+  /** A model switch changes the available budget, not the previous request's usage. */
+  #refreshContextWindow(): void {
+    const context = this.#usage.context;
+    if (!context) return;
+    const window = getContextWindowForModel(this.#model);
+    if (window === context.window) return;
+    this.#usage.context = { tokens: context.tokens, window, percent: Math.round((context.tokens / window) * 100) };
+    this.#emit({ type: "usage_changed", usage: structuredClone(this.#usage) });
+  }
+
   /** Context size from the last request's usage, or estimated from the messages alone when it is null. */
   #contextUsage(lastCallUsage: Usage | null): SessionUsage["context"] {
     const messages = this.#engine.getState().messages;
     const snapshot = buildTokenBudgetSnapshot(messages, {
+      model: this.#model,
       usage: lastCallUsage ?? { input_tokens: 0, output_tokens: 0 },
       usageAnchorIndex: lastCallUsage && messages.length > 0 ? messages.length - 1 : -1,
     });

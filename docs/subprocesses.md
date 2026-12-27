@@ -17,6 +17,10 @@ Hooks that exceed the output limit do not inject truncated text into the model c
 
 The limits come from the Agent's `tools.config.<tool>` (`timeoutMs`, `maxTimeoutMs`, `maxOutputBytes`); a longer `timeout` than `maxTimeoutMs` is lowered to it with a note in the result.
 
+A foreground shell result reports the process exit code or stop reason. A zero exit means the shell completed successfully. The result marks the task goal as unverified because a pipeline, final print or cleanup can mask an earlier failure. Check a response, read back the changed file or run a relevant test. A word such as “error” in normal output does not change the exit status.
+
+Bash groups repeated sandbox events separately from the command's stderr. File and network blocks appear first. The summary lists up to five groups and links to the full event log in the private shell output directory. The session removes the log on close.
+
 When Bash or PowerShell output is cut, the combined output is also written whole to a private file (mode 0600) in a per-process directory under the system temp directory. The result names the file; the model searches it with the shell. The files of a session are removed when it closes, and the directory when the process exits. A command stopped by its timeout or idle timeout returns the output it printed until then, with the reason.
 
 Bash keeps two kinds of state for a session:

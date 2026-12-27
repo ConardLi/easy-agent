@@ -22,7 +22,20 @@ import { z } from "zod";
 import { SESSION_EVENT_TYPES } from "../sdk/types.js";
 import { DECISION_KINDS } from "../trace/decisionTypes.js";
 import { REQUEST_PURPOSES, TRACE_ENTRY_KINDS } from "../trace/traceView.js";
-import { ModelProtocolSchema, AuthenticationSchema, ProtocolOptionsSchema } from "../config/modelSchema.js";
+import {
+  ModelConnectionSchema,
+  ProbeProfileSchema,
+  DiscoveryResultSchema,
+  ModelProbeResultSchema,
+} from "../services/api/modelDiscovery.js";
+import { EffectiveModelMetadataSchema } from "../config/modelMetadata.js";
+import { SaveModelsSchema } from "../sdk/config.js";
+import {
+  ModelProfileSchema,
+  ModelProtocolSchema,
+  AuthenticationSchema,
+  ProtocolOptionsSchema,
+} from "../config/modelSchema.js";
 
 export const RPC_PROTOCOL_VERSION = 1;
 export const SUPPORTED_RPC_PROTOCOL_VERSIONS: readonly number[] = [RPC_PROTOCOL_VERSION];
@@ -52,6 +65,15 @@ const RequestId = z.union([z.string(), z.number()]);
 const SessionId = z.string().min(1);
 const InteractionKind = z.enum(["permission", "plan_approval", "question"]);
 const PermissionMode = z.enum(["default", "plan", "auto"]);
+
+const AutoReviewStatus = z.object({
+  status: z.enum(["ready", "degraded", "paused", "off"]),
+  reason: z
+    .enum(["incompatible", "timeout", "missing_verdict", "malformed_verdict", "configuration", "unavailable"])
+    .optional(),
+  message: z.string().optional(),
+  canRetry: z.boolean(),
+});
 
 const PermissionResponse = z.object({ decision: z.enum(["allow_once", "allow_always", "deny"]) });
 const PlanApprovalResponse = z.union([
@@ -86,7 +108,12 @@ const ToolInteractionFields = {
 };
 
 export const InteractionRequestSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("permission"), ...ToolInteractionFields }),
+  z.object({
+    kind: z.literal("permission"),
+    ...ToolInteractionFields,
+    reason: z.string().optional(),
+    autoReview: AutoReviewStatus.optional(),
+  }),
   z.object({
     kind: z.literal("plan_approval"),
     ...ToolInteractionFields,
@@ -155,6 +182,7 @@ const SessionStateSchema = z
     turnId: z.string().nullable(),
     model: z.string(),
     permissionMode: PermissionMode,
+    autoReview: AutoReviewStatus.optional(),
     messages: z.array(z.object({ role: z.string(), content: z.unknown() }).loose()),
     pendingRequests: z.array(InteractionRequestSchema),
     revertedToolUses: z.array(z.string()),
@@ -869,6 +897,11 @@ export const MethodParams = {
   /** Saved trust applies when the process starts; restart the server to use it. */
   "workspace/trust": z.object({ trusted: z.boolean() }),
   "models/check": z.object({ model: z.string().min(1) }),
+  "models/discover": z.object({ connection: ModelConnectionSchema, operationId: z.string().min(1).optional() }),
+  "models/probe": z.object({ profile: ProbeProfileSchema, operationId: z.string().min(1).optional() }),
+  "models/cancel": z.object({ operationId: z.string().min(1) }),
+  "models/metadata": z.object({ profile: ModelProfileSchema }),
+  "models/save": SaveModelsSchema,
   "models/list": z.object({ model: z.string().min(1) }),
   "session/create": z.object({ ...OpenSessionOptions, persist: z.boolean().optional() }),
   "session/resume": z.object({ sessionId: SessionId.optional(), ...OpenSessionOptions }),
@@ -909,6 +942,7 @@ export const MethodParams = {
   "session/shell": z.object({ sessionId: SessionId, command: z.string().min(1) }),
   "session/close": z.object({ sessionId: SessionId }),
   /** Takes effect right away, also while a turn runs. */
+  "session/retryAutoReview": z.object({ sessionId: SessionId }),
   "session/setPermissionMode": z.object({ sessionId: SessionId, mode: PermissionMode }),
   /** Model name or profile id; `"default"` clears the session override. */
   "session/setModel": z.object({ sessionId: SessionId, model: z.string().min(1) }),
@@ -1099,16 +1133,7 @@ export const MethodResults = {
               authentication: AuthenticationSchema,
               protocolOptions: ProtocolOptionsSchema.optional(),
               credentialSource: z.enum(["helper", "apiKey", "none"]),
-              metadata: z
-                .object({
-                  reasoning: z.boolean(),
-                  adaptiveReasoning: z.boolean(),
-                  interleavedReasoning: z.boolean(),
-                  effort: z.boolean(),
-                  contextWindow: z.number(),
-                  contextWindowSource: z.enum(["profile", "catalog", "estimate"]),
-                })
-                .loose(),
+              metadata: EffectiveModelMetadataSchema,
               headers: z.array(z.string()),
               source: z.string(),
             })
@@ -1129,6 +1154,11 @@ export const MethodResults = {
     latencyMs: z.number(),
     error: z.string().optional(),
   }),
+  "models/discover": DiscoveryResultSchema,
+  "models/probe": ModelProbeResultSchema,
+  "models/cancel": z.object({ cancelled: z.boolean() }),
+  "models/metadata": EffectiveModelMetadataSchema,
+  "models/save": z.object({ saved: z.array(z.string()) }),
   "models/list": z.object({ models: z.array(z.string()) }),
   "session/create": z.object({ sessionId: z.string(), state: SessionStateSchema }),
   "session/resume": z.object({
@@ -1161,6 +1191,7 @@ export const MethodResults = {
   "session/state": SessionStateSchema,
   "session/shell": z.object({ output: z.string(), isError: z.boolean() }),
   "session/close": z.object({}),
+  "session/retryAutoReview": z.object({}),
   "session/setPermissionMode": z.object({}),
   "session/setModel": z.object({}),
   "session/setThinking": z.object({}),
@@ -1192,6 +1223,7 @@ export const SessionEventSchema = z
     sessionId: z.string(),
     seq: z.number().int().nonnegative(),
     request: InteractionRequestSchema.optional(),
+    autoReview: AutoReviewStatus.optional(),
   })
   .loose();
 

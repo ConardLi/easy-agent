@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { gateProblems } from "./conditions.js";
 import { builtAgent, modelSetup, REPOSITORY_ROOT, readRun, runEval } from "./runner.js";
 import { renderReport, type TrialResult } from "./summary.js";
 import { loadTasks, selectTasks, validateTask } from "./tasks.js";
@@ -25,6 +26,7 @@ Options:
   --concurrency <n>       Runs at the same time (default 4)
   --out <dir>             Output directory (default: eval-results/<time>-<model>)
   --baseline <file>       A results.json from an earlier run to compare with
+  --gate                  Require matching conditions, >=3 trials, and no task pass-count decline
   --agent <command>       Command that starts the Agent (default: node dist/eagent.js)
   --sandbox               Run the Agent's shell commands in the OS sandbox
   --keep-workspaces       Leave each run's home and workspace on disk
@@ -32,8 +34,8 @@ Options:
 Without --config, EASY_AGENT_PROTOCOL and EASY_AGENT_MODEL (with EASY_AGENT_BASE_URL and
 EASY_AGENT_API_KEY) describe the connection instead of a settings file.
 
-Exit status: 0 the run finished (whatever the pass rate) or every task is sound,
-1 it could not run or a task is not sound, 2 the command line is not valid.`;
+Exit status: 0 the run finished and any requested gate passed, or every task is sound;
+1 a run, gate or validation failed; 2 the command line is not valid.`;
 
 class UsageError extends Error {}
 
@@ -49,7 +51,7 @@ const VALUE_FLAGS = [
   "baseline",
   "agent",
 ] as const;
-const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "help"] as const;
+const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "gate", "help"] as const;
 
 type Flags = Partial<Record<(typeof VALUE_FLAGS)[number], string>> & Partial<Record<(typeof SWITCHES)[number], true>>;
 
@@ -142,6 +144,8 @@ export async function runEvalCommand(
 ): Promise<number> {
   try {
     const flags = parse(argv);
+    if (flags.gate && (!flags.baseline || flags.validate || flags.list))
+      throw new UsageError("--gate requires a run with --baseline");
     if (flags.help) {
       io.out(`${EVAL_USAGE}\n`);
       return 0;
@@ -193,6 +197,7 @@ export async function runEvalCommand(
       concurrency,
       outDir,
       ...(baseline ? { baseline } : {}),
+      ...(flags.gate ? { gate: true } : {}),
       ...(flags.sandbox ? { sandbox: true } : {}),
       ...(flags["keep-workspaces"] ? { keepWorkspaces: true } : {}),
       onTrial: (result: TrialResult, done, total) =>
@@ -201,6 +206,14 @@ export async function runEvalCommand(
         ),
     });
     io.out(`\n${renderReport(run, comparison)}\nResults: ${path.join(outDir, "results.json")}\n`);
+    if (flags.gate && baseline) {
+      const errors = gateProblems(run, baseline);
+      if (errors.length) {
+        io.err("Gate failed: " + errors.join("; ") + "\n");
+        return 1;
+      }
+      io.out("Gate passed.\n");
+    }
     return 0;
   } catch (error) {
     const usage = error instanceof UsageError;

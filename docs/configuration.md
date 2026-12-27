@@ -47,7 +47,7 @@ Project and local settings that can execute code, redirect providers, or widen r
 - `background`: asynchronous sub-agents and teammates without an explicit or agent-defined model.
 - `think`: main-agent requests using extended thinking.
 - `longContext`: main-agent requests whose current message history exceeds 80% of the fallback model's context window; takes precedence over `think`.
-- `classifier`: the Auto Mode classifier. `EASY_AGENT_AUTO_MODE_MODEL` sets it too, above project and local settings.
+- `classifier`: the Auto Mode classifier. `EASY_AGENT_AUTO_MODE_MODEL` sets it too, above project and local settings. The reviewer requires named tool calls and uses at most 1,024 output tokens, subject to the profile and model limits. After an incompatible request, a configuration failure or three consecutive transient failures, the session pauses review and asks for confirmation. After repairing the connection, use `/auto retry` in the terminal or retry from the desktop permission menu. The next eligible action gets a fresh review. Pending actions still require your decision.
 - `compaction`: the summary request of automatic compaction, `/compact`, and the summary after a prompt-too-long error.
 - `webFetch`: WebFetch's pass that applies the prompt to the fetched page.
 

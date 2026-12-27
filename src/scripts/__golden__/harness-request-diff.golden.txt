@@ -41,7 +41,7 @@ Tools
   - tool:MultiEdit  501 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
 
-8 components differ; 27 are the same.
+8 components differ; 29 are the same.
 
 ### json
 {
@@ -143,7 +143,7 @@ Tools
         "messages": "<n>",
         "total": "<n>"
       },
-      "components": 34
+      "components": 36
     },
     "b": {
       "harness": {
@@ -172,7 +172,7 @@ Tools
         "messages": "<n>",
         "total": "<n>"
       },
-      "components": 29
+      "components": 31
     },
     "params": [],
     "components": [
@@ -288,6 +288,6 @@ Tools
         "tokens": -261
       }
     ],
-    "unchanged": 27
+    "unchanged": 29
   }
 }

@@ -6,7 +6,7 @@ import { t, tc } from "../../../shared/i18n";
 import type { Effort, PermissionMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
 import { listModels } from "../../lib/modelIndex";
-import { modes } from "../../lib/modes";
+import { modes, reviewExplanation } from "../../lib/modes";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
 import { SHIFT } from "../../lib/platform";
@@ -33,22 +33,46 @@ export const MODE_STYLE: Record<PermissionMode, { icon: typeof Zap; className: s
   auto: { icon: Zap, className: "!text-warning bg-warning/10 hover:!bg-warning/15" },
 };
 
-export function ModePicker({ mode, onChange }: { mode: PermissionMode; onChange: (m: PermissionMode) => void }) {
+export function ModePicker({
+  mode,
+  onChange,
+  review,
+  onRetry,
+}: {
+  mode: PermissionMode;
+  onChange: (m: PermissionMode) => void;
+  review?: import("../../../shared/agent").SessionState["autoReview"];
+  onRetry?: () => void;
+}) {
+  const fallback = mode === "auto" && review?.status !== "ready" ? review : undefined;
   const all = modes();
   const current = all.find((m) => m.id === mode) ?? all[0]!;
   const Icon = MODE_STYLE[mode].icon;
   return (
     <Menu>
-      <Tooltip content={t("权限模式")} keys={[SHIFT, "Tab"]} side="top">
+      <Tooltip content={fallback ? reviewExplanation(fallback) : t("权限模式")} keys={[SHIFT, "Tab"]} side="top">
         <MenuTrigger asChild>
           <button type="button" className={cn(pill, MODE_STYLE[mode].className)}>
             <Icon />
-            {current.label}
+            {fallback
+              ? fallback.status === "paused"
+                ? t("自动审核已暂停")
+                : fallback.status === "off"
+                  ? t("自动审核已关闭")
+                  : t("自动审核异常")
+              : current.label}
           </button>
         </MenuTrigger>
       </Tooltip>
       <MenuContent side="top" className="w-[300px]">
         <MenuLabel>{t("权限模式")}</MenuLabel>
+        {fallback && (
+          <>
+            <p className="px-2 py-1 text-xs text-warning">{reviewExplanation(fallback)}</p>
+            {fallback.canRetry && <MenuItem onSelect={onRetry}>{t("下次调用重试自动审核")}</MenuItem>}
+            <MenuSeparator />
+          </>
+        )}
         {all.map((m) => {
           const MIcon = MODE_STYLE[m.id].icon;
           return (

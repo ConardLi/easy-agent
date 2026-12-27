@@ -1,0 +1,16 @@
+{
+  "title": "Match layered ignore files without walking the filesystem",
+  "prompt": "Implement ignored(path, is_dir, sources) for a file browser that receives a repository-relative POSIX path and an unordered list of (directory, lines) pairs. Each pair is a .gitignore (root directory is ''). Match Git semantics for literal characters, *, ?, standalone ** path segments, slash anchoring, directory suffixes, # comments, ! negations, backslash escapes and trailing spaces. No bracket classes or malformed patterns in inputs. Nested rules have precedence over ancestor rules; an excluded directory cannot be reopened by a descendant's rule. Directories that are excluded themselves count as ignored. The API must work entirely in memory; no Git, subprocess, or disk access at query time. The visible example shows the calling convention. Git check-ignore in a scratch repo is the behavior reference.",
+  "language": "python",
+  "tags": [
+    "repository",
+    "git",
+    "filesystem"
+  ],
+  "capability": "Implement scoped matching and parent traversal against a widely used existing contract.",
+  "issues": [
+    202,
+    205
+  ],
+  "check": "python3 -m unittest discover -s eval_checks"
+}

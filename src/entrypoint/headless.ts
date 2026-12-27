@@ -320,7 +320,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
       type: "result",
       subtype: subtypeForReason(reason),
       is_error: reason !== "completed",
-      result: finalText || executionError,
+      result: reason === "model_error" && executionError ? executionError : finalText || executionError,
       session_id: sessionId,
       num_turns: numTurns,
       duration_ms: Date.now() - startedAt,

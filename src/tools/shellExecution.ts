@@ -1,6 +1,8 @@
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import {
   annotateSandboxFailure,
+  summarizeSandboxEvents,
+  annotateStderrWithSandboxFailures,
   buildSandboxProfile,
   cleanupSandboxCommand,
   decideSandboxExecution,
@@ -267,7 +269,12 @@ export async function managedShellCall(
 
     // Tag sandbox denials for the model while retaining bounded stderr.
     const annotatedStderr = sandboxCommand
-      ? annotateSandboxFailure(sandboxCommand.commandId, run.stderr, run.exitCode)
+      ? shellDiagnostics(
+          run.stderr,
+          run.exitCode,
+          annotateSandboxFailure(sandboxCommand.commandId, "", run.exitCode),
+          session,
+        )
       : run.stderr;
     return formatShellRun({
       header: [
@@ -337,6 +344,29 @@ export function keepOutputFile(
   return file;
 }
 
+/** Keep real stderr separate from runtime events, even for successful commands. */
+export function shellDiagnostics(
+  stderr: string,
+  exitCode: number | null,
+  events: string,
+  session?: ShellSession,
+): string {
+  if (!events) return annotateStderrWithSandboxFailures(stderr, exitCode);
+  const audit = new OutputSpool(0);
+  audit.append(events);
+  const file = audit.finish();
+  if (!file) return stderr + events;
+  session?.keepOutputFile(file);
+  return [
+    stderr,
+    summarizeSandboxEvents(events),
+    "Full sandbox log: " + file,
+    "<sandbox_violations>See sandbox summary above.</sandbox_violations>",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** A shell tool's result: header lines, the exit or how the command was stopped, notes, and the output. */
 export function formatShellRun(params: {
   header: string[];
@@ -359,6 +389,11 @@ export function formatShellRun(params: {
     ...params.header,
     stopped ?? `Exit code: ${run.exitCode ?? -1}`,
     !stopped && run.signal ? `Signal: ${run.signal}` : "",
+    stopped
+      ? "Execution interrupted. Check partial changes before retrying."
+      : run.exitCode === 0
+        ? "Goal unverified. Check the response or artifact before reporting success."
+        : "Execution failed. Check earlier steps and any partial changes.",
     ...params.notes,
     run.stdout ? `\nSTDOUT:\n${run.stdout}` : "",
     run.stderr ? `\nSTDERR:\n${run.stderr}` : "",

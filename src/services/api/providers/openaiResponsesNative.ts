@@ -73,7 +73,8 @@ async function* parseOpenAIResponsesNative(
     } catch {
       return;
     }
-    switch (name) {
+    const eventType = name ?? data.type;
+    switch (eventType) {
       case "response.created": {
         const response = data.response as Record<string, unknown> | undefined;
         yield {
@@ -128,14 +129,21 @@ async function* parseOpenAIResponsesNative(
         }
         break;
       }
+      case "response.incomplete":
       case "response.completed": {
         const response = data.response as Record<string, unknown> | undefined;
+        const incomplete = eventType === "response.incomplete" || response?.status === "incomplete";
+        const reason = (response?.incomplete_details as Record<string, unknown> | undefined)?.reason;
+        if (incomplete && reason !== "max_output_tokens") {
+          yield { type: "error", message: "Provider returned an incomplete response." };
+          break;
+        }
         const usage = response?.usage as Record<string, unknown> | undefined;
         const details = usage?.output_tokens_details as Record<string, unknown> | undefined;
         const inputDetails = usage?.input_tokens_details as Record<string, unknown> | undefined;
         yield {
           type: "message_end",
-          stop_reason: (response?.status as string) || "completed",
+          stop_reason: incomplete ? "max_tokens" : (response?.status as string) || "completed",
           ...(usage
             ? {
                 usage: {
@@ -310,7 +318,7 @@ export async function* assembleOpenAIResponses(
   }
 
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
-  const stopReason = hasToolUse ? "tool_use" : normalizeStopReason(rawStopReason);
+  const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
 
   yield { type: "message_done", stopReason, usage };
 

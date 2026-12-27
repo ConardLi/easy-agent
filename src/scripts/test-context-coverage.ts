@@ -427,6 +427,19 @@ try {
       assert.ok(seenSources.has("meta"), "continuation has the meta source");
     });
 
+    await check("a cutoff before any text leaves no empty assistant in the continuation", async () => {
+      fixture.script([
+        { kind: "text", text: "", stopReason: "max_tokens" },
+        { kind: "text", text: "", stopReason: "max_tokens" },
+        { kind: "text", text: "Recovered." },
+      ]);
+      await say(session, "Take one step");
+      const messages = fixture.requests.at(-1)!.body.messages as { role: string; content: unknown }[];
+      assert.match(JSON.stringify(messages.at(-1)!.content), /Output token limit hit/);
+      assert.equal(messages.at(-2)!.role, "user");
+      assertBreakdown(await session.getContext(), latestMain(await all()));
+    });
+
     await check("a teammate's mail", async () => {
       const start = fixture.requests.length;
       const teamName = "coverage-team";

@@ -252,6 +252,7 @@ export function PermissionRequestCard({
         />
 
         <Box marginTop={1} flexDirection="column" paddingX={1}>
+          {prompt.reviewReason && <Text color={theme.warn}>{prompt.reviewReason}</Text>}
           <Text>{actionQuestion(display.name)}</Text>
           <PermissionOptions toolName={prompt.toolName} selectedIndex={selectedOptionIndex} />
         </Box>

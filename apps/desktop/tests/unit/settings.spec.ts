@@ -1,11 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { agentFromConfig, writesFor } from "../../src/renderer/features/settings/agentSettings";
 import {
+  providerPlan,
+  availableHandle,
+  draftKeyName,
   changeProviderConnection,
   modelsMapFor,
   nextDefaultModel,
   providersFromConfig,
   reconcileProviders,
+  visibleProviders,
 } from "../../src/renderer/features/settings/providers";
 import type { ConfigSnapshot } from "../../src/shared/agent";
 
@@ -153,6 +157,15 @@ test("changing a connection clears its credential and incompatible protocol decl
     {},
   );
   expect(changeProviderConnection(provider!, provider!.protocol, provider!.baseURL)).toBe(provider);
+  const slash = changeProviderConnection(provider!, provider!.protocol, "https://old.example/");
+  expect(slash.baseURL).toBe("https://old.example/");
+  expect(slash.key).toBe(provider!.key);
+  const typed = [..."https://new.example/v1"].reduce(
+    (p, char) => changeProviderConnection(p, p.protocol, p.baseURL + char),
+    changeProviderConnection(provider!, provider!.protocol, ""),
+  );
+  expect(typed.baseURL).toBe("https://new.example/v1");
+  expect(typed.key.kind).toBe("none");
   const changed = changeProviderConnection(provider!, "openai-chat", "https://new.example/v1");
   expect(changed.key.kind).toBe("none");
   expect(changed.protocolOptions).toBeUndefined();
@@ -198,4 +211,91 @@ test("saving providers keeps one default model while any profile exists", () => 
 
   // Removing every model clears the saved default.
   expect(nextDefaultModel(chosen, both, [])).toEqual({ id: null, scope: "user" });
+});
+
+test("provider declarations, test evidence and manual overrides remain separate, including across metadata refreshes", () => {
+  const models = {
+    deployment: {
+      protocol: "openai-chat",
+      model: "alias-B",
+      baseURL: "http://localhost:8800/v1",
+      authentication: { type: "none" },
+      discovery: { declared: { contextWindow: 64000, vision: true, maxOutputTokens: 8192 }, verified: { tools: true, forcedTools: false } },
+      capabilities: { contextWindow: 48000 },
+    },
+  };
+  const cfg = config({ models });
+  cfg.models.profiles.deployment = {
+    metadata: {
+      contextWindow: 48000,
+      contextWindowSource: "profile",
+      tools: true,
+      vision: true,
+      reasoning: false,
+      cache: false,
+      sources: { tools: "verified", vision: "provider" },
+      conflicts: [],
+    },
+  } as never;
+  const [provider] = providersFromConfig(cfg, {});
+  expect(provider.models[0].metadata?.sources.tools).toBe("verified");
+  expect(provider.models[0].capabilities.vision).toBe(true);
+  expect(modelsMapFor([provider], "user")).toEqual(models);
+  const changed = changeProviderConnection(provider, provider.protocol, "http://other.local/v1");
+  expect(modelsMapFor([changed], "user").deployment.discovery).toBeUndefined();
+  expect(changed.models[0].metadata).toBeUndefined();
+  expect(changed.models[0].capabilityOverrides).toEqual({ contextWindow: 48000 });
+});
+
+test("review changes only one provider and preserves a saved default and existing credentials", () => {
+  const models = {
+    a: { protocol: "openai-chat", model: "a", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } },
+    b: { protocol: "openai-chat", model: "b", baseURL: "http://localhost:8001/v1", apiKey: "${EASY_AGENT_KEY_CUSTOM_LOCALHOST_2}" },
+  };
+  const cfg = config({ models, model: "a" });
+  cfg.models.defaultModel = "a";
+  const current = providersFromConfig(cfg, { EASY_AGENT_KEY_CUSTOM_LOCALHOST_2: "masked" });
+  const draft = { ...current[1], models: [{ ...current[1].models[0], model: "alias", handle: "other" }] };
+  const plan = providerPlan(cfg, current, draft);
+  expect(plan).toMatchObject({ add: ["other"], update: [], remove: ["b"], beforeDefault: "a", afterDefault: "a" });
+  expect(Object.keys(plan.profiles)).toEqual(["other"]);
+  expect(providerPlan(cfg, current, draft, "other").defaultModel).toBe("other");
+  expect(draftKeyName("custom-localhost-2", { EASY_AGENT_KEY_CUSTOM_LOCALHOST_2: "masked" })).toBe("EASY_AGENT_KEY_CUSTOM_LOCALHOST_2_2");
+  expect(availableHandle("org/m", ["m", "m-2"])).toBe("m-3");
+  expect(availableHandle("__proto__", [])).toBe("__proto__-2");
+});
+
+test("a preview never turns an implicit local default into a broader default, or hides a stronger selection", () => {
+  const profile = { protocol: "openai-chat", model: "model", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } };
+  const cfg = config({});
+  const local = cfg.sources.find((s) => s.source === "local")!;
+  local.values = { models: { "local-a": profile } };
+  cfg.models.defaultModel = "local-a";
+  const current = providersFromConfig(cfg, {});
+  const [global] = providersFromConfig(config({ models: { "global-b": profile } }), {});
+  expect(visibleProviders(current, "user")).toEqual([]);
+  expect(visibleProviders(current, "project")).toEqual([]);
+  expect(visibleProviders(current, "local")).toEqual(current);
+  for (const scope of ["user", "project"] as const) {
+    const draft = { ...global, scope };
+    const plan = providerPlan(cfg, current, draft);
+    expect(plan.blocked).toContain("local-a");
+    expect(plan.defaultModel).toBeUndefined();
+    expect(providerPlan(cfg, current, draft, "global-b")).toMatchObject({ blocked: undefined, defaultModel: "global-b", afterDefault: "global-b" });
+  }
+  expect(providerPlan(cfg, current, { ...global, scope: "local" })).toMatchObject({ blocked: undefined, defaultModel: "local-a", afterDefault: "local-a" });
+  local.values.model = "local-a";
+  expect(providerPlan(cfg, current, global, "global-b")).toMatchObject({ blocked: undefined, defaultModel: "global-b", afterDefault: "local-a" });
+  expect(providerPlan(cfg, current, global)).toMatchObject({ blocked: undefined, defaultModel: undefined, afterDefault: "local-a" });
+});
+
+test("deleting a model clears its own default without leaving another layer with a missing selection", () => {
+  const profile = { protocol: "openai-chat", model: "model", baseURL: "http://localhost:8000/v1", authentication: { type: "none" } };
+  const cfg = config({ models: { global: profile }, model: "global" }, { models: { project: profile } });
+  cfg.models.defaultModel = "global";
+  const current = providersFromConfig(cfg, {});
+  const draft = { ...current[0], enabled: false };
+  expect(providerPlan(cfg, current, draft)).toMatchObject({ blocked: undefined, defaultModel: null, afterDefault: "project" });
+  cfg.sources.find((s) => s.source === "project")!.values.model = "global";
+  expect(providerPlan(cfg, current, draft).blocked).toContain("global");
 });

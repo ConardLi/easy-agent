@@ -48,3 +48,37 @@ export function hasSandboxViolationTag(text: string): boolean {
   const re = /<sandbox_violations>/;
   return re.test(text);
 }
+
+/** Only reduce events appended by the sandbox. A process can print tag-like text of its own. */
+export function summarizeSandboxEvents(events: string): string {
+  const lines = events
+    .replace(/^\s*<sandbox_violations>\s*|\s*<\/sandbox_violations>\s*$/g, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const groups = new Map<string, { count: number; priority: number }>();
+  for (const line of lines) {
+    // The macOS monitor reports the same probes for each child, each with its own pid.
+    const denial = line.match(/\bdeny(?:\(\d+\))?\s+(.+)$/i)?.[1] ?? line;
+    const operation = denial.split(/\s/, 1)[0]!;
+    const system = /^(?:sysctl-read|mach-lookup|process-info-\S+)$/i.test(operation);
+    const key = system ? operation : denial;
+    const priority = system ? 2 : /file-|network-|blocked|policy|denied/i.test(key) ? 0 : 1;
+    const group = groups.get(key);
+    if (group) group.count++;
+    else groups.set(key, { count: 1, priority });
+  }
+  const ranked = [...groups].sort((a, b) => a[1].priority - b[1].priority);
+  const details = ranked.slice(0, 5).map(([key, { count }]) => {
+    const label = key.length > 200 ? key.slice(0, 120) + "…" + key.slice(-76) : key;
+    return label + (count > 1 ? " ×" + count : "");
+  });
+  if (ranked.length > details.length) details.push("+" + (ranked.length - details.length) + " groups");
+  return (
+    "Sandbox events (" +
+    lines.length +
+    "): " +
+    details.join(" · ") +
+    (ranked[0]?.[1].priority === 0 ? "\nCheck the target path or host against sandbox policy before retrying." : "")
+  );
+}

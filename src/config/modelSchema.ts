@@ -38,8 +38,12 @@ export const AuthenticationSchema = z.discriminatedUnion("type", [
 ]);
 export type Authentication = z.infer<typeof AuthenticationSchema>;
 
+const Modalities = z.array(z.enum(["text", "image", "audio", "video", "file", "pdf", "document"])).nonempty();
 export const ModelCapabilitiesSchema = z.strictObject({
+  inputModalities: Modalities.optional(),
+  outputModalities: Modalities.optional(),
   tools: z.boolean().optional(),
+  forcedTools: z.boolean().optional(),
   vision: z.boolean().optional(),
   cache: z.boolean().optional(),
   reasoning: z.boolean().optional(),
@@ -47,6 +51,7 @@ export const ModelCapabilitiesSchema = z.strictObject({
   interleavedReasoning: z.boolean().optional(),
   effort: z.boolean().optional(),
   contextWindow: PositiveInteger.optional(),
+  maxInputTokens: PositiveInteger.optional(),
   maxOutputTokens: PositiveInteger.optional(),
   /** USD per million tokens. Omitted prices are unknown, never zero. */
   pricing: z
@@ -105,6 +110,13 @@ export const ModelProfileSchema = z
     maxTokens: PositiveInteger.optional(),
     headers: z.record(NonEmptyString, z.string()).optional(),
     capabilities: ModelCapabilitiesSchema.optional(),
+    /** Endpoint facts and observations kept separate from user-defined overrides. */
+    discovery: z
+      .strictObject({
+        declared: ModelCapabilitiesSchema.optional(),
+        verified: ModelCapabilitiesSchema.pick({ tools: true, forcedTools: true }).optional(),
+      })
+      .optional(),
     protocolOptions: ProtocolOptionsSchema.optional(),
   })
   .superRefine((profile, ctx) => {

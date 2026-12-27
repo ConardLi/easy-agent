@@ -1,0 +1,45 @@
+--- a/editor.ts
++++ b/editor.ts
+@@ -1,8 +1,34 @@
+-type Edit = { from: number; to: number; text: string };
+-type Anchor = { pos: number; bias: "left" | "right" };
+-
+-export function applyBatch(source: string, edits: readonly Edit[], anchors: readonly Anchor[]) {
+-  let text = source;
+-  for (const e of edits) text = text.slice(0, e.from) + e.text + text.slice(e.to);
+-  return { text, positions: anchors.map(a => a.pos) };
+-}
++type Edit = { from: number; to: number; text: string };
++type Anchor = { pos: number; bias: "left" | "right" };
++
++export function applyBatch(source: string, edits: readonly Edit[], anchors: readonly Anchor[]) {
++  const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= source.length;
++  const groups: Edit[] = [];
++  for (const e of [...edits].sort((a,b)=>a.from-b.from)) {
++    if (!valid(e.from) || !valid(e.to) || e.to < e.from) throw new RangeError("bounds");
++    const last = groups.at(-1);
++    if (last && e.from === last.from && e.to === e.from && last.to === last.from) last.text += e.text;
++    else {
++      if (last && e.from <= last.to) throw new RangeError("overlap");
++      groups.push({...e});
++    }
++  }
++  const parts: string[] = [], starts: number[] = [], shifts: number[] = [];
++  let offset = 0, delta = 0;
++  for (const e of groups) {
++    parts.push(source.slice(offset,e.from),e.text);
++    starts.push(e.from + delta);
++    delta += e.text.length - (e.to - e.from);
++    shifts.push(delta); offset = e.to;
++  }
++  parts.push(source.slice(offset));
++  const positions = anchors.map(({pos,bias}) => {
++    if (!valid(pos)) throw new RangeError("anchor");
++    let lo=0,hi=groups.length;
++    while (lo<hi) { const mid=Math.floor((lo+hi)/2); if(groups[mid].from <= pos) lo=mid+1; else hi=mid; }
++    const i=lo-1;
++    if(i<0) return pos;
++    return pos<=groups[i].to ? starts[i]+(bias==="right"?groups[i].text.length:0) : pos+shifts[i];
++  });
++  return {text:parts.join(""), positions};
++}

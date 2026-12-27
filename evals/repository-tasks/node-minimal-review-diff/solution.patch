@@ -1,0 +1,45 @@
+--- a/review.mjs
++++ b/review.mjs
+@@ -1,4 +1,38 @@
+-export function changes(before, after) {
+-  if (before.length === after.length && before.every((line,i)=>line===after[i])) return [];
+-  return [{ at:0, remove:before.length, insert:after.slice() }];
+-}
++export function changes(before, after) {
++  let start=0,n=before.length,m=after.length;
++  while(start<n && start<m && before[start]===after[start]) start++;
++  while(n>start && m>start && before[n-1]===after[m-1]) {n--;m--;}
++  if(start===n && start===m) return [];
++  const a=before.slice(start,n), b=after.slice(start,m);
++  const values=new Set(a);
++  if(!b.some(x=>values.has(x))) return [{at:start, remove:a.length, insert:b}];
++  const history=[], v=new Map([[1,0]]);
++  let end=0;
++  outer: for(let d=0;d<=a.length+b.length;d++){
++    history.push(new Map(v));
++    for(let k=-d;k<=d;k+=2){
++      let x=(k===-d || (k!==d && v.get(k-1)<v.get(k+1)))?v.get(k+1):v.get(k-1)+1;
++      let y=x-k;
++      while(x<a.length && y<b.length && a[x]===b[y]){x++;y++;}
++      v.set(k,x);
++      if(x===a.length && y===b.length){end=d;break outer;}
++    }
++  }
++  let x=a.length,y=b.length;
++  const ops=[];
++  for(let d=end;d>=0;d--){
++    const prev=history[d], k=x-y;
++    const prevK=(k===-d || (k!==d && prev.get(k-1)<prev.get(k+1)))?k+1:k-1;
++    const px=prev.get(prevK),py=px-prevK;
++    while(x>px && y>py){ops.push("same");x--;y--;}
++    if(!d)break;
++    if(x===px){ops.push("add");y--;}else{ops.push("del");x--;}
++  }
++  const result=[];let edit=null,i=start,j=0;
++  for(const op of ops.reverse()){
++    if(op==="same"){edit=null;i++;j++;continue;}
++    if(!edit){edit={at:i,remove:0,insert:[]};result.push(edit);}
++    if(op==="add")edit.insert.push(b[j++]);else{edit.remove++;i++;}
++  }
++  return result;
++}

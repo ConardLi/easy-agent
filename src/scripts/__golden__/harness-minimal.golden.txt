@@ -149,7 +149,7 @@ First request for "List the files in src.": default → minimal
   model: fixture-model (anthropic)
   tokens            default   minimal    change
   system prompt         <n>       <n>       <n>
-  tools                 <n>       <n>    -7,691
+  tools                 <n>       <n>    -8,347
   messages              <n>       <n>         0
   total                 <n>       <n>       <n>
   Token figures are estimated from sizes; nothing was sent.
@@ -160,20 +160,20 @@ Prompt sections
       + You are Easy Agent, an AI agent working in the user's workspace with the tools you are given. Read before you change anything, keep changes to what the task ne…
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
       - 
-  ~ prompt_section:instructions  605 → 206 tokens (-399)
+  ~ prompt_section:instructions  684 → 206 tokens (-478)
       - Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
       + Operate directly, be concise, and prefer taking concrete actions with tools when useful.
       - Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you…
       + When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
       - Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep…
       + Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for co…
-      - Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only …
+      - For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requeste…
       + When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
-      - For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in …
+      - Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only …
       + If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
-      - After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you …
+      - For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in …
       + Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
-      … 8 more changed lines (--json shows all)
+      … 10 more changed lines (--json shows all)
   - prompt_section:memory  <n> tokens, only in default
   - prompt_section:agents  771 tokens, only in default
 
@@ -201,5 +201,7 @@ Tools
   - tool:Skill  359 tokens, only in default
   - tool:AskUserQuestion  740 tokens, only in default
   - tool:Agent  1,768 tokens, only in default
+  - tool:ModelInfo  144 tokens, only in default
+  - tool:ConnectModel  512 tokens, only in default
 
-25 components differ; 7 are the same.
+27 components differ; 7 are the same.

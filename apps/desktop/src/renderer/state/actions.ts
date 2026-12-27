@@ -412,6 +412,17 @@ async function changeActive(
   await apply(view.workspaceId, view.id).catch(fail);
 }
 
+export async function retryAutoReview(sessionId: string): Promise<void> {
+  const view = useSessions.getState().views[sessionId];
+  if (!view) return;
+  try {
+    await agent.call(view.workspaceId, "session/retryAutoReview", { sessionId });
+    toast(t("下次调用将重新审核，当前请求仍需手动确认。"));
+  } catch (error) {
+    fail(error);
+  }
+}
+
 export const setMode = (mode: PermissionMode) =>
   changeActive((workspaceId, sessionId) => agent.call(workspaceId, "session/setPermissionMode", { sessionId, mode }), { mode });
 /** Step to the next permission mode, as ⇧Tab in the composer and ⌘. anywhere in the window do. */

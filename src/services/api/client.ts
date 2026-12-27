@@ -26,7 +26,7 @@ export function normalizeAnthropicBaseURL(baseURL: string): string {
   return baseURL.replace(/\/+$/, "").replace(/\/v1$/i, "");
 }
 
-export function getAnthropicClientForProfile(profile: ModelProfile): Anthropic {
+export function getAnthropicClientForProfile(profile: ModelProfile, options?: { cache?: boolean }): Anthropic {
   const baseURL = getProfileBaseURL(profile);
   const headers = profileRequestHeaders(profile);
   const defaultHeaders = {
@@ -38,8 +38,8 @@ export function getAnthropicClientForProfile(profile: ModelProfile): Anthropic {
     ...headers,
   };
   const key = JSON.stringify([baseURL, Object.entries(defaultHeaders).sort(([a], [b]) => a.localeCompare(b))]);
-  const cache = state();
-  const existing = cache.get(key);
+  const cache = options?.cache === false ? undefined : state();
+  const existing = cache?.get(key);
   if (existing) return existing;
   const client = new Anthropic({
     apiKey: "",
@@ -50,6 +50,7 @@ export function getAnthropicClientForProfile(profile: ModelProfile): Anthropic {
     // All request paths use the shared retry policy.
     maxRetries: 0,
   });
+  if (!cache) return client;
   // Bound retained credentials after helper refreshes.
   if (cache.size >= 16) cache.delete(cache.keys().next().value!);
   cache.set(key, client);

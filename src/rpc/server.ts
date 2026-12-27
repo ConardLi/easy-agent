@@ -135,6 +135,17 @@ export class RpcServer {
     "config/write": async ({ scope, key, value }) => this.#requireRuntime().writeConfig(scope, key, value ?? null),
     "workspace/trust": async ({ trusted }) => this.#requireRuntime().setWorkspaceTrust(trusted),
     "models/check": async ({ model }) => this.#requireRuntime().checkModel(model),
+    "models/discover": async ({ connection, operationId }) =>
+      this.#modelOperation(operationId, (signal) => this.#requireRuntime().discoverModels(connection, signal)),
+    "models/probe": async ({ profile, operationId }) =>
+      this.#modelOperation(operationId, (signal) => this.#requireRuntime().probeModel(profile, signal)),
+    "models/cancel": async ({ operationId }) => {
+      const op = this.#modelOperations.get(operationId);
+      op?.abort();
+      return { cancelled: !!op };
+    },
+    "models/metadata": async ({ profile }) => this.#requireRuntime().modelMetadata(profile),
+    "models/save": async (options) => this.#requireRuntime().saveModels(options),
     "models/list": async ({ model }) => this.#requireRuntime().listModels(model),
     "session/create": async ({ persist, ...open }) =>
       this.#attach(
@@ -193,6 +204,10 @@ export class RpcServer {
     "session/interrupt": async ({ sessionId }) => ({ outcome: this.#session(sessionId).interrupt() }),
     "session/state": async ({ sessionId }) => this.#session(sessionId).getState(),
     "session/shell": async ({ sessionId, command }) => this.#session(sessionId).runShell(command),
+    "session/retryAutoReview": async ({ sessionId }) => {
+      this.#session(sessionId).retryAutoReview();
+      return {};
+    },
     "session/setPermissionMode": async ({ sessionId, mode }) => {
       this.#session(sessionId).setPermissionMode(mode);
       return {};
@@ -249,9 +264,25 @@ export class RpcServer {
     return this.#peer.receive(line);
   }
 
+  readonly #modelOperations = new Map<string, AbortController>();
+
+  async #modelOperation<T>(id: string | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const key = id ?? crypto.randomUUID();
+    if (this.#modelOperations.has(key))
+      throw new RpcError(RpcErrorCode.InvalidParams, "Model operation already running.");
+    const op = new AbortController();
+    this.#modelOperations.set(key, op);
+    try {
+      return await run(op.signal);
+    } finally {
+      this.#modelOperations.delete(key);
+    }
+  }
+
   /** Close every session and the runtime, after a running initialize settles. */
   async dispose(): Promise<void> {
     await this.#initializing?.catch(() => {});
+    for (const operation of this.#modelOperations.values()) operation.abort();
     await this.#runtime?.dispose();
     this.#sessions.clear();
   }

@@ -24,6 +24,7 @@
 
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAllAgents } from "../../agents/registry.js";
+import { effectiveModelMetadata } from "../../config/modelMetadata.js";
 import { loadFeatureSettings } from "../../config/features.js";
 import { fitAgentMdFiles, formatFittedAgentMd, listAgentMdFiles } from "../../context/agentMd.js";
 import { harnessFor } from "../../harness/active.js";
@@ -693,10 +694,11 @@ export async function computeContextBreakdown(input: ContextBreakdownInput): Pro
   // haven't been loaded cost nothing — only the shaped `tools[]` counts.
   const profile = await resolveProfileConfiguration(model, cwd);
   const shaped = prepareToolSearchRequest({
-    tools: getToolsForMode(input.permissionMode),
+    tools: effectiveModelMetadata(profile).tools ? getToolsForMode(input.permissionMode) : [],
     messages,
     model: profile.model,
     env: {
+      profileId: profile.id,
       protocol: profile.protocol,
       baseURL: getProfileBaseURL(profile),
       settings: await loadFeatureSettings(cwd),

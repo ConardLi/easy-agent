@@ -1,0 +1,17 @@
+{
+  "title": "Apply or reverse a Git review patch byte for byte",
+  "prompt": "The review screen must apply a single-file Git unified text diff in memory. Implement apply_patch(source: bytes, patch: bytes, reverse=False) -> bytes in review.py; reverse=True undoes it. Accept ordinary Git headers, optional hunk-heading text, default counts of one, zero-length ranges, zero-context diffs, multiple hunks, LF/CRLF content, empty files, and the Git no-final-newline marker independently on each side. Content is arbitrary non-NUL bytes; never decode or normalize it. An empty diff is a no-op. Use the declared positions exactly: raise ValueError for inconsistent counts, overlapping or out-of-order hunks, out-of-bounds positions, or any mismatched context/removal. No fuzzy search, external programs or temporary files at runtime. No binary, rename, or multi-file patches are in scope.",
+  "language": "python",
+  "tags": [
+    "repository",
+    "git",
+    "edit",
+    "crlf"
+  ],
+  "capability": "Preserve file bytes while validating edit coordinates across additions, removals and reverse application.",
+  "issues": [
+    202,
+    203
+  ],
+  "check": "python3 -m unittest discover -s eval_checks"
+}

@@ -62,6 +62,9 @@ test("a provider is configured, checked, and offered in the composer", async () 
     const key = page.getByPlaceholder("${环境变量名} 或 API Key");
     await key.fill("${EASY_AGENT_API_KEY}");
     await key.blur();
+    await page.getByRole("button", { name: "预览并保存" }).click();
+    await page.getByRole("button", { name: "确认保存" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect
       .poll(() =>
         Object.values((userSettings().models ?? {}) as Record<string, { baseURL?: string; apiKey?: string }>).find(
@@ -70,7 +73,7 @@ test("a provider is configured, checked, and offered in the composer", async () 
       )
       .toMatchObject({ protocol: "anthropic", baseURL: world.fixture.baseURL, apiKey: "${EASY_AGENT_API_KEY}" });
 
-    await page.getByRole("button", { name: "检测" }).click();
+    await page.locator('[data-model="claude-opus-4-1"]').getByRole("button", { name: "检测" }).click();
     await expect(page.getByText(/连接正常 · \d+ms/)).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole("button", { name: "返回对话" }).click();

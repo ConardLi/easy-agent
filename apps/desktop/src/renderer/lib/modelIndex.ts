@@ -17,12 +17,10 @@ export interface ModelInfo {
   thinking: boolean;
   vision: boolean;
   tools: boolean;
-  healthy: boolean;
 }
 
 /** Every enabled model of every enabled provider, as the pickers show them. */
 export function listModels(providers: ProviderConfig[], includeDisabled = false): ModelInfo[] {
-  const checks = useSettings.getState().checks;
   return providers
     .filter((p) => includeDisabled || p.enabled)
     .flatMap((p) =>
@@ -40,7 +38,6 @@ export function listModels(providers: ProviderConfig[], includeDisabled = false)
           thinking: m.capabilities.reasoning,
           vision: m.capabilities.vision,
           tools: m.capabilities.tools,
-          healthy: checks[p.id]?.ok !== false || checks[p.id]?.checking === true,
         })),
     );
 }
@@ -61,7 +58,6 @@ export function modelById(id: string): ModelInfo {
       thinking: false,
       vision: false,
       tools: true,
-      healthy: true,
     }
   );
 }

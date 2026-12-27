@@ -1455,6 +1455,1781 @@
             },
             "method": {
               "type": "string",
+              "const": "models/discover"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "connection": {
+                  "type": "object",
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "enum": [
+                        "anthropic",
+                        "openai-chat",
+                        "openai-responses",
+                        "gemini"
+                      ]
+                    },
+                    "baseURL": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "apiKey": {
+                      "type": "string"
+                    },
+                    "authentication": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "default"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "header"
+                            },
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$"
+                            },
+                            "prefix": {
+                              "type": "string",
+                              "pattern": "^[^\\r\\n]*$"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxTokens": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "inputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "outputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "tools": {
+                          "type": "boolean"
+                        },
+                        "forcedTools": {
+                          "type": "boolean"
+                        },
+                        "vision": {
+                          "type": "boolean"
+                        },
+                        "cache": {
+                          "type": "boolean"
+                        },
+                        "reasoning": {
+                          "type": "boolean"
+                        },
+                        "adaptiveReasoning": {
+                          "type": "boolean"
+                        },
+                        "interleavedReasoning": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "boolean"
+                        },
+                        "contextWindow": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxInputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxOutputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "pricing": {
+                          "type": "object",
+                          "properties": {
+                            "input": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "output": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheRead": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheWrite": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "input",
+                            "output"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "discovery": {
+                      "type": "object",
+                      "properties": {
+                        "declared": {
+                          "type": "object",
+                          "properties": {
+                            "inputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "outputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            },
+                            "vision": {
+                              "type": "boolean"
+                            },
+                            "cache": {
+                              "type": "boolean"
+                            },
+                            "reasoning": {
+                              "type": "boolean"
+                            },
+                            "adaptiveReasoning": {
+                              "type": "boolean"
+                            },
+                            "interleavedReasoning": {
+                              "type": "boolean"
+                            },
+                            "effort": {
+                              "type": "boolean"
+                            },
+                            "contextWindow": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxInputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxOutputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "pricing": {
+                              "type": "object",
+                              "properties": {
+                                "input": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "output": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheRead": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheWrite": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "input",
+                                "output"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "verified": {
+                          "type": "object",
+                          "properties": {
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "protocolOptions": {
+                      "type": "object",
+                      "properties": {
+                        "anthropic": {
+                          "type": "object",
+                          "properties": {
+                            "adaptiveThinking": {
+                              "type": "boolean"
+                            },
+                            "interleavedThinking": {
+                              "type": "boolean"
+                            },
+                            "countTokens": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-chat": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-responses": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "gemini": {
+                          "type": "object",
+                          "properties": {
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "budget-zero"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "savedProfileId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "protocol"
+                  ],
+                  "additionalProperties": false
+                },
+                "operationId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "connection"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "models/probe"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "profile": {
+                  "type": "object",
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "enum": [
+                        "anthropic",
+                        "openai-chat",
+                        "openai-responses",
+                        "gemini"
+                      ]
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "baseURL": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "apiKey": {
+                      "type": "string"
+                    },
+                    "authentication": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "default"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "header"
+                            },
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$"
+                            },
+                            "prefix": {
+                              "type": "string",
+                              "pattern": "^[^\\r\\n]*$"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxTokens": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "inputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "outputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "tools": {
+                          "type": "boolean"
+                        },
+                        "forcedTools": {
+                          "type": "boolean"
+                        },
+                        "vision": {
+                          "type": "boolean"
+                        },
+                        "cache": {
+                          "type": "boolean"
+                        },
+                        "reasoning": {
+                          "type": "boolean"
+                        },
+                        "adaptiveReasoning": {
+                          "type": "boolean"
+                        },
+                        "interleavedReasoning": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "boolean"
+                        },
+                        "contextWindow": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxInputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxOutputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "pricing": {
+                          "type": "object",
+                          "properties": {
+                            "input": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "output": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheRead": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheWrite": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "input",
+                            "output"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "discovery": {
+                      "type": "object",
+                      "properties": {
+                        "declared": {
+                          "type": "object",
+                          "properties": {
+                            "inputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "outputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            },
+                            "vision": {
+                              "type": "boolean"
+                            },
+                            "cache": {
+                              "type": "boolean"
+                            },
+                            "reasoning": {
+                              "type": "boolean"
+                            },
+                            "adaptiveReasoning": {
+                              "type": "boolean"
+                            },
+                            "interleavedReasoning": {
+                              "type": "boolean"
+                            },
+                            "effort": {
+                              "type": "boolean"
+                            },
+                            "contextWindow": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxInputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxOutputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "pricing": {
+                              "type": "object",
+                              "properties": {
+                                "input": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "output": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheRead": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheWrite": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "input",
+                                "output"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "verified": {
+                          "type": "object",
+                          "properties": {
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "protocolOptions": {
+                      "type": "object",
+                      "properties": {
+                        "anthropic": {
+                          "type": "object",
+                          "properties": {
+                            "adaptiveThinking": {
+                              "type": "boolean"
+                            },
+                            "interleavedThinking": {
+                              "type": "boolean"
+                            },
+                            "countTokens": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-chat": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-responses": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "gemini": {
+                          "type": "object",
+                          "properties": {
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "budget-zero"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "savedProfileId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "protocol",
+                    "model"
+                  ],
+                  "additionalProperties": false
+                },
+                "operationId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "profile"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "models/cancel"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "operationId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "operationId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "models/metadata"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "profile": {
+                  "type": "object",
+                  "properties": {
+                    "protocol": {
+                      "type": "string",
+                      "enum": [
+                        "anthropic",
+                        "openai-chat",
+                        "openai-responses",
+                        "gemini"
+                      ]
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "baseURL": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "apiKey": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "helper": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "helper"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "authentication": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "default"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "header"
+                            },
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$"
+                            },
+                            "prefix": {
+                              "type": "string",
+                              "pattern": "^[^\\r\\n]*$"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "maxTokens": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "capabilities": {
+                      "type": "object",
+                      "properties": {
+                        "inputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "outputModalities": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "image",
+                              "audio",
+                              "video",
+                              "file",
+                              "pdf",
+                              "document"
+                            ]
+                          }
+                        },
+                        "tools": {
+                          "type": "boolean"
+                        },
+                        "forcedTools": {
+                          "type": "boolean"
+                        },
+                        "vision": {
+                          "type": "boolean"
+                        },
+                        "cache": {
+                          "type": "boolean"
+                        },
+                        "reasoning": {
+                          "type": "boolean"
+                        },
+                        "adaptiveReasoning": {
+                          "type": "boolean"
+                        },
+                        "interleavedReasoning": {
+                          "type": "boolean"
+                        },
+                        "effort": {
+                          "type": "boolean"
+                        },
+                        "contextWindow": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxInputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "maxOutputTokens": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "pricing": {
+                          "type": "object",
+                          "properties": {
+                            "input": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "output": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheRead": {
+                              "type": "number",
+                              "minimum": 0
+                            },
+                            "cacheWrite": {
+                              "type": "number",
+                              "minimum": 0
+                            }
+                          },
+                          "required": [
+                            "input",
+                            "output"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "discovery": {
+                      "type": "object",
+                      "properties": {
+                        "declared": {
+                          "type": "object",
+                          "properties": {
+                            "inputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "outputModalities": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "audio",
+                                  "video",
+                                  "file",
+                                  "pdf",
+                                  "document"
+                                ]
+                              }
+                            },
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            },
+                            "vision": {
+                              "type": "boolean"
+                            },
+                            "cache": {
+                              "type": "boolean"
+                            },
+                            "reasoning": {
+                              "type": "boolean"
+                            },
+                            "adaptiveReasoning": {
+                              "type": "boolean"
+                            },
+                            "interleavedReasoning": {
+                              "type": "boolean"
+                            },
+                            "effort": {
+                              "type": "boolean"
+                            },
+                            "contextWindow": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxInputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "maxOutputTokens": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "pricing": {
+                              "type": "object",
+                              "properties": {
+                                "input": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "output": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheRead": {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                "cacheWrite": {
+                                  "type": "number",
+                                  "minimum": 0
+                                }
+                              },
+                              "required": [
+                                "input",
+                                "output"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "verified": {
+                          "type": "object",
+                          "properties": {
+                            "tools": {
+                              "type": "boolean"
+                            },
+                            "forcedTools": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "protocolOptions": {
+                      "type": "object",
+                      "properties": {
+                        "anthropic": {
+                          "type": "object",
+                          "properties": {
+                            "adaptiveThinking": {
+                              "type": "boolean"
+                            },
+                            "interleavedThinking": {
+                              "type": "boolean"
+                            },
+                            "countTokens": {
+                              "type": "boolean"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-chat": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "openai-responses": {
+                          "type": "object",
+                          "properties": {
+                            "promptCacheKey": {
+                              "type": "boolean"
+                            },
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "none"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "gemini": {
+                          "type": "object",
+                          "properties": {
+                            "reasoningOff": {
+                              "type": "string",
+                              "const": "budget-zero"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "protocol",
+                    "model"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "profile"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
+              "const": "models/save"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "project",
+                    "local"
+                  ]
+                },
+                "profiles": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "protocol": {
+                        "type": "string",
+                        "enum": [
+                          "anthropic",
+                          "openai-chat",
+                          "openai-responses",
+                          "gemini"
+                        ]
+                      },
+                      "model": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "baseURL": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "apiKey": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "helper": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "helper"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "authentication": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "default"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "none"
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "const": "header"
+                              },
+                              "name": {
+                                "type": "string",
+                                "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$"
+                              },
+                              "prefix": {
+                                "type": "string",
+                                "pattern": "^[^\\r\\n]*$"
+                              }
+                            },
+                            "required": [
+                              "type",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "maxTokens": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "capabilities": {
+                        "type": "object",
+                        "properties": {
+                          "inputModalities": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "image",
+                                "audio",
+                                "video",
+                                "file",
+                                "pdf",
+                                "document"
+                              ]
+                            }
+                          },
+                          "outputModalities": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "image",
+                                "audio",
+                                "video",
+                                "file",
+                                "pdf",
+                                "document"
+                              ]
+                            }
+                          },
+                          "tools": {
+                            "type": "boolean"
+                          },
+                          "forcedTools": {
+                            "type": "boolean"
+                          },
+                          "vision": {
+                            "type": "boolean"
+                          },
+                          "cache": {
+                            "type": "boolean"
+                          },
+                          "reasoning": {
+                            "type": "boolean"
+                          },
+                          "adaptiveReasoning": {
+                            "type": "boolean"
+                          },
+                          "interleavedReasoning": {
+                            "type": "boolean"
+                          },
+                          "effort": {
+                            "type": "boolean"
+                          },
+                          "contextWindow": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxInputTokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxOutputTokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "pricing": {
+                            "type": "object",
+                            "properties": {
+                              "input": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "output": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "cacheRead": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "cacheWrite": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "input",
+                              "output"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "discovery": {
+                        "type": "object",
+                        "properties": {
+                          "declared": {
+                            "type": "object",
+                            "properties": {
+                              "inputModalities": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "text",
+                                    "image",
+                                    "audio",
+                                    "video",
+                                    "file",
+                                    "pdf",
+                                    "document"
+                                  ]
+                                }
+                              },
+                              "outputModalities": {
+                                "minItems": 1,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "text",
+                                    "image",
+                                    "audio",
+                                    "video",
+                                    "file",
+                                    "pdf",
+                                    "document"
+                                  ]
+                                }
+                              },
+                              "tools": {
+                                "type": "boolean"
+                              },
+                              "forcedTools": {
+                                "type": "boolean"
+                              },
+                              "vision": {
+                                "type": "boolean"
+                              },
+                              "cache": {
+                                "type": "boolean"
+                              },
+                              "reasoning": {
+                                "type": "boolean"
+                              },
+                              "adaptiveReasoning": {
+                                "type": "boolean"
+                              },
+                              "interleavedReasoning": {
+                                "type": "boolean"
+                              },
+                              "effort": {
+                                "type": "boolean"
+                              },
+                              "contextWindow": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "maxInputTokens": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "maxOutputTokens": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "pricing": {
+                                "type": "object",
+                                "properties": {
+                                  "input": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "output": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "cacheRead": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  },
+                                  "cacheWrite": {
+                                    "type": "number",
+                                    "minimum": 0
+                                  }
+                                },
+                                "required": [
+                                  "input",
+                                  "output"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "verified": {
+                            "type": "object",
+                            "properties": {
+                              "tools": {
+                                "type": "boolean"
+                              },
+                              "forcedTools": {
+                                "type": "boolean"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "protocolOptions": {
+                        "type": "object",
+                        "properties": {
+                          "anthropic": {
+                            "type": "object",
+                            "properties": {
+                              "adaptiveThinking": {
+                                "type": "boolean"
+                              },
+                              "interleavedThinking": {
+                                "type": "boolean"
+                              },
+                              "countTokens": {
+                                "type": "boolean"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "openai-chat": {
+                            "type": "object",
+                            "properties": {
+                              "promptCacheKey": {
+                                "type": "boolean"
+                              },
+                              "reasoningOff": {
+                                "type": "string",
+                                "const": "none"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "openai-responses": {
+                            "type": "object",
+                            "properties": {
+                              "promptCacheKey": {
+                                "type": "boolean"
+                              },
+                              "reasoningOff": {
+                                "type": "string",
+                                "const": "none"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          "gemini": {
+                            "type": "object",
+                            "properties": {
+                              "reasoningOff": {
+                                "type": "string",
+                                "const": "budget-zero"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "protocol",
+                      "model"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "remove": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "replace": {
+                  "type": "boolean"
+                },
+                "defaultModel": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "scope",
+                "profiles"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "models/list"
             },
             "params": {
@@ -2315,6 +4090,45 @@
             },
             "method": {
               "type": "string",
+              "const": "session/retryAutoReview"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "session/setPermissionMode"
             },
             "params": {
@@ -2922,6 +4736,7 @@
                     "state_snapshot",
                     "messages_changed",
                     "usage_changed",
+                    "auto_review_changed",
                     "mode_changed",
                     "model_changed",
                     "thinking_changed",
@@ -3042,6 +4857,44 @@
                         },
                         "ruleHint": {
                           "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "autoReview": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ready",
+                                "degraded",
+                                "paused",
+                                "off"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "enum": [
+                                "incompatible",
+                                "timeout",
+                                "missing_verdict",
+                                "malformed_verdict",
+                                "configuration",
+                                "unavailable"
+                              ]
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "canRetry": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "canRetry"
+                          ]
                         }
                       },
                       "required": [
@@ -3225,6 +5078,41 @@
                         "questions"
                       ]
                     }
+                  ]
+                },
+                "autoReview": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "degraded",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "incompatible",
+                        "timeout",
+                        "missing_verdict",
+                        "malformed_verdict",
+                        "configuration",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "canRetry": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "canRetry"
                   ]
                 }
               },
@@ -8866,6 +10754,50 @@
                       "metadata": {
                         "type": "object",
                         "properties": {
+                          "inputModalities": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "image",
+                                "audio",
+                                "video",
+                                "file",
+                                "pdf",
+                                "document"
+                              ]
+                            }
+                          },
+                          "outputModalities": {
+                            "minItems": 1,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "text",
+                                "image",
+                                "audio",
+                                "video",
+                                "file",
+                                "pdf",
+                                "document"
+                              ]
+                            }
+                          },
+                          "tools": {
+                            "type": "boolean"
+                          },
+                          "forcedTools": {
+                            "type": "boolean"
+                          },
+                          "vision": {
+                            "type": "boolean"
+                          },
+                          "cache": {
+                            "type": "boolean"
+                          },
                           "reasoning": {
                             "type": "boolean"
                           },
@@ -8879,26 +10811,93 @@
                             "type": "boolean"
                           },
                           "contextWindow": {
-                            "type": "number"
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxInputTokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "maxOutputTokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "pricing": {
+                            "type": "object",
+                            "properties": {
+                              "input": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "output": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "cacheRead": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "cacheWrite": {
+                                "type": "number",
+                                "minimum": 0
+                              }
+                            },
+                            "required": [
+                              "input",
+                              "output"
+                            ],
+                            "additionalProperties": false
                           },
                           "contextWindowSource": {
                             "type": "string",
                             "enum": [
                               "profile",
+                              "provider",
                               "catalog",
                               "estimate"
                             ]
+                          },
+                          "sources": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string",
+                              "enum": [
+                                "catalog",
+                                "provider",
+                                "verified",
+                                "profile",
+                                "unknown",
+                                "estimate"
+                              ]
+                            }
+                          },
+                          "conflicts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": [
+                          "tools",
+                          "vision",
+                          "cache",
                           "reasoning",
                           "adaptiveReasoning",
                           "interleavedReasoning",
                           "effort",
                           "contextWindow",
-                          "contextWindowSource"
+                          "contextWindowSource",
+                          "sources",
+                          "conflicts"
                         ],
-                        "additionalProperties": {}
+                        "additionalProperties": false
                       },
                       "headers": {
                         "type": "array",
@@ -9012,6 +11011,824 @@
             "latencyMs"
           ]
         },
+        "models/discover": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "missing",
+                    "auth",
+                    "unsupported",
+                    "timeout",
+                    "protocol",
+                    "cancelled",
+                    "network"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "const": "empty"
+                }
+              ]
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "declared": {
+                    "type": "object",
+                    "properties": {
+                      "inputModalities": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "audio",
+                            "video",
+                            "file",
+                            "pdf",
+                            "document"
+                          ]
+                        }
+                      },
+                      "outputModalities": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "audio",
+                            "video",
+                            "file",
+                            "pdf",
+                            "document"
+                          ]
+                        }
+                      },
+                      "tools": {
+                        "type": "boolean"
+                      },
+                      "forcedTools": {
+                        "type": "boolean"
+                      },
+                      "vision": {
+                        "type": "boolean"
+                      },
+                      "cache": {
+                        "type": "boolean"
+                      },
+                      "reasoning": {
+                        "type": "boolean"
+                      },
+                      "adaptiveReasoning": {
+                        "type": "boolean"
+                      },
+                      "interleavedReasoning": {
+                        "type": "boolean"
+                      },
+                      "effort": {
+                        "type": "boolean"
+                      },
+                      "contextWindow": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxInputTokens": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxOutputTokens": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "pricing": {
+                        "type": "object",
+                        "properties": {
+                          "input": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "output": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "cacheRead": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "cacheWrite": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "input",
+                          "output"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "metadata": {
+                    "type": "object",
+                    "properties": {
+                      "inputModalities": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "audio",
+                            "video",
+                            "file",
+                            "pdf",
+                            "document"
+                          ]
+                        }
+                      },
+                      "outputModalities": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "audio",
+                            "video",
+                            "file",
+                            "pdf",
+                            "document"
+                          ]
+                        }
+                      },
+                      "tools": {
+                        "type": "boolean"
+                      },
+                      "forcedTools": {
+                        "type": "boolean"
+                      },
+                      "vision": {
+                        "type": "boolean"
+                      },
+                      "cache": {
+                        "type": "boolean"
+                      },
+                      "reasoning": {
+                        "type": "boolean"
+                      },
+                      "adaptiveReasoning": {
+                        "type": "boolean"
+                      },
+                      "interleavedReasoning": {
+                        "type": "boolean"
+                      },
+                      "effort": {
+                        "type": "boolean"
+                      },
+                      "contextWindow": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxInputTokens": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "maxOutputTokens": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "pricing": {
+                        "type": "object",
+                        "properties": {
+                          "input": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "output": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "cacheRead": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "cacheWrite": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "input",
+                          "output"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "contextWindowSource": {
+                        "type": "string",
+                        "enum": [
+                          "profile",
+                          "provider",
+                          "catalog",
+                          "estimate"
+                        ]
+                      },
+                      "sources": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string",
+                          "enum": [
+                            "catalog",
+                            "provider",
+                            "verified",
+                            "profile",
+                            "unknown",
+                            "estimate"
+                          ]
+                        }
+                      },
+                      "conflicts": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "tools",
+                      "vision",
+                      "cache",
+                      "reasoning",
+                      "adaptiveReasoning",
+                      "interleavedReasoning",
+                      "effort",
+                      "contextWindow",
+                      "contextWindowSource",
+                      "sources",
+                      "conflicts"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "declared",
+                  "metadata"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "error": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "models"
+          ],
+          "additionalProperties": false
+        },
+        "models/probe": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "chat": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "missing",
+                    "auth",
+                    "unsupported",
+                    "timeout",
+                    "protocol",
+                    "cancelled",
+                    "network"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "inconclusive",
+                    "skipped"
+                  ]
+                }
+              ]
+            },
+            "tools": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "missing",
+                    "auth",
+                    "unsupported",
+                    "timeout",
+                    "protocol",
+                    "cancelled",
+                    "network"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "inconclusive",
+                    "skipped"
+                  ]
+                }
+              ]
+            },
+            "forcedTools": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "missing",
+                    "auth",
+                    "unsupported",
+                    "timeout",
+                    "protocol",
+                    "cancelled",
+                    "network"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "inconclusive",
+                    "skipped"
+                  ]
+                }
+              ]
+            },
+            "verified": {
+              "type": "object",
+              "properties": {
+                "inputModalities": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "image",
+                      "audio",
+                      "video",
+                      "file",
+                      "pdf",
+                      "document"
+                    ]
+                  }
+                },
+                "outputModalities": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "image",
+                      "audio",
+                      "video",
+                      "file",
+                      "pdf",
+                      "document"
+                    ]
+                  }
+                },
+                "tools": {
+                  "type": "boolean"
+                },
+                "forcedTools": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                },
+                "cache": {
+                  "type": "boolean"
+                },
+                "reasoning": {
+                  "type": "boolean"
+                },
+                "adaptiveReasoning": {
+                  "type": "boolean"
+                },
+                "interleavedReasoning": {
+                  "type": "boolean"
+                },
+                "effort": {
+                  "type": "boolean"
+                },
+                "contextWindow": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxInputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxOutputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "pricing": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "cacheRead": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "cacheWrite": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "input",
+                    "output"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "metadata": {
+              "type": "object",
+              "properties": {
+                "inputModalities": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "image",
+                      "audio",
+                      "video",
+                      "file",
+                      "pdf",
+                      "document"
+                    ]
+                  }
+                },
+                "outputModalities": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "image",
+                      "audio",
+                      "video",
+                      "file",
+                      "pdf",
+                      "document"
+                    ]
+                  }
+                },
+                "tools": {
+                  "type": "boolean"
+                },
+                "forcedTools": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                },
+                "cache": {
+                  "type": "boolean"
+                },
+                "reasoning": {
+                  "type": "boolean"
+                },
+                "adaptiveReasoning": {
+                  "type": "boolean"
+                },
+                "interleavedReasoning": {
+                  "type": "boolean"
+                },
+                "effort": {
+                  "type": "boolean"
+                },
+                "contextWindow": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxInputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxOutputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "pricing": {
+                  "type": "object",
+                  "properties": {
+                    "input": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "output": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "cacheRead": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "cacheWrite": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "input",
+                    "output"
+                  ],
+                  "additionalProperties": false
+                },
+                "contextWindowSource": {
+                  "type": "string",
+                  "enum": [
+                    "profile",
+                    "provider",
+                    "catalog",
+                    "estimate"
+                  ]
+                },
+                "sources": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "catalog",
+                      "provider",
+                      "verified",
+                      "profile",
+                      "unknown",
+                      "estimate"
+                    ]
+                  }
+                },
+                "conflicts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "tools",
+                "vision",
+                "cache",
+                "reasoning",
+                "adaptiveReasoning",
+                "interleavedReasoning",
+                "effort",
+                "contextWindow",
+                "contextWindowSource",
+                "sources",
+                "conflicts"
+              ],
+              "additionalProperties": false
+            },
+            "error": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "chat",
+            "tools",
+            "forcedTools",
+            "verified",
+            "metadata"
+          ],
+          "additionalProperties": false
+        },
+        "models/cancel": {
+          "type": "object",
+          "properties": {
+            "cancelled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "cancelled"
+          ]
+        },
+        "models/metadata": {
+          "type": "object",
+          "properties": {
+            "inputModalities": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image",
+                  "audio",
+                  "video",
+                  "file",
+                  "pdf",
+                  "document"
+                ]
+              }
+            },
+            "outputModalities": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "image",
+                  "audio",
+                  "video",
+                  "file",
+                  "pdf",
+                  "document"
+                ]
+              }
+            },
+            "tools": {
+              "type": "boolean"
+            },
+            "forcedTools": {
+              "type": "boolean"
+            },
+            "vision": {
+              "type": "boolean"
+            },
+            "cache": {
+              "type": "boolean"
+            },
+            "reasoning": {
+              "type": "boolean"
+            },
+            "adaptiveReasoning": {
+              "type": "boolean"
+            },
+            "interleavedReasoning": {
+              "type": "boolean"
+            },
+            "effort": {
+              "type": "boolean"
+            },
+            "contextWindow": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxInputTokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxOutputTokens": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pricing": {
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "output": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "cacheRead": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "cacheWrite": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "input",
+                "output"
+              ],
+              "additionalProperties": false
+            },
+            "contextWindowSource": {
+              "type": "string",
+              "enum": [
+                "profile",
+                "provider",
+                "catalog",
+                "estimate"
+              ]
+            },
+            "sources": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "enum": [
+                  "catalog",
+                  "provider",
+                  "verified",
+                  "profile",
+                  "unknown",
+                  "estimate"
+                ]
+              }
+            },
+            "conflicts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "tools",
+            "vision",
+            "cache",
+            "reasoning",
+            "adaptiveReasoning",
+            "interleavedReasoning",
+            "effort",
+            "contextWindow",
+            "contextWindowSource",
+            "sources",
+            "conflicts"
+          ],
+          "additionalProperties": false
+        },
+        "models/save": {
+          "type": "object",
+          "properties": {
+            "saved": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "saved"
+          ]
+        },
         "models/list": {
           "type": "object",
           "properties": {
@@ -9093,6 +11910,41 @@
                     "default",
                     "plan",
                     "auto"
+                  ]
+                },
+                "autoReview": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "degraded",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "incompatible",
+                        "timeout",
+                        "missing_verdict",
+                        "malformed_verdict",
+                        "configuration",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "canRetry": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "canRetry"
                   ]
                 },
                 "messages": {
@@ -9188,6 +12040,44 @@
                           },
                           "ruleHint": {
                             "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "autoReview": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "ready",
+                                  "degraded",
+                                  "paused",
+                                  "off"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "incompatible",
+                                  "timeout",
+                                  "missing_verdict",
+                                  "malformed_verdict",
+                                  "configuration",
+                                  "unavailable"
+                                ]
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "canRetry": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "canRetry"
+                            ]
                           }
                         },
                         "required": [
@@ -9469,6 +12359,41 @@
                     "auto"
                   ]
                 },
+                "autoReview": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ready",
+                        "degraded",
+                        "paused",
+                        "off"
+                      ]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "incompatible",
+                        "timeout",
+                        "missing_verdict",
+                        "malformed_verdict",
+                        "configuration",
+                        "unavailable"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "canRetry": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "canRetry"
+                  ]
+                },
                 "messages": {
                   "type": "array",
                   "items": {
@@ -9562,6 +12487,44 @@
                           },
                           "ruleHint": {
                             "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "autoReview": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "ready",
+                                  "degraded",
+                                  "paused",
+                                  "off"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string",
+                                "enum": [
+                                  "incompatible",
+                                  "timeout",
+                                  "missing_verdict",
+                                  "malformed_verdict",
+                                  "configuration",
+                                  "unavailable"
+                                ]
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "canRetry": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "canRetry"
+                            ]
                           }
                         },
                         "required": [
@@ -10433,6 +13396,41 @@
                 "auto"
               ]
             },
+            "autoReview": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "degraded",
+                    "paused",
+                    "off"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "incompatible",
+                    "timeout",
+                    "missing_verdict",
+                    "malformed_verdict",
+                    "configuration",
+                    "unavailable"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "canRetry": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "status",
+                "canRetry"
+              ]
+            },
             "messages": {
               "type": "array",
               "items": {
@@ -10526,6 +13524,44 @@
                       },
                       "ruleHint": {
                         "type": "string"
+                      },
+                      "reason": {
+                        "type": "string"
+                      },
+                      "autoReview": {
+                        "type": "object",
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "ready",
+                              "degraded",
+                              "paused",
+                              "off"
+                            ]
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "incompatible",
+                              "timeout",
+                              "missing_verdict",
+                              "malformed_verdict",
+                              "configuration",
+                              "unavailable"
+                            ]
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "canRetry": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "canRetry"
+                        ]
                       }
                     },
                     "required": [
@@ -10748,6 +13784,10 @@
           ]
         },
         "session/close": {
+          "type": "object",
+          "properties": {}
+        },
+        "session/retryAutoReview": {
           "type": "object",
           "properties": {}
         },
@@ -11877,6 +14917,11 @@
         "config/write",
         "workspace/trust",
         "models/check",
+        "models/discover",
+        "models/probe",
+        "models/cancel",
+        "models/metadata",
+        "models/save",
         "models/list",
         "session/create",
         "session/resume",
@@ -11894,6 +14939,7 @@
         "session/state",
         "session/shell",
         "session/close",
+        "session/retryAutoReview",
         "session/setPermissionMode",
         "session/setModel",
         "session/setThinking",

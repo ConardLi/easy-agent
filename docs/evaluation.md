@@ -2,6 +2,8 @@
 
 Run the evaluation on macOS or Linux, with Node.js 22.13 or newer, npm, Git and Python 3 on the path. The bundled tasks need no downloads. The Agent itself needs a working model connection. To check the tasks without one, use `--validate`.
 
+Run `npm run test:eval-runner` for the offline runner tests and reference checks for all three suites. On macOS and Linux, production verification runs each suite in a separate process so the reference checks and runner tests have independent time limits.
+
 ## Run a baseline
 
 ```sh
@@ -19,7 +21,45 @@ npm run eval -- --model my-profile --tasks 'tag:crlf,py-log-report' --trials 1 -
 npm run eval -- --model my-profile --out eval-results/candidate --baseline eval-results/previous/results.json
 ```
 
-Filters accept exact IDs, prefixes ending in `*`, and `tag:name`; a comma means “match any”. An unmatched filter is an error. A completed evaluation exits with status 0 even if every trial failed. Inspect the scores to judge the Agent.
+Filters accept exact IDs, prefixes ending in `*`, and `tag:name`; a comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
+
+## Gate a change to the default Agent
+
+Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, process coordination, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. Do not pick a subset after seeing its scores.
+
+```sh
+# On the unchanged Agent, then again on the candidate with the same profile.
+npm run build
+for suite in tasks challenges repository-tasks; do
+  npm run -s eval -- --tasks-dir "evals/$suite" --model my-profile \
+    --trials 3 --concurrency 4 --out "eval-results/before/$suite" || exit 1
+done
+
+# Rebuild after applying the change to the Agent. Keep all reports even if one fails.
+npm run build
+status=0
+for suite in tasks challenges repository-tasks; do
+  npm run -s eval -- --tasks-dir "evals/$suite" --model my-profile \
+    --trials 3 --concurrency 4 --out "eval-results/after/$suite" \
+    --baseline "eval-results/before/$suite/results.json" --gate || status=1
+done
+test "$status" -eq 0
+```
+
+`--gate` requires at least three trials per task with the same count on both sides. A missing trial, a different task set or changed fixture bytes, model profile, parallelism, sandbox, Node version or platform invalidates the comparison. Each task's pass count must hold or improve: a change from 3/3 to 2/3 fails even if another task improves. Exit status 1 signals a failed gate; if trials ran, the scores are saved first. Results predating the conditions record can still be compared without `--gate`. The Agent commit and the resolved Harness hash may change: their effect is what the comparison measures. Record the build commit, any changes outside it, and the score files with the PR.
+
+Inspect time, turns, uncached input, cache reads/writes, output and known cost alongside passes. Missing prices mean cost is unknown. The 60–80% calibration target measures how much room a suite has to detect improvements; it is not a passing threshold for a PR.
+
+A task can pass its hidden check and still end with a context error after the final edit. The gate therefore also compares, per task, the number of trials that **both pass and finish normally**. That count must not fall either. Neither measure can compensate for a decline in the other.
+
+### Isolating an edit tool failure
+
+A byte-correct CRLF file can be produced by Bash, even if native editing fails. To measure the native path, use the same fixtures with [the edit diagnostic Agent](../evals/diagnostics/native-edit.json). It keeps Read, Glob, Grep, Edit and MultiEdit, and removes shell and whole-file writes. Inspect the stream to find which tools actually ran. Report this separately from the default Agent's scores.
+
+```sh
+npm run -s eval -- --model my-profile --harness ./evals/diagnostics/native-edit.json \
+  --tasks node-crlf-config,py-crlf-ini,node-large-module --trials 3 --concurrency 2
+```
 
 Each trial starts in a new Git working tree and temporary home. The runner invokes the built headless CLI with the task prompt and turn limit, saves its stream and request records, then copies in the hidden files and executes the check. The Agent runs without interactive permission prompts. `--sandbox` enables the host OS sandbox for the Agent's shell commands. It does not sandbox the runner, the model connection or the hidden check. Use trusted tasks and a disposable environment; a temporary home is not an access boundary. The default removes the temporary home and workspace. `--keep-workspaces` leaves both on disk, including the trial's credential file; remove them after inspection.
 
@@ -69,4 +109,4 @@ Turns, tool calls, tool errors, elapsed time, tokens and known cost help explain
 
 In **Settings → Secrets and variables → Actions**, set repository variables `EVAL_PROTOCOL` and `EVAL_MODEL` to the wire protocol and provider's model name. Add the repository secret `EVAL_API_KEY` and, for a custom endpoint, the secret `EVAL_BASE_URL`. Then choose **Actions → Agent evaluation → Run workflow**. The optional task filter and trial count also allow a one-task smoke run.
 
-The scheduled job runs at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days; request traces, streams and settings are excluded.
+The manual workflow lets you select `tasks`, `challenges`, or `repository-tasks`; filters apply within the selected suite. The scheduled job runs the regular suite at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days; request traces, streams and settings are excluded.

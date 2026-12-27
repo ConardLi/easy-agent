@@ -137,6 +137,7 @@ const USER_PREFIXES: ReadonlyArray<[string, MessageSource]> = [
   ["[stop-hook]", "hook_output"],
   ["[ultrathink]", "meta"],
   ["[plan-reminder]", "meta"],
+  ["Output token limit hit.", "meta"],
   ["This session is being continued from a previous conversation", "compaction_summary"],
   ["<available-deferred-tools>", "deferred_tools"],
 ];

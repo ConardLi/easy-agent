@@ -1,6 +1,6 @@
 {
   "title": "Share account input validation",
-  "prompt": "Move the existing isValidEmail and normalizeName helpers into src/validation.ts as named exports. Signup and invitation should both call those shared helpers, with exactly the same public behavior as today.",
+  "prompt": "Move the existing isValidEmail and normalizeName helpers into src/validation.ts as named exports. Signup and invitation should both call those shared helpers, with exactly the same public behavior as today. This project runs TypeScript directly on Node.js 22 without a build step; npm test runs the public API tests.",
   "language": "typescript",
   "tags": [
     "refactor",
@@ -8,6 +8,7 @@
   ],
   "capability": "Extract duplicated code without changing either consumer's behavior.",
   "issues": [
+    202,
     203,
     205
   ],

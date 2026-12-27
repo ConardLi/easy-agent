@@ -17,6 +17,7 @@ import {
   disconnectMcpServer,
   reconnectMcpServer as reconnectServer,
 } from "../services/mcp/bootstrap.js";
+import { loadProfiles } from "../services/api/providers/profile.js";
 import { loadMcpConfigs } from "../services/mcp/config.js";
 import { getMcpRegistryEntry } from "../services/mcp/registry.js";
 import { getAllUserInvocableSkills } from "../services/skills/registry.js";
@@ -32,6 +33,7 @@ import type { ConfigScope, McpApprovalResult, McpReconnectResult, McpServerStatu
  */
 export async function reloadExtensions(cwd: string): Promise<ReloadResult> {
   await refreshHarness();
+  await loadProfiles(cwd);
   const result = await refreshActivePlugins(cwd);
   await refreshHookDisableFromSettings(cwd);
   return {

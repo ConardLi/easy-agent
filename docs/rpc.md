@@ -77,8 +77,13 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `config/read` | | every settings source (path, whether it applies, display-safe values), the effective value, source, and reload policy of each key, the model profiles, and the keys only user settings may set |
 | `config/write` | `scope` (`user`, `project`, `local`), `key`, `value` (`null` deletes) | `reload`; validated before writing, `[redacted]` inside the value keeps the stored secret, `mode` and `autoMode` only in `user` |
 | `workspace/trust` | `trusted` | `trusted`; saved trust applies when the next process starts |
-| `models/check` | `model` (profile id or model name) | `ok`, `protocol`, `model`, `latencyMs`, and `error` without credentials |
+| `models/check` | `model` (profile ID) | `ok`, `protocol`, `model`, `latencyMs`, and `error` without credentials |
 | `models/list` | `model` | `models`: ids from the provider's model list |
+| `models/discover` | `connection`, optional `operationId` | `status`, `models` with IDs, provider declarations and effective metadata, optional `error` |
+| `models/probe` | `profile`, optional `operationId` | One model's `chat`, `tools`, `forcedTools` results, `verified`, `metadata` and optional `error` |
+| `models/cancel` | `operationId` | `cancelled` indicates whether an in-flight discovery or probe was found on this connection. Use a distinct ID for each concurrent request. |
+| `models/metadata` | `profile` | Effective capabilities, `sources` by field, and `conflicts`. No provider request. |
+| `models/save` | `scope`, `profiles`, optional `remove`, `replace`, `defaultModel` | `saved` lists the written IDs. Review the changes before sending this call. See [model setup](./model-profiles.md#model-setup). |
 | `session/create` | `model?`, `permissionMode?`, `persist?`, `autoTitle?` | `sessionId`, `state` |
 | `session/resume` | `sessionId?` (default: latest), `model?`, `permissionMode?`, `autoTitle?` | `sessionId`, `state`, `harness` (experimental): the Agent the session last ran with compared with this server's, `recorded`, `current`, `status` (`same`, `changed`, `deleted`, `other`), `changed` (setting keys), `message`; see [Sessions and Agents](./sdk.md#sessions-and-agents). When they differ, the session records this server's Agent |
 | `session/list` | `limit?`, `includeArchived?` | `sessions`: saved sessions, most recent first, archived ones only with `includeArchived: true`; each has `title?` with `titleSource?` (`user` or `generated`), `archived?`, and `harness: { name, hash? }` (experimental), the Agent it last ran with, `default` for sessions saved before Agents were recorded |
@@ -94,6 +99,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/interrupt` | `sessionId` | `outcome`: `permission_denied`, `question_cancelled`, `turn_aborted`, or `idle` |
 | `session/state` | `sessionId` | `SessionState` |
 | `session/shell` | `sessionId`, `command` | `output`, `isError`: a shell command run without the model, under the Bash tool rules |
+| `session/retryAutoReview` | `sessionId` | `{}` resets automatic review for the next eligible call. Pending requests stay open |
 | `session/setPermissionMode` | `sessionId`, `mode` | `{}`; takes effect right away, also while a turn runs |
 | `session/setModel` | `sessionId`, `model` (`"default"` clears the override) | `{}`; right away, emits `model_changed` |
 | `session/setThinking` | `sessionId`, `thinking`: `"on"`, `"off"`, or a token budget | `{}`; emits `thinking_changed` |
@@ -160,6 +166,8 @@ Answer with `session/respond`:
 | `question` | `{ "answers": { "<question>": "<label>" } }` or `{ "cancelled": true }` |
 
 A `request_resolved` event follows when the request stops being pending, whether by a response, `session/interrupt`, the end of the turn, or the session closing. A response to a request that is no longer pending returns `outcome: "stale"`. Pending requests are also listed in `SessionState.pendingRequests`, so a client that reconnects its UI can call `session/state` and show them again.
+
+`session/state` reports the selected `permissionMode` separately from `autoReview`. The `auto_review_changed` event carries the updated `autoReview` object. Display its `status` and `message`, and offer `session/retryAutoReview` when `canRetry` is true. A permission prompt includes its own `reason` and, when it came from the reviewer, its `autoReview` snapshot. See [automatic review](./sdk.md#automatic-review).
 
 Deny rules, the sandbox, and the Auto Mode classifier decide before a request is published. A client cannot approve a call that settings deny.
 

@@ -3,6 +3,8 @@
  * comparison of two runs, and the Markdown report.
  */
 
+import type { RunConditions } from "./conditions.js";
+
 export const EVAL_RESULTS_VERSION = 1;
 
 /** How the Agent's run ended; whether the task passed is decided by the check alone. */
@@ -71,6 +73,8 @@ export interface EvalRun {
   agent: { version: string; harness: { name: string; hash: string } | null; commit: string | null };
   model: { id: string; protocol: string; model: string };
   trials_per_task: number;
+  /** Absent in older, exploratory runs. */
+  conditions?: RunConditions;
   tasks: TaskResult[];
   totals: EvalTotals;
 }
@@ -211,10 +215,16 @@ export function renderReport(run: EvalRun, comparison?: EvalComparison): string 
     `- Model: \`${run.model.id}\` (${run.model.protocol}, ${run.model.model})`,
     `- Agent: ${run.agent.harness ? `\`${run.agent.harness.name}\` (${run.agent.harness.hash})` : "unknown"}, eagent ${run.agent.version}${run.agent.commit ? `, commit ${run.agent.commit}` : ""}`,
     `- Started ${run.started_at}, ${run.trials_per_task} run(s) per task`,
+    ...(run.conditions
+      ? [
+          `- Task set: \`${run.conditions.suite}\`; concurrency ${run.conditions.concurrency}, sandbox ${run.conditions.sandbox ? "on" : "off"}, ${run.conditions.platform}, Node ${run.conditions.node}`,
+        ]
+      : []),
     "",
     "## Totals",
     "",
     ...totalsLines(run.totals),
+    `- Passed and completed normally: ${run.tasks.reduce((n, task) => n + task.trials.filter((t) => t.passed && t.outcome === "completed").length, 0)} of ${run.totals.trials}`,
     "",
     "## Tasks",
     "",
@@ -245,6 +255,8 @@ export function renderReport(run: EvalRun, comparison?: EvalComparison): string 
       `- Tasks solved: ${before.tasks_solved} → ${after.tasks_solved}`,
       `- Mean turns: ${one(before.mean_turns)} → ${one(after.mean_turns)}`,
       `- Mean time: ${seconds(before.mean_duration_ms)} → ${seconds(after.mean_duration_ms)}`,
+      `- Input tokens (uncached): ${count(before.tokens.input_tokens)} → ${count(after.tokens.input_tokens)}`,
+      `- Cache tokens (read / write): ${count(before.tokens.cache_read_input_tokens)} / ${count(before.tokens.cache_creation_input_tokens)} → ${count(after.tokens.cache_read_input_tokens)} / ${count(after.tokens.cache_creation_input_tokens)}`,
       `- Output tokens: ${count(before.tokens.output_tokens)} → ${count(after.tokens.output_tokens)}`,
       `- Cost: ${dollars(before.cost_usd)} → ${dollars(after.cost_usd)}`,
       "",

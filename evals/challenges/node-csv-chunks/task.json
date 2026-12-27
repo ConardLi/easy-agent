@@ -1,0 +1,16 @@
+{
+  "title": "Read CSV rows as bytes arrive",
+  "prompt": "Implement rows(chunks), an async generator of CSV string arrays. Input is an async iterable of valid UTF-8 Uint8Arrays; chunk boundaries may split a code point, CRLF, or a pair of escaped quotes. Commas separate fields. CRLF and LF terminate records outside quotes; preserve embedded CRLF/LF inside quoted fields. Inside quotes two double quotes mean one literal quote. Reject a quote in an unquoted field, any character except a delimiter or terminator after a closing quote, a bare unquoted CR, or an unclosed quote with SyntaxError. Empty input yields no rows; a blank line yields one empty field; a final delimiter adds an empty field. Yield complete rows before pulling another chunk, including a row ending in CRLF. See example.mjs.",
+  "language": "node",
+  "tags": [
+    "challenge",
+    "streaming",
+    "state-machine"
+  ],
+  "capability": "Read CSV rows as bytes arrive.",
+  "issues": [
+    202,
+    207
+  ],
+  "check": "node --test eval_checks/contract.test.mjs"
+}
