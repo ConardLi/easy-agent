@@ -361,6 +361,21 @@ async function main(): Promise<void> {
       "dangerous shell command requires confirmation",
     );
 
+    const managed = renamed(byName("Bash"), "ManagedShell");
+    async function checkCompoundDeny() {
+      const rule = "ManagedShell(git push*)";
+      const compound = await decide(
+        managed,
+        { command: "echo hi && git push origin main" },
+        { mode: "default", deny: [rule] },
+      );
+      assert.equal(compound.behavior, "deny", "explicit subcommand denies apply regardless of sandbox availability");
+      assert.equal(compound.resolution?.step, "shell-deny-rules");
+      assert.deepEqual(compound.resolution?.rule, { rule, list: "deny", source: "settings" });
+      assert.ok(!compound.resolution?.path.includes("sandbox-auto-allow"));
+    }
+    await checkCompoundDeny();
+
     // The fixture's model profile lives in the same file; keep it.
     const settingsPath = path.join(home, ".easy-agent", "settings.json");
     const original = await readFile(settingsPath, "utf8");
@@ -372,22 +387,9 @@ async function main(): Promise<void> {
       const input = { command: "npm install left-pad" };
       const bash = await decide(byName("Bash"), input, { mode: "default" });
       const custom = await decide(tool, input, { mode: "default" });
-      const managed = renamed(byName("Bash"), "ManagedShell");
       const managedDecision = await decide(managed, input, { mode: "default" });
       assert.equal(managedDecision.behavior, bash.behavior, "managed executor auto-allow is independent of name");
-      const compound = await decide(
-        managed,
-        { command: "echo hi && git push origin main" },
-        {
-          mode: "default",
-          deny: ["ManagedShell(git push*)"],
-        },
-      );
-      assert.equal(
-        compound.behavior,
-        getSandboxCapability().available ? "deny" : "ask",
-        "sandbox subcommand denies use the actual tool name",
-      );
+      await checkCompoundDeny();
       assert.equal(bash.behavior, getSandboxCapability().available ? "allow" : "ask");
       assert.equal(custom.behavior, "ask", "only the tool that runs in the sandbox is auto-allowed");
       assert.ok(!custom.resolution?.path.includes("sandbox-auto-allow"));
