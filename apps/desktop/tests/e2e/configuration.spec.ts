@@ -31,26 +31,22 @@ test("no-profile startup keeps settings available and explains the first model r
     await models(page);
     await expect(page.getByRole("status")).toContainText("还没有配置模型");
     await page.screenshot({ path: info.outputPath("no-profile-configuration.png"), animations: "disabled" });
-    const budget = page.getByRole("spinbutton", { name: "推理预算", exact: true });
-    await expect(budget).toHaveValue("");
-    await budget.fill("2000");
-    await budget.blur();
-    await expect
-      .poll(() => (settings().harnesses as Record<string, { reasoning?: { budgetTokens?: number } }> | undefined)?.default?.reasoning?.budgetTokens)
-      .toBe(2000);
-    await budget.fill("");
-    await budget.blur();
-    await expect
-      .poll(() => (settings().harnesses as Record<string, { reasoning?: { budgetTokens?: number } }> | undefined)?.default?.reasoning?.budgetTokens)
-      .toBeUndefined();
-    await expect(budget).toHaveValue("");
-    const notices = page.getByRole("button", { name: /^已写入 harnesses\.default\.reasoning\.budgetTokens$/ });
-    while (await notices.count()) {
-      const count = await notices.count();
-      await notices.first().click();
-      await expect(notices).toHaveCount(count - 1);
-    }
-    await page.locator('[data-row="reasoning.budgetTokens"]').screenshot({ path: info.outputPath("reasoning-budget-auto.png"), animations: "disabled" });
+    await expect(page.getByText("推理预算", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-row="reasoning.budgetTokens"]')).toHaveCount(0);
+    // Advanced overrides remain available to the SDK without a control in the connection UI.
+    const budget = () => (settings().harnesses as Record<string, { reasoning?: { budgetTokens?: number } }> | undefined)?.default?.reasoning?.budgetTokens;
+    const writeBudget = (value: number | null) =>
+      page.evaluate(async (budgetTokens) => {
+        const { activeId } = await window.easyAgent.workspaces.get();
+        const spec = budgetTokens === null ? {} : { reasoning: { budgetTokens } };
+        const result = await window.easyAgent.agent.call(activeId ?? "", "harness/write", { name: "default", spec });
+        if (!result.ok) throw new Error(result.error.message);
+      }, value);
+    expect(budget()).toBeUndefined();
+    await writeBudget(2000);
+    expect(budget()).toBe(2000);
+    await writeBudget(null);
+    expect(budget()).toBeUndefined();
     await page.getByRole("button", { name: "返回对话", exact: true }).click();
     await send(page, "检查这个项目");
     await expect(page.getByRole("main").getByText("还没有可用的模型，这条消息没有发出去")).toBeVisible();
@@ -143,6 +139,7 @@ test("custom authentication and a profile helper survive reload; no-auth removes
     await saveProvider(page);
     await expect.poll(() => profile().authentication).toEqual({ type: "header", name: "X-Second-Credential", prefix: "Key " });
     await page.getByRole("button", { name: "高级设置", exact: true }).click();
+    await expect(page.getByRole("button", { name: "查看写入的配置" })).toHaveCount(0);
     await expect(page.getByText("API Key 辅助命令", { exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath("profile-helper-custom-auth.png"), animations: "disabled" });
     await page.getByLabel("API Key 辅助命令").scrollIntoViewIfNeeded();
@@ -163,6 +160,7 @@ test("custom authentication and a profile helper survive reload; no-auth removes
     await expect.poll(() => profile().authentication).toEqual({ type: "none" });
     expect(profile().apiKey).toBeUndefined();
     expect(profile().protocolOptions).toEqual({ anthropic: { countTokens: false, adaptiveThinking: false } });
+    expect(profile().capabilities).toEqual({ contextWindow: 32000, reasoning: false, vision: false, tools: true });
     await page.getByRole("button", { name: "检测", exact: true }).click();
     await expect(page.getByText(/连接正常 · \d+ms/)).toBeVisible({ timeout: 20000 });
     expect(world.fixture.requests.at(-1)?.headers["x-second-credential"]).toBeUndefined();

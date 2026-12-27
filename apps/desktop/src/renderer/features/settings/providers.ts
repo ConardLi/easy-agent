@@ -93,8 +93,6 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
           headers,
           ...(raw.authentication ? { authentication: raw.authentication } : {}),
           ...(raw.protocolOptions ? { protocolOptions: raw.protocolOptions } : {}),
-          ...(protocol === "openai-chat" || protocol === "openai-responses" ? { promptCacheKey: raw.protocolOptions?.[protocol]?.promptCacheKey } : {}),
-          ...(protocol === "anthropic" ? { countTokens: raw.protocolOptions?.anthropic?.countTokens } : {}),
           models: [],
           scope,
         };
@@ -128,6 +126,17 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
   return providers;
 }
 
+/** Several profiles on a connection can share the same upstream model ID. */
+export function profilesByModel(entries: ModelEntry[]) {
+  const groups = new Map<string, ModelEntry[]>();
+  for (const entry of entries) {
+    const group = groups.get(entry.model);
+    if (group) group.push(entry);
+    else groups.set(entry.model, [entry]);
+  }
+  return groups;
+}
+
 /** The `models` map a settings file holds for the providers saved to it. */
 export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Record<string, ModelProfileConfig> {
   const out: Record<string, ModelProfileConfig> = Object.create(null);
@@ -146,11 +155,7 @@ export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Re
       if (m.maxOutput > 0) entry.maxTokens = m.maxOutput;
       const headers = p.headers.filter((h) => h.name.trim());
       if (headers.length) entry.headers = Object.fromEntries(headers.map((h) => [h.name.trim(), h.value]));
-      const options = { ...p.protocolOptions };
-      if (p.promptCacheKey !== undefined && (p.protocol === "openai-chat" || p.protocol === "openai-responses"))
-        options[p.protocol] = { ...options[p.protocol], promptCacheKey: p.promptCacheKey };
-      if (p.countTokens !== undefined && p.protocol === "anthropic") options.anthropic = { ...options.anthropic, countTokens: p.countTokens };
-      if (Object.keys(options).length) entry.protocolOptions = options;
+      if (p.protocolOptions) entry.protocolOptions = p.protocolOptions;
       out[m.handle] = entry;
     }
   }
@@ -170,7 +175,7 @@ export function changeProviderConnection(p: ProviderConfig, protocol: Protocol, 
     key: { kind: "none" },
     authentication: p.authentication?.type === "none" ? { type: "none" } : { type: "default" },
     headers: [],
-    ...(changedProtocol ? { protocolOptions: undefined, promptCacheKey: undefined, countTokens: undefined } : {}),
+    ...(changedProtocol ? { protocolOptions: undefined } : {}),
     models: p.models.map((m) => ({
       ...m,
       ...(changedProtocol ? { capabilityOverrides: undefined, maxOutput: 0 } : {}),
