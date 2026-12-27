@@ -27,6 +27,7 @@ Set each referenced variable before starting the runtime, or save the key once i
 |---|---|
 | `protocol` | Required: `anthropic`, `openai-chat`, `openai-responses`, `gemini` |
 | `model` | Required upstream model; custom gateway names work |
+| `displayName` | Optional single-line name for the desktop. When omitted, the desktop shows the upstream model ID. |
 | `baseURL` | Optional HTTP(S) address; the explicit protocol supplies its official default. No embedded credentials, query or fragment |
 | `apiKey` | One credential source: a `${NAME}` reference (the environment, then the credential store), or `{ "helper": "command" }` |
 | `authentication` | `{ "type": "default" }`, `{ "type": "header", "name": "X-Gateway-Key", "prefix": "Key " }`, or explicit `{ "type": "none" }` |
@@ -70,6 +71,8 @@ If a proxy rejects replayed thinking as incompatible before any content arrives,
 ## Model setup
 
 Open **Settings → Models**. Choose a provider or enter a protocol and endpoint. Supply the connection's authentication details, or explicitly select no authentication for a service that accepts it. You can list models without an existing profile. If the endpoint has no listing API, enter the upstream ID directly. Review the selected profiles, destination file and default before saving.
+
+To give an opaque deployment ID a readable name, enter a **Display name** when adding or editing a model. Clearing the field restores the model ID as the label. The name is stored in `models.<id>.displayName`. It leaves the upstream request, profile ID, default selection and existing session references unchanged.
 
 The desktop list and editor leave context size, output limits, vision, reasoning and tool support to the runtime. It combines catalog information, provider declarations and checks on the selected model. Unknown values use the runtime defaults. Editing the same model preserves explicit values already in the file. Replacing the upstream model ID clears model-specific overrides and discovery results. Click the connection result after a check to see its details.
 

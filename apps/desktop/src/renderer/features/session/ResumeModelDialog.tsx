@@ -3,6 +3,7 @@ import { t } from "../../../shared/i18n";
 import { agent, describeError } from "../../agent/client";
 import { Modal } from "../../design/Overlays";
 import { Button, Spinner } from "../../design/primitives";
+import { modelLabel } from "../../lib/modelChoices";
 import { resumeWithModel, skipSessionRecovery } from "../../state/actions";
 import { useSettings } from "../../state/settings";
 import { type ResumeModelRequest, useUi } from "../../state/ui";
@@ -17,7 +18,7 @@ export function ResumeModelDialog() {
 }
 
 function Recovery({ request }: { request: ResumeModelRequest }) {
-  const [models, setModels] = useState<{ id: string; model: string }[] | null>(null);
+  const [models, setModels] = useState<{ id: string; label: string }[] | null>(null);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -31,7 +32,7 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
     void agent.call(request.workspaceId, "config/read", {}).then(
       (config) => {
         if (!current) return;
-        const next = Object.entries(config.models.profiles).map(([id, profile]) => ({ id, model: profile.model }));
+        const next = Object.entries(config.models.profiles).map(([id, profile]) => ({ id, label: [...new Set([modelLabel(profile), id])].join(" · ") }));
         setModels(next);
         setSelected((value) => (next.some((m) => m.id === value) ? value : ""));
       },
@@ -127,7 +128,7 @@ function Recovery({ request }: { request: ResumeModelRequest }) {
               <option value="">{t("请选择已配置的模型")}</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.id} · {m.model}
+                  {m.label}
                 </option>
               ))}
             </select>

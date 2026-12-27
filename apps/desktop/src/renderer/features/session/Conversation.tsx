@@ -6,6 +6,7 @@ import { getLocale, t } from "../../../shared/i18n";
 import { blocksOf, type SessionView } from "../../agent/projector/session";
 import type { Block } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
+import { useSessionModels } from "../../lib/modelIndex";
 import { ExpandedScope, expandedKey, useExpandedStore } from "../../state/expanded";
 import { usePrefs } from "../../state/prefs";
 import { useUi } from "../../state/ui";
@@ -141,7 +142,9 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
   const [margin, setMargin] = useState(0);
   const [focused, setFocused] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ key: string; call?: string } | null>(null);
-  const blocks = useMemo(() => blocksOf(view), [view]);
+  const { labels } = useSessionModels();
+  const model = labels.get(view.model) ?? view.model;
+  const blocks = useMemo(() => blocksOf(view, labels), [view, labels]);
   const showThinking = usePrefs((s) => s.showThinking);
   const items = useMemo(() => toItems(blocks), [blocks]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -284,7 +287,9 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
             <span className="size-[3px] rounded-full bg-fg-4" />
             <span>{workspaceName}</span>
             <span className="size-[3px] rounded-full bg-fg-4" />
-            <span>{view.model}</span>
+            <span className="truncate" title={model}>
+              {model}
+            </span>
           </div>
 
           <div ref={list} data-conversation={view.id} data-count={items.length} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>

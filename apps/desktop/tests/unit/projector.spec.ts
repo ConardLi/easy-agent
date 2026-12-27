@@ -412,6 +412,20 @@ test("output of the picker commands is replaced by a notice of the change", () =
   expect(view.model).toBe("other");
 });
 
+test("model notices in active and archived turns follow renames without changing their profile IDs", () => {
+  const view = run(start(), [
+    { type: "messages_changed", messages: [user("one")] },
+    { type: "model_changed", model: "work", source: "session" },
+    { type: "session_cleared" },
+    { type: "messages_changed", messages: [] },
+    { type: "model_changed", model: "work", source: "default" },
+  ]);
+  const notices = (name: string) => blocksOf(view, new Map([["work", name]])).flatMap((b) => (b.kind === "notice" && b.icon === "model" ? [b.text] : []));
+  expect(notices("写作")).toEqual(["模型已切换为 写作", "模型已恢复默认：写作"]);
+  expect(notices("ep-123")).toEqual(["模型已切换为 ep-123", "模型已恢复默认：ep-123"]);
+  expect(view.model).toBe("work");
+});
+
 test("an interrupted reply keeps its partial text and says it was interrupted", () => {
   const view = run(start(), [
     { type: "turn_started", turnId: "t1", input: "go", source: "user", runsModel: true },

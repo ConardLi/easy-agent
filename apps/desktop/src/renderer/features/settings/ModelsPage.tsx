@@ -6,7 +6,8 @@ import { type BrandId, BrandIcon, modelBrand } from "../../design/BrandIcon";
 import { Modal } from "../../design/Overlays";
 import { Button, cn, IconButton, Segmented, Switch, Tooltip } from "../../design/primitives";
 import { desktop } from "../../lib/desktop";
-import { listModels, modelById } from "../../lib/modelIndex";
+import { modelLabel } from "../../lib/modelChoices";
+import { listModels, matchesModel, modelById } from "../../lib/modelIndex";
 import {
   type ModelEntry,
   type Protocol,
@@ -98,7 +99,7 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
   const visible = visibleProviders(providers, scope);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const models = listModels(visible).filter((m) => !q || `${m.label} ${m.id} ${m.provider}`.toLowerCase().includes(q.toLowerCase()));
+  const models = listModels(visible).filter((m) => matchesModel(m, q));
   const current = value ? modelById(value) : null;
   const groups = [...new Set(models.map((m) => m.providerId))];
 
@@ -181,7 +182,10 @@ function ModelSelect({ value, onChange, inherit }: { value?: string; onChange: (
                         )}
                       >
                         <BrandIcon id={m.icon} size={18} />
-                        <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                        <span className="min-w-0 flex-1 truncate" title={m.model}>
+                          {m.label}
+                        </span>
+                        {m.detail && <span className="max-w-[45%] truncate font-mono text-[11px] text-fg-3">{m.detail}</span>}
                         {m.id === value && <Check className="size-3.5 text-accent" />}
                       </button>
                     ))}
@@ -336,10 +340,8 @@ function ModelDialog({
   function submit() {
     // An upstream ID may change temporarily while typing. Only a confirmed
     // replacement should drop the previous model's overrides and discovery.
-    if (entry && model !== entry.model.trim()) {
-      const replacement = modelEntry(handle, model);
-      onSave({ ...replacement, enabled: entry.enabled });
-    } else onSave({ ...m, handle, model, name: entry?.name ?? model });
+    const fields = entry && model !== entry.model.trim() ? modelEntry(handle, model) : m;
+    onSave({ ...fields, handle, model, enabled: m.enabled, displayName: m.displayName?.trim() || undefined });
   }
 
   return (
@@ -370,6 +372,30 @@ function ModelDialog({
           className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 font-mono text-[13px] text-fg outline-none focus:border-accent-line"
         />
       </label>
+      <div className="mb-4">
+        <div className="mb-1.5 flex items-center justify-between gap-3">
+          <label htmlFor="model-display-name" className="shrink-0 text-[12.5px] font-medium text-fg-2">
+            {t("显示名称")}
+          </label>
+          {m.handle.trim() && handle !== model && (
+            <button
+              type="button"
+              className="min-w-0 truncate text-xs text-accent hover:underline"
+              title={handle}
+              onClick={() => setM((x) => ({ ...x, displayName: handle }))}
+            >
+              {t("使用配置 ID")} · {handle}
+            </button>
+          )}
+        </div>
+        <input
+          id="model-display-name"
+          value={m.displayName ?? ""}
+          onChange={(e) => setM((x) => ({ ...x, displayName: e.target.value }))}
+          placeholder={model || t("默认使用模型 ID")}
+          className="h-9 w-full rounded-[10px] border border-line bg-surface px-3 text-[13px] text-fg outline-none focus:border-accent-line"
+        />
+      </div>
       <button
         type="button"
         aria-expanded={advanced}
@@ -751,7 +777,9 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
                 <div className="border-b border-line bg-surface/60 px-3.5 py-1.5 text-[11.5px] font-medium text-fg-3">{family}</div>
                 {items.map((m) => {
                   const isDefault = active === m.handle;
-                  const label = profiles.get(m.model)!.length > 1 ? m.handle : m.name;
+                  const shared = profiles.get(m.model)!.length > 1;
+                  const label = modelLabel(m);
+                  const actionName = shared ? (m.displayName ? `${label} · ${m.handle}` : m.handle) : label;
                   return (
                     <div
                       key={m.handle}
@@ -763,6 +791,11 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
                         <span className="truncate text-[13px] text-fg" title={label === m.model ? m.model : `${label} · ${m.model}`}>
                           {label}
                         </span>
+                        {(shared || (!m.displayName && m.handle !== m.model)) && m.handle !== label && (
+                          <span className="max-w-[45%] truncate text-[11.5px] text-fg-3" title={m.handle}>
+                            {m.handle}
+                          </span>
+                        )}
                         {isDefault && (
                           <span className="shrink-0 rounded-[5px] bg-accent-soft px-1.5 text-[10.5px] leading-[18px] text-accent">{t("默认")}</span>
                         )}
@@ -784,20 +817,20 @@ function ProviderPane({ initial, onClose }: { initial: ProviderConfig; onClose: 
                           <span aria-hidden="true" className="size-6" />
                         ) : (
                           <Tooltip content={t("设为默认模型")}>
-                            <IconButton size="sm" aria-label={t("把 {name} 设为默认模型", { name: label })} onClick={() => setPreferred(m.handle)}>
+                            <IconButton size="sm" aria-label={t("把 {name} 设为默认模型", { name: actionName })} onClick={() => setPreferred(m.handle)}>
                               <Star />
                             </IconButton>
                           </Tooltip>
                         )}
                         <Tooltip content={t("编辑")}>
-                          <IconButton size="sm" aria-label={t("编辑 {name}", { name: label })} onClick={() => setEditing(m)}>
+                          <IconButton size="sm" aria-label={t("编辑 {name}", { name: actionName })} onClick={() => setEditing(m)}>
                             <Settings2 />
                           </IconButton>
                         </Tooltip>
                         <Tooltip content={t("移除")}>
                           <IconButton
                             size="sm"
-                            aria-label={t("移除 {name}", { name: label })}
+                            aria-label={t("移除 {name}", { name: actionName })}
                             onClick={() => void save((x) => ({ ...x, models: x.models.filter((y) => y.handle !== m.handle) }))}
                           >
                             <Minus />

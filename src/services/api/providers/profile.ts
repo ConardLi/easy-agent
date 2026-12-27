@@ -168,8 +168,10 @@ export async function loadProfiles(cwd: string = runtimeWorkspace()): Promise<Lo
         const inherited = { ...previous };
         const fieldSources = (provenance[id] ??= {});
         if (targetChanged || (previous && raw.model !== undefined && previous.model !== raw.model)) {
-          delete inherited.discovery;
-          delete fieldSources.discovery;
+          for (const key of ["discovery", "displayName"] as const) {
+            delete inherited[key];
+            delete fieldSources[key];
+          }
         }
         if (targetChanged) {
           for (const key of ["apiKey", "authentication", "headers"] as const) {

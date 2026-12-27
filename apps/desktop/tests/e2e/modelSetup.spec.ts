@@ -90,10 +90,11 @@ async function expectCompactModel(row: Locator) {
 
 async function expectIdentityFields(dialog: Locator) {
   await expect(dialog.getByLabel("模型 ID", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("textbox")).toHaveCount(1);
+  await expect(dialog.getByLabel("显示名称", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("textbox")).toHaveCount(2);
   await dialog.getByRole("button", { name: "自定义配置 ID" }).click();
   await expect(dialog.getByLabel(/配置 ID/)).toBeVisible();
-  await expect(dialog.getByRole("textbox")).toHaveCount(2);
+  await expect(dialog.getByRole("textbox")).toHaveCount(3);
   await expect(dialog.locator('select, input[type="number"], [role="switch"], [role="combobox"]')).toHaveCount(0);
   await expect(dialog).not.toContainText(/上下文|视觉|推理|工具调用|输入上限|输出上限|最大输出|maxTokens/);
 }
@@ -374,6 +375,97 @@ test("retry discovery, cancel a pending request, enter an ID manually and recove
   }
 });
 
+test("a display name survives restart, can be renamed or cleared and never replaces the upstream model or profile ID", async ({ baseURL: _baseURL }, info) => {
+  test.setTimeout(60_000);
+  const model = "ep-202612270815-abc12";
+  const handle = "work";
+  const name = "豆包 · 长文";
+  const apiKey = "${EASY_AGENT_API_KEY}";
+  const deny = ["Bash(git push*)"];
+  writeFileSync(file(), JSON.stringify({ autoTitle: false, deny }));
+  let { app, page } = await openProject(world, { theme: "light" });
+  const row = () => page.locator(`[data-model="${model}"]`);
+  const display = () => page.getByRole("dialog").getByLabel("显示名称", { exact: true });
+  const save = async (label: string) => {
+    await button(page, "完成").click();
+    await expect(row().getByText(label || model, { exact: true })).toBeVisible();
+    const dialog = await preview(page);
+    await expect(dialog).toContainText(handle);
+    await button(page, "确认保存").click();
+    await expect(dialog).toHaveCount(0, { timeout: 20_000 });
+    const config = settings();
+    expect(config.deny).toEqual(deny);
+    expect(config.model).toBe(handle);
+    expect(Object.keys(config.models)).toEqual([handle]);
+    expect(config.models[handle]).toMatchObject({ model, apiKey, baseURL });
+    expect(config.models[handle].displayName).toBe(label || undefined);
+  };
+  try {
+    await addProvider(page);
+    await page.getByPlaceholder("${环境变量名} 或 API Key").fill(apiKey);
+    await button(page, "手动添加").click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("模型 ID", { exact: true }).fill(model);
+    await expect(display()).toHaveValue("");
+    await expect(display()).toHaveAttribute("placeholder", model);
+    await display().fill(name);
+    if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("model-display-name.png"), animations: "disabled" });
+    await dialog.getByRole("button", { name: "自定义配置 ID" }).click();
+    await dialog.getByLabel(/配置 ID/).fill(handle);
+    await save(name);
+    await app.close();
+    ({ app, page } = await openProject(world, { theme: "light" }));
+    const selector = page.getByRole("button", { name: /^选择模型：/ });
+    await expect(selector).toHaveText(name);
+    await selector.click();
+    const search = page.getByPlaceholder("搜索已配置的模型");
+    const option = page.getByRole("dialog").getByRole("button", { name: /豆包 · 长文/ });
+    await expect(option).toBeVisible();
+    if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("model-display-picker.png"), animations: "disabled" });
+    for (const query of [name, handle, model]) {
+      await search.fill(query);
+      await expect(option).toBeVisible();
+    }
+    await option.click();
+    world.fixture.script([{ kind: "text", text: "连接成功。" }]);
+    await send(page, "你好");
+    await expect(page.getByRole("main").getByText("连接成功。")).toBeVisible({ timeout: 20_000 });
+    await expect(button(page, "中断")).toHaveCount(0);
+    expect(world.fixture.requests.map((request) => request.body.model)).toEqual([model]);
+    expect(JSON.stringify(world.fixture.requests[0]?.body)).not.toContain(name);
+    expect(world.fixture.requests[0]?.headers["x-api-key"]).toBe("fixture-token");
+
+    await modelsPage(page);
+    await page
+      .getByRole("button", { name: /127\.0\.0\.1/ })
+      .first()
+      .click();
+    for (const [before, after] of [
+      [name, "豆包 · 写作"],
+      ["豆包 · 写作", ""],
+    ] as const) {
+      await row()
+        .getByRole("button", { name: /^编辑 / })
+        .click();
+      await expect(display()).toHaveValue(before);
+      if (before === name) {
+        const editor = page.getByRole("dialog");
+        await editor.getByRole("button", { name: "使用配置 ID · work" }).click();
+        await expect(display()).toHaveValue(handle);
+        await expect(editor.getByLabel("模型 ID", { exact: true })).toHaveValue(model);
+        if (process.env.CAPTURE_UI === "1") await page.screenshot({ path: info.outputPath("model-display-existing.png"), animations: "disabled" });
+      }
+      await display().fill(after ? `  ${after}  ` : "");
+      await save(after);
+    }
+    await button(page, "返回对话").click();
+    await expect(selector).toHaveText(model);
+    expect(world.fixture.requests).toHaveLength(1);
+  } finally {
+    await app.close();
+  }
+});
+
 test("catalog defaults survive bulk selection, a manual model ID, and an app restart without explicit capabilities", async () => {
   test.setTimeout(50_000);
   let { app, page } = await openProject(world);
@@ -390,11 +482,13 @@ test("catalog defaults survive bulk selection, a manual model ID, and an app res
     await button(page, "完成").click();
     const qwen = page.locator('[data-model="qwen-vl-max"]');
     await expectCompactModel(qwen);
+    await expect(qwen.getByText("qwen-vl-max", { exact: true })).toBeVisible();
     await page.getByPlaceholder("${环境变量名} 或 API Key").fill("${DASHSCOPE_API_KEY}");
     await preview(page);
     await button(page, "确认保存").click();
     await expect(modal).toHaveCount(0);
     expect(settings().models["qwen-vl-max"].capabilities).toBeUndefined();
+    expect(settings().models["qwen-vl-max"].displayName).toBeUndefined();
     expect(await metadata(page, settings().models["qwen-vl-max"])).toMatchObject(qwenFacts);
     const first = settings().model;
     await button(page, "DeepSeek").click();

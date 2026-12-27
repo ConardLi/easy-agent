@@ -221,15 +221,23 @@ function lastNotice(view: SessionView): StoredNotice | undefined {
   return last?.block.kind === "notice" && last.anchor === view.messages.length ? last.block : undefined;
 }
 
-/** An extra block worded in the current language. */
-function worded(block: Extra["block"]): Block {
+type ModelLabels = ReadonlyMap<string, string>;
+
+/** Resolve names when rendering so a settings edit follows the same path as
+ * a locale change. The notice in session state keeps the stable profile ID. */
+function worded(block: Extra["block"], labels?: ModelLabels): Block {
   if (block.kind !== "notice") return block;
   const { text, detail, ...rest } = block;
-  return { ...rest, text: shown(text), ...(detail !== undefined ? { detail: shown(detail) } : {}) };
+  let wording = text;
+  if (block.icon === "model" && typeof text !== "string" && typeof text.vars?.model === "string") {
+    const model = labels?.get(text.vars.model);
+    if (model) wording = { ...text, vars: { ...text.vars, model } };
+  }
+  return { ...rest, text: shown(wording), ...(detail !== undefined ? { detail: shown(detail) } : {}) };
 }
 
 /** Blocks of a conversation with the extras pinned between them; `busy` while its turn runs. */
-function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
+function committedBlocks(part: ArchivedPart, busy: boolean, labels?: ModelLabels): Block[] {
   const projected = projectMessages(part.messages, {
     tools: part.tools,
     busy,
@@ -244,10 +252,10 @@ function committedBlocks(part: ArchivedPart, busy: boolean): Block[] {
   const answered = new Set(extras.flatMap(({ block }) => (block.kind === "request" && "toolUseId" in block.request ? [block.request.toolUseId] : [])));
   for (const { at, block } of projected) {
     if (block.kind === "tool" && CARDLESS_TOOLS.has(block.tool.name) && answered.has(block.id)) continue;
-    while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block));
+    while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block, labels));
     out.push(block);
   }
-  while (next < extras.length) out.push(worded(extras[next++]!.block));
+  while (next < extras.length) out.push(worded(extras[next++]!.block, labels));
   return out;
 }
 
@@ -258,19 +266,19 @@ function archive(view: SessionView): ArchivedPart {
   return { messages, extras, tools, thinkingMs, cwd, ...(toolDisplay ? { toolDisplay } : {}) };
 }
 
-/** Parts never change once archived, so their blocks are kept until the language changes. */
-const archivedCache = new WeakMap<ArchivedPart, { locale: Locale; blocks: Block[] }>();
+/** Parts never change once archived, but their language and model labels can change. */
+const archivedCache = new WeakMap<ArchivedPart, { locale: Locale; labels?: ModelLabels; blocks: Block[] }>();
 
 /** The blocks of an archived part; its prompts can no longer be rewound to. */
-function archivedBlocks(part: ArchivedPart): Block[] {
+function archivedBlocks(part: ArchivedPart, labels?: ModelLabels): Block[] {
   const cached = archivedCache.get(part);
-  if (cached?.locale === getLocale()) return cached.blocks;
-  const blocks = committedBlocks(part, false).map((block) => {
+  if (cached?.locale === getLocale() && cached.labels === labels) return cached.blocks;
+  const blocks = committedBlocks(part, false, labels).map((block) => {
     if (block.kind !== "user" || block.messageIndex === undefined) return block;
     const { messageIndex: _, ...rest } = block;
     return rest;
   });
-  archivedCache.set(part, { locale: getLocale(), blocks });
+  archivedCache.set(part, { locale: getLocale(), labels, blocks });
   return blocks;
 }
 
@@ -294,7 +302,7 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
     const earlier =
       event.messageIndex === null
         ? next.archived
-            .flatMap(archivedBlocks)
+            .flatMap((part) => archivedBlocks(part))
             .filter((b) => b.kind === "tool" && paths.has(b.tool.target))
             .map((b) => b.id)
         : [];
@@ -316,7 +324,7 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
     event.messageIndex === null
       ? [
           ...next.archived
-            .flatMap(archivedBlocks)
+            .flatMap((part) => archivedBlocks(part))
             .filter((b) => b.kind === "tool")
             .map((b) => b.id),
           ...editsSince(view, 0),
@@ -349,8 +357,8 @@ export function waitingLabel(view: SessionView, id: string): string | undefined 
 }
 
 /** Everything the conversation shows, top to bottom. */
-export function blocksOf(view: SessionView): Block[] {
-  const blocks = [...view.archived.flatMap(archivedBlocks), ...committedBlocks(view, view.busy)];
+export function blocksOf(view: SessionView, labels?: ModelLabels): Block[] {
+  const blocks = [...view.archived.flatMap((part) => archivedBlocks(part, labels)), ...committedBlocks(view, view.busy, labels)];
   const present = new Set(blocks.map((b) => b.id));
   const { stream } = view;
   if (stream.thinking !== null && stream.thinking.length > 0) {

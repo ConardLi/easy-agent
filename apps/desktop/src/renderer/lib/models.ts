@@ -4,7 +4,7 @@
  *
  * Today Easy Agent stores one flat profile per model:
  *
- *   "models": { "<handle>": { protocol, model, baseURL, apiKey, authentication, maxTokens, headers, capabilities, protocolOptions } }
+ *   "models": { "<handle>": { protocol, model, displayName, baseURL, apiKey, authentication, maxTokens, headers, capabilities, protocolOptions } }
  *   "model": "<handle>",
  *   "modelRoles": { background, think, longContext }
  *
@@ -54,7 +54,10 @@ export interface ModelEntry {
   handle: string;
   /** Model name sent to the provider. */
   model: string;
-  name: string;
+  /** User label saved on this profile. When absent the desktop shows the upstream ID. */
+  displayName?: string;
+  /** A hint shown only when browsing the built-in catalog. */
+  catalogName?: string;
   contextWindow: number;
   /** Written as `maxTokens`. */
   maxOutput: number;
@@ -121,11 +124,11 @@ export interface ProviderTemplate {
 }
 
 /** Display names do not determine model capabilities. Runtime metadata replaces these defaults on load. */
-export function modelEntry(handle: string, model: string, name = model, note?: string): ModelEntry {
+export function modelEntry(handle: string, model: string, catalogName?: string, note?: string): ModelEntry {
   return {
     handle,
     model,
-    name,
+    catalogName,
     enabled: true,
     contextWindow: 32000,
     contextWindowSource: "estimate",

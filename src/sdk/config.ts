@@ -159,6 +159,7 @@ export async function readConfig(cwd: string): Promise<ConfigSnapshot> {
     models[id] = {
       protocol: profile.protocol,
       model: profile.model,
+      ...(profile.displayName ? { displayName: profile.displayName } : {}),
       baseURL: getProfileBaseURL(profile),
       apiKey: typeof stored?.apiKey === "string" ? (displayValue(stored.apiKey, "apiKey") as string) : null,
       hasApiKey: Boolean(profile.apiKey || profile.apiKeyHelper),

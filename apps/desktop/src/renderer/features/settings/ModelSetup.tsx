@@ -127,12 +127,16 @@ export function DiscoverDialog({
           return "metadata" in item ? withMetadata({ ...entry, discovery: { declared: item.declared } }, item.metadata) : entry;
         })
       : catalog;
-  const list = source.filter((m) => `${m.model} ${m.name}`.toLowerCase().includes(query.toLowerCase()));
+  const originals = profilesByModel(p.models);
+  const list = source.filter((m) =>
+    [m.model, m.catalogName, ...(originals.get(m.model) ?? []).flatMap((x) => [x.displayName, x.handle])].some((s) =>
+      s?.toLowerCase().includes(query.toLowerCase()),
+    ),
+  );
   const add = (items: ModelEntry[]) => {
     const taken = new Set([...existing, ...selection.map((m) => m.handle)]);
     // The picker has one checkbox per upstream ID. Toggling it back on
     // must restore every profile that shared that ID, including overrides.
-    const originals = profilesByModel(p.models);
     setSelection([
       ...selection,
       ...items
@@ -219,6 +223,12 @@ export function DiscoverDialog({
               <div className="divide-y divide-line rounded-xl border border-line">
                 {list.map((m) => {
                   const checked = selected.has(m.model);
+                  const names = originals
+                    .get(m.model)
+                    ?.map((x) => x.displayName)
+                    .filter(Boolean)
+                    .join(" · ");
+                  const hint = names || m.catalogName;
                   return (
                     <div key={m.model} className="flex items-center gap-3 px-3 py-2.5">
                       <BrandIcon id={modelBrand(m.model) ?? p.icon} size={20} />
@@ -228,8 +238,8 @@ export function DiscoverDialog({
                           className="block max-w-full truncate text-left text-[13px] text-fg hover:text-accent"
                           onClick={() => (checked ? setSelection(selection.filter((x) => x.model !== m.model)) : add([m]))}
                         >
-                          {m.name}
-                          {m.name !== m.model && <span className="ml-2 font-mono text-xs text-fg-3">{m.model}</span>}
+                          {names || m.model}
+                          {hint && hint !== m.model && <span className="ml-2 text-xs text-fg-3">{names ? m.model : hint}</span>}
                         </button>
                       </div>
                       <input
@@ -449,6 +459,7 @@ export function SaveDialog({ draft, preferred, onClose, onSaved }: { draft: Prov
                 <div className="mb-1 text-xs text-fg-3">{name}</div>
                 {ids.map((id) => (
                   <p className="break-all font-mono text-xs" key={id}>
+                    {plan.profiles[id]?.displayName && <span className="font-sans">{plan.profiles[id].displayName} · </span>}
                     {id}
                     {plan.profiles[id]?.model && plan.profiles[id].model !== id && ` · ${plan.profiles[id].model}`}
                   </p>

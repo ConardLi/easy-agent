@@ -1879,6 +1879,9 @@ export const en: Catalog = {
   编辑模型: "Edit model",
   添加模型: "Add model",
   "模型 ID": "Model ID",
+  显示名称: "Display name",
+  "默认使用模型 ID": "Defaults to the model ID",
+  "使用配置 ID": "Use profile ID",
   切换服务商: "Switch provider",
   "例如 deepseek-chat": "e.g. deepseek-chat",
   "自定义配置 ID": "Customize profile ID",
@@ -1933,7 +1936,6 @@ export const en: Catalog = {
   "已配置，留空保留；输入新命令替换": "Configured. Leave empty to keep it, or enter a new command to replace it",
   "可选，如 vault read …（替代环境引用或安全存储来源）": "Optional, e.g. vault read … (instead of an environment reference or secure storage)",
   搜索服务商: "Search providers",
-  "profile 未配置；请到模型设置中选择，窗口为估算": "Profile not configured; choose one in model settings. The window is an estimate",
   "工具调用#capability": "Tool calling",
 
   // ── Providers ──

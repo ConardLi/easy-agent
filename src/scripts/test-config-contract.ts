@@ -41,6 +41,18 @@ test("all protocols require an explicit protocol and upstream model", () => {
   assert.equal(errors.join("").includes("secret-value"), false);
 });
 
+test("a profile's optional display name is a single line independent of its model ID", () => {
+  const profile = { protocol: "anthropic", model: "ep-example-123" };
+  assert.deepEqual(ModelProfileSchema.parse(profile), profile);
+  assert.deepEqual(ModelProfileSchema.parse({ ...profile, displayName: "  日常写作 📝  " }), {
+    ...profile,
+    displayName: "日常写作 📝",
+  });
+  for (const displayName of ["", "   ", "a\nb", "a\u2028b", "\u001b[31mRED", "a\u202eb", null, 3]) {
+    assert.equal(ModelProfileSchema.safeParse({ ...profile, displayName }).success, false);
+  }
+});
+
 test("authentication policy owns the single key and headers cannot bypass it", () => {
   const profile = { protocol: "anthropic", model: "gateway-model", apiKey: "${KEY}" };
   for (const header of ["Authorization", "x-api-key", "X-Goog-Api-Key", "Cookie", "X-Auth-Token"]) {

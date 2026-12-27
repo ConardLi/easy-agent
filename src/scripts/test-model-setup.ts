@@ -216,6 +216,33 @@ try {
   });
   assert.equal(JSON.parse(await settings()).models.first.apiKey, example.apiKey);
   console.log("✓ Locked merge, conflict rollback, missing and redacted keys.");
+  const displayName = "日常写作";
+  const redacted = { ...example, apiKey: "[redacted]" };
+  await runtime.saveModels({
+    scope: "user",
+    profiles: { another: { ...redacted, displayName: " " + displayName + " " } },
+    replace: true,
+  });
+  const named = await runtime.readConfig();
+  assert.deepEqual(JSON.parse(await settings()).models.another, { ...example, displayName });
+  assert.equal(named.models.profiles.another?.displayName, displayName);
+  assert.equal(named.models.profiles.another?.model, example.model);
+  assert.equal(named.models.defaultModel, "second");
+  const namedSession = await runtime.createSession({ model: "another", persist: false });
+  assert.equal(namedSession.getState().model, "another");
+  provider.script([{ kind: "text", text: "online" }]);
+  await namedSession.send("ping");
+  await namedSession.close();
+  assert.equal(provider.requests.at(-1)!.body.model, example.model);
+  assert.doesNotMatch(JSON.stringify(provider.requests.at(-1)!.body), /日常写作|displayName/);
+  await runtime.saveModels({ scope: "local", profiles: { another: { ...example, model: "other-target" } } });
+  assert.equal((await runtime.readConfig()).models.profiles.another?.displayName, undefined);
+  await runtime.saveModels({ scope: "local", profiles: {}, remove: ["another"] });
+  assert.equal((await runtime.readConfig()).models.profiles.another?.displayName, displayName);
+  await runtime.saveModels({ scope: "user", profiles: { another: redacted }, replace: true });
+  assert.equal((await runtime.readConfig()).models.profiles.another?.displayName, undefined);
+  assert.deepEqual(JSON.parse(await settings()).models.another, example);
+  console.log("✓ Display names persist and clear without changing model IDs, credentials or request bodies.");
   const prior = await settings();
   for (const baseURL of ["typo", "ftp://example.org", "https://user@example.org", "https://example.org?x=1"]) {
     await assert.rejects(

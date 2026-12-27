@@ -1179,6 +1179,7 @@ export const MethodResults = {
             .object({
               protocol: ModelProtocolSchema,
               model: z.string(),
+              displayName: ModelProfileSchema.shape.displayName,
               baseURL: z.string(),
               apiKey: z.string().nullable(),
               hasApiKey: z.boolean(),

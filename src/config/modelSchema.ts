@@ -104,6 +104,13 @@ export const ModelProfileSchema = z
   .strictObject({
     protocol: ModelProtocolSchema,
     model: NonEmptyString,
+    /** Optional label for people. Requests and session selection use the upstream model and profile ID. */
+    displayName: z
+      .string()
+      .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+$/)
+      .trim()
+      .min(1)
+      .optional(),
     baseURL: NonEmptyString.optional(),
     apiKey: ApiKeySourceSchema.optional(),
     authentication: AuthenticationSchema.optional(),

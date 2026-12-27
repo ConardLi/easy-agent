@@ -77,7 +77,8 @@ test("profiles group into providers and write back unchanged", () => {
     ["deepseek", "deepseek", 2, "env"],
     ["custom-gw_example_com", "custom", 1, "keychain"],
   ]);
-  expect(providers[0]?.models[0]?.name).toBe("DeepSeek V3.2");
+  expect(providers[0]?.models[0]?.displayName).toBeUndefined();
+  expect(providers[0]?.models[0]?.model).toBe("deepseek-chat");
   expect(modelsMapFor(providers, "user")).toEqual(models);
 
   // Fields the page does not edit survive a save.

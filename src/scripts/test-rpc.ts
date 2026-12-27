@@ -22,6 +22,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as readline from "node:readline";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import type { ConfigSnapshot } from "../sdk/types.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-rpc-")));
 const home = path.join(root, "home");
@@ -628,9 +629,15 @@ try {
     const result = await rpc.call<Json>("models/probe", { profile });
     assert.equal(result.chat, "ok");
     assert.equal(result.forcedTools, "ok");
-    assert.deepEqual(await rpc.call("models/save", { scope: "user", profiles: { draft: profile } }), {
+    const named = { ...profile, displayName: "写作模型" };
+    assert.deepEqual(await rpc.call("models/save", { scope: "user", profiles: { draft: named } }), {
       saved: ["draft"],
     });
+    const snapshot = await rpc.call<ConfigSnapshot>("config/read");
+    assert.equal(snapshot.models.profiles.draft?.displayName, named.displayName);
+    assert.equal(snapshot.models.profiles.draft?.model, profile.model);
+    const raw = snapshot.sources.find((layer) => layer.source === "user")!.values.models as Record<string, Json>;
+    assert.equal(raw.draft?.displayName, named.displayName);
     assert.deepEqual(await rpc.call("models/save", { scope: "user", profiles: {}, remove: ["draft"] }), { saved: [] });
   });
 
