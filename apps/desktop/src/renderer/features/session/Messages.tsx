@@ -131,16 +131,21 @@ export function AssistantMessage({ block, last, sessionId, busy }: { block: Of<"
   return (
     <div className="group/msg">
       <Markdown text={block.text} streaming={block.streaming} />
-      {last && !block.streaming && block.text.length > 120 && (
+      {/* Reserve the action row while streaming so the last line stays put on commit. */}
+      {last && block.text.length > 120 && (
         <div className="mt-1.5 flex h-7 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/msg:opacity-100">
-          <CopyButton text={block.text} />
-          <Tooltip content={busy ? t("重新生成：{reason}", { reason: busyReason() }) : t("重新生成")}>
-            <span>
-              <IconButton size="sm" aria-label={t("重新生成")} disabled={busy} onClick={() => void regenerate(sessionId)}>
-                <Repeat2 />
-              </IconButton>
-            </span>
-          </Tooltip>
+          {!block.streaming && (
+            <>
+              <CopyButton text={block.text} />
+              <Tooltip content={busy ? t("重新生成：{reason}", { reason: busyReason() }) : t("重新生成")}>
+                <span>
+                  <IconButton size="sm" aria-label={t("重新生成")} disabled={busy} onClick={() => void regenerate(sessionId)}>
+                    <Repeat2 />
+                  </IconButton>
+                </span>
+              </Tooltip>
+            </>
+          )}
         </div>
       )}
     </div>

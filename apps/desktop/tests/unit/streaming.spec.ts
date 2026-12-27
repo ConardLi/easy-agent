@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BURST_MS, type MarkdownTree, revealEnd, stableEnd } from "../../src/renderer/features/session/streaming";
+import { BURST_MS, type MarkdownTree, stableEnd, TextPacer } from "../../src/renderer/features/session/streaming";
 
 test("a burst starts immediately and advances by whole graphemes up to a bounded deadline", () => {
   const characters = ["你", "好", "👩🏽‍💻", "e\u0301", "🇨🇳", "。", "a", "b"];
@@ -11,8 +11,11 @@ test("a burst starts immediately and advances by whole graphemes up to a bounded
   const boundaries = characters.map((_, i) => characters.slice(0, i + 1).join("").length);
   let shown = 0;
   let paints = 0;
+  const pacer = new TextPacer();
   for (let elapsed = 0; elapsed < BURST_MS && shown < text.length; elapsed += 16) {
-    const next = revealEnd(text, shown, 16, BURST_MS - elapsed);
+    const next = pacer.reveal(text, elapsed);
+    if (elapsed === 0) expect(next).toBeGreaterThan(0);
+    if (next === shown) continue;
     expect(next).toBeGreaterThan(shown);
     expect(boundaries).toContain(next);
     paints++;
@@ -20,16 +23,45 @@ test("a burst starts immediately and advances by whole graphemes up to a bounded
   }
   expect(paints).toBeGreaterThan(1);
   expect(shown).toBe(text.length);
-  expect(revealEnd("好", 0, 16, BURST_MS)).toBe(1);
+  expect(new TextPacer().reveal("好", 0)).toBe(1);
 });
 
 test("high refresh rates skip redundant paints and big or overdue batches catch up", () => {
   const text = "内容".repeat(3000);
-  expect(revealEnd("下一段文字", 1, 8, 24)).toBe(1);
-  expect(revealEnd("下一段文字", 1, 8, 8)).toBe(5);
-  expect(revealEnd(text, 0, 16, BURST_MS)).toBe(text.length);
-  expect(revealEnd(text, 5900, 16, BURST_MS)).toBe(text.length);
-  expect(revealEnd(text, 5900, 16, BURST_MS, 5800)).toBeLessThan(text.length);
+  const pacer = new TextPacer();
+  expect(pacer.reveal("下一段文字", 0)).toBe(1);
+  expect(pacer.reveal("下一段文字", 8)).toBe(1);
+  expect(pacer.reveal("下一段文字", BURST_MS)).toBe(5);
+  expect(pacer.reveal(text, 300)).toBe(text.length);
+  expect(pacer.reveal(text + "内容".repeat(50), 340)).toBe(text.length + 100);
+  expect(pacer.reveal(text + "内容".repeat(100), 380, 5800)).toBeLessThan(text.length + 200);
+  expect(pacer.reveal("替换", 381, 0, true)).toBe(2);
+});
+
+test("overlapping arrivals retain separate deadlines and avoid a jump on the previous deadline", () => {
+  const pacer = new TextPacer();
+  const first = "字".repeat(24);
+  let prior = 0;
+  for (let t = 0; t <= 400; t += 16) {
+    const end = pacer.reveal(t < 160 ? first : first + first, t);
+    expect(end - prior).toBeLessThanOrEqual(5);
+    if (t === 208) {
+      expect(end).toBeGreaterThanOrEqual(24);
+      expect(end).toBeLessThan(36);
+    }
+    prior = end;
+  }
+  expect(prior).toBe(48);
+});
+
+test("the preview never splits a heading marker or short formatted phrase already in the buffer", () => {
+  const pacer = new TextPacer();
+  const text = "### 第一节\n\n这是一段**重点**和`code`。";
+  for (let t = 0; t <= BURST_MS; t += 16) {
+    const preview = text.slice(0, pacer.reveal(text, t));
+    expect(preview).toContain("### 第");
+    expect(preview.replace("**重点**", "").replace("`code`", "")).not.toMatch(/[*`]/);
+  }
 });
 
 // Use the production parser, including GFM. The observer runs on its own parse.

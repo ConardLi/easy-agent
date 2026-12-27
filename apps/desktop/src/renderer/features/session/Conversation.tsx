@@ -70,22 +70,19 @@ function Working({ busy, blocks, input }: { busy: boolean; blocks: Block[]; inpu
         (last.kind === "thinking" && last.streaming) ||
         (last.kind === "tool" && last.tool.status === "running"))
     );
-  return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, delay: 0.15 }}
-          className="mt-3 flex h-7 items-center gap-2 text-[13px]"
-        >
-          <Spinner className="text-accent" />
-          <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? t("正在压缩上下文") : t("正在处理")}</span>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  // Remove the placeholder in the same commit as the first text. An exit
+  // animation would reserve an extra row and pull the reply back up later.
+  return show ? (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: 0.15 }}
+      className="mt-3 flex h-7 items-center gap-2 text-[13px]"
+    >
+      <Spinner className="text-accent" />
+      <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? t("正在压缩上下文") : t("正在处理")}</span>
+    </motion.div>
+  ) : null;
 }
 
 function Row({

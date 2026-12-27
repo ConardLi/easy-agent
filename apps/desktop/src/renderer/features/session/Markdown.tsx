@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { HighlighterCore } from "shiki/core";
 import { t } from "../../../shared/i18n";
-import { BURST_MS, type MarkdownTree, revealEnd, stableEnd } from "./streaming";
+import { type MarkdownTree, stableEnd, TextPacer } from "./streaming";
 import { useUi } from "../../state/ui";
 import { cn, IconButton, Tooltip } from "../../design/primitives";
 
@@ -177,8 +177,7 @@ function StreamingMarkdown({ text }: { text: string }) {
   const ref = useRef({
     target: "",
     visible: 0,
-    last: 0,
-    until: 0,
+    pacer: new TextPacer(),
     frame: 0,
     offsets: [0],
   });
@@ -194,27 +193,20 @@ function StreamingMarkdown({ text }: { text: string }) {
 
   useLayoutEffect(() => {
     const clock = ref.current;
-    const paint = () => {
-      const now = performance.now();
-      const { target, visible, last, until } = clock;
-      clock.visible = motion.matches ? target.length : revealEnd(target, visible, now - last, until - last, clock.offsets.at(-1));
-      clock.frame = clock.visible < target.length ? requestAnimationFrame(paint) : 0;
-      if (clock.visible === visible && !replaced) return;
-      clock.last = now;
-      setPreview({ text: target.slice(0, clock.visible), offsets: clock.offsets });
-    };
     const replaced = !text.startsWith(clock.target);
     // Link/footnote definitions can change the meaning of earlier blocks.
     if (replaced || text.includes("]:")) clock.offsets = [0];
-    const now = performance.now();
     // A remounted long reply should not play back from the beginning.
     const instant = replaced || motion.matches || (!clock.target && text.length > 384);
     clock.target = text;
-    // Appends to a pending frame must not keep extending its deadline.
+    function paint() {
+      const { target, visible, pacer, offsets } = clock;
+      clock.visible = pacer.reveal(target, performance.now(), offsets.at(-1), instant || motion.matches);
+      clock.frame = clock.visible < target.length ? requestAnimationFrame(paint) : 0;
+      if (clock.visible !== visible || replaced) setPreview({ text: target.slice(0, clock.visible), offsets });
+    }
     if (clock.frame && !instant) return;
     cancelAnimationFrame(clock.frame);
-    clock.until = instant ? now : now + BURST_MS;
-    clock.last = clock.visible ? Math.max(clock.last, now - 16) : now - 16;
     paint();
   }, [motion, text]);
 
