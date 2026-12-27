@@ -1017,6 +1017,11 @@ export const en: Catalog = {
   "估算 {estimated} tokens，上限 {limit}（窗口 {window}）": "About {estimated} tokens; the limit is {limit} (window {window})",
   "模型连接配置有问题，请求没有发出": "The model connection settings have a problem, so the request wasn't sent",
   模型请求失败: "The model request failed",
+  "当前模型无法使用之前的推理记录。请切回原模型或新建会话。":
+    "This model can't use the previous reasoning history. Switch back to the original model or start a new session.",
+  "处理请求时缺少必要的数据。": "Some data needed to process the request was missing.",
+  错误详情: "Error details",
+  复制错误详情: "Copy error details",
   命令输出: "Command output",
   "Agent 进程退出了，这一轮停下了": "The Agent process exited, so this turn stopped",
   "已回退本会话的全部文件改动，恢复了 {count} 个文件": ({ count }) => `Rewound all file changes in this session and restored ${plural(count, "file")}`,

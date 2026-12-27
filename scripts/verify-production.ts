@@ -80,6 +80,8 @@ const TESTS: TestDefinition[] = [
   { id: "rpc", group: "core", file: "src/scripts/test-rpc.ts" },
   { id: "acp", group: "core", file: "src/scripts/test-acp.ts" },
   { id: "provider-stream", group: "core", file: "src/scripts/test-providerstream-characterization.ts" },
+  { id: "thinking-history", group: "core", file: "src/scripts/test-thinking-history.ts" },
+  { id: "anthropic-response", group: "core", file: "src/scripts/test-anthropic-response.ts" },
   { id: "request-content", group: "core", file: "src/scripts/test-request-content-characterization.ts" },
   { id: "model-replay", group: "core", file: "src/scripts/test-model-replay.ts" },
   {

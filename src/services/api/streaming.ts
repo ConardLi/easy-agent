@@ -9,9 +9,10 @@
 
 import { currentDispatch } from "../../core/sessionControl.js";
 import type Anthropic from "@anthropic-ai/sdk";
+import { APIError } from "@anthropic-ai/sdk";
 import type { MessageParam, TextBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAnthropicClientForProfile, getDefaultModel, DEFAULT_MAX_TOKENS } from "./client.js";
-import { resolveProfile, type ModelProfile } from "./providers/profile.js";
+import { getProfileBaseURL, resolveProfile, type ModelProfile } from "./providers/profile.js";
 import { profileRequestHeaders } from "./providers/authentication.js";
 import { streamViaProvider, collectViaProvider } from "./providers/providerStream.js";
 import type {
@@ -19,16 +20,20 @@ import type {
   ContentBlock,
   RedactedThinkingBlock,
   StreamEvent,
-  TextBlock,
   ThinkingBlock,
   ToolUseBlock,
   Usage,
 } from "../../types/message.js";
 import type { ThinkingConfig, EffortLevel } from "../../utils/thinking.js";
-import { requestTokenLimit, resolveRequestReasoning, validateRequestLimits } from "./providers/reasoning.js";
+import {
+  hasTaskBudget,
+  requestTokenLimit,
+  resolveRequestReasoning,
+  validateRequestLimits,
+} from "./providers/reasoning.js";
 import { allowsPromptCaching, validateDeclaredCapabilities } from "./providers/capabilities.js";
 import { writeStreamDebug } from "../../utils/streamDebug.js";
-import { defineRuntimeState } from "../../state/runtimeScope.js";
+import { forgetThinkingOrigins, historyForRequest, rememberThinkingOrigin, thinkingOrigin } from "./thinkingHistory.js";
 import { harnessSetting } from "../../harness/active.js";
 import type { ApiToolParam } from "../../tools/Tool.js";
 import { normalizeToolReferencesForAPI } from "../../utils/toolSearch.js";
@@ -128,7 +133,8 @@ export interface StreamResult {
  */
 async function* streamOnce(
   params: StreamRequestParams,
-  trace?: RequestTrace,
+  trace: RequestTrace,
+  replayed: Set<object>,
 ): AsyncGenerator<StreamEvent, StreamResult> {
   // Resolve the model handle into a profile. Non-Anthropic protocols
   // (OpenAI Chat/Responses, Gemini) are translated at the edge via llm-bridge;
@@ -140,8 +146,8 @@ async function* streamOnce(
 
   profileRequestHeaders(profile);
   const model = profile.model;
-  const classifier = params.trace?.purpose === "classifier";
-  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
+  const taskBudget = hasTaskBudget(params.trace?.purpose);
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, taskBudget);
 
   // ─── Thinking + interleaved beta + effort ─────────────────────────
   const reasoning = resolveRequestReasoning(
@@ -149,7 +155,7 @@ async function* streamOnce(
     maxTokens,
     params.thinking,
     params.effortLevel,
-    classifier ? "isolated" : "session",
+    taskBudget ? "isolated" : "session",
   );
   const hasThinking = reasoning.enabled;
 
@@ -181,11 +187,9 @@ async function* streamOnce(
 
   // Build the API request
   // When thinking is active, temperature must NOT be set (API requirement).
-  // Endpoint identity = baseURL + model; thinking signatures are bound to the
-  // endpoint that issued them, so a change strips them.
-  const endpointKey = `${profile.baseURL ?? ""}|${model}`;
+  const origin = thinkingOrigin(profile, getProfileBaseURL(profile));
   const normalizedMessages = normalizeToolReferencesForAPI(
-    normalizeMessagesForAPI(params.messages, model, thinkingParam !== undefined, endpointKey),
+    historyForRequest(params.messages, { origin: hasThinking ? origin : undefined, replayed }),
     {
       toolSearchEnabled: params.toolSearchEnabled === true,
       availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
@@ -370,22 +374,24 @@ async function* streamOnce(
         const index = event.index;
 
         if (event.content_block.type === "text") {
-          contentBlocks[index] = {
-            type: "text",
-            text: "",
-          };
+          // Compatible endpoints can put the first fragment on the start event.
+          const text = event.content_block.text ?? "";
+          contentBlocks[index] = { type: "text", text };
+          if (text) yield { type: "text", text };
         } else if (event.content_block.type === "thinking") {
           // Preserve thinking blocks so we can echo them (with their
           // signature) back to the model on the next turn. Some providers
           // (e.g. MiniMax) and Anthropic's extended-thinking mode will
           // behave erratically — duplicating tool calls or emitting empty
           // inputs — if the prior turn's thinking is missing from history.
-          const tb = event.content_block as { thinking?: string };
+          const tb = event.content_block;
           contentBlocks[index] = {
             type: "thinking",
             thinking: tb.thinking ?? "",
+            ...(tb.signature ? { signature: tb.signature } : {}),
           };
           yield { type: "thinking_start" };
+          if (tb.thinking) yield { type: "thinking_delta", thinking: tb.thinking };
         } else if ((event.content_block.type as string) === "redacted_thinking") {
           const rtb = event.content_block as { data?: string };
           const rtBlock: RedactedThinkingBlock = {
@@ -419,8 +425,8 @@ async function* streamOnce(
         const index = event.index;
 
         if (delta.type === "text_delta") {
-          // Accumulate text
-          const block = contentBlocks[index] as TextBlock;
+          const block = contentBlocks[index];
+          if (block?.type !== "text") throw new Error("Unexpected text delta outside a text block");
           block.text += delta.text;
           yield { type: "text", text: delta.text };
         } else if ((delta as { type: string }).type === "thinking_delta") {
@@ -479,29 +485,33 @@ async function* streamOnce(
     }
   }
 
+  const content = contentBlocks.filter(Boolean);
   writeStreamDebug("assembled", {
     stopReason,
-    blockCount: contentBlocks.filter(Boolean).length,
-    blocks: contentBlocks.filter(Boolean).map((b) => {
+    blockCount: content.length,
+    blocks: content.map((b) => {
       if (b.type === "tool_use") {
         return { type: "tool_use", id: b.id, name: b.name, input: b.input };
       }
       if (b.type === "thinking") {
         return {
           type: "thinking",
-          length: (b as ThinkingBlock).thinking.length,
-          hasSignature: Boolean((b as ThinkingBlock).signature),
+          length: b.thinking.length,
+          hasSignature: Boolean(b.signature),
         };
       }
-      return { type: "text", length: (b as TextBlock).text.length };
+      if (b.type === "text") return { type: b.type, length: b.text.length };
+      // Opaque reasoning has no text. Its payload is not part of the summary.
+      return { type: b.type };
     }),
   });
 
   // Return the fully assembled assistant message
+  rememberThinkingOrigin(content, origin);
   return {
     assistantMessage: {
       role: "assistant",
-      content: contentBlocks.filter((block): block is ContentBlock => Boolean(block)),
+      content,
     },
     usage,
     stopReason,
@@ -509,6 +519,18 @@ async function* streamOnce(
 }
 
 // ─── Public Streaming Function (with retry) ────────────────────────
+
+function incompatibleThinkingHistory(error: unknown): boolean {
+  if (!(error instanceof APIError) || error.status !== 400) return false;
+  const body = error.error as { error?: { reason?: string; code?: string; message?: string } } | undefined;
+  const detail = body?.error;
+  return (
+    detail?.reason === "incompatible_thinking_history" ||
+    detail?.code === "incompatible_thinking_history" ||
+    (typeof detail?.message === "string" &&
+      detail.message.includes("signed or encrypted thinking belongs to another model or origin"))
+  );
+}
 
 /**
  * Send a streaming request to the Anthropic API and yield StreamEvents,
@@ -535,11 +557,13 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
   const trace = startRequestTrace(params.trace, model);
   let attempt = 0;
   let consecutive529 = 0;
+  let repairedHistory = false;
 
   // eslint-disable-next-line no-constant-condition
   while (true) {
     attempt++;
-    const inner = streamOnce(params, trace);
+    const replayed = new Set<object>();
+    const inner = streamOnce(params, trace, replayed);
     let hasYieldedContent = false;
 
     try {
@@ -550,9 +574,7 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
           return value;
         }
         if (value.type === "message_start") trace.firstEvent();
-        if (value.type === "text" || value.type === "tool_use_start" || value.type === "tool_use_input") {
-          hasYieldedContent = true;
-        }
+        if (value.type !== "message_start") hasYieldedContent = true;
         yield value;
       }
     } catch (error) {
@@ -571,6 +593,23 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
           category: "aborted",
         };
         return errorStreamResult();
+      }
+
+      // A stable proxy route can change backend without a local model
+      // switch. Only retry a specific rejection of history we actually sent.
+      if (
+        !hasYieldedContent &&
+        !repairedHistory &&
+        replayed.size > 0 &&
+        attempt <= maxRetries &&
+        incompatibleThinkingHistory(error)
+      ) {
+        repairedHistory = true;
+        forgetThinkingOrigins(replayed);
+        trace.retry({ attempt, category: "incompatible_thinking_history", delayMs: 0 });
+        const dispatch = currentDispatch();
+        while (dispatch?.paused && !params.signal?.aborted) await dispatch.wait(params.signal);
+        continue;
       }
 
       const decision = decideRetry(error, attempt, {
@@ -673,7 +712,7 @@ async function createMessageTraced(
   const maxTokens = requestTokenLimit(
     profile,
     params.maxTokens ?? DEFAULT_MAX_TOKENS,
-    params.trace?.purpose === "classifier",
+    hasTaskBudget(params.trace?.purpose),
   );
 
   validateRequestLimits(profile, maxTokens);
@@ -682,12 +721,10 @@ async function createMessageTraced(
   // failure resilience as streaming, via the shared backoff policy. These are
   // background work — nobody is blocking on the result — so a 529 capacity
   // overload bails fast instead of amplifying load.
-  // Background single-shot calls never enable thinking, so normalize the
-  // history with thinkingOn=false: this strips signatures + trailing/orphan
-  // thinking blocks that would otherwise 400 a thinking-disabled request.
+  // Background single-shot calls never replay thinking.
   // Single-shot callers default to tool search off. Explicitly enabled
   // callers get the same reference normalization as the streaming path.
-  const bgMessages = normalizeToolReferencesForAPI(normalizeMessagesForAPI(params.messages, model, false), {
+  const bgMessages = normalizeToolReferencesForAPI(historyForRequest(params.messages), {
     toolSearchEnabled: params.toolSearchEnabled === true,
     availableToolNames: new Set((params.tools ?? []).map((t) => t.name)),
   });
@@ -785,111 +822,4 @@ async function createMessageTraced(
     usage: usageResult,
     stopReason: response.stop_reason ?? "end_turn",
   };
-}
-
-// ─── Historical normalization pipeline ────────────────────────────────
-//
-// Post-processing that prevents 400 errors when thinking blocks are in the
-// conversation history:
-//   1. Strip trailing thinking/redacted_thinking blocks from the last
-//      assistant message (API rejects them if they trail the content).
-//   2. Filter out "orphan" thinking-only assistant messages (a message
-//      that contains ONLY thinking/redacted_thinking blocks and no text
-//      or tool_use — the API treats this as empty and errors).
-//   3. When thinking is disabled in the current turn, strip signatures
-//      from thinking blocks so the API doesn't try to validate them.
-
-function isThinkingOnlyContent(content: unknown): boolean {
-  if (!Array.isArray(content)) return false;
-  if (content.length === 0) return false;
-  return content.every(
-    (b: unknown) =>
-      typeof b === "object" &&
-      b !== null &&
-      ((b as { type?: string }).type === "thinking" || (b as { type?: string }).type === "redacted_thinking"),
-  );
-}
-
-// Per-runtime memo of the endpoint identity that issued the thinking
-// signatures currently in history. When the active endpoint changes
-// (different baseURL / model), the stored signatures are invalid — the API
-// rejects them with a 400 — so we strip them. Another runtime's requests
-// must not count as a switch.
-const endpointMemo = defineRuntimeState("lastEndpointKey", () => ({ key: undefined as string | undefined }));
-
-/**
- * Normalize the conversation history before sending to the Anthropic API.
- *
- * @param messages     Raw MessageParam array from the session store.
- * @param model        The target model (unused today, kept for future routing).
- * @param thinkingOn   Whether thinking is enabled in the current request.
- *                     When false we strip signature fields from thinking blocks
- *                     to avoid the API rejecting stale cryptographic signatures.
- * @param endpointKey  Identity of the active endpoint (baseURL + model). When it
- *                     differs from the previous request, thinking signatures are
- *                     stripped because they're bound to the issuing endpoint.
- */
-export function normalizeMessagesForAPI(
-  messages: MessageParam[],
-  _model: string,
-  thinkingOn: boolean,
-  endpointKey?: string,
-): MessageParam[] {
-  let normalized = messages.slice();
-
-  // Detect an endpoint switch: signatures from the previous endpoint are
-  // invalid on the new one, so strip them this request.
-  const memo = endpointMemo();
-  const endpointChanged = endpointKey !== undefined && memo.key !== undefined && endpointKey !== memo.key;
-  if (endpointKey !== undefined) {
-    memo.key = endpointKey;
-  }
-  const stripSignatures = !thinkingOn || endpointChanged;
-
-  // 1) Filter orphan thinking-only assistant messages
-  normalized = normalized.filter((msg) => {
-    if (msg.role !== "assistant") return true;
-    if (isThinkingOnlyContent(msg.content)) return false;
-    return true;
-  });
-
-  // 2) Strip trailing thinking/redacted_thinking blocks from the last
-  //    assistant message. The API rejects an assistant turn if its last
-  //    content block is a thinking block with no following text/tool_use.
-  const last = normalized[normalized.length - 1];
-  if (last && last.role === "assistant" && Array.isArray(last.content)) {
-    const content = last.content as unknown as Array<{ type?: string }>;
-    let trimIndex = content.length - 1;
-    while (
-      trimIndex >= 0 &&
-      (content[trimIndex]?.type === "thinking" || content[trimIndex]?.type === "redacted_thinking")
-    ) {
-      trimIndex--;
-    }
-    if (trimIndex < content.length - 1) {
-      const trimmed =
-        trimIndex >= 0 ? content.slice(0, trimIndex + 1) : [{ type: "text", text: "[No message content]" }];
-      normalized = [...normalized.slice(0, -1), { ...last, content: trimmed as unknown as MessageParam["content"] }];
-    }
-  }
-
-  // 3) Strip signatures from history thinking blocks when thinking is off
-  //    OR the endpoint changed — the API validates signatures against the
-  //    issuing endpoint/key and rejects stale ones with a 400.
-  if (stripSignatures) {
-    normalized = normalized.map((msg) => {
-      if (msg.role !== "assistant" || !Array.isArray(msg.content)) return msg;
-      const blocks = msg.content as unknown as Array<Record<string, unknown>>;
-      const newContent = blocks.map((block) => {
-        if (block["type"] === "thinking" && block["signature"] !== undefined) {
-          const { signature: _sig, ...rest } = block;
-          return rest;
-        }
-        return block;
-      });
-      return { ...msg, content: newContent as unknown as MessageParam["content"] };
-    });
-  }
-
-  return normalized;
 }

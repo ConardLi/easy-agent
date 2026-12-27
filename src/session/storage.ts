@@ -9,6 +9,7 @@ import { getEasyAgentHome } from "../utils/paths.js";
 import { appendPrivateFile, ensurePrivateDirectory, writePrivateFile } from "../utils/privateData.js";
 import { PersistentDataError, withFileLock } from "../utils/atomicFile.js";
 import { defineRuntimeState, runtimeScopeClosed } from "../state/runtimeScope.js";
+import { rememberThinkingOrigin, savedThinkingOrigin } from "../services/api/thinkingHistory.js";
 
 const MAX_SESSIONS = 20;
 
@@ -250,6 +251,7 @@ function parseJsonLine(line: string): TranscriptEntry | null {
         (parsed.role === "user" || parsed.role === "assistant") &&
         isMessageParam(parsed.message)
       ) {
+        if (parsed.message.role === "assistant") rememberThinkingOrigin(parsed.message.content, parsed.thinkingOrigin);
         return {
           type: "message",
           timestamp: parsed.timestamp,
@@ -559,11 +561,17 @@ export async function recordFileHistorySnapshot(
   });
 }
 
+/** Keep optional origin metadata outside the provider message, including in rewind snapshots. */
+function serializeEntry(entry: TranscriptEntry): string {
+  const thinkingOrigin = entry.type === "message" ? savedThinkingOrigin(entry.message) : undefined;
+  return JSON.stringify(thinkingOrigin ? { ...entry, thinkingOrigin } : entry);
+}
+
 export async function appendTranscriptEntry(cwd: string, sessionId: string, entry: TranscriptEntry): Promise<void> {
   if (!isSessionPersistenceEnabled()) return;
   const paths = await getSessionPaths(cwd, sessionId);
   await ensureSessionDir(paths);
-  await withFileLock(paths.transcriptPath, () => appendPrivateFile(paths.transcriptPath, `${JSON.stringify(entry)}\n`));
+  await withFileLock(paths.transcriptPath, () => appendPrivateFile(paths.transcriptPath, `${serializeEntry(entry)}\n`));
   await writePrivateFile(paths.latestPath, `${sessionId}\n`);
 }
 
@@ -707,10 +715,10 @@ export async function appendCompactionSnapshot(
   messages.forEach((msg, index) => {
     const messageId = options.messageIds?.[index];
     lines.push(
-      JSON.stringify({
+      serializeEntry({
         type: "message",
         timestamp: new Date().toISOString(),
-        role: msg.role,
+        role: msg.role === "assistant" ? "assistant" : "user",
         message: msg,
         ...(messageId ? { messageId } : {}),
       }),

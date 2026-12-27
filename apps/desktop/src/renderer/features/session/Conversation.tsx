@@ -290,7 +290,9 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
           <div ref={list} data-conversation={view.id} data-count={items.length} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
             {rows.map((row) => {
               const item = items[row.index]!;
-              const fresh = !seen.has(item.key);
+              // A streaming row gets a different key when committed. Fading
+              // either row in makes the first words and the final reply flash.
+              const fresh = !seen.has(item.key) && !(item.kind === "block" && (item.block.kind === "assistant" || item.block.kind === "thinking"));
               return (
                 <div
                   key={row.key}

@@ -67,7 +67,7 @@ test("a collapsed 200-line command lets three real wheel events reach the conver
 });
 
 // One open SSE response gives the test deterministic control over each append.
-async function streamFixture() {
+async function streamFixture(opening = `起始行。\n\n${"逐行生成。\n\n".repeat(35)}第一段末尾。\n\n`) {
   let out: ServerResponse | undefined;
   const emit = (type: string, fields: Record<string, unknown> = {}) => out!.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
   const append = (text: string) => emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
@@ -93,7 +93,7 @@ async function streamFixture() {
       },
     });
     emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    append(`起始行。\n\n${"逐行生成。\n\n".repeat(35)}第一段末尾。\n\n`);
+    append(opening);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -120,6 +120,94 @@ async function streamFixture() {
     },
   };
 }
+
+test("a text burst advances in frames, respects reduced motion and settles immediately with complete Markdown", async () => {
+  const stream = await streamFixture("起始。\n\n[参考][doc]");
+  const { app, page } = await openProject(world);
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await send(page, "分段渲染");
+    const live = page.locator('[data-message-row="live-text"] .stream-caret');
+    await expect(live).toContainText("[参考][doc]");
+    const watch = await live.evaluateHandle((node) => {
+      const values = new Set<string>();
+      let last = node.textContent;
+      const observer = new MutationObserver(() => {
+        if (last !== node.textContent) values.add(node.textContent);
+        last = node.textContent;
+      });
+      observer.observe(node, { characterData: true, childList: true, subtree: true });
+      return { values, observer };
+    });
+    const count = () =>
+      watch.evaluate(({ values }) => {
+        const size = values.size;
+        values.clear();
+        return size;
+      });
+    stream.append(`\n\n${"平滑输出👨‍👩‍👧‍👦".repeat(8)}第一段结束。`);
+    await expect(live).toContainText("第一段结束。");
+    const frames = await count();
+    expect(frames).toBeGreaterThan(1);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    stream.append(`\n\n${"第二段持续追加。".repeat(55)}\n\n## 标题\n\n正文开始。`);
+    await expect(live).toContainText("正文开始。");
+    const reducedMotionFrames = await count();
+    expect(reducedMotionFrames).toBe(1);
+    await watch.evaluate(({ observer }) => observer.disconnect());
+
+    stream.append("\n\n~~~text\n一\n\n二\n~~~\n\n正文结束。\n\n");
+    await expect(live.locator("pre code")).toHaveText("一\n\n二");
+    await expect(live.getByRole("heading")).toHaveText("标题");
+    stream.append("[doc]: https://example.org/\n\n");
+    await expect(live.getByRole("link", { name: "参考" })).toHaveAttribute("href", "https://example.org/");
+
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const ending = `${"收尾".repeat(42)}最终完成。`;
+    stream.append(ending);
+    stream.finish();
+    await expect(live).toHaveCount(0);
+    const settled = page.locator("[data-conversation] .prose-agent");
+    await expect(settled).toHaveCount(1);
+    await expect(settled).toContainText(ending);
+    await expect(settled.getByRole("heading")).toHaveText("标题");
+    console.log("STREAM", JSON.stringify({ frames, reducedMotionFrames }));
+  } finally {
+    await app.close();
+    stream.close();
+  }
+});
+
+test("switching sessions then interrupting a streamed reply keeps all received text in the original conversation", async () => {
+  const stream = await streamFixture("开始。");
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "保留已收到的内容");
+    const live = page.locator('[data-message-row="live-text"] .stream-caret');
+    await expect(live).toHaveText("开始。");
+    await page
+      .getByRole("button", { name: /^新建会话/ })
+      .first()
+      .click();
+    await expect(live).toHaveCount(0);
+    const background = "后台收到的消息。".repeat(18);
+    stream.append(background);
+    await expect(page.getByText(background)).toHaveCount(0);
+    await sessionRow(page, "保留已收到的内容").click();
+    await expect(live).toHaveText(`开始。${background}`);
+    const final = "中断前的文字。".repeat(32);
+    stream.append(final);
+    await expect(live).toContainText("中断前");
+    await page.getByRole("button", { name: "中断", exact: true }).click();
+    await expect(page.getByText("已中断", { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(live).toHaveCount(0);
+    await expect(page.locator("[data-conversation] .prose-agent")).toHaveText(`开始。${background}${final}`);
+  } finally {
+    await app.close();
+    stream.close();
+  }
+});
 
 test("streaming preserves a 140px reading offset and a moving return target, with real wheel interruption and reduced motion", async () => {
   test.setTimeout(45000);

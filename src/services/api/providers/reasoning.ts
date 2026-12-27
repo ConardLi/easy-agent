@@ -1,14 +1,20 @@
 import { effectiveModelMetadata, canonicalModelName } from "../../../config/modelMetadata.js";
 import { ConfigurationError } from "../../../config/values.js";
+import type { RequestPurpose } from "../../../trace/requestTrace.js";
 import { reasoningSettings, type EffortLevel, type ThinkingConfig } from "../../../utils/thinking.js";
 import type { ModelProfile } from "./profile.js";
 
-/** Keep automatic budgets within the selected endpoint's advertised limits. */
-export function requestTokenLimit(profile: ModelProfile, requested: number, classifier: boolean): number {
+/** These tasks choose their own output budgets, independent of the conversation. */
+export function hasTaskBudget(purpose?: RequestPurpose): boolean {
+  return purpose === "classifier" || purpose === "title" || purpose === "webFetch" || purpose === "compaction";
+}
+
+/** A profile can lower a task budget, but cannot inflate a short non-streaming request. */
+export function requestTokenLimit(profile: ModelProfile, requested: number, taskBudget: boolean): number {
   const metadata = effectiveModelMetadata(profile);
   const limit = profile.maxTokens ?? requested;
   return Math.min(
-    classifier ? Math.min(limit, requested) : limit,
+    taskBudget ? Math.min(limit, requested) : limit,
     metadata.maxOutputTokens ?? Infinity,
     metadata.contextWindow - 1,
   );
@@ -45,7 +51,7 @@ export function resolveRequestReasoning(
   off?: "none" | "budget-zero";
 } {
   validateRequestLimits(profile, maxTokens);
-  // Forced tool reviews and setup probes have their own budgets and may use
+  // Side requests and setup probes have their own budgets and may use
   // a different model. Omit reasoning fields without changing session intent.
   if (scope === "isolated") return { enabled: false, adaptive: false, interleaved: false };
   const metadata = effectiveModelMetadata(profile);

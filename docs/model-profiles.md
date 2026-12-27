@@ -59,6 +59,14 @@ The helper belongs to this profile, has a 10-second timeout, and never writes a 
 
 If a model stops at its output limit, the Agent retries the same request only when it can raise the effective budget. An explicit `maxTokens` value stays fixed. The Agent can ask for up to three continuations, keeping partial text and discarding unfinished tool calls. If the response is still truncated, the session returns `model_error` and Headless reports `error_during_execution`.
 
+Title generation, classification, web extraction and context compaction each use their own output budget. The profile can lower that budget. These requests omit the conversation's reasoning settings.
+
+## Continuing a conversation after a model change
+
+Switching profiles keeps the visible conversation, tool calls and results. The Agent reuses Anthropic thinking and encrypted thinking blocks only when thinking is enabled and the original profile ID, protocol, endpoint and upstream model all match. A transcript stores a digest of these identifiers alongside the assistant response. Older responses without a recorded origin remain readable. The Agent omits their thinking blocks when sending the history.
+
+If a proxy rejects replayed thinking as incompatible before any content arrives, the Agent can retry once without those blocks, within the configured retry limit. A partial reply is never replayed by this recovery step.
+
 ## Model setup
 
 Open **Settings → Models**. Choose a provider or enter a protocol and endpoint. Supply the connection's authentication details, or explicitly select no authentication for a service that accepts it. You can list models without an existing profile. If the endpoint has no listing API, enter the upstream ID directly. Review the selected profiles, destination file and default before saving.

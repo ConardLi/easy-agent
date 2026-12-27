@@ -30,6 +30,10 @@
 .prose-agent p {
   text-wrap: pretty;
 }
+/* Keep earlier lines stable when the last line grows. */
+.prose-agent.stream-caret p {
+  text-wrap: stable;
+}
 .prose-agent h1,
 .prose-agent h2,
 .prose-agent h3,

@@ -2,9 +2,9 @@ import {
   ChevronRight,
   CircleAlert,
   CircleSlash,
+  Cpu,
   Eraser,
   FileCode2,
-  FileImage,
   FileText,
   GitFork,
   Layers,
@@ -15,7 +15,7 @@ import {
   ToggleRight,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { SessionCheckpoint } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
 import type { Block, NoticeAction } from "../../agent/viewModel";
@@ -25,6 +25,7 @@ import { forkFrom, loadCheckpoints, regenerate, requestRewind, runCommand } from
 import { useExpanded } from "../../state/expanded";
 import { useSettings } from "../../state/settings";
 import { CopyButton, Markdown } from "./Markdown";
+import { modelErrorSummary } from "./modelError";
 
 type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
 
@@ -191,12 +192,49 @@ const NOTICE_ICONS = {
   clear: Eraser,
   command: SquareTerminal,
   error: CircleAlert,
-  model: FileImage,
+  model: Cpu,
 } as const;
 
 function noticeActionLabel(action: NoticeAction): string {
   return { compact: t("压缩上下文"), clear: t("清空上下文"), models: t("去设置模型") }[action];
 }
+
+// A later streaming reply shouldn't parse an earlier provider response on each delta.
+const ModelErrorNotice = memo(function ModelErrorNotice({ title, detail, retry }: { title: string; detail: string; retry?: boolean }) {
+  const [open, setOpen] = useExpanded("error", false);
+  const summary = retry ? undefined : modelErrorSummary(detail);
+  return (
+    <div className="rounded-xl border border-line bg-surface/60 px-3.5 py-2.5 text-[12.5px] leading-[1.6]">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <div role={retry ? "status" : "alert"} className="min-w-0 flex-[1_1_15rem]">
+          <div className={cn("flex items-center gap-2 font-medium", retry ? "text-warning" : "text-danger")}>
+            <CircleAlert className="size-3.5 shrink-0" />
+            <span>{title}</span>
+            {summary?.status && <span className="shrink-0 text-xs font-normal text-fg-3">HTTP {summary.status}</span>}
+          </div>
+          {summary?.message && <p className="mt-0.5 pl-[22px] text-fg-2 [overflow-wrap:anywhere]">{summary.message}</p>}
+        </div>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-1 rounded text-xs leading-5 text-fg-3 hover:text-fg"
+        >
+          {t("错误详情")}
+          <ChevronRight className={cn("size-3.5", open && "rotate-90")} />
+        </button>
+      </div>
+      {open && (
+        <div className="mt-2 flex items-start gap-2 border-t border-line pt-2">
+          <pre className="scroll-thin max-h-40 min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-fg-2 [overflow-wrap:anywhere]">
+            {detail}
+          </pre>
+          <CopyButton text={detail} label={t("复制错误详情")} />
+        </div>
+      )}
+    </div>
+  );
+});
 
 export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy?: boolean }) {
   const Icon = NOTICE_ICONS[block.icon];
@@ -230,6 +268,9 @@ export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy
       </div>
     );
   }
+  if (block.icon === "error" && block.detail && (block.retry || /^API Error\b/.test(block.detail))) {
+    return <ModelErrorNotice title={block.text} detail={block.detail} retry={block.retry} />;
+  }
   if (block.detail && block.icon === "command") {
     return (
       <div className="overflow-hidden rounded-xl border border-line bg-surface">
@@ -259,16 +300,18 @@ export function NoticeBlock({ block, busy = false }: { block: Of<"notice">; busy
       <span className="h-px flex-1 bg-line" />
       <span
         className={cn(
-          "flex items-center gap-1.5",
+          "flex min-w-0 items-center gap-1.5",
           block.tone === "warning" && "text-warning",
           block.tone === "danger" && "text-danger",
           block.tone === "success" && "text-success",
           block.tone === "info" && "text-fg-3",
         )}
       >
-        <Icon className="size-3.5" />
-        {block.text}
-        {block.detail && <span className="text-fg-3">· {block.detail}</span>}
+        <Icon className="size-3.5 shrink-0" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">
+          <span>{block.text}</span>
+          {block.detail && <span className="text-fg-3"> · {block.detail}</span>}
+        </span>
       </span>
       <span className="h-px flex-1 bg-line" />
     </div>
