@@ -192,6 +192,7 @@ async function nodeSearch(
         if (text.includes("\0")) return;
         scope.scan = () => matchText(text, file, directory, pattern, input, page);
         script.runInContext(scope, { timeout: 2000 });
+        scope.scan = undefined;
       },
     );
   }
@@ -236,14 +237,20 @@ export const grepTool: Tool = {
     if (!input.pattern) return { content: "Error: pattern is required", isError: true };
     try {
       const options = await searchOptions("Grep", context, input.limit);
-      return await withValidatedWorkspacePath(input.path ?? ".", context.cwd, async (target, stats) => {
-        const page = new SearchPage(options);
-        const empty = `No matches found for pattern: ${input.pattern}`;
-        if (options.excludeGit && target.split(path.sep).includes(".git")) return { content: empty };
-        const searched = await ripgrep(target, stats.isDirectory(), input, options, page);
-        const notice = searched ? "" : await nodeSearch(target, stats.isDirectory(), input, options, page);
-        return { content: page.text(empty) + notice };
-      });
+      return await withValidatedWorkspacePath(
+        input.path ?? ".",
+        context.cwd,
+        async (target, stats, _handle, canonicalRoot) => {
+          const page = new SearchPage(options);
+          const empty = `No matches found for pattern: ${input.pattern}`;
+          if (options.excludeGit && target.split(path.sep).includes(".git")) return { content: empty };
+          const searched = await ripgrep(target, stats.isDirectory(), input, options, page);
+          const notice = searched
+            ? ""
+            : await nodeSearch(target, stats.isDirectory(), input, { ...options, cwd: canonicalRoot }, page);
+          return { content: page.text(empty) + notice };
+        },
+      );
     } catch (error) {
       if (error instanceof WorkspacePathError) return { content: `Error: ${error.message}`, isError: true };
       return {

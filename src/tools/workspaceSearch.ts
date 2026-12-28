@@ -39,7 +39,8 @@ export class SearchPage {
     const remaining = this.options.maxChars - this.#chars;
     if (this.rows.length >= this.options.maxResults || remaining < 1) return;
     const shown = row.length <= remaining ? row : row.slice(0, remaining - 1) + "…";
-    this.rows.push(shown);
+    // A short substring can otherwise retain its entire source file in V8.
+    this.rows.push(Buffer.from(shown).toString());
     this.#chars += shown.length + 1;
   }
 

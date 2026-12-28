@@ -51,11 +51,11 @@ export const globTool: Tool = {
       const options = await searchOptions("Glob", context, limit);
       const empty = `No files matched ${pattern}`;
       const display = resolveSafePath(dir, context.cwd);
-      return await withValidatedWorkspacePath(dir, context.cwd, async (basePath) => {
+      return await withValidatedWorkspacePath(dir, context.cwd, async (basePath, _stats, _handle, canonicalRoot) => {
         if (options.excludeGit && basePath.split(path.sep).includes(".git")) return { content: empty };
         let total = 0;
         const matches: Match[] = [];
-        for await (const file of searchFiles(basePath, pattern, options)) {
+        for await (const file of searchFiles(basePath, pattern, { ...options, cwd: canonicalRoot })) {
           const time = options.sortByMtime ? (await statIfPresent(path.join(basePath, file)))?.mtimeMs : 0;
           if (time === undefined) continue;
           include(matches, { file, mtime: time }, options.maxResults);

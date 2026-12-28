@@ -7,7 +7,8 @@ import { imageBufferAsBlock, imageMediaType, MAX_IMAGE_BYTES } from "./imageUtil
 
 const MAX_PIXELS = 16_000_000;
 function checkSize(width: number, height: number) {
-  if (!width || !height || width * height > MAX_PIXELS) throw new Error("Preview dimensions exceed the decode budget");
+  if (!width || !height || Math.max(width, height) > 16384 || width * height > MAX_PIXELS)
+    throw new Error("Preview dimensions exceed the decode budget");
 }
 
 function decode(data: Buffer, type: string | null) {

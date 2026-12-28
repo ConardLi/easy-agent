@@ -119,6 +119,19 @@ try {
     console.log(fallback ? "✓ search with empty PATH" : "✓ search with inherited PATH");
   }
 
+  const alias = join(root, "workspace-alias");
+  await symlink(cwd, alias, process.platform === "win32" ? "junction" : "dir");
+  const throughAlias = await withHarness(spec(), () =>
+    grepTool.call({ pattern: "needle", include: "*.ts" }, { cwd: alias }),
+  );
+  assert.ok(!throughAlias.isError);
+  assert.match(String(throughAlias.content), /test\.ts/);
+  assert.doesNotMatch(String(throughAlias.content), /SECRET/);
+  const listedAlias = await withHarness(spec(), () => globTool.call({ pattern: "*.ts" }, { cwd: alias }));
+  assert.ok(!listedAlias.isError);
+  assert.match(String(listedAlias.content), /test\.ts/);
+  assert.doesNotMatch(String(listedAlias.content), /generated\.ts/);
+
   await writeFile(join(cwd, "binary.bin"), Buffer.from([1, 0, 2, 3]));
   const rejected = await fileReadTool.call({ file_path: "binary.bin" }, { cwd, fileReads });
   assert.ok(rejected.isError);

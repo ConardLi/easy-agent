@@ -232,7 +232,7 @@ async function verifyLease(lease: WorkspacePathLease): Promise<void> {
 
   const currentStats = await fs.stat(currentRealPath);
   const expectedStats = lease.handle ? await lease.handle.stat() : lease.stats;
-  if (!sameFile(expectedStats, currentStats)) {
+  if (!sameFile(expectedStats, currentStats) || !sameFile(lease.stats, expectedStats)) {
     throw new WorkspacePathError(`Path changed while the operation was in progress: ${lease.resolution.requestedPath}`);
   }
 }
@@ -258,9 +258,6 @@ async function acquireReadLease(filePath: string, cwd: string): Promise<Workspac
 
   const lease: WorkspacePathLease = { resolution, stats, ...(handle ? { handle } : {}) };
   try {
-    if (handle && !sameFile(await handle.stat(), stats)) {
-      throw new WorkspacePathError(`Path changed while opening: ${filePath}`);
-    }
     await verifyLease(lease);
     return lease;
   } catch (error) {
@@ -272,11 +269,16 @@ async function acquireReadLease(filePath: string, cwd: string): Promise<Workspac
 export async function withValidatedWorkspacePath<T>(
   filePath: string,
   cwd: string,
-  operation: (resolvedPath: string, stats: Stats, handle: FileHandle | undefined) => Promise<T>,
+  operation: (resolvedPath: string, stats: Stats, handle: FileHandle | undefined, canonicalRoot: string) => Promise<T>,
 ): Promise<T> {
   const lease = await acquireReadLease(filePath, cwd);
   try {
-    const result = await operation(lease.resolution.resolvedPath, lease.stats, lease.handle);
+    const result = await operation(
+      lease.resolution.resolvedPath,
+      lease.stats,
+      lease.handle,
+      lease.resolution.canonicalRoot,
+    );
     await verifyLease(lease);
     return result;
   } finally {

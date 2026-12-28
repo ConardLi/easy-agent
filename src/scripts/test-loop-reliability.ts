@@ -51,6 +51,7 @@ async function replay(
   responses: ReplayMessageResponse[],
   features: Record<string, unknown> = {},
   maxOutputTokens = 12000,
+  interruptDuringBackoff = false,
 ) {
   const server = createReplayServer(responses.map((response) => ({ response })));
   await server.start();
@@ -72,7 +73,10 @@ async function replay(
         persist: false,
         handlers: { permission: (request) => ({ decision: request.toolName === "Agent" ? "allow_once" : "deny" }) },
       });
-      session.subscribe((event) => events.push(event));
+      session.subscribe((event) => {
+        events.push(event);
+        if (interruptDuringBackoff && event.type === "api_retry") session.interrupt();
+      });
       const result = await session.send("Please inspect this project.");
       const bodies = server.exchanges.map((exchange) => exchange.request.body);
       return { result, bodies, events };
@@ -113,6 +117,9 @@ try {
     assert.equal(run.bodies.length, 1);
     assert.equal(run.result.reason, "model_error");
   }
+  const interrupted = await replay([disconnected, done], {}, 12000, true);
+  assert.equal(interrupted.bodies.length, 1);
+  assert.equal(interrupted.result.reason, "aborted");
   const exhausted = await replay([disconnected, disconnected, done]);
   assert.equal(exhausted.bodies.length, 2);
   assert.equal(exhausted.result.reason, "model_error");
@@ -150,6 +157,13 @@ try {
   assert.equal(stuck.events.filter((event) => event.type === "tool_completed").length, 3);
   const changed = await replay([failure(1), failure(2), failure(3, "different.txt"), failure(4), done]);
   assert.equal(changed.result.reason, "completed");
+  const batch = message(
+    [1, 2, 3].map((n) => call("read" + n, "Read", { file_path: "missing.txt" })),
+    "tool_use",
+  );
+  const parallel = await replay([batch, done]);
+  assert.equal(parallel.result.reason, "completed", "the model can adjust only after receiving the batch");
+  assert.match(JSON.stringify(parallel.bodies[1]!.messages), /different approach/);
   const unlimited = await replay([failure(1), failure(2), failure(3), done], { repeatedFailureLimit: 0 });
   assert.equal(unlimited.result.reason, "completed");
   const limited = await replay([failure(1), done], { maxTurns: 1 });
@@ -175,6 +189,32 @@ try {
       (e) => e.type === "request_opened" && e.request.kind === "permission" && e.request.toolName === "Bash",
     ),
   );
+  const shellGuard: Tool = {
+    name: "Bash",
+    description: "Exercise the dispatch guard without launching a shell.",
+    inputSchema: { type: "object" },
+    isReadOnly: () => true,
+    isEnabled: () => true,
+    async call() {
+      return { content: "executed" };
+    },
+  };
+  for (const input of [
+    { command: "pwd" },
+    { command: "pwd", run_in_background: true },
+    { command: "pwd", dangerouslyDisableSandbox: true },
+    { command: "git status && touch changed.txt" },
+  ]) {
+    const execution = await runTools(
+      [{ type: "tool_use", id: "cmd", name: "Bash", input }],
+      { cwd },
+      { readOnlyShell: true, availableTools: [shellGuard] },
+    );
+    assert.equal(
+      execution.executions[0]?.result.content === "executed",
+      input.command === "pwd" && Object.keys(input).length === 1,
+    );
+  }
   const capped = await replay([launch, failure(1), done], { subagentMaxTurns: 1 });
   assert.match(JSON.stringify(capped.bodies[2]!.messages), /features.subagentMaxTurns/);
   console.log("Built-in Explore allows only search, read and read-only foreground shell commands.");
@@ -213,6 +253,21 @@ try {
   assert.equal(run.executions[0]?.result.content, "ok");
   assert.equal(observed.length, 2);
   for (const input of observed) assert.deepEqual(input, typed);
+  const permissionInputs: unknown[] = [];
+  const asks: Tool = { ...fixture, isReadOnly: () => false };
+  const denied = await runTools(
+    [{ type: "tool_use", id: "ask", name: asks.name, input: original }],
+    { cwd },
+    {
+      availableTools: [asks],
+      onPermissionRequest: async (request) => {
+        permissionInputs.push(request.input);
+        return "deny";
+      },
+    },
+  );
+  assert.deepEqual(permissionInputs, [typed]);
+  assert.ok(denied.executions[0]?.result.isError);
   assert.equal(original.enabled, "false");
   assert.equal(original.amounts[0], "-2.5");
   for (const count of [
