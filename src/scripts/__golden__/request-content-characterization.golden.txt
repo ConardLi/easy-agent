@@ -30,7 +30,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -127,7 +127,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -237,7 +237,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -312,7 +312,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -391,7 +391,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -466,7 +466,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -545,7 +545,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -609,7 +609,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -685,7 +685,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -788,7 +788,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -841,7 +841,7 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11412 chars d098f6b1c681>>",
+      "content": "<<S9 11518 chars 657711d887f5>>",
       "role": "system"
     },
     {
@@ -897,7 +897,7 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11412 chars d098f6b1c681>>"
+        "text": "<<S9 11518 chars 657711d887f5>>"
       }
     ]
   },
@@ -954,7 +954,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S11 2874 chars 06df75fd6a62>>",
+      "text": "<<S11 2980 chars f6525e7df811>>",
       "type": "text"
     },
     {
@@ -1029,7 +1029,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -1104,7 +1104,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3155 chars b1ca0b8278ab>>",
+      "text": "<<S1 3261 chars 43c5338ff03b>>",
       "type": "text"
     },
     {
@@ -1125,7 +1125,7 @@ body: {
     "<<T3 Edit>>",
     "<<T4 MultiEdit>>",
     "<<T5 Glob>>",
-    "<<T54 Grep>>",
+    "<<T6 Grep>>",
     "<<T7 Bash>>",
     "<<T8 BashOutput>>",
     "<<T9 KillBash>>",
@@ -1149,7 +1149,7 @@ body: {
 
 ## Content
 
-=== S1 (b1ca0b8278ab)
+=== S1 (43c5338ff03b)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -1164,11 +1164,13 @@ Use the dedicated tools for files: Read to read source files, Edit or MultiEdit 
 
 For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requested connection. Never explore source, use shell, or edit settings for this. Check only the selected model, report the verified result, and stop on refusal.
 
-Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
+Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+
+Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
 When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
 
@@ -1485,13 +1487,14 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Glob"
 }
 
-=== T6 (a145588986b7)
+=== T6 (dcc0f347e97e)
 {
   "description": "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
   "input_schema": {
     "properties": {
       "context": {
         "description": "Lines before and after matches in content mode",
+        "maximum": 1000,
         "minimum": 0,
         "type": "integer"
       },
@@ -2583,7 +2586,7 @@ This session is being continued from a previous conversation that ran out of con
 
 The user said hello and the assistant greeted them.
 
-=== S9 (d098f6b1c681)
+=== S9 (657711d887f5)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -2598,11 +2601,13 @@ Use the dedicated tools for files: Read to read source files, Edit or MultiEdit 
 
 For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requested connection. Never explore source, use shell, or edit settings for this. Check only the selected model, report the verified result, and stop on refusal.
 
-Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
+Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+
+Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
 When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
 
@@ -2949,7 +2954,7 @@ WebSearch
   "type": "function"
 }
 
-=== T33 (eb15227f7707)
+=== T33 (bb90bfc8622d)
 {
   "function": {
     "description": "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
@@ -2958,6 +2963,7 @@ WebSearch
       "properties": {
         "context": {
           "description": "Lines before and after matches in content mode",
+          "maximum": 1000,
           "minimum": 0,
           "type": "integer"
         },
@@ -3450,7 +3456,7 @@ WebSearch
   }
 }
 
-=== T46 (c9767d1dadb7)
+=== T46 (b8281e22f102)
 {
   "description": "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
   "name": "Grep",
@@ -3458,6 +3464,7 @@ WebSearch
     "properties": {
       "context": {
         "description": "Lines before and after matches in content mode",
+        "maximum": 1000,
         "minimum": 0,
         "type": "integer"
       },
@@ -3767,7 +3774,7 @@ WebSearch
   }
 }
 
-=== S11 (06df75fd6a62)
+=== S11 (f6525e7df811)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
@@ -3780,11 +3787,13 @@ Use the dedicated tools for files: Read to read source files, Edit or MultiEdit 
 
 For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requested connection. Never explore source, use shell, or edit settings for this. Check only the selected model, report the verified result, and stop on refusal.
 
-Put independent tool calls in one response: reads, searches, and other read-only calls in the same response run in parallel. Make calls one after another only when a call needs an earlier result. Do not read a large file whole, since it fills the context: check the size of a file you have not seen (wc -l), look at a sample with head, and read only the lines you need with Grep or with Read's offset and limit.
+Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-After a change, check it the way the project checks itself: run the relevant tests, type checker, linter, or build, or run the program on real input. When you add behavior, exercise it. Fix the cause of a failure; do not weaken tests, skip checks, or hard-code expected output. Do not call a task done while checks fail or before you have run them, and say so when you could not verify something.
+Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+
+Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
 When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
 
@@ -4016,57 +4025,3 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 </system-reminder>
 
 </SYSTEM_DYNAMIC_CONTEXT>
-
-=== T54 (dcc0f347e97e)
-{
-  "description": "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
-  "input_schema": {
-    "properties": {
-      "context": {
-        "description": "Lines before and after matches in content mode",
-        "maximum": 1000,
-        "minimum": 0,
-        "type": "integer"
-      },
-      "ignore_case": {
-        "description": "Case-insensitive search",
-        "type": "boolean"
-      },
-      "include": {
-        "description": "Restrict to a glob, e.g. *.ts or *.{ts,tsx}",
-        "type": "string"
-      },
-      "limit": {
-        "description": "Return at most this many rows, within the configured limit",
-        "minimum": 1,
-        "type": "integer"
-      },
-      "multiline": {
-        "description": "Match across lines, including newlines in .",
-        "type": "boolean"
-      },
-      "output_mode": {
-        "description": "Matching lines, file paths only, or count by file",
-        "enum": [
-          "content",
-          "files_with_matches",
-          "count"
-        ],
-        "type": "string"
-      },
-      "path": {
-        "description": "Directory or file to search (default: the working directory)",
-        "type": "string"
-      },
-      "pattern": {
-        "description": "Regular expression to search for",
-        "type": "string"
-      }
-    },
-    "required": [
-      "pattern"
-    ],
-    "type": "object"
-  },
-  "name": "Grep"
-}
