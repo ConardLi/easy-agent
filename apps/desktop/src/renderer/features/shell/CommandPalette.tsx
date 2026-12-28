@@ -23,7 +23,7 @@ import type { MenuCommand } from "../../../shared/contract";
 import { t } from "../../../shared/i18n";
 import { BrandIcon } from "../../design/BrandIcon";
 import { cn, Shortcut } from "../../design/primitives";
-import { listModels } from "../../lib/modelIndex";
+import { useSessionModels } from "../../lib/modelIndex";
 import { modes } from "../../lib/modes";
 import { uiActions } from "../../lib/slash";
 import { openSession, runUiAction, setMode, setModel, switchWorkspace } from "../../state/actions";
@@ -84,11 +84,11 @@ function useItems(): Item[] {
   const view = useActiveView();
   const sessions = useSessionList(workspace?.id);
   const workspaces = useWorkspaces((s) => s.workspaces);
-  const providers = useSettings((s) => s.providers);
+  const { models, defaultModel } = useSessionModels();
   const draft = useSessions((s) => s.draft);
   const modeForDraft = useDraftMode();
   const mode = view ? view.permissionMode : modeForDraft;
-  const model = view ? view.model : draft.model;
+  const model = view ? view.model : (draft.model ?? defaultModel);
 
   return useMemo(() => {
     const items: Item[] = [];
@@ -146,13 +146,13 @@ function useItems(): Item[] {
       });
     }
     const modelGroup = t("模型");
-    for (const m of listModels(providers)) {
+    for (const m of models) {
       items.push({
         id: `model:${m.id}`,
         group: modelGroup,
         label: m.label,
-        hint: m.provider,
-        keywords: m.id,
+        hint: m.detail ? `${m.detail} · ${m.provider}` : m.provider,
+        keywords: `${m.id} ${m.model}`,
         leading: <BrandIcon id={m.icon} size={14} />,
         current: m.id === model,
         run: () => void setModel(m.id),
@@ -200,7 +200,7 @@ function useItems(): Item[] {
       }
     }
     return items;
-  }, [sessions, view, workspace, runtime, workspaces, providers, draft.agent, mode, model]);
+  }, [sessions, view, workspace, runtime, workspaces, models, draft.agent, mode, model]);
 }
 
 /** ⌘K: one list for sessions, window commands, modes, models, Agents, workspaces, and settings pages. */

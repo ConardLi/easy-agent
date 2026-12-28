@@ -1,8 +1,6 @@
 /* Conversation text: Markdown prose, the streaming caret, and Shiki code colors. Migrated from the style reference. */
 
-.stream-caret > :is(p, h1, h2, h3, h4):last-child::after,
-.stream-caret > :is(ul, ol):last-child > li:last-child::after,
-.stream-caret:empty::after {
+.stream-caret:not(.prose-agent):empty::after {
   content: "";
   display: inline-block;
   width: 0.5em;
@@ -27,8 +25,10 @@
 .prose-agent > * + * {
   margin-top: 0.85em;
 }
+/* Keep the same wrapping during generation and after commit. A blinking
+ * inline cursor would also push the last word onto the next line. */
 .prose-agent p {
-  text-wrap: pretty;
+  text-wrap: stable;
 }
 .prose-agent h1,
 .prose-agent h2,

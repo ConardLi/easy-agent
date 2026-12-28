@@ -256,7 +256,7 @@ test("with two models and no default, the composer asks for one before sending",
 
     await page.getByPlaceholder("搜索已配置的模型").fill("fixture-b");
     await page.getByPlaceholder("搜索已配置的模型").press("Enter");
-    await expect(selector).toHaveText("fixture-b");
+    await expect(selector).toHaveText("fixture-model · fixture-b");
     await input.press("Enter");
     await expect(page.getByRole("main").getByText("pong")).toBeVisible({ timeout: 20_000 });
     expect(world.fixture.requests).toHaveLength(1);

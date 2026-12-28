@@ -6,6 +6,7 @@
 
 import type { ConfigSnapshot, RuntimeInventory } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
+import { modelLabel } from "../../lib/modelChoices";
 
 export interface ModelProblem {
   title: string;
@@ -38,7 +39,7 @@ export function modelProblem(config: ConfigSnapshot | undefined, model: string |
     return warning ? { title: t("模型「{model}」的连接配置读不出来。", { model: id }), detail: warning } : null;
   }
   if (!profile.hasApiKey && profile.authentication.type !== "none")
-    return { title: t("模型「{model}」还没有 API Key，发送消息前先在模型设置里填写。", { model: id }) };
+    return { title: t("模型「{model}」还没有 API Key，发送消息前先在模型设置里填写。", { model: modelLabel(profile) }) };
   return null;
 }
 

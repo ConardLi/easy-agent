@@ -1017,6 +1017,11 @@ export const en: Catalog = {
   "估算 {estimated} tokens，上限 {limit}（窗口 {window}）": "About {estimated} tokens; the limit is {limit} (window {window})",
   "模型连接配置有问题，请求没有发出": "The model connection settings have a problem, so the request wasn't sent",
   模型请求失败: "The model request failed",
+  "当前模型无法使用之前的推理记录。请切回原模型或新建会话。":
+    "This model can't use the previous reasoning history. Switch back to the original model or start a new session.",
+  "处理请求时缺少必要的数据。": "Some data needed to process the request was missing.",
+  错误详情: "Error details",
+  复制错误详情: "Copy error details",
   命令输出: "Command output",
   "Agent 进程退出了，这一轮停下了": "The Agent process exited, so this turn stopped",
   "已回退本会话的全部文件改动，恢复了 {count} 个文件": ({ count }) => `Rewound all file changes in this session and restored ${plural(count, "file")}`,
@@ -1874,6 +1879,9 @@ export const en: Catalog = {
   编辑模型: "Edit model",
   添加模型: "Add model",
   "模型 ID": "Model ID",
+  显示名称: "Display name",
+  "默认使用模型 ID": "Defaults to the model ID",
+  "使用配置 ID": "Use profile ID",
   切换服务商: "Switch provider",
   "例如 deepseek-chat": "e.g. deepseek-chat",
   "自定义配置 ID": "Customize profile ID",
@@ -1928,7 +1936,6 @@ export const en: Catalog = {
   "已配置，留空保留；输入新命令替换": "Configured. Leave empty to keep it, or enter a new command to replace it",
   "可选，如 vault read …（替代环境引用或安全存储来源）": "Optional, e.g. vault read … (instead of an environment reference or secure storage)",
   搜索服务商: "Search providers",
-  "profile 未配置；请到模型设置中选择，窗口为估算": "Profile not configured; choose one in model settings. The window is an estimate",
   "工具调用#capability": "Tool calling",
 
   // ── Providers ──

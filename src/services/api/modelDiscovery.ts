@@ -18,7 +18,7 @@ const draft = z.strictObject({
   apiKey: z.string().optional(),
   savedProfileId: z.string().trim().min(1).optional(),
 });
-export const ModelConnectionSchema = draft.omit({ model: true });
+export const ModelConnectionSchema = draft.omit({ model: true, displayName: true });
 export type ModelConnection = z.infer<typeof ModelConnectionSchema>;
 export const ProbeProfileSchema = draft;
 export type ProbeProfile = z.infer<typeof ProbeProfileSchema>;

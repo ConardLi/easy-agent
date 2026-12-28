@@ -1,5 +1,7 @@
+import { dirname } from "node:path";
+import { getProjectMemoryDir } from "../context/memory/memdir.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
-import { WorkspacePathError, writeWorkspaceFileFrom } from "./pathUtils.js";
+import { resolveSafePath, WorkspacePathError, writeWorkspaceFileFrom } from "./pathUtils.js";
 import { ConcurrentFileModificationError } from "../utils/atomicFile.js";
 import { FileNotReadError, readBeforeEditActive, readBeforeEditEnabled, requireRead } from "./fileReads.js";
 import { decodeText, encodeText, withEol } from "./textFormat.js";
@@ -72,7 +74,11 @@ export const fileWriteTool: Tool = {
         return { content: `Error: ${error.message}`, isError: true };
       }
       if (error instanceof WorkspacePathError) {
-        return { content: `Error: ${error.message}`, isError: true };
+        const memory =
+          context.availableTools?.some((tool) => tool.name === "MemoryWrite") &&
+          dirname(resolveSafePath(input.file_path, context.cwd)) === (await getProjectMemoryDir(context.cwd));
+        const hint = memory ? " Use MemoryWrite for project memory. It maintains the memory index." : "";
+        return { content: `Error: ${error.message}${hint}`, isError: true };
       }
       return {
         content: `Error writing file: ${error instanceof Error ? error.message : String(error)}`,

@@ -6,6 +6,7 @@ import { getLocale, t } from "../../../shared/i18n";
 import { blocksOf, type SessionView } from "../../agent/projector/session";
 import type { Block } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
+import { useSessionModels } from "../../lib/modelIndex";
 import { ExpandedScope, expandedKey, useExpandedStore } from "../../state/expanded";
 import { usePrefs } from "../../state/prefs";
 import { useUi } from "../../state/ui";
@@ -69,22 +70,19 @@ function Working({ busy, blocks, input }: { busy: boolean; blocks: Block[]; inpu
         (last.kind === "thinking" && last.streaming) ||
         (last.kind === "tool" && last.tool.status === "running"))
     );
-  return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, delay: 0.15 }}
-          className="mt-3 flex h-7 items-center gap-2 text-[13px]"
-        >
-          <Spinner className="text-accent" />
-          <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? t("正在压缩上下文") : t("正在处理")}</span>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  // Remove the placeholder in the same commit as the first text. An exit
+  // animation would reserve an extra row and pull the reply back up later.
+  return show ? (
+    <motion.div
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: 0.15 }}
+      className="mt-3 flex h-7 items-center gap-2 text-[13px]"
+    >
+      <Spinner className="text-accent" />
+      <span className="text-shimmer font-medium">{/^\/compact\b/.test(input ?? "") ? t("正在压缩上下文") : t("正在处理")}</span>
+    </motion.div>
+  ) : null;
 }
 
 function Row({
@@ -141,7 +139,9 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
   const [margin, setMargin] = useState(0);
   const [focused, setFocused] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<{ key: string; call?: string } | null>(null);
-  const blocks = useMemo(() => blocksOf(view), [view]);
+  const { labels } = useSessionModels();
+  const model = labels.get(view.model) ?? view.model;
+  const blocks = useMemo(() => blocksOf(view, labels), [view, labels]);
   const showThinking = usePrefs((s) => s.showThinking);
   const items = useMemo(() => toItems(blocks), [blocks]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -284,13 +284,17 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
             <span className="size-[3px] rounded-full bg-fg-4" />
             <span>{workspaceName}</span>
             <span className="size-[3px] rounded-full bg-fg-4" />
-            <span>{view.model}</span>
+            <span className="truncate" title={model}>
+              {model}
+            </span>
           </div>
 
           <div ref={list} data-conversation={view.id} data-count={items.length} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
             {rows.map((row) => {
               const item = items[row.index]!;
-              const fresh = !seen.has(item.key);
+              // A streaming row gets a different key when committed. Fading
+              // either row in makes the first words and the final reply flash.
+              const fresh = !seen.has(item.key) && !(item.kind === "block" && (item.block.kind === "assistant" || item.block.kind === "thinking"));
               return (
                 <div
                   key={row.key}

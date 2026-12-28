@@ -43,7 +43,7 @@ import type {
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { EffortLevel } from "../../../utils/thinking.js";
-import { requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
+import { hasTaskBudget, requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
 import { allowsPromptCaching, validateDeclaredCapabilities } from "./capabilities.js";
 import { applyCachedPromptTokens, normalizeStopReason, observeOpenAIChatCachedTokens } from "./translateShared.js";
 import { renderToolReferencesAsText, stripDeferLoading } from "../../../utils/toolSearch.js";
@@ -56,6 +56,7 @@ import {
 import { universalToOpenAIChatMessages, universalToOpenAIResponsesInput } from "./openaiTranslate.js";
 import { assembleOpenAIResponses } from "./openaiResponsesNative.js";
 import { isPromptCachingDisabled } from "../promptCache.js";
+import { historyForRequest } from "../thinkingHistory.js";
 import { profileRequestHeaders } from "./authentication.js";
 import { profileSecrets } from "../../../trace/redact.js";
 
@@ -154,16 +155,17 @@ export function prepareRequest(profile: ModelProfile, params: ProviderRequestPar
   // already knows from the prompt head, and drop the beta-only
   // `defer_loading` field (unknown keys 400 on strict endpoints).
   const providerTools = params.tools && params.tools.length > 0 ? stripDeferLoading(params.tools) : undefined;
-  const providerMessages = renderToolReferencesAsText(params.messages, params.tools ?? []);
+  const history = historyForRequest(params.messages, { gemini: profile.protocol === "gemini" });
+  const providerMessages = renderToolReferencesAsText(history, params.tools ?? []);
 
-  const classifier = params.trace?.purpose === "classifier";
-  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, classifier);
+  const taskBudget = hasTaskBudget(params.trace?.purpose);
+  const maxTokens = requestTokenLimit(profile, params.maxTokens ?? DEFAULT_MAX_TOKENS, taskBudget);
   const reasoning = resolveRequestReasoning(
     profile,
     maxTokens,
     params.thinking,
     params.effortLevel,
-    params.connectionProbe || classifier ? "isolated" : "session",
+    params.connectionProbe || taskBudget ? "isolated" : "session",
   );
   const source = {
     ...(params.system ? { system: params.system } : {}),

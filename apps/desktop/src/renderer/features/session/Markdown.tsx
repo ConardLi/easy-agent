@@ -1,10 +1,11 @@
 import { Check, Copy } from "lucide-react";
 import "./prose.css";
-import { Children, isValidElement, memo, useEffect, useState, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { HighlighterCore } from "shiki/core";
 import { t } from "../../../shared/i18n";
+import { type MarkdownTree, stableEnd, TextPacer } from "./streaming";
 import { useUi } from "../../state/ui";
 import { cn, IconButton, Tooltip } from "../../design/primitives";
 
@@ -147,12 +148,100 @@ function components(live: boolean): Components {
 const staticComponents = components(false);
 const liveComponents = components(true);
 
+const LiveBlock = memo(function LiveBlock({ text, freeze }: { text: string; freeze?: (end: number) => void }) {
+  // Read offsets during the normal parse. Publish only the committed render's
+  // boundary, so an interrupted React render cannot advance the cache.
+  let end = 0;
+  const inspect = () => (tree: MarkdownTree) => {
+    end = stableEnd(text, tree);
+  };
+  useLayoutEffect(() => {
+    if (end) freeze?.(end);
+  });
+  return (
+    <ReactMarkdown remarkPlugins={freeze ? [remarkGfm, inspect] : [remarkGfm]} components={liveComponents}>
+      {text}
+    </ReactMarkdown>
+  );
+});
+
+interface Preview {
+  text: string;
+  offsets: number[];
+}
+
+/** Only the live row owns the clock. Its source in the session always holds
+ * the entire received text, including during interruption and navigation. */
+function StreamingMarkdown({ text }: { text: string }) {
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const ref = useRef({
+    target: "",
+    visible: 0,
+    pacer: new TextPacer(),
+    frame: 0,
+    offsets: [0],
+  });
+  const [preview, setPreview] = useState<Preview>({ text: "", offsets: [0] });
+
+  useLayoutEffect(() => {
+    const clock = ref.current;
+    return () => {
+      cancelAnimationFrame(clock.frame);
+      clock.frame = 0;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const clock = ref.current;
+    const replaced = !text.startsWith(clock.target);
+    // Link/footnote definitions can change the meaning of earlier blocks.
+    if (replaced || text.includes("]:")) clock.offsets = [0];
+    // A remounted long reply should not play back from the beginning.
+    const instant = replaced || motion.matches || (!clock.target && text.length > 384);
+    clock.target = text;
+    function paint() {
+      const { target, visible, pacer, offsets } = clock;
+      clock.visible = pacer.reveal(target, performance.now(), offsets.at(-1), instant || motion.matches);
+      clock.frame = clock.visible < target.length ? requestAnimationFrame(paint) : 0;
+      if (clock.visible !== visible || replaced) setPreview({ text: target.slice(0, clock.visible), offsets });
+    }
+    if (clock.frame && !instant) return;
+    cancelAnimationFrame(clock.frame);
+    paint();
+  }, [motion, text]);
+
+  const freeze = useCallback(
+    (end: number) => {
+      const clock = ref.current;
+      if (!clock.target.includes("]:")) clock.offsets = [...preview.offsets, preview.offsets.at(-1)! + end];
+    },
+    [preview.offsets],
+  );
+  return (
+    <>
+      {preview.offsets.map((start, index) => {
+        const next = preview.offsets[index + 1];
+        return (
+          <Fragment key={start}>
+            {index > 0 && "\n"}
+            <LiveBlock text={preview.text.slice(start, next)} freeze={next === undefined ? freeze : undefined} />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 export const Markdown = memo(function Markdown({ text, streaming, className }: { text: string; streaming?: boolean; className?: string }) {
   return (
     <div className={cn("prose-agent", streaming && "stream-caret", className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={streaming ? liveComponents : staticComponents}>
-        {text}
-      </ReactMarkdown>
+      {streaming ? (
+        <StreamingMarkdown text={text} />
+      ) : (
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={staticComponents}>
+          {text}
+        </ReactMarkdown>
+      )}
     </div>
   );
 });

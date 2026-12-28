@@ -2,6 +2,32 @@ import { expect, test } from "@playwright/test";
 import type { Block, ToolName, ToolStatus } from "../../src/renderer/agent/viewModel";
 import { toolCall } from "../../src/renderer/agent/tools";
 import { toItems } from "../../src/renderer/features/session/conversationItems";
+import { followPosition } from "../../src/renderer/features/session/useConversationScroll";
+
+test("streaming follows a moving target in small steps and quickly reaches the exact bottom", () => {
+  for (const frame of [8, 16, 33]) {
+    let top = 200;
+    let bottom = top + 28;
+    expect(followPosition(top, top, bottom, 0, true)).toBe(top);
+    for (let elapsed = 0; elapsed < 180; elapsed += frame) {
+      if (elapsed === frame) bottom += 28;
+      const next = Math.round(followPosition(top, top, bottom, frame, true)!);
+      expect(next).toBeGreaterThanOrEqual(top);
+      expect(next).toBeLessThanOrEqual(bottom);
+      if (elapsed === 0) expect(next).toBeLessThan(bottom);
+      top = next;
+    }
+    expect(top).toBe(bottom);
+  }
+});
+
+test("upward input interrupts following even during a resize, while a shorter document stays pinned", () => {
+  expect(followPosition(199, 200, 241, 16, true)).toBeNull();
+  expect(followPosition(172, 200, 1090, 16, false)).toBeNull();
+  expect(followPosition(172, 200, 172, 16, true)).toBe(172);
+  expect(followPosition(200, 200, 228, 0, false)).toBe(228);
+  expect(followPosition(200, 200, 900, 0, true)).toBe(900);
+});
 
 function call(id: string, name: ToolName, target: string, status: ToolStatus = "success"): Block {
   return { kind: "tool", id, tool: { id, name, target, status, startedAt: 1 } };

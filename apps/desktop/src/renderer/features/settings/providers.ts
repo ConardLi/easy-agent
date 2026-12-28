@@ -99,11 +99,10 @@ export function providersFromConfig(config: ConfigSnapshot, secrets: Record<stri
         groups.set(groupKey, provider);
         providers.push(provider);
       }
-      const known = templateById(provider.templateId).catalog.find((m) => m.model === raw.model);
       const entry: ModelEntry = {
         handle,
         model: raw.model,
-        name: known?.name ?? raw.model,
+        displayName: typeof raw.displayName === "string" ? raw.displayName.trim() || undefined : undefined,
         contextWindow: effective?.metadata.contextWindow ?? raw.capabilities?.contextWindow ?? 32_000,
         contextWindowSource: effective?.metadata.contextWindowSource ?? (raw.capabilities?.contextWindow ? "profile" : "estimate"),
         maxOutput: raw.maxTokens ?? 0,
@@ -146,6 +145,7 @@ export function modelsMapFor(providers: ProviderConfig[], scope: WriteScope): Re
     for (const m of p.models) {
       if (!m.enabled || !m.model.trim()) continue;
       const entry: ModelProfileConfig = { protocol: p.protocol, model: m.model.trim() };
+      if (m.displayName?.trim()) entry.displayName = m.displayName.trim();
       if (p.baseURL.trim() && !p.implicitEndpoint) entry.baseURL = p.baseURL.trim();
       if (apiKey) entry.apiKey = apiKey;
       if (p.key.kind === "helper") entry.apiKey = p.key.command === "[redacted]" ? "[redacted]" : { helper: p.key.command };
@@ -217,14 +217,9 @@ export function reconcileProviders(previous: ProviderConfig[], next: ProviderCon
     const match = previous.find((old) => old.scope === p.scope && !taken.has(old.id) && old.models.some((m) => handles.has(m.handle)));
     if (!match) return p;
     taken.add(match.id);
-    const catalog = templateById(match.templateId).catalog;
-    const models = p.models.map((m) => {
-      const known = catalog.find((c) => c.model === m.model);
-      return known && m.name === m.model ? { ...m, name: known.name } : m;
-    });
     // A template's name follows the interface language; a custom provider keeps the name it was given.
     const name = match.templateId === "custom" ? match.name : templateById(match.templateId).name;
-    return { ...p, id: match.id, templateId: match.templateId, name, icon: match.icon, models };
+    return { ...p, id: match.id, templateId: match.templateId, name, icon: match.icon };
   });
 }
 

@@ -250,6 +250,8 @@ export interface EffectiveSetting {
 export interface ModelProfileInfo {
   protocol: ModelProtocol;
   model: string;
+  /** Optional user-defined label. Display the upstream model ID when omitted. */
+  displayName?: string;
   /** The base URL requests go to. */
   baseURL: string;
   /** The `apiKey` entry as shown: a `${VAR}` reference, `[redacted]`, or null when unset. */

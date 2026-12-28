@@ -1892,6 +1892,11 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+                    },
                     "baseURL": {
                       "type": "string",
                       "minLength": 1
@@ -2352,6 +2357,11 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "displayName": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
+                    },
                     "baseURL": {
                       "type": "string",
                       "minLength": 1
@@ -2796,6 +2806,11 @@
                       "model": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "displayName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
                       },
                       "baseURL": {
                         "type": "string",
@@ -10897,6 +10912,11 @@
                       },
                       "model": {
                         "type": "string"
+                      },
+                      "displayName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028-\\u202e\\u2066-\\u2069]+$"
                       },
                       "baseURL": {
                         "type": "string"

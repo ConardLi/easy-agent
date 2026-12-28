@@ -27,6 +27,7 @@ Set each referenced variable before starting the runtime, or save the key once i
 |---|---|
 | `protocol` | Required: `anthropic`, `openai-chat`, `openai-responses`, `gemini` |
 | `model` | Required upstream model; custom gateway names work |
+| `displayName` | Optional single-line name for the desktop. When omitted, the desktop shows the upstream model ID. |
 | `baseURL` | Optional HTTP(S) address; the explicit protocol supplies its official default. No embedded credentials, query or fragment |
 | `apiKey` | One credential source: a `${NAME}` reference (the environment, then the credential store), or `{ "helper": "command" }` |
 | `authentication` | `{ "type": "default" }`, `{ "type": "header", "name": "X-Gateway-Key", "prefix": "Key " }`, or explicit `{ "type": "none" }` |
@@ -59,9 +60,19 @@ The helper belongs to this profile, has a 10-second timeout, and never writes a 
 
 If a model stops at its output limit, the Agent retries the same request only when it can raise the effective budget. An explicit `maxTokens` value stays fixed. The Agent can ask for up to three continuations, keeping partial text and discarding unfinished tool calls. If the response is still truncated, the session returns `model_error` and Headless reports `error_during_execution`.
 
+Title generation, classification, web extraction and context compaction each use their own output budget. The profile can lower that budget. These requests omit the conversation's reasoning settings.
+
+## Continuing a conversation after a model change
+
+Switching profiles keeps the visible conversation, tool calls and results. The Agent reuses Anthropic thinking and encrypted thinking blocks only when thinking is enabled and the original profile ID, protocol, endpoint and upstream model all match. A transcript stores a digest of these identifiers alongside the assistant response. Older responses without a recorded origin remain readable. The Agent omits their thinking blocks when sending the history.
+
+If a proxy rejects replayed thinking as incompatible before any content arrives, the Agent can retry once without those blocks, within the configured retry limit. A partial reply is never replayed by this recovery step.
+
 ## Model setup
 
 Open **Settings → Models**. Choose a provider or enter a protocol and endpoint. Supply the connection's authentication details, or explicitly select no authentication for a service that accepts it. You can list models without an existing profile. If the endpoint has no listing API, enter the upstream ID directly. Review the selected profiles, destination file and default before saving.
+
+To give an opaque deployment ID a readable name, enter a **Display name** when adding or editing a model. Clearing the field restores the model ID as the label. The name is stored in `models.<id>.displayName`. It leaves the upstream request, profile ID, default selection and existing session references unchanged.
 
 The desktop list and editor leave context size, output limits, vision, reasoning and tool support to the runtime. It combines catalog information, provider declarations and checks on the selected model. Unknown values use the runtime defaults. Editing the same model preserves explicit values already in the file. Replacing the upstream model ID clears model-specific overrides and discovery results. Click the connection result after a check to see its details.
 

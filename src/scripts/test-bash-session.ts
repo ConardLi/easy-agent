@@ -112,6 +112,14 @@ await check("the process exit never certifies an HTTP response or a previous com
   assert.match(text(denied), /Exit code: 13\nExecution failed/);
   assert.match(text(denied), /STDERR:\nPermission denied/);
 });
+await check("only a denied write to the shared temp directory suggests a sandbox scratch location", async () => {
+  const { summarizeSandboxEvents } = await import("../sandbox/violations.js");
+  assert.match(summarizeSandboxEvents("deny(1) file-write-create /private/tmp/output"), /TMPDIR/);
+  assert.match(summarizeSandboxEvents("deny file-write-data /tmp/output"), /TMPDIR/);
+  assert.doesNotMatch(summarizeSandboxEvents("deny file-read-data /tmp/report"), /TMPDIR/);
+  assert.doesNotMatch(summarizeSandboxEvents("deny file-write-create /tmp-elsewhere/report"), /TMPDIR/);
+});
+
 await check("sandbox probes collapse while policy targets and original events remain available", async () => {
   const { shellDiagnostics } = await import("../tools/shellExecution.js");
   const events = [

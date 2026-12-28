@@ -88,6 +88,20 @@ const bytes = (name: string) => readFile(path.join(cwd, name));
 
 console.log("Edit tools: file format");
 
+await check("a blocked project memory write points only to an available memory tool", async () => {
+  const { getProjectMemoryDir } = await import("../context/memory/memdir.js");
+  const { memoryWriteTool } = await import("../tools/memoryWriteTool.js");
+  const file_path = path.join(await getProjectMemoryDir(cwd), "topic.md");
+  const input = { file_path, content: "note" };
+  const denied = await fileWriteTool.call(input, { cwd, availableTools: [memoryWriteTool] });
+  assert.equal(denied.isError, true);
+  assert.match(text(denied), /outside the allowed roots.*MemoryWrite/);
+  assert.doesNotMatch(text(await fileWriteTool.call(input, { cwd, availableTools: [] })), /MemoryWrite/);
+  const other = { ...input, file_path: path.join(home, "memory", "topic.md") };
+  assert.doesNotMatch(text(await fileWriteTool.call(other, { cwd, availableTools: [memoryWriteTool] })), /MemoryWrite/);
+  await assert.rejects(readFile(file_path), { code: "ENOENT" });
+});
+
 await check("a CRLF file takes single- and multi-line edits, and every other byte stays", async () => {
   const name = await file("crlf.txt", "one\r\ntwo\r\nthree\r\nfour\r\n");
   await ok(fileEditTool, { file_path: name, old_string: "two", new_string: "2" });

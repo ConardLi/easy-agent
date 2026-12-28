@@ -80,7 +80,7 @@ test("a provider is configured, checked, and offered in the composer", async () 
     const selector = page.getByRole("button", { name: /^选择模型：/ });
     const priorSelection = await selector.textContent();
     await selector.click();
-    await expect(page.getByRole("button", { name: /Claude Opus 4\.1/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /claude-opus-4-1/ })).toBeVisible();
     const search = page.getByPlaceholder("搜索已配置的模型");
     await search.fill("profile-that-does-not-exist");
     await search.press("Enter");

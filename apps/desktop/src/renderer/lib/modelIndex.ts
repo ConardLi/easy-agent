@@ -1,63 +1,43 @@
+import { useMemo } from "react";
 import { t } from "../../shared/i18n";
 import { modelBrand } from "../design/BrandIcon";
 import { useSettings } from "../state/settings";
+import { useWorkspaces } from "../state/workspaces";
+import { modelChoices } from "./modelChoices";
 import type { ProviderConfig } from "./models";
 
-export interface ModelInfo {
-  /** Profile handle used by `--model` and `/model`. */
-  id: string;
-  label: string;
-  provider: string;
-  providerId: string;
-  providerIcon: string | null;
-  /** Logo of the model family. */
-  icon: string | null;
-  context: number;
-  note?: string;
-  thinking: boolean;
-  vision: boolean;
-  tools: boolean;
+export { matchesModel } from "./modelChoices";
+
+function withIcons(choices: ReturnType<typeof modelChoices>) {
+  return choices.map((m) => ({ ...m, icon: modelBrand(m.model) ?? m.providerIcon }));
 }
 
-/** Every enabled model of every enabled provider, as the pickers show them. */
-export function listModels(providers: ProviderConfig[], includeDisabled = false): ModelInfo[] {
-  return providers
-    .filter((p) => includeDisabled || p.enabled)
-    .flatMap((p) =>
-      p.models
-        .filter((m) => includeDisabled || m.enabled)
-        .map((m) => ({
-          id: m.handle,
-          label: m.name,
-          provider: p.name,
-          providerId: p.id,
-          providerIcon: p.icon,
-          icon: modelBrand(m.model) ?? p.icon,
-          context: m.contextWindow,
-          ...(m.note ? { note: m.note } : {}),
-          thinking: m.capabilities.reasoning,
-          vision: m.capabilities.vision,
-          tools: m.capabilities.tools,
-        })),
-    );
+export function listModels(providers: ProviderConfig[], includeDisabled = false) {
+  return withIcons(modelChoices(providers, undefined, includeDisabled));
 }
 
 /** Resolve a stable profile ID. Unknown IDs stay visibly unconfigured. */
-export function modelById(id: string): ModelInfo {
-  const all = listModels(useSettings.getState().providers, true);
+export function modelById(id: string) {
+  const { config, providers } = useSettings.getState();
   return (
-    all.find((m) => m.id === id) ?? {
+    withIcons(modelChoices(providers, config?.models.profiles, true)).find((m) => m.id === id) ?? {
       id,
       label: id || t("未设置"),
       provider: "—",
-      providerId: "",
-      providerIcon: null,
       icon: modelBrand(id),
-      context: 32_000,
-      note: t("profile 未配置；请到模型设置中选择，窗口为估算"),
-      thinking: false,
-      vision: false,
-      tools: true,
     }
   );
+}
+
+/** A rename should be visible in an already open conversation. Never resolve
+ * a model against the previous workspace while settings are loading. */
+export function useSessionModels() {
+  const workspaceId = useWorkspaces((s) => s.activeId);
+  const config = useSettings((s) => (s.workspaceId === workspaceId ? s.config?.models : undefined));
+  const providers = useSettings((s) => s.providers);
+  return useMemo(() => {
+    const models = config ? withIcons(modelChoices(providers, config.profiles)) : [];
+    const labels = new Map(models.map((m) => [m.id, m.label]));
+    return { models, labels, defaultModel: config?.defaultModel };
+  }, [config, providers]);
 }

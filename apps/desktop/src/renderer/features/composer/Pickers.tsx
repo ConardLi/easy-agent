@@ -1,11 +1,12 @@
 import { Bot, Check, ChevronDown, ClipboardList, Cpu, Lightbulb, Lock, Search, Settings2, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { HarnessSummary } from "../../../shared/agent";
 import { t, tc } from "../../../shared/i18n";
 import type { Effort, PermissionMode, StandardMode } from "../../agent/viewModel";
 import { BrandIcon } from "../../design/BrandIcon";
-import { listModels } from "../../lib/modelIndex";
+import { exactModelId, matchesModel } from "../../lib/modelChoices";
+import { useSessionModels } from "../../lib/modelIndex";
 import { modes, reviewExplanation } from "../../lib/modes";
 import { useSettings } from "../../state/settings";
 import { cn, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tooltip } from "../../design/primitives";
@@ -154,12 +155,9 @@ export function ModelPicker({
   onOpenChange?: (open: boolean) => void;
 }) {
   const [openState, setOpenState] = useState(false);
-  const providers = useSettings((s) => s.providers);
-  // A session without its own model runs the workspace default; name it instead of saying "default".
-  const fallback = useSettings((s) => s.config?.models.defaultModel);
-  // With several models and no default, nothing would run: say so rather than "default".
-  const shown = model ?? fallback ?? t("未选择模型");
-  const models = useMemo(() => listModels(providers), [providers]);
+  const { models, labels, defaultModel } = useSessionModels();
+  const selected = model ?? defaultModel;
+  const shown = selected ? (labels.get(selected) ?? selected) : t("未选择模型");
   const open = openProp ?? openState;
   const setOpen = (v: boolean) => {
     setOpenState(v);
@@ -167,6 +165,7 @@ export function ModelPicker({
   };
   const [query, setQuery] = useState("");
   const typed = query.trim();
+  const matches = typed ? models.filter((m) => matchesModel(m, typed)) : models;
   const choose = (id: string) => {
     onChange(id);
     setOpen(false);
@@ -183,10 +182,10 @@ export function ModelPicker({
     >
       <Popover.Trigger asChild>
         {/* The name keeps the visible model so speech input can target the button by what it shows. */}
-        <button type="button" className={pill} aria-label={t("选择模型：{model}", { model: shown })}>
-          <Cpu />
-          {shown}
-          <ChevronDown className="!size-3 text-fg-3" />
+        <button type="button" className={cn(pill, "min-w-0 max-w-[240px]")} title={shown} aria-label={t("选择模型：{model}", { model: shown })}>
+          <Cpu className="shrink-0" />
+          <span className="truncate">{shown}</span>
+          <ChevronDown className="!size-3 shrink-0 text-fg-3" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -201,7 +200,8 @@ export function ModelPicker({
             className="flex h-10 items-center gap-2 border-b border-line px-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (models.some((m) => m.id === typed)) choose(typed);
+              const id = exactModelId(matches, typed);
+              if (id) choose(id);
             }}
           >
             <Search className="size-3.5 text-fg-3" />
@@ -215,30 +215,32 @@ export function ModelPicker({
             />
           </form>
           <div className="scroll-thin max-h-[320px] overflow-y-auto p-1">
-            {models
-              .filter((m) => !typed || `${m.label} ${m.id} ${m.provider}`.toLowerCase().includes(typed.toLowerCase()))
-              .map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => choose(m.id)}
-                  className={cn(
-                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] text-fg hover:bg-surface-2",
-                    m.id === model && "bg-surface-2",
-                  )}
-                >
-                  <BrandIcon id={m.icon} size={16} />
-                  <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                  <span className="truncate text-[11.5px] text-fg-3">{m.provider}</span>
-                  {m.id === model && <Check className="size-3.5 text-accent" />}
-                </button>
-              ))}
-            {model && !models.some((m) => m.id === model) && (
+            {matches.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                title={[...new Set([m.name, m.model, m.id])].join(" · ")}
+                onClick={() => choose(m.id)}
+                className={cn(
+                  "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left text-[13px] text-fg hover:bg-surface-2",
+                  m.id === selected && "bg-surface-2",
+                )}
+              >
+                <BrandIcon id={m.icon} size={16} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{m.label}</span>
+                  {m.detail && <span className="block truncate text-[11.5px] text-fg-3">{m.detail}</span>}
+                </span>
+                <span className="max-w-[34%] truncate text-[11.5px] text-fg-3">{m.provider}</span>
+                {m.id === selected && <Check className="size-3.5 shrink-0 text-accent" />}
+              </button>
+            ))}
+            {model && !labels.has(model) && (
               <p className="px-2 py-2 text-[12px] leading-relaxed text-warning">
                 {t("当前 profile「{model}」未配置，请选择列表中的模型或打开模型设置。", { model })}
               </p>
             )}
-            {typed && typed !== model && !models.some((m) => m.id === typed) && (
+            {typed && typed !== model && !matches.length && (
               <p role="alert" className="px-2 py-2 text-[12px] leading-relaxed text-fg-3">
                 {t("没有这个 profile，请先到模型设置添加完整连接。")}
               </p>

@@ -74,11 +74,16 @@ export function summarizeSandboxEvents(events: string): string {
     return label + (count > 1 ? " ×" + count : "");
   });
   if (ranked.length > details.length) details.push("+" + (ranked.length - details.length) + " groups");
+  const sharedTempWrite = ranked.some(([key]) => /^file-write-\S+\s+\/(?:private\/)?tmp\//.test(key));
   return (
     "Sandbox events (" +
     lines.length +
     "): " +
     details.join(" · ") +
-    (ranked[0]?.[1].priority === 0 ? "\nCheck the target path or host against sandbox policy before retrying." : "")
+    (sharedTempWrite
+      ? "\nFor scratch files, use mktemp under the shell's $TMPDIR or a writable workspace directory."
+      : ranked[0]?.[1].priority === 0
+        ? "\nCheck the target path or host against sandbox policy before retrying."
+        : "")
   );
 }
