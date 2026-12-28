@@ -78,6 +78,8 @@ Add `--harness <name|file|package>` to the agent's arguments to run another Agen
 | Interrupt | `session/cancel`; the prompt ends with `cancelled` |
 | MCP servers configured in the editor | Connected when a session opens, alongside the ones in Easy Agent's settings; a configured server with the same name wins |
 
+ACP streams text and thoughts as they arrive. The editor cannot retract chunks it has already received, so when a model request restarts after sending partial output, Easy Agent displays a short notice separating the attempts. Only the committed reply appears when you reload the session.
+
 Permission rules, the sandbox, and the Auto Mode classifier decide before a request reaches the editor; the editor cannot approve a call that settings deny. Easy Agent runs tools itself, in the session's directory, and does not use the editor's file system or terminal methods.
 
 ## Authentication

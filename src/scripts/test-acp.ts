@@ -26,6 +26,7 @@ import * as readline from "node:readline";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { createReplayServer, type ReplayContentBlock, type ReplayStep } from "./fixtures/modelReplay.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-acp-")));
 const home = path.join(root, "home");
@@ -518,6 +519,53 @@ try {
     assert.ok(!sessions.some((session) => session.sessionId === sessionId));
     await rejectsWith(resumer.connection.loadSession({ sessionId, cwd, mcpServers: [] }), -32002);
     assert.equal(await resumer.stop(), 0);
+  });
+
+  await check("retries separate partial output from the replacement only after visible chunks", async () => {
+    const reply = (content: ReplayContentBlock[], interrupted = false): ReplayStep => ({
+      response: {
+        kind: "message",
+        content,
+        stopReason: "end_turn",
+        usage: { input_tokens: 12, output_tokens: 5 },
+        ...(interrupted ? { interrupt: "eof" } : {}),
+      },
+    });
+    const replay = createReplayServer([
+      reply([{ type: "text", text: "Partial" }], true),
+      reply([{ type: "text", text: "Complete." }]),
+      reply([{ type: "thinking", thinking: "" }], true),
+      reply([{ type: "text", text: "Another reply." }]),
+      reply([{ type: "thinking", thinking: "Partial thought" }], true),
+      reply([{ type: "text", text: "Final." }]),
+    ]);
+    await replay.start();
+    try {
+      const editor = start({
+        env: {
+          EASY_AGENT_PROTOCOL: "anthropic",
+          EASY_AGENT_MODEL: "fixture-model",
+          EASY_AGENT_BASE_URL: replay.baseURL,
+          EASY_AGENT_API_KEY: "fixture-token",
+        },
+      });
+      await editor.initialize();
+      const id = await editor.newSession();
+      await editor.prompt(id, "First.");
+      assert.match(editor.text(id), /^Partial\n\n\[.*disregard the partial reply.*\]\n\nComplete\.$/i);
+      const before = editor.text(id).length;
+      await editor.prompt(id, "Second.");
+      assert.equal(editor.text(id).slice(before), "Another reply.");
+      const history = JSON.stringify(replay.exchanges[2]!.request.body.messages);
+      assert.match(history, /Complete\./);
+      assert.doesNotMatch(history, /Partial|disregard the partial reply/);
+      await editor.prompt(id, "Third.");
+      assert.equal(editor.text(id).slice(before), "Another reply.Final.");
+      assert.match(JSON.stringify(editor.updatesOf(id, "agent_thought_chunk")), /disregard the partial thought/i);
+      assert.equal(await editor.stop(), 0);
+    } finally {
+      await replay.close();
+    }
   });
 
   console.log("\n[5] editor configuration");
