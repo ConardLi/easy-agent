@@ -71,6 +71,10 @@ try {
     assert.match(visible, /needle keep/);
     const count = await grep("needle", { include: "*.{ts,tsx}", ignore_case: true, output_mode: "count" });
     assert.match(count, /^\.?\/?src\/test\.ts:2$/);
+    const byFile = { path: "src/test.ts", output_mode: "count" };
+    assert.equal(await grep("e", byFile), "test.ts:6");
+    assert.equal(await grep("e", { ...byFile, multiline: true }), "test.ts:11");
+    assert.equal(await grep("Needle.*next", { ...byFile, multiline: true }), "test.ts:1");
     const files = await grep("needle", { include: "src/**/*.ts", output_mode: "files_with_matches" });
     assert.match(files, /^\.?\/?src\/test\.ts$/);
     assert.match(await grep("^Needle$", { context: 1 }), /before[\s\S]*Needle[\s\S]*next/);

@@ -43,7 +43,9 @@ async function ripgrep(
     "--max-columns-preview",
   ];
   if (files) args.push("--files-with-matches");
-  else if (count) args.push("--count");
+  // With multiline enabled rg can still optimize a literal to a line search.
+  // Count complete matches consistently, whether or not they span a newline.
+  else if (count) args.push(input.multiline ? "--count-matches" : "--count");
   else if (input.context) args.push("--context", String(input.context));
   if (input.ignore_case) args.push("--ignore-case");
   if (input.multiline) args.push("--multiline", "--multiline-dotall");
