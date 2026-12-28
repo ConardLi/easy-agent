@@ -680,6 +680,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   },
   {
     ...specOnly(
+      "features.progressRecovery",
+      "features",
+      "Prompt for progress after repeated inspection and renew the continuation budget once after a successful file edit.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
       "features.coerceToolInput",
       "features",
       "Accept JSON boolean and number strings for explicitly typed tool fields before validation.",

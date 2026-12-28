@@ -1,6 +1,6 @@
 /** Offline retries, truncated calls, repeated failures and sub-agent boundaries. */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent } from "../sdk/types.js";
@@ -52,6 +52,8 @@ async function replay(
   features: Record<string, unknown> = {},
   maxOutputTokens = 12000,
   interruptDuringBackoff = false,
+  allowWrite = false,
+  permissionMode: "default" | "plan" = "default",
 ) {
   const server = createReplayServer(responses.map((response) => ({ response })));
   await server.start();
@@ -71,7 +73,13 @@ async function replay(
       const events: SessionEvent[] = [];
       const session = await runtime.createSession({
         persist: false,
-        handlers: { permission: (request) => ({ decision: request.toolName === "Agent" ? "allow_once" : "deny" }) },
+        permissionMode,
+        handlers: {
+          permission: (request) => ({
+            decision:
+              request.toolName === "Agent" || (allowWrite && request.toolName === "Write") ? "allow_once" : "deny",
+          }),
+        },
       });
       session.subscribe((event) => {
         events.push(event);
@@ -161,6 +169,51 @@ try {
   const emptyExhausted = await replay([noAnswer, noAnswer, noAnswer, noAnswer, done], {}, 8000);
   assert.equal(emptyExhausted.bodies.length, 4);
   assert.equal(emptyExhausted.result.reason, "model_error");
+
+  const create = (id: string) => message([call(id, "Write", { file_path: id, content: "draft" })], "tool_use");
+  const renewed = await replay(
+    [noAnswer, noAnswer, noAnswer, create("progress"), noAnswer, done],
+    {},
+    8000,
+    false,
+    true,
+  );
+  assert.equal(await readFile(join(cwd, "progress"), "utf8"), "draft");
+  assert.equal(renewed.result.reason, "completed");
+  assert.ok(renewed.bodies.every((body) => body.max_tokens === 8000));
+  const refused = await replay([noAnswer, noAnswer, noAnswer, create("denied"), noAnswer, done], {}, 8000);
+  assert.equal(refused.result.reason, "model_error");
+  const once = await replay(
+    [noAnswer, create("first"), noAnswer, noAnswer, noAnswer, create("second"), noAnswer, done],
+    {},
+    8000,
+    false,
+    true,
+  );
+  assert.equal(once.result.reason, "model_error");
+  await writeFile(join(cwd, "target.txt"), "sample");
+  const inspect = (id: string) => message([call(id, "Read", { file_path: "target.txt" })], "tool_use");
+  const research = [inspect("r1"), inspect("r2"), inspect("r3"), inspect("r4"), noAnswer, done];
+  const focused = await replay(research, {}, 8000);
+  const finalRequest = JSON.stringify(focused.bodies.at(-1)!.messages);
+  assert.equal(finalRequest.match(/Check your progress/g)?.length, 1);
+  assert.match(finalRequest, /smallest testable change/);
+  assert.match(finalRequest, /For a read-only task/);
+  const disabled = await replay(research, { progressRecovery: false }, 8000);
+  assert.doesNotMatch(JSON.stringify(disabled.bodies), /Check your progress|smallest testable change/);
+  const plan = await replay(research, {}, 8000, false, false, "plan");
+  assert.doesNotMatch(JSON.stringify(plan.bodies), /Check your progress|smallest testable change/);
+  const noRenewal = await replay(
+    [noAnswer, noAnswer, noAnswer, create("disabled"), noAnswer, done],
+    { progressRecovery: false },
+    8000,
+    false,
+    true,
+  );
+  assert.equal(noRenewal.result.reason, "model_error");
+  const readsOnly = await replay([noAnswer, noAnswer, noAnswer, inspect("read"), noAnswer, done], {}, 8000);
+  assert.equal(readsOnly.result.reason, "model_error");
+  console.log("Only a successful edit can renew continuations, once. Plan mode and read-only work retain their scope.");
 
   const failure = (n: number, file = "missing.txt") =>
     message([call("t" + n, "Read", n % 2 ? { file_path: file, limit: 1 } : { limit: 1, file_path: file })], "tool_use");

@@ -220,6 +220,7 @@ export const HarnessSpecSchema = z.strictObject({
       maxTurns: z.number().int().positive().optional(),
       retryInterruptedStreams: z.boolean().optional(),
       repeatedFailureLimit: z.union([z.literal(0), z.number().int().min(3)]).optional(),
+      progressRecovery: z.boolean().optional(),
       coerceToolInput: z.boolean().optional(),
       pairTruncatedCalls: z.boolean().optional(),
       subagentMaxTurns: z.number().int().positive().optional(),

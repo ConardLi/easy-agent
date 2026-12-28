@@ -188,6 +188,7 @@ Columns:
 | `features.maxTurns` | `integer > 0` | unset | `maxTurns` (project and local need trust) | last wins | yes | Tool-turn limit per request; unset uses the frontend default. |
 | `features.retryInterruptedStreams` | `boolean` | `true` |  | last wins | yes | Retry an interrupted response before the first tool call, within maxRetries. |
 | `features.repeatedFailureLimit` | `number \| integer ≥ 3` | `3` |  | last wins | yes | Stop after this many identical consecutive tool failures. Warn on the second. Zero disables the guard. |
+| `features.progressRecovery` | `boolean` | `true` |  | last wins | yes | Prompt for progress after repeated inspection and renew the continuation budget once after a successful file edit. |
 | `features.coerceToolInput` | `boolean` | `true` |  | last wins | yes | Accept JSON boolean and number strings for explicitly typed tool fields before validation. |
 | `features.pairTruncatedCalls` | `boolean` | `true` |  | last wins | yes | Report closed calls before an output cutoff as cancelled, without executing them. |
 | `features.subagentMaxTurns` | `integer > 0` | `30` |  | last wins | yes | Default tool-turn limit for a sub-agent without its own limit. |

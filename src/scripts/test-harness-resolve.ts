@@ -236,6 +236,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "features.maxTurns": maxTurns,
     "features.retryInterruptedStreams": true,
     "features.repeatedFailureLimit": 3,
+    "features.progressRecovery": true,
     "features.coerceToolInput": true,
     "features.pairTruncatedCalls": true,
     "features.subagentMaxTurns": 30,

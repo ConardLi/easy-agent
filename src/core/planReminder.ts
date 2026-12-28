@@ -85,6 +85,12 @@ export function formatPlanReminder(items: readonly OpenItem[], tool: string, rou
  */
 export class PlanReminderTracker {
   #roundsSinceUpdate = 0;
+  #planUpdated = false;
+
+  /** A plan update, including completion, takes priority over general progress reminders. */
+  get planUpdated(): boolean {
+    return this.#planUpdated;
+  }
 
   constructor(
     private readonly options: {
@@ -100,6 +106,7 @@ export class PlanReminderTracker {
    */
   async afterRound(toolNames: readonly string[], tools: readonly Tool[]): Promise<MessageParam | undefined> {
     if (toolNames.some((name) => PLAN_TOOLS.has(name))) {
+      this.#planUpdated = true;
       this.#roundsSinceUpdate = 0;
       return undefined;
     }
