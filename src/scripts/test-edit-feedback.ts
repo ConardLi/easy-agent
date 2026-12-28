@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Tool } from "../tools/Tool.js";
 
 const cwd = await realpath(await mkdtemp(join(tmpdir(), "easy-edit-feedback-")));
@@ -11,7 +11,9 @@ for (const key of Object.keys(process.env)) {
 }
 process.env.HOME = process.env.USERPROFILE = cwd;
 const { trustProjectForSession } = await import("../config/globalState.js");
-const { applyLspServers, stopAllLspServers } = await import("../services/lsp/runtime.js");
+const { applyLspServers, stopAllLspServers, findLspServer } = await import("../services/lsp/runtime.js");
+const { runTools } = await import("../core/agenticLoop.js");
+const { lspTool } = await import("../tools/lspTool.js");
 const { LspServerSchema } = await import("../services/lsp/schema.js");
 const { resolveHarnessFromInputs } = await import("../harness/resolve.js");
 const { withHarness } = await import("../harness/active.js");
@@ -67,17 +69,48 @@ try {
     assert.match(write, /ERRnew/);
     assert.match(write, /ERRthird/);
     assert.doesNotMatch(write, /ERRfourth|WARN|ERRstale/);
+    const client = findLspServer(file_path)!.client;
+    const latest = () => client.request("fixture/latest", { uri: pathToFileURL(file_path).href });
     const disabled = await run(fileWriteTool, { content: "ERRhidden" }, { editDiagnostics: false });
     assert.doesNotMatch(disabled, /ERRhidden/);
     assert.doesNotMatch(await run(fileWriteTool, { content: "ERRexcluded" }, { exclude: ["LSP"] }), /ERRexcluded/);
+    for (const [index, context] of [
+      { sessionPermissionRules: { allow: [], deny: ["LSP"] } },
+      { permissionSettings: { mode: "default", allow: [], deny: ["LSP(a file.ts)"] } },
+      { availableTools: [fileWriteTool] },
+    ].entries()) {
+      const denied = await withHarness(spec({}), () =>
+        fileWriteTool.call({ file_path, content: "ERRdenied" + index }, { cwd, ...context }),
+      );
+      assert.equal(denied.isError, undefined);
+      assert.doesNotMatch(String(denied.content), /ERRdenied/);
+    }
+    const runInLoop = async (deny: string[]) =>
+      withHarness(spec({}), () =>
+        runTools(
+          [{ type: "tool_use", id: "write", name: "Write", input: { file_path, content: "ERRloop" + deny.length } }],
+          { cwd },
+          { availableTools: [fileWriteTool, lspTool], permissionSettings: { mode: "default", allow: ["Write"], deny } },
+        ),
+      );
+    assert.doesNotMatch(String((await runInLoop(["LSP"])).executions[0]!.result.content), /ERRloop/);
+    assert.equal(
+      await latest(),
+      "ERRnew ERRnew ERRthird ERRfourth WARNnext",
+      "no forbidden revision reached the server",
+    );
+    assert.match(String((await runInLoop([])).executions[0]!.result.content), /ERRloop0/);
     await rm(file_path);
     assert.match(await run(fileWriteTool, { content: "ERRcreated" }), /ERRcreated/);
-    if (!pull) {
+    {
       const start = Date.now();
       const slow = await run(fileWriteTool, { content: "HANG" }, { diagnosticTimeoutMs: 80 });
       assert.match(slow, /Updated file/);
       assert.equal(await readFile(file_path, "utf8"), "HANG");
       assert.ok(Date.now() - start < 1500);
+      const recovered = await run(fileWriteTool, { content: "ERRafter" }, { diagnosticTimeoutMs: 80 });
+      assert.doesNotMatch(recovered, /ERRafter/, "skip comparison without the original snapshot");
+      assert.equal(await latest(), "ERRafter", "sync the successful write even if the first snapshot timed out");
     }
     await stopAllLspServers();
   }
@@ -87,6 +120,13 @@ try {
   assert.match(untrusted, /trusted workspace/i);
   assert.equal(await readFile(file_path, "utf8"), "first");
   await trustProjectForSession(cwd);
+  const controller = new AbortController();
+  const pending = withHarness(spec(formatter("setInterval(()=>{},100)")), () =>
+    fileWriteTool.call({ file_path, content: "cancelled" }, { cwd, abortSignal: controller.signal }),
+  );
+  setTimeout(() => controller.abort(), 100);
+  assert.equal((await pending).isError, true);
+  assert.equal(await readFile(file_path, "utf8"), "first");
   const raced = join(cwd, "raced.ts");
   const concurrent = formatter(
     'require("fs").writeFileSync("raced.ts","independent edit"); process.stdout.write("formatted")',

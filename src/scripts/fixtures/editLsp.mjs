@@ -2,6 +2,7 @@
 const pull = process.argv.includes("--pull");
 let input = Buffer.alloc(0);
 const reports = new Map();
+const documents = new Map();
 
 function send(message) {
   const payload = Buffer.from(JSON.stringify({ jsonrpc: "2.0", ...message }));
@@ -15,6 +16,7 @@ function receive({ method, id, params }) {
   } else if (method === "textDocument/didOpen" || method === "textDocument/didChange") {
     const { uri, version } = params.textDocument;
     const text = params.textDocument.text ?? params.contentChanges[0].text;
+    documents.set(uri, text);
     if (text.includes("HANG")) return;
     const diagnostics = text.split(/\r?\n/).flatMap((line, index) =>
       Array.from(line.matchAll(/(?:ERR|WARN)\w+/g), ([message]) => ({
@@ -33,7 +35,10 @@ function receive({ method, id, params }) {
     publish({ uri, version: version - 1, diagnostics: wrong });
     publish({ uri, version, diagnostics });
   } else if (method === "textDocument/diagnostic") {
+    if (documents.get(params.textDocument.uri) === "HANG") return;
     send({ id, result: { kind: "full", items: reports.get(params.textDocument.uri) } });
+  } else if (method === "fixture/latest") {
+    send({ id, result: documents.get(params.uri) });
   } else if (id !== undefined) send({ id, result: null });
 }
 

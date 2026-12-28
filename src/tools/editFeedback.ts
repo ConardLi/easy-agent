@@ -6,6 +6,8 @@ import { harnessFor } from "../harness/active.js";
 import { hookOffByAgent } from "../harness/resources.js";
 import { selectionOffReason } from "../harness/selection.js";
 import { hooksGloballyDisabled, refreshHookDisableFromSettings } from "../hooks/settings.js";
+import { checkPermission, loadPermissionSettings, type PermissionCheckParams } from "../permissions/permissions.js";
+import { lspTool } from "./lspTool.js";
 import { harnessValue, type ResolvedHarness } from "../harness/resolve.js";
 import { loadSandboxSettings } from "../sandbox/settings.js";
 import { findLspServer } from "../services/lsp/runtime.js";
@@ -60,6 +62,25 @@ function newErrors(before: unknown[], after: unknown[], limit: number): string {
 
 const FORMAT_LIMIT = 2 * 1024 * 1024;
 
+async function mayDiagnose(file: string, context: ToolContext, signal: AbortSignal): Promise<boolean> {
+  const { cwd, sessionId, toolUseId, availableTools } = context;
+  if (availableTools && !availableTools.includes(lspTool)) return false;
+  const latest = await loadPermissionSettings(cwd);
+  const saved = context.permissionSettings as PermissionCheckParams["settings"];
+  const decision = await checkPermission({
+    tool: lspTool,
+    input: { file_path: file },
+    cwd,
+    sessionId,
+    toolUseId,
+    signal,
+    settings: { ...latest, deny: [...latest.deny, ...(saved?.deny ?? [])] },
+    mode: (context.getPermissionMode?.() as PermissionCheckParams["mode"]) ?? saved?.mode,
+    sessionRules: context.sessionPermissionRules as PermissionCheckParams["sessionRules"],
+  });
+  return decision.behavior === "allow" && !signal.aborted;
+}
+
 /** One instance per call. Only the bytes committed by the normal guarded write enter the read ledger. */
 export class EditFeedback {
   private note = "";
@@ -68,10 +89,17 @@ export class EditFeedback {
   constructor(private readonly context: ToolContext) {}
 
   async prepare(file: string, before: Buffer | null, edited: Buffer): Promise<Buffer> {
+    this.context.abortSignal?.throwIfAborted();
+    const bytes = await this.prepareEdit(file, before, edited);
+    // A formatter failure is recoverable. User cancellation must still prevent the commit.
+    this.context.abortSignal?.throwIfAborted();
+    return bytes;
+  }
+
+  private async prepareEdit(file: string, before: Buffer | null, edited: Buffer): Promise<Buffer> {
     const { cwd, abortSignal, getPermissionMode } = this.context;
     const path = relative(cwd, file);
-    if (abortSignal?.aborted || getPermissionMode?.() === "plan" || isAbsolute(path) || path.startsWith(".." + sep))
-      return edited;
+    if (getPermissionMode?.() === "plan" || isAbsolute(path) || path.startsWith(".." + sep)) return edited;
     const harness = await harnessFor(cwd).catch(() => undefined);
     if (!harness) return edited;
     const extension = extname(file);
@@ -98,24 +126,21 @@ export class EditFeedback {
     const language = entry.registration.config.extensionToLanguage[extension]!;
     const timeout = AbortSignal.timeout(harnessValue<number>(harness, "tools.diagnosticTimeoutMs"));
     const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
-    try {
-      const snapshot = (data: Buffer) =>
-        entry.client.diagnostics(uri, language, decodeText(data, { strict: true }).text, signal);
-      const previous = before === null ? [] : await snapshot(before);
-      this.report = async () => {
-        if (signal.aborted) {
-          // A timeout while sampling the old revision must not leave the server on that revision.
-          if (!abortSignal?.aborted && entry.client.status === "ready")
-            await entry.client.openDocument(uri, language, decodeText(bytes).text);
-          return "";
-        }
-        const current = await snapshot(bytes);
-        if (!previous || !current) return "";
-        return newErrors(previous, current, harnessValue<number>(harness, "tools.diagnosticLimit"));
-      };
-    } catch {
-      // The server may have gone away while sampling. Commit the edit normally.
-    }
+    if (!(await mayDiagnose(file, this.context, signal).catch(() => false))) return bytes;
+    const snapshot = async (data: Buffer) =>
+      entry.client.diagnostics(uri, language, decodeText(data, { strict: true }).text, signal);
+    const previous = before === null ? [] : await snapshot(before).catch(() => undefined);
+    this.report = async () => {
+      if (signal.aborted || !previous) {
+        // A timeout while sampling the old revision must not leave the server on that revision.
+        if (!abortSignal?.aborted && entry.client.status === "ready")
+          await entry.client.openDocument(uri, language, decodeText(bytes).text);
+        return "";
+      }
+      const current = await snapshot(bytes);
+      if (!current) return "";
+      return newErrors(previous, current, harnessValue<number>(harness, "tools.diagnosticLimit"));
+    };
     return bytes;
   }
 

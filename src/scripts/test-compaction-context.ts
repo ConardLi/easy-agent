@@ -140,6 +140,46 @@ try {
   const low = { contextWindow: 100_000, microcompactThreshold: 0.001 };
   const high = { contextWindow: 100_000, microcompactThreshold: 1 };
 
+  // Each response from this provider starts its call ids at toolu_0.
+  const reusedIdHistory = (): MessageParam[] => [
+    ...calls([{ name: "Read", input: { file_path: "first.ts" }, result: big("first") }]),
+    ...calls([{ name: "Bash", input: { command: "pwd" }, result: big("second") }]),
+    ...calls([{ name: "Read", input: { file_path: "recent.ts" }, result: big("recent") }]),
+    {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "toolu_0", name: "Read", input: { file_path: "private.ts" } }],
+    },
+    {
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu_0", is_error: true, content: "Permission denied." }],
+    },
+  ];
+
+  await check("reused call ids keep distinct notes, recent results and the latest denial", async () => {
+    await withCompaction({ ...low, keepRecentMessages: 4, microcompactMinMessages: 6 }, async () => {
+      const messages = reusedIdHistory();
+      const cleared = new ClearedContent();
+      await compactMessages(messages, undefined, { model: FIXTURE_MODEL, cleared });
+      const view = modelView(messages, cleared);
+      assert.equal(noteCount(view), 2);
+      assert.match(text(view[1]), /Read first\.ts/);
+      assert.match(text(view[3]), /Bash pwd/);
+      assert.deepEqual(view.slice(4), messages.slice(4));
+      assert.equal(cleared.size, 2);
+      cleared.reset();
+      assert.equal(modelView(messages, cleared), messages);
+    });
+  });
+
+  await check("a later call with the same id cannot stand in for a call just outside the preserved tail", async () => {
+    await withCompaction({ ...high, keepRecentMessages: 3 }, async () => {
+      const messages = reusedIdHistory();
+      fixture.script([{ kind: "text", text: "<summary>done</summary>" }]);
+      const result = await compactMessages(messages, undefined, { force: true, model: FIXTURE_MODEL });
+      assert.deepEqual(result.messages.slice(2), messages.slice(4));
+    });
+  });
+
   await check(
     "old results of tools that can be called again are cleared; small, recent, and edit results stay",
     async () => {

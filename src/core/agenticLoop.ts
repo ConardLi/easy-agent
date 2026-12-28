@@ -699,6 +699,8 @@ async function executeToolBlock(
     // the right tool-call card in the UI.
     const callContext: ToolContext = {
       ...context,
+      permissionSettings: settings ?? context.permissionSettings,
+      sessionPermissionRules: options.sessionPermissionRules ?? context.sessionPermissionRules,
       confirmedPreview: Boolean(surfacedRequest && tool.permissionPreview),
       preventSandboxFallback: effectiveMode === "yolo",
       toolUseId: block.id,

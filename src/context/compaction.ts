@@ -187,32 +187,43 @@ function clearedNote(name: string, input: unknown): string {
   return `${OLD_TOOL_RESULT_PLACEHOLDER} to save context: ${describeCall(name, input)}. Call the tool again if you need the result.]`;
 }
 
-/** Each tool call's name and input, by id. */
-function toolCallsById(messages: readonly MessageParam[]): Map<string, { name: string; input: unknown }> {
-  const calls = new Map<string, { name: string; input: unknown }>();
-  for (const message of messages) {
-    if (!isContentBlocks(message.content)) continue;
-    for (const block of message.content) {
-      if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input });
-    }
+/** Call ids are local to an assistant response. Leave ambiguous pairs untouched. */
+function toolCallsById(message: MessageParam | undefined) {
+  const calls = new Map<string, { name: string; input: unknown } | null>();
+  if (message?.role !== "assistant" || !isContentBlocks(message.content)) return calls;
+  for (const block of message.content) {
+    if (block.type === "tool_use") calls.set(block.id, calls.has(block.id) ? null : block);
   }
   return calls;
 }
 
+type ResultBlock = Extract<ContentBlockParam, { type: "tool_result" }>;
+
 /**
  * What micro-compaction has cleared in one conversation: tool results by
- * call id, and messages whose images are collapsed. The conversation itself
+ * block identity, and messages whose images are collapsed. The conversation itself
  * keeps everything, so the UI, the transcript, and rewind still have the
  * results; `modelView` gives what the model is sent instead.
  */
 export class ClearedContent {
-  readonly results = new Set<string>();
+  #notes = new WeakMap<ResultBlock, string>();
+  #resultCount = 0;
   imageMessages = new WeakSet<object>();
   #imageCount = 0;
   #unsentSavings = 0;
 
   get size(): number {
-    return this.results.size + this.#imageCount;
+    return this.#resultCount + this.#imageCount;
+  }
+
+  noteFor(block: ResultBlock): string | undefined {
+    return this.#notes.get(block);
+  }
+
+  addResult(block: ResultBlock, note: string): void {
+    if (this.#notes.has(block)) return;
+    this.#notes.set(block, note);
+    this.#resultCount++;
   }
 
   /**
@@ -241,7 +252,8 @@ export class ClearedContent {
 
   /** Forget everything, after a summary replaced the conversation. */
   reset(): void {
-    this.results.clear();
+    this.#notes = new WeakMap();
+    this.#resultCount = 0;
     this.imageMessages = new WeakSet<object>();
     this.#imageCount = 0;
     this.#unsentSavings = 0;
@@ -268,75 +280,51 @@ function hasImage(message: MessageParam): boolean {
   return isContentBlocks(message.content) && message.content.some((block) => block.type === "image");
 }
 
-/** The results and image messages outside the recent window that are worth clearing and not cleared yet. */
-function clearableContent(
-  messages: readonly MessageParam[],
-  cleared: ClearedContent,
-): { resultIds: string[]; imageMessages: MessageParam[] } {
+/** Record results and images outside the recent window, reporting each newly cleared result. */
+function clearOldContent(messages: readonly MessageParam[], cleared: ClearedContent): string[] {
   const resultIds: string[] = [];
-  const imageMessages: MessageParam[] = [];
-  if (messages.length < harnessSetting<number>("compaction.microcompactMinMessages"))
-    return { resultIds, imageMessages };
+  if (messages.length < harnessSetting<number>("compaction.microcompactMinMessages")) return resultIds;
   const minChars = harnessSetting<number>("compaction.microcompactMinChars");
-  const calls = toolCallsById(messages);
   const end = Math.min(messages.length - keepRecentMessages(), pendingStart(messages));
-  for (const message of messages.slice(0, Math.max(0, end))) {
+  for (let index = 0; index < end; index++) {
+    const message = messages[index]!;
     if (!isContentBlocks(message.content)) continue;
-    if (hasImage(message) && !cleared.imageMessages.has(message)) imageMessages.push(message);
+    if (hasImage(message)) cleared.addImageMessage(message);
+    if (message.role !== "user") continue;
+    const calls = toolCallsById(messages[index - 1]);
     for (const block of message.content) {
-      if (block.type !== "tool_result" || block.is_error || cleared.results.has(block.tool_use_id)) continue;
-      // Tool results carry no tool name: the call with the same id has it.
+      if (block.type !== "tool_result" || block.is_error || cleared.noteFor(block)) continue;
       const call = calls.get(block.tool_use_id);
       if (!call || !CLEARABLE_TOOLS.has(call.name)) continue;
+      const note = microCompactToolResultContent(block.content) ?? clearedNote(call.name, call.input);
       // Image reads include a text caption alongside the image.
-      if (
-        Array.isArray(block.content) &&
-        block.content.some((item) => item.type === "image" || item.type === "document")
-      ) {
-        resultIds.push(block.tool_use_id);
-        continue;
+      const hasBinary =
+        Array.isArray(block.content) && block.content.some((item) => item.type === "image" || item.type === "document");
+      if (!hasBinary) {
+        const text = toolResultText(block.content);
+        if (text.startsWith(OLD_TOOL_RESULT_PLACEHOLDER) || text.length < minChars || text.length <= note.length)
+          continue;
       }
-      const text = toolResultText(block.content);
-      if (
-        text.startsWith(OLD_TOOL_RESULT_PLACEHOLDER) ||
-        text.length < minChars ||
-        text.length <= clearedNote(call.name, call.input).length
-      )
-        continue;
+      cleared.addResult(block, note);
       resultIds.push(block.tool_use_id);
     }
   }
-  return { resultIds, imageMessages };
-}
-
-/** Record in `cleared` what is worth clearing now; returns the ids of the results it adds. */
-function clearOldContent(messages: readonly MessageParam[], cleared: ClearedContent): string[] {
-  const { resultIds, imageMessages } = clearableContent(messages, cleared);
-  for (const id of resultIds) cleared.results.add(id);
-  for (const message of imageMessages) cleared.addImageMessage(message);
   return resultIds;
 }
 
 /** The conversation as the model is sent it: cleared results replaced by a note, collapsed images by `[image]`. */
 export function modelView(messages: MessageParam[], cleared: ClearedContent | undefined): MessageParam[] {
   if (!cleared || cleared.size === 0) return messages;
-  const calls = toolCallsById(messages);
   return messages.map((message) => {
     if (!isContentBlocks(message.content)) return message;
     const collapseImages = cleared.imageMessages.has(message);
-    if (
-      !collapseImages &&
-      !message.content.some((block) => block.type === "tool_result" && cleared.results.has(block.tool_use_id))
-    ) {
+    if (!collapseImages && !message.content.some((block) => block.type === "tool_result" && cleared.noteFor(block))) {
       return message;
     }
     const content = message.content.map((block) => {
       if (block.type === "image" && collapseImages) return { type: "text" as const, text: "[image]" };
-      if (block.type !== "tool_result" || !cleared.results.has(block.tool_use_id)) return block;
-      const binary = microCompactToolResultContent(block.content);
-      if (binary) return { ...block, content: binary };
-      const call = calls.get(block.tool_use_id);
-      return { ...block, content: clearedNote(call?.name ?? "tool", call?.input) };
+      const note = block.type === "tool_result" ? cleared.noteFor(block) : undefined;
+      return note ? { ...block, content: note } : block;
     });
     return copyMessageSource(message, { ...message, content } as MessageParam);
   });
@@ -415,16 +403,26 @@ export function getMessagesAfterCompactBoundary(messages: MessageParam[]): Messa
   return messages.slice(absoluteIndex + 1);
 }
 
+/** Only an earlier, unpaired call can account for a result. A later turn may reuse the id. */
+function hasDanglingResult(messages: MessageParam[], start: number): boolean {
+  const pending = new Set<string>();
+  for (let index = start; index < messages.length; index++) {
+    const message = messages[index]!;
+    for (const id of collectToolResultIdsFromMessage(message)) {
+      if (!pending.delete(id)) return true;
+    }
+    for (const id of collectToolIdsFromMessage(message)) pending.add(id);
+  }
+  return false;
+}
+
 /**
  * The first start after `start` that drops at least one message and leaves no
  * `tool_result` without its call, or the end when every message is dropped.
  */
 function nextSmallerTailStart(messages: MessageParam[], start: number): number {
   for (let next = start + 1; next < messages.length; next++) {
-    const tail = messages.slice(next);
-    const toolUses = new Set(tail.flatMap(collectToolIdsFromMessage));
-    const dangling = tail.flatMap(collectToolResultIdsFromMessage).some((id) => !toolUses.has(id));
-    if (!dangling) return next;
+    if (!hasDanglingResult(messages, next)) return next;
   }
   return messages.length;
 }
@@ -432,18 +430,8 @@ function nextSmallerTailStart(messages: MessageParam[], start: number): number {
 function findPreservedTailStart(messages: MessageParam[], desiredCount: number): number {
   let start = Math.max(0, messages.length - desiredCount);
 
-  while (start > 0) {
-    const tail = messages.slice(start);
-    const toolUses = new Set(tail.flatMap(collectToolIdsFromMessage));
-    const toolResults = new Set(tail.flatMap(collectToolResultIdsFromMessage));
-    const hasDanglingResult = [...toolResults].some((toolUseId) => !toolUses.has(toolUseId));
-    if (!hasDanglingResult) {
-      return start;
-    }
-    start -= 1;
-  }
-
-  return 0;
+  while (start > 0 && hasDanglingResult(messages, start)) start--;
+  return start;
 }
 
 /** Consecutive user prompts awaiting a reply must survive even a short or over-budget history. */
