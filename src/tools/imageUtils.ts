@@ -4,9 +4,8 @@
  * Both the `Read` tool (reading an image file) and the user-input path
  * (`@image.png` references, clipboard screenshots) funnel through here so
  * the supported formats, media-type mapping, and size guard stay in one
- * place. We deliberately do NOT resize/transcode (no native image deps):
- * an image that exceeds the API's per-image limit is rejected with a clear
- * message rather than silently downscaled.
+ * place. Only Read can request a smaller image preview after the size
+ * check. Attachments from a user are never silently downscaled.
  */
 
 import * as fs from "node:fs/promises";
@@ -77,9 +76,9 @@ export type ReadImageResult =
   | { ok: true; block: ImageBlock; bytes: number; mediaType: string }
   | { ok: false; error: string };
 
-export function formatImageSizeError(bytes: number): string {
+export function formatImageSizeError(bytes: number, maxBytes = MAX_IMAGE_BYTES): string {
   const mb = (bytes / (1024 * 1024)).toFixed(1);
-  const limit = (MAX_IMAGE_BYTES / (1024 * 1024)).toFixed(2);
+  const limit = (maxBytes / (1024 * 1024)).toFixed(2);
   return `Image too large (${mb} MB > ${limit} MB limit). Resize or compress it before sending.`;
 }
 

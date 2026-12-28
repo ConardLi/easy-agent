@@ -28,7 +28,12 @@ export class FileReadLedger {
 
   /** Note that the file at `resolvedPath` was read, or written, with these bytes. */
   record(resolvedPath: string, data: Uint8Array, mtimeMs = Date.now()): void {
-    this.#records.set(resolvedPath, { digest: digestOf(data), mtimeMs });
+    this.recordDigest(resolvedPath, digestOf(data), mtimeMs);
+  }
+
+  /** A streamed read covers every byte but retains only the requested page. */
+  recordDigest(resolvedPath: string, digest: string, mtimeMs: number): void {
+    this.#records.set(resolvedPath, { digest, mtimeMs });
   }
 
   /** Whether the file at `resolvedPath`, now holding `data`, was read and has not changed since. */

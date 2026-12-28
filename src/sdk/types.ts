@@ -934,6 +934,8 @@ export interface TurnResult {
   handled: boolean;
   /** How the agentic loop stopped; absent for local commands. */
   reason?: LoopTerminationReason;
+  /** Explanation and next step when the turn or repeated failure limit was reached. */
+  stopMessage?: string;
   /** Tool turns the agentic loop ran. */
   toolTurns?: number;
   /** Turns the session ran afterwards on its own (plan follow-ups). */
@@ -1032,6 +1034,7 @@ export type SessionEventBody =
       handled: boolean;
       reason?: LoopTerminationReason;
       toolTurns?: number;
+      stopMessage?: string;
       continuation?: TurnContinuation;
     }
   | { type: "turn_failed"; turnId: string; error: TurnFailure }
@@ -1068,7 +1071,7 @@ export type SessionEventBody =
   | { type: "request_opened"; request: InteractionRequest }
   | { type: "request_resolved"; requestId: string; kind: InteractionKind; resolution: InteractionResolution }
   | { type: "api_retry"; attempt: number; maxRetries: number; delayMs: number; message: string }
-  | { type: "stream_restart"; reason: "max_tokens_escalation" | "reactive_compact" }
+  | { type: "stream_restart"; reason: "max_tokens_escalation" | "reactive_compact" | "stream_retry" }
   | { type: "token_warning"; warning: TokenWarningResult }
   | {
       type: "compacted";

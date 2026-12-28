@@ -1,52 +1,26 @@
-import { execFile } from "node:child_process";
-import { readdir } from "node:fs/promises";
 import * as path from "node:path";
-import { promisify } from "node:util";
-import type { Tool, ToolContext, ToolResult } from "./Tool.js";
+import type { Tool } from "./Tool.js";
 import { resolveSafePath, withValidatedWorkspacePath, WorkspacePathError } from "./pathUtils.js";
-import { harnessSettingFor } from "../harness/active.js";
-import { childProcessEnvironment } from "../config/environment.js";
+import { searchFiles, searchOptions, SearchPage, statIfPresent } from "./workspaceSearch.js";
 
-const execFileAsync = promisify(execFile);
-
-interface GlobInput {
-  pattern: string;
-  path?: string;
+interface Match {
+  file: string;
+  mtime: number;
 }
 
-/**
- * Whether `command` runs from this process's PATH, the same lookup `execFile`
- * uses below. A login shell would reset PATH on some systems (and Windows has
- * no `sh`), hiding an `rg` the process itself can run.
- */
-async function hasCommand(command: string): Promise<boolean> {
-  try {
-    await execFileAsync(command, ["--version"], { windowsHide: true, env: childProcessEnvironment() });
-    return true;
-  } catch {
-    return false;
+/** Keep only the first page in sort order, even when millions of files match. */
+function include(matches: Match[], item: Match, limit: number) {
+  let low = 0;
+  let high = matches.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const other = matches[middle]!;
+    if (item.mtime > other.mtime || (item.mtime === other.mtime && item.file < other.file)) high = middle;
+    else low = middle + 1;
   }
-}
-
-function matchesGlob(candidate: string, pattern: string): boolean {
-  const normalizedCandidate = candidate.split(path.sep).join("/");
-  const normalizedPattern = pattern.split("\\").join("/");
-  if (path.posix.matchesGlob(normalizedCandidate, normalizedPattern)) return true;
-
-  const withoutLeadingDots = normalizedCandidate
-    .split("/")
-    .map((segment) => (segment.startsWith(".") ? segment.slice(1) : segment))
-    .join("/");
-  return path.posix.matchesGlob(withoutLeadingDots, normalizedPattern);
-}
-
-async function findFilesWithNode(basePath: string, pattern: string): Promise<string[]> {
-  const entries = await readdir(basePath, { recursive: true, withFileTypes: true });
-  return entries
-    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .filter((filePath) => matchesGlob(path.relative(basePath, filePath), pattern))
-    .sort((left, right) => left.localeCompare(right));
+  if (low >= limit) return;
+  matches.splice(low, 0, item);
+  if (matches.length > limit) matches.pop();
 }
 
 export const globTool: Tool = {
@@ -55,72 +29,51 @@ export const globTool: Tool = {
   capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["path"] } },
   render: { kind: "search", summaryKey: "pattern" },
   description:
-    "Find files whose path matches a glob pattern, such as **/*.ts or src/**/test_*.py, under path (default: the working directory). " +
-    "Returns the matching file paths. Hidden files are included; by default, files ignored by git are skipped when ripgrep is installed. " +
-    "Use this instead of find or ls in Bash.",
+    "Find files by glob, e.g. **/*.ts or src/**/test_*.py. Returns a limited list of paths, newest first by default. " +
+    "Includes hidden files but skips .git and ignored paths by default. Narrow the pattern or path if truncated. Use instead of find or ls in Bash.",
   inputSchema: {
     type: "object" as const,
     properties: {
       pattern: { type: "string", description: "Glob pattern to match, e.g. **/*.ts" },
       path: { type: "string", description: "Directory to search from (default: the working directory)" },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        description: "Return at most this many files, within the configured limit",
+      },
     },
     required: ["pattern"],
   },
-  async call(rawInput: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
-    const input = rawInput as unknown as GlobInput;
-    if (!input.pattern) {
-      return { content: "Error: pattern is required", isError: true };
-    }
-
-    const respectGitignore =
-      (await harnessSettingFor<boolean>(context.cwd, "tools.respectGitignore").catch(() => true)) !== false;
-    const displayBasePath = resolveSafePath(input.path ?? ".", context.cwd);
-
+  async call(rawInput, context) {
+    const { pattern, path: dir = ".", limit } = rawInput as { pattern: string; path?: string; limit?: number };
+    if (!pattern) return { content: "Error: pattern is required", isError: true };
     try {
-      return await withValidatedWorkspacePath(input.path ?? ".", context.cwd, async (basePath) => {
-        if (await hasCommand("rg")) {
-          const rgArgs = ["--files", "--hidden", "-g", input.pattern];
-          if (!respectGitignore) rgArgs.push("--no-ignore");
-          const { stdout } = await execFileAsync("rg", rgArgs, {
-            cwd: basePath,
-            env: childProcessEnvironment(),
-            maxBuffer: 1024 * 1024,
-          }).catch((error: unknown) => {
-            // rg exits with 1 when no file matches.
-            if ((error as { code?: unknown })?.code === 1) return { stdout: "" };
-            throw error;
-          });
-          const output = stdout.trim();
-          return {
-            content: output
-              ? `Matched files under ${displayBasePath}:\n${output}`
-              : `No files matched ${input.pattern}`,
-          };
+      const options = await searchOptions("Glob", context, limit);
+      const empty = `No files matched ${pattern}`;
+      const display = resolveSafePath(dir, context.cwd);
+      return await withValidatedWorkspacePath(dir, context.cwd, async (basePath) => {
+        if (options.excludeGit && basePath.split(path.sep).includes(".git")) return { content: empty };
+        let total = 0;
+        const matches: Match[] = [];
+        for await (const file of searchFiles(basePath, pattern, options)) {
+          const time = options.sortByMtime ? (await statIfPresent(path.join(basePath, file)))?.mtimeMs : 0;
+          if (time === undefined) continue;
+          include(matches, { file, mtime: time }, options.maxResults);
+          total++;
         }
-
-        const output = (await findFilesWithNode(basePath, input.pattern)).join("\n");
-        return {
-          content: output ? `Matched files under ${displayBasePath}:\n${output}` : `No files matched ${input.pattern}`,
-        };
+        const page = new SearchPage(options);
+        for (const match of matches) page.add(match.file);
+        return { content: page.text(empty, `Matched files under ${display}:`, total) };
       });
-    } catch (error: unknown) {
-      if (error instanceof WorkspacePathError) {
-        return { content: `Error: ${error.message}`, isError: true };
-      }
+    } catch (error) {
+      if (error instanceof WorkspacePathError) return { content: `Error: ${error.message}`, isError: true };
       return {
         content: `Error running glob search: ${error instanceof Error ? error.message : String(error)}`,
         isError: true,
       };
     }
   },
-  isReadOnly(): boolean {
-    return true;
-  },
-  isEnabled(): boolean {
-    return true;
-  },
-  isConcurrencySafe(): boolean {
-    // Pure directory walk via fast-glob; no shared state.
-    return true;
-  },
+  isReadOnly: () => true,
+  isEnabled: () => true,
+  isConcurrencySafe: () => true,
 };

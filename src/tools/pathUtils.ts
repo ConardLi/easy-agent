@@ -240,7 +240,12 @@ async function verifyLease(lease: WorkspacePathLease): Promise<void> {
 async function acquireReadLease(filePath: string, cwd: string): Promise<WorkspacePathLease> {
   const resolution = await resolveWorkspacePathDetails(filePath, cwd, false);
   const stats = await fs.stat(resolution.resolvedPath);
-  const flags = constants.O_RDONLY | NOFOLLOW_FLAG | (stats.isDirectory() ? DIRECTORY_FLAG : 0);
+  if (!stats.isFile() && !stats.isDirectory()) {
+    throw new WorkspacePathError(`Only regular files and directories can be read: ${filePath}`);
+  }
+  // Do not block if a regular file is replaced by a FIFO between stat and open.
+  const flags =
+    constants.O_RDONLY | NOFOLLOW_FLAG | (stats.isDirectory() ? DIRECTORY_FLAG : (constants.O_NONBLOCK ?? 0));
 
   let handle: FileHandle | undefined;
   try {
@@ -253,6 +258,9 @@ async function acquireReadLease(filePath: string, cwd: string): Promise<Workspac
 
   const lease: WorkspacePathLease = { resolution, stats, ...(handle ? { handle } : {}) };
   try {
+    if (handle && !sameFile(await handle.stat(), stats)) {
+      throw new WorkspacePathError(`Path changed while opening: ${filePath}`);
+    }
     await verifyLease(lease);
     return lease;
   } catch (error) {
@@ -264,11 +272,11 @@ async function acquireReadLease(filePath: string, cwd: string): Promise<Workspac
 export async function withValidatedWorkspacePath<T>(
   filePath: string,
   cwd: string,
-  operation: (resolvedPath: string, stats: Stats) => Promise<T>,
+  operation: (resolvedPath: string, stats: Stats, handle: FileHandle | undefined) => Promise<T>,
 ): Promise<T> {
   const lease = await acquireReadLease(filePath, cwd);
   try {
-    const result = await operation(lease.resolution.resolvedPath, lease.stats);
+    const result = await operation(lease.resolution.resolvedPath, lease.stats, lease.handle);
     await verifyLease(lease);
     return result;
   } finally {
@@ -477,16 +485,19 @@ export async function writeWorkspaceFileFrom(
     const originalDigest = existing ? contentDigest(existing.data) : null;
     const data = await produce(existing?.data ?? null, resolution.resolvedPath);
     await atomicWriteFile(resolution.resolvedPath, data, {
-      ...(originalDigest
-        ? {
-            beforeCommit: async () => {
-              const current = await readWorkspaceFile(filePath, cwd);
-              if (contentDigest(current.data) !== originalDigest) {
-                throw new ConcurrentFileModificationError(resolution.requestedPath);
-              }
-            },
-          }
-        : {}),
+      beforeCommit: async () => {
+        // A formatter can take time. Do not overwrite a file someone created in the meantime.
+        const current =
+          originalDigest === null
+            ? await resolveWorkspacePathDetails(filePath, cwd, true)
+            : await readWorkspaceFile(filePath, cwd);
+        if (
+          current.resolvedPath !== resolution.resolvedPath ||
+          ("data" in current ? contentDigest(current.data) !== originalDigest : current.exists)
+        ) {
+          throw new ConcurrentFileModificationError(resolution.requestedPath);
+        }
+      },
     });
     await resolveWorkspacePathDetails(filePath, cwd, false);
     return {

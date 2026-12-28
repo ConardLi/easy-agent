@@ -514,10 +514,27 @@ async function assertTruncatedStreams(): Promise<void> {
   );
 }
 
+/** A normal EOF at the HTTP layer need not be a complete model response. */
+async function assertInterruptedStreams(): Promise<void> {
+  for (const [profile, chunks] of [
+    [oai("openai-chat", "chat"), OAI_TEXT_STREAM.slice(0, 2)],
+    [oai("openai-responses", "responses"), OAI_RESPONSES_REASONING_STREAM.slice(0, -1)],
+    [gem, GEMINI_RICH_STREAM.slice(0, 1)],
+  ] as const) {
+    installFetch(chunks);
+    try {
+      await assert.rejects(collectViaProvider(profile, params(TEXT_MSGS)), /before the model finished/i);
+    } finally {
+      restoreFetch();
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const update = process.argv.includes("--update");
   await assertNamedToolRequests();
   await assertTruncatedStreams();
+  await assertInterruptedStreams();
   const recording = await buildRecording();
 
   await mkdir(path.dirname(GOLDEN_PATH), { recursive: true });

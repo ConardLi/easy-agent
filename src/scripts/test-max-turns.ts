@@ -250,6 +250,9 @@ try {
     assert.equal(result.code, 1, result.stderr);
     const line = resultLine(result.stdout);
     assert.equal(line.subtype, "error_max_turns");
+    assert.match(String(line.result), /Stopped after 3 .*turns/);
+    assert.match(String(line.result), /--max-turns/);
+    assert.doesNotMatch(String(line.result), /--resume/, "the default headless session is not saved");
     assert.equal(line.num_turns, 3);
     assert.equal(loopRequests, 3);
   });

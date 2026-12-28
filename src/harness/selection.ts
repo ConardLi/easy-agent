@@ -116,6 +116,16 @@ export function toolConfigProblems(resolved: ResolvedHarness, builtInNames: read
     if (readOnly.length > 0 && name !== "Read") {
       problems.push(`tools.config.${name}: ${readOnly.join(", ")} apply only to Read`);
     }
+    const searchOnly = (["maxResults", "excludeGit"] as const).filter((key) => settings[key] !== undefined);
+    if (searchOnly.length > 0 && name !== "Grep" && name !== "Glob") {
+      problems.push(`tools.config.${name}: ${searchOnly.join(", ")} apply only to Grep and Glob`);
+    }
+    if (settings.maxFallbackBytes !== undefined && name !== "Grep") {
+      problems.push(`tools.config.${name}: maxFallbackBytes applies only to Grep`);
+    }
+    if (settings.sortByMtime !== undefined && name !== "Glob") {
+      problems.push(`tools.config.${name}: sortByMtime applies only to Glob`);
+    }
     const bashOnly = BASH_ONLY_SETTINGS.filter((key) => settings[key] !== undefined);
     if (bashOnly.length > 0 && name !== "Bash") {
       problems.push(`tools.config.${name}: ${bashOnly.join(", ")} apply only to Bash`);

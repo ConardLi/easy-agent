@@ -22,7 +22,7 @@ import {
 import { loadMaxTurnsSetting } from "../config/features.js";
 import { ClearedContent, compactMessages, estimateSentTokens, modelView } from "../context/compaction.js";
 import { CompactionStrategyError } from "../context/compactionStrategy.js";
-import { autoCompactIfNeeded, calculateTokenWarningState } from "../context/autoCompact.js";
+import { autoCompactIfNeeded, calculateTokenWarningState, resetAutoCompactFailures } from "../context/autoCompact.js";
 import { formatSessionUsage } from "../utils/tokens.js";
 import { formatProjectSessionHistory } from "../session/history.js";
 import { fileHistoryMakeSnapshot } from "../session/fileHistory.js";
@@ -177,6 +177,14 @@ export class QueryEngine {
   /** The open plan items, for the state a summary brings back. */
   private readonly planItems = () =>
     openPlanText(this.toolContext.sessionId ?? "default", getToolsForMode(this.currentPermissionMode));
+  private restorePermissions() {
+    return {
+      sessionId: this.toolContext.sessionId,
+      mode: this.currentPermissionMode,
+      settings: this.permissionSettings,
+      sessionRules: this.sessionPermissionRules,
+    };
+  }
   private modeChangeCallback?: (mode: PermissionMode, previousMode: PermissionMode) => void;
   private needsPlanModeExitAttachment = false;
   /**
@@ -800,52 +808,29 @@ export class QueryEngine {
       // it was; the turn then starts interrupted, like one before its request.
       const compactAbort = this.beginAbortable();
       try {
-        // Micro-compact old tool results first
-        const microResult = await compactMessages(this.messages, undefined, {
+        // One pass clears old results then checks whether a summary is still needed.
+        const result = await autoCompactIfNeeded(this.messages, this.getActiveModel(), {
           usage: this.lastCallUsage,
           usageAnchorIndex: this.usageAnchorIndex,
           systemPrompt: previewSystemPrompt,
-          model: this.getActiveModel(),
           cwd: this.toolContext.cwd,
           signal: compactAbort.signal,
           ...(this.lastResponseAt !== undefined ? { idleMs: Date.now() - this.lastResponseAt } : {}),
           planItems: this.planItems,
+          permissions: this.restorePermissions(),
           cleared: this.cleared,
         });
-        if (microResult.didMicroCompact || microResult.didCompact) {
-          this.messages = [...microResult.messages];
-          compactedThisTurn ||= microResult.didCompact;
+        if (result.didMicroCompact || result.didCompact) {
+          this.messages = [...result.messages];
+          compactedThisTurn ||= result.didCompact;
           // Clearing keeps the messages, and the estimate takes off what it saved.
-          if (microResult.didCompact) this.invalidateUsageAnchor();
+          if (result.didCompact) this.invalidateUsageAnchor();
           yield { type: "messages_updated", messages: [...this.messages] };
           yield {
             type: "compacted",
-            summary: microResult.summary,
-            trigger: microResult.didCompact ? "auto" : "micro",
-            ...(microResult.strategy ? { strategy: microResult.strategy } : {}),
-          };
-        }
-
-        // Auto-compact with circuit breaker if still over threshold
-        const { result: autoResult, didAutoCompact } = await autoCompactIfNeeded(this.messages, this.getActiveModel(), {
-          usage: this.lastCallUsage,
-          usageAnchorIndex: this.usageAnchorIndex,
-          systemPrompt: previewSystemPrompt,
-          cwd: this.toolContext.cwd,
-          signal: compactAbort.signal,
-          cleared: this.cleared,
-          planItems: this.planItems,
-        });
-        if (didAutoCompact) {
-          this.messages = [...autoResult.messages];
-          compactedThisTurn = true;
-          this.invalidateUsageAnchor();
-          yield { type: "messages_updated", messages: [...this.messages] };
-          yield {
-            type: "compacted",
-            summary: autoResult.summary,
-            trigger: "auto",
-            ...(autoResult.strategy ? { strategy: autoResult.strategy } : {}),
+            summary: result.summary,
+            trigger: result.didCompact ? "auto" : "micro",
+            ...(result.strategy ? { strategy: result.strategy } : {}),
           };
         }
       } catch (error) {
@@ -1083,6 +1068,7 @@ export class QueryEngine {
   }
 
   private invalidateUsageAnchor(): void {
+    resetAutoCompactFailures();
     this.usageAnchorIndex = -1;
     this.lastCallUsage = { input_tokens: 0, output_tokens: 0 };
   }
@@ -1269,6 +1255,7 @@ export class QueryEngine {
         this.toolContext.fileReads?.clear();
         this.toolContext.shell?.forgetDirectory();
         this.cleared.reset();
+        this.invalidateUsageAnchor();
         yield { type: "session_cleared" };
         yield { type: "messages_updated", messages: [] };
         yield { type: "command", kind: "info", message: "Conversation cleared." };
@@ -1400,6 +1387,7 @@ export class QueryEngine {
         try {
           result = await compactMessages(this.messages, focus || undefined, {
             planItems: this.planItems,
+            permissions: this.restorePermissions(),
             cleared: this.cleared,
             usage: this.lastCallUsage,
             usageAnchorIndex: this.usageAnchorIndex,

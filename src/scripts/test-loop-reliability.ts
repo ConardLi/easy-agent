@@ -1,0 +1,246 @@
+/** Offline retries, truncated calls, repeated failures and sub-agent boundaries. */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionEvent } from "../sdk/types.js";
+import type { Tool } from "../tools/Tool.js";
+import {
+  createReplayServer,
+  replayProfile,
+  type ReplayContentBlock,
+  type ReplayMessageResponse,
+} from "./fixtures/modelReplay.js";
+
+const root = await realpath(await mkdtemp(join(tmpdir(), "agent-loop-")));
+const cwd = join(root, "project");
+const settings = join(root, ".easy-agent");
+await Promise.all([mkdir(cwd), mkdir(settings)]);
+for (const key of Object.keys(process.env)) {
+  if (/^(EASY_AGENT_|ANTHROPIC_|OPENAI_|GEMINI_|GOOGLE_|MCP_)/.test(key)) delete process.env[key];
+}
+process.env.HOME = root;
+process.env.USERPROFILE = root;
+process.env.EASY_AGENT_DISABLE_HOOKS = "1";
+process.chdir(cwd);
+const { createAgentRuntime } = await import("../sdk/index.js");
+const { validateToolInput } = await import("../tools/inputValidation.js");
+const { runTools } = await import("../core/agenticLoop.js");
+
+const say = (text: string): ReplayContentBlock => ({ type: "text", text });
+const call = (id: string, name: string, input: Record<string, unknown>): ReplayContentBlock => ({
+  type: "tool_use",
+  id,
+  name,
+  input,
+});
+const message = (
+  content: ReplayContentBlock[],
+  stopReason: ReplayMessageResponse["stopReason"] = "end_turn",
+  interrupt?: ReplayMessageResponse["interrupt"],
+): ReplayMessageResponse => ({
+  kind: "message",
+  content,
+  stopReason,
+  interrupt,
+  usage: { input_tokens: 12, output_tokens: 5 },
+});
+const done = message([say("finished")]);
+
+async function replay(
+  responses: ReplayMessageResponse[],
+  features: Record<string, unknown> = {},
+  maxOutputTokens = 12000,
+) {
+  const server = createReplayServer(responses.map((response) => ({ response })));
+  await server.start();
+  try {
+    const profile = replayProfile(server.baseURL);
+    await writeFile(
+      join(settings, "settings.json"),
+      JSON.stringify({
+        model: "main",
+        models: { main: { ...profile, capabilities: { ...profile.capabilities, maxOutputTokens } } },
+        toolSearch: "off",
+        harnesses: { default: { features: { maxRetries: 1, ...features } } },
+      }),
+    );
+    const runtime = await createAgentRuntime({ cwd, trust: "session", services: false });
+    try {
+      const events: SessionEvent[] = [];
+      const session = await runtime.createSession({
+        persist: false,
+        handlers: { permission: (request) => ({ decision: request.toolName === "Agent" ? "allow_once" : "deny" }) },
+      });
+      session.subscribe((event) => events.push(event));
+      const result = await session.send("Please inspect this project.");
+      const bodies = server.exchanges.map((exchange) => exchange.request.body);
+      return { result, bodies, events };
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await server.close();
+  }
+}
+
+try {
+  for (const fault of ["eof", "overload", "disconnect"] as const) {
+    const { result, bodies, events } = await replay([message([say("discard me")], "end_turn", fault), done]);
+    assert.equal(result.reason, "completed");
+    assert.equal(bodies.length, 2, fault);
+    assert.deepEqual(bodies[0], bodies[1], "retry the identical prompt without partial content");
+    const restarts = events.filter((event) => event.type === "stream_restart");
+    assert.deepEqual(
+      restarts.map((event) => event.reason),
+      ["stream_retry"],
+    );
+    assert.equal(events.filter((event) => event.type === "api_retry").length, 1);
+    const committed = events.filter((event) => event.type === "assistant_message");
+    assert.equal(committed.length, 1);
+    assert.doesNotMatch(JSON.stringify(committed), /discard me/);
+  }
+  const tool = call("interrupted", "Read", { file_path: "notes.txt" });
+  for (const fault of ["eof", "overload"] as const) {
+    const { result, bodies, events } = await replay([message([tool], "tool_use", fault), done]);
+    assert.equal(result.reason, "model_error");
+    assert.equal(bodies.length, 1, "no retry once a tool call started");
+    assert.ok(!events.some((event) => event.type === "tool_completed"));
+  }
+  const disconnected = message([say("draft")], "end_turn", "eof");
+  for (const features of [{ retryInterruptedStreams: false }, { maxRetries: 0 }]) {
+    const run = await replay([disconnected, done], features);
+    assert.equal(run.bodies.length, 1);
+    assert.equal(run.result.reason, "model_error");
+  }
+  const exhausted = await replay([disconnected, disconnected, done]);
+  assert.equal(exhausted.bodies.length, 2);
+  assert.equal(exhausted.result.reason, "model_error");
+  console.log("Interrupted streams retry only before tool calls, and respect the retry budget.");
+
+  const cutoff = message(
+    [call("closed", "Read", { file_path: "notes.txt" }), call("cut", "Write", { file_path: "no", content: "never" })],
+    "max_tokens",
+  );
+  const continued = await replay([cutoff, cutoff, done]);
+  assert.deepEqual(
+    continued.bodies.map((body) => body.max_tokens),
+    [8000, 12000, 8000],
+  );
+  assert.deepEqual(continued.bodies[0]!.messages, continued.bodies[1]!.messages);
+  const history = JSON.stringify(continued.bodies[2]!.messages);
+  assert.match(history, /"tool_use_id":"closed"/);
+  assert.match(history, /"is_error":true/);
+  assert.match(history, /truncated/i);
+  assert.doesNotMatch(history, /"cut"|"never"/);
+  assert.ok(!continued.events.some((event) => event.type === "request_opened"));
+  assert.ok(!continued.events.some((event) => event.type === "tool_completed" && !event.result.isError));
+  const dropped = await replay([cutoff, done], { pairTruncatedCalls: false }, 8000);
+  assert.doesNotMatch(JSON.stringify(dropped.bodies[1]!.messages), /"closed"|"cut"/);
+  console.log("Escalation respects model limits and cancelled calls stay paired.");
+
+  const failure = (n: number, file = "missing.txt") =>
+    message([call("t" + n, "Read", n % 2 ? { file_path: file, limit: 1 } : { limit: 1, file_path: file })], "tool_use");
+  const stuck = await replay([failure(1), failure(2), failure(3), done]);
+  assert.equal(stuck.bodies.length, 3);
+  assert.doesNotMatch(JSON.stringify(stuck.bodies[1]!.messages), /different approach/);
+  assert.match(JSON.stringify(stuck.bodies[2]!.messages), /different approach/);
+  assert.match(stuck.result.stopMessage ?? "", /Read.*3/);
+  assert.equal(stuck.result.reason, "model_error");
+  assert.equal(stuck.events.filter((event) => event.type === "tool_completed").length, 3);
+  const changed = await replay([failure(1), failure(2), failure(3, "different.txt"), failure(4), done]);
+  assert.equal(changed.result.reason, "completed");
+  const unlimited = await replay([failure(1), failure(2), failure(3), done], { repeatedFailureLimit: 0 });
+  assert.equal(unlimited.result.reason, "completed");
+  const limited = await replay([failure(1), done], { maxTurns: 1 });
+  assert.equal(limited.result.reason, "max_turns");
+  assert.match(limited.result.stopMessage ?? "", /features.maxTurns/);
+  assert.equal(
+    limited.events.find((event) => event.type === "turn_completed")?.stopMessage,
+    limited.result.stopMessage,
+  );
+  console.log("Identical tool failures warn before stopping and changed arguments reset the count.");
+
+  const launch = message(
+    [call("agent", "Agent", { prompt: "Find notes.", description: "Search this workspace", subagent_type: "Explore" })],
+    "tool_use",
+  );
+  const bash = message([call("shell", "Bash", { command: "touch unapproved.txt" })], "tool_use");
+  const explore = await replay([launch, bash, done, done]);
+  const names = (explore.bodies[1]!.tools as { name: string }[]).map((tool) => tool.name);
+  assert.deepEqual(names.sort(), ["Bash", "Glob", "Grep", "Read"]);
+  assert.match(JSON.stringify(explore.bodies[2]!.messages), /read-only/i);
+  assert.ok(
+    !explore.events.some(
+      (e) => e.type === "request_opened" && e.request.kind === "permission" && e.request.toolName === "Bash",
+    ),
+  );
+  const capped = await replay([launch, failure(1), done], { subagentMaxTurns: 1 });
+  assert.match(JSON.stringify(capped.bodies[2]!.messages), /features.subagentMaxTurns/);
+  console.log("Built-in Explore allows only search, read and read-only foreground shell commands.");
+
+  const observed: unknown[] = [];
+  const fixture: Tool = {
+    name: "TypedTool",
+    description: "fixture",
+    inputSchema: {
+      type: "object",
+      properties: {
+        count: { type: "integer", minimum: 1 },
+        enabled: { type: "boolean" },
+        amounts: { type: "array", items: { type: "number" } },
+        text: { type: "string" },
+      },
+    },
+    isReadOnly: () => true,
+    isEnabled: () => true,
+    isConcurrencySafe: (input) => {
+      observed.push(input);
+      return true;
+    },
+    async call(input) {
+      observed.push(input);
+      return { content: "ok" };
+    },
+  };
+  const original = { enabled: "false", count: "10", amounts: ["-2.5", "1e2"], text: "10" };
+  const typed = { enabled: false, count: 10, amounts: [-2.5, 100], text: "10" };
+  const run = await runTools(
+    [{ type: "tool_use", id: "typed", name: fixture.name, input: original }],
+    { cwd },
+    { availableTools: [fixture] },
+  );
+  assert.equal(run.executions[0]?.result.content, "ok");
+  assert.equal(observed.length, 2);
+  for (const input of observed) assert.deepEqual(input, typed);
+  assert.equal(original.enabled, "false");
+  assert.equal(original.amounts[0], "-2.5");
+  for (const count of [
+    "",
+    " ",
+    "01",
+    "0",
+    "-1",
+    "1.2",
+    "1foo",
+    " 10",
+    "Infinity",
+    "1e1000",
+    "9007199254740993",
+    true,
+  ]) {
+    assert.equal(validateToolInput(fixture, { count }).ok, false, String(count));
+  }
+  for (const enabled of ["True", "1", "yes", 1, null]) assert.equal(validateToolInput(fixture, { enabled }).ok, false);
+  const numeric = message([call("n", "Read", { file_path: "missing.txt", limit: "10" })], "tool_use");
+  const strict = await replay([numeric, done], { coerceToolInput: false });
+  assert.match(JSON.stringify(strict.bodies[1]!.messages), /Invalid input for Read/);
+  const converted = await replay([numeric, done]);
+  assert.doesNotMatch(JSON.stringify(converted.bodies[1]!.messages), /Invalid input for Read/);
+  const called = converted.events.find((event) => event.type === "tool_completed");
+  assert.equal(called?.input.limit, 10);
+  console.log("Only unambiguous JSON scalars normalize, before scheduling, permissions and execution.");
+} finally {
+  process.chdir(tmpdir());
+  await rm(root, { recursive: true, force: true });
+}

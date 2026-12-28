@@ -1,19 +1,5 @@
-/**
- * Built-in `Explore` agent — read-only code search specialist.
- *
- * The definition declares `disallowedTools: ['Agent', 'Write', 'Edit', ...]`
- * AND a "READ-ONLY MODE" header in the system prompt to belt-and-suspenders
- * its read-only guarantee.
- *
- * Why both?
- *   - `disallowedTools` is the structural guarantee: even if the model
- *     ignores the prompt, it physically cannot call Write/Edit because
- *     resolveAgentTools strips them from the tool pool.
- *   - The prompt header is the cooperative guarantee: it tells the model
- *     "don't even try to write" so it doesn't waste turns on disallowed
- *     calls and doesn't propose write actions in its summary.
- */
-
+/** The built-in Explore agent receives a fixed read-only tool list.
+ * Its prompt explains the restrictions enforced at tool dispatch. */
 import type { AgentDefinition } from "../types.js";
 
 const SYSTEM_PROMPT = `You are a read-only code-exploration sub-agent for Easy Agent.
@@ -51,10 +37,10 @@ export const EXPLORE_AGENT: AgentDefinition = {
     "Read-only code search and exploration agent. Use when you need to thoroughly " +
     "find files, search code, or trace usages across the codebase WITHOUT making " +
     "changes. Returns a concise report of where things live and how they're used.",
-  // Explicitly deny write tools even though the prompt says so. resolveAgentTools
-  // strips Agent automatically; the others are redundant-with-the-prompt belt
-  // and suspenders for safety.
-  disallowedTools: ["Write", "Edit", "MemoryWrite"],
+  // Keep future tools and extensions out by default. The dispatch layer
+  // independently checks Bash arguments before any permission grant applies.
+  tools: ["Read", "Grep", "Glob", "Bash"],
+  disallowedTools: ["Write", "Edit", "MultiEdit", "MemoryWrite"],
   source: "built-in",
   getSystemPrompt: () => SYSTEM_PROMPT,
 };

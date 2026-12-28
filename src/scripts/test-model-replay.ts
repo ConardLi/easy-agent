@@ -227,7 +227,7 @@ const SCENARIO_SPECS: Record<ScenarioName, ScenarioSpec> = {
 
   compaction: {
     description:
-      "Default Harness covering manual /compact summarization followed by a prompt-too-long error that triggers reactive compaction and retry.",
+      "Default Harness covering manual /compact and reactive compaction with oversized input, truncated output and a pending prompt.",
     steps: [
       {
         label: "turn 1: initial reply",
@@ -264,7 +264,26 @@ const SCENARIO_SPECS: Record<ScenarioName, ScenarioSpec> = {
         },
       },
       {
-        label: "reactive compaction summary",
+        label: "reactive compaction: input exceeds the summary window",
+        response: {
+          kind: "error",
+          status: 400,
+          errorType: "invalid_request_error",
+          message: "prompt is too long: 210000 tokens > 200000 maximum",
+        },
+      },
+      {
+        label: "reactive compaction: trimmed request hits the output limit",
+        response: {
+          kind: "message",
+          id: "msg_replay_cmp_short",
+          content: [{ type: "text", text: "<summary>cut off</summary>" }],
+          stopReason: "max_tokens",
+          usage: { input_tokens: 95, output_tokens: 8000 },
+        },
+      },
+      {
+        label: "reactive compaction: shorter summary",
         response: {
           kind: "message",
           id: "msg_replay_cmp_4",
@@ -529,6 +548,10 @@ async function runScenarioChild(
         assert.ok(
           events.some((e) => e.type === "stream_restart" && e.reason === "reactive_compact"),
           "reactive compaction restart event emitted",
+        );
+        assert.ok(
+          events.some((e) => e.type === "compacted" && e.summary?.includes("Reactive summary")),
+          "the session publishes the summary it actually used",
         );
         assertions.turn2Text = turn2Text;
         await session.close();
@@ -889,6 +912,14 @@ async function main(): Promise<void> {
     } else if (name === "compaction") {
       assert.equal(output.exchanges[1]!.request.body.stream, undefined, "manual compaction is non-streaming");
       assert.equal(output.exchanges[3]!.request.body.stream, undefined, "reactive compaction is non-streaming");
+      const body = (index: number) => output.exchanges[index]!.request.body;
+      assert.match(JSON.stringify(body(3).messages), /Manual summary of turn 1/);
+      assert.doesNotMatch(JSON.stringify(body(4).messages), /Manual summary of turn 1/);
+      assert.match(JSON.stringify(body(5).system), /previous summary was cut off/);
+      const retry = JSON.stringify(body(6).messages);
+      assert.match(retry, /Continue after compaction\./);
+      assert.match(retry, /Reactive summary/);
+      assert.doesNotMatch(retry, /cut off|Context exceeded limit/);
     } else if (name === "retry-and-abort") {
       assert.deepEqual(
         output.exchanges[0]!.request.body,

@@ -1,3 +1,4 @@
+import { EditFeedback } from "./editFeedback.js";
 import { dirname } from "node:path";
 import { getProjectMemoryDir } from "../context/memory/memdir.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
@@ -57,17 +58,18 @@ export const fileWriteTool: Tool = {
 
     const ledger = context.fileReads && (await readBeforeEditEnabled(context.cwd)) ? context.fileReads : undefined;
     try {
-      const result = await writeWorkspaceFileFrom(input.file_path, context.cwd, (existing, resolvedPath) => {
+      const feedback = new EditFeedback(context);
+      const result = await writeWorkspaceFileFrom(input.file_path, context.cwd, async (existing, resolvedPath) => {
         // An empty file has nothing to lose.
         if (ledger && existing && existing.length > 0) {
           requireRead(ledger, resolvedPath, input.file_path, existing, "overwrite");
         }
-        return bytesFor(input.content, existing);
+        return feedback.prepare(resolvedPath, existing, bytesFor(input.content, existing));
       });
       context.fileReads?.record(result.resolvedPath, result.data);
 
       return {
-        content: `${result.existed ? "Updated" : "Created"} file: ${result.requestedPath} (${input.content.length} chars)`,
+        content: `${result.existed ? "Updated" : "Created"} file: ${result.requestedPath} (${input.content.length} chars)${await feedback.finish()}`,
       };
     } catch (error: unknown) {
       if (error instanceof FileNotReadError || error instanceof ConcurrentFileModificationError) {

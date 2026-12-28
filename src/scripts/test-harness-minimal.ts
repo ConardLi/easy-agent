@@ -155,6 +155,11 @@ try {
       "toolSearch",
       "promptCaching",
       "experimentalBetas",
+      "retryInterruptedStreams",
+      "repeatedFailureLimit",
+      "coerceToolInput",
+      "pairTruncatedCalls",
+      "subagentMaxTurns",
     ]) {
       assert.notEqual(MINIMAL_SPEC.features?.[key as keyof typeof MINIMAL_SPEC.features], undefined, key);
     }

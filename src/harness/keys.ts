@@ -29,6 +29,12 @@ export const DEFAULT_KEEP_RECENT_MESSAGES = 8;
 export const DEFAULT_MICROCOMPACT_THRESHOLD = 0.5;
 /** Minutes without a model response after which old tool results are cleared when nothing sets `compaction.microcompactIdleMinutes`. */
 export const DEFAULT_MICROCOMPACT_IDLE_MINUTES = 60;
+export const DEFAULT_MICROCOMPACT_MIN_MESSAGES = 10;
+export const DEFAULT_MIN_CLEARED_CHARS = 1_000;
+export const DEFAULT_SUMMARY_MAX_TOKENS = 8_000;
+export const DEFAULT_SUMMARY_RESULT_CHARS = 4_000;
+export const DEFAULT_MAX_SUMMARY_TRIMS = 3;
+export const DEFAULT_RESTORE_FILE_BYTES = 1_000_000;
 /** Recently read files a summary brings back when nothing sets `compaction.restoreFiles`. */
 export const DEFAULT_RESTORE_FILES = 5;
 /** Tokens of restored files and plan after a summary when nothing sets `compaction.restoreTokens`. */
@@ -222,7 +228,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "tools.config",
       "tools",
-      "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars.",
+      "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
     ),
     applied: true,
   },
@@ -233,6 +239,35 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "Edit, MultiEdit, and Write change an existing file only after Read, and only while it is unchanged since.",
       true,
     ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "tools.editDiagnostics",
+      "tools",
+      "Report new errors from an active language server after editing.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly("tools.diagnosticTimeoutMs", "tools", "Total time in milliseconds for both diagnostic snapshots.", 800),
+    applied: true,
+  },
+  {
+    ...specOnly("tools.diagnosticLimit", "tools", "Maximum new errors shown per edit.", 5),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "tools.formatters",
+      "tools",
+      "Optional formatters by file extension. Each array contains the absolute executable path and fixed arguments. Reads stdin and writes stdout.",
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly("tools.formatterTimeoutMs", "tools", "Maximum time in milliseconds for one formatter.", 2000),
     applied: true,
   },
   {
@@ -341,6 +376,60 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "compaction",
       "Minutes without a model response after which the next turn clears old tool results whatever the size; 0 turns it off.",
       DEFAULT_MICROCOMPACT_IDLE_MINUTES,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.microcompactMinMessages",
+      "compaction",
+      "Minimum history length before clearing old tool results and images.",
+      DEFAULT_MICROCOMPACT_MIN_MESSAGES,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.microcompactMinChars",
+      "compaction",
+      "Minimum length of a text tool result eligible for clearing.",
+      DEFAULT_MIN_CLEARED_CHARS,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.summaryMaxTokens",
+      "compaction",
+      "Output limit of the summary request, capped by the model's output budget.",
+      DEFAULT_SUMMARY_MAX_TOKENS,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.summaryResultChars",
+      "compaction",
+      "Characters kept from the start and end of each tool result in the summary request.",
+      DEFAULT_SUMMARY_RESULT_CHARS,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.summaryTrimRetries",
+      "compaction",
+      "Retries with earlier messages removed when the summary input exceeds the model window. Set to 0 to disable retries.",
+      DEFAULT_MAX_SUMMARY_TRIMS,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "compaction.restoreFileBytes",
+      "compaction",
+      "Maximum size in bytes of a file restored after a summary.",
+      DEFAULT_RESTORE_FILE_BYTES,
     ),
     applied: true,
   },
@@ -569,6 +658,51 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     defaultValue: DEFAULT_MAX_RETRIES,
     merge: "replace",
     env: envInteger("EASY_AGENT_MAX_RETRIES", 0),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.retryInterruptedStreams",
+      "features",
+      "Retry an interrupted response before the first tool call, within maxRetries.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.repeatedFailureLimit",
+      "features",
+      "Stop after this many identical consecutive tool failures. Warn on the second. Zero disables the guard.",
+      3,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.coerceToolInput",
+      "features",
+      "Accept JSON boolean and number strings for explicitly typed tool fields before validation.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.pairTruncatedCalls",
+      "features",
+      "Report closed calls before an output cutoff as cancelled, without executing them.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.subagentMaxTurns",
+      "features",
+      "Default tool-turn limit for a sub-agent without its own limit.",
+      30,
+    ),
     applied: true,
   },
   {

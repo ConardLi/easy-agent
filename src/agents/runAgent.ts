@@ -40,7 +40,7 @@ import { drainUnreadMessages, formatMailboxAttachment } from "../utils/teammateM
 import { markLeadingSource, markMessageSource } from "../core/messageSources.js";
 import { describeSystemPrompt } from "../trace/requestTrace.js";
 import { recordDecision } from "../trace/decisions.js";
-import { activeHarness, withHarness } from "../harness/active.js";
+import { activeHarness, harnessSetting, withHarness } from "../harness/active.js";
 import { getAllTools } from "../tools/index.js";
 import { buildSystemPromptWithLayout } from "../context/systemPrompt.js";
 import {
@@ -50,8 +50,6 @@ import {
   type SubAgentNarrowing,
   type SubAgentOverlay,
 } from "./overlay.js";
-
-export const DEFAULT_AGENT_MAX_TURNS = 30;
 
 /** Streamed progress events forwarded to the parent's onProgress callback. */
 export type AgentProgressEvent =
@@ -243,7 +241,7 @@ export async function prepareSubAgent(
     tools: resolved.resolvedTools,
     invalidTools: resolved.invalidTools,
     systemPrompt,
-    maxTurns: overlay.maxTurns ?? DEFAULT_AGENT_MAX_TURNS,
+    maxTurns: overlay.maxTurns ?? harnessSetting<number>("features.subagentMaxTurns"),
     permissionMode: composed.permissionMode,
     ...(permissionSettings ? { permissionSettings } : {}),
     narrowed: composed.narrowed,
@@ -374,7 +372,7 @@ export async function runChildAgent(params: RunChildAgentParams): Promise<AgentR
       sessionPermissionRules: params.sessionPermissionRules,
       onPermissionRequest: params.onPermissionRequest,
       shouldAvoidPermissionPrompts: params.shouldAvoidPermissionPrompts,
-      subagentInfo: { agentId, agentType },
+      subagentInfo: { agentId, agentType, readOnlyShell: overlay.source === "built-in" && agentType === "Explore" },
       // A backgrounded sub-agent has no one waiting on its result, so
       // a 529 capacity overload should fail fast rather than amplify load.
       // Interactive sub-agents stay foreground (retry 529).
@@ -385,6 +383,7 @@ export async function runChildAgent(params: RunChildAgentParams): Promise<AgentR
     let totalUsage: Usage = { input_tokens: 0, output_tokens: 0 };
     let turnCount = 0;
     let reason: LoopTerminationReason = "completed";
+    let stopMessage: string | undefined;
 
     while (true) {
       const { value, done } = await loop.next();
@@ -395,6 +394,7 @@ export async function runChildAgent(params: RunChildAgentParams): Promise<AgentR
         reason = value.reason;
         break;
       }
+      if (value.type === "turn_complete") stopMessage = value.stopMessage;
       if (params.onProgress) {
         switch (value.type) {
           case "tool_use_start":
@@ -442,7 +442,7 @@ export async function runChildAgent(params: RunChildAgentParams): Promise<AgentR
     const totalDurationMs = Date.now() - startTime;
     const totalTokens = (totalUsage.input_tokens ?? 0) + (totalUsage.output_tokens ?? 0);
 
-    const warnings: string[] = [];
+    const warnings: string[] = stopMessage ? [stopMessage] : [];
     if (prepared.invalidTools.length > 0) {
       warnings.push(
         `Agent '${agentType}' references unknown tools that were ignored: ${prepared.invalidTools.join(", ")}`,

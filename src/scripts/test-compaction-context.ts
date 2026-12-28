@@ -275,6 +275,88 @@ try {
 
   console.log("The summary");
 
+  await check("a short reactive summary keeps every unanswered prompt and attachment verbatim", async () => {
+    const pending: MessageParam[] = [
+      { role: "user", content: "continue, but leave the README alone" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look at this" },
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } },
+        ],
+      },
+    ];
+    const messages = [...textTurns(2), ...pending];
+    fixture.script([{ kind: "text", text: "<summary>previous work</summary>" }]);
+    const result = await compactMessages(messages, undefined, {
+      model: FIXTURE_MODEL,
+      force: true,
+      trigger: "reactive",
+    });
+    assert.deepEqual(result.messages.slice(2), pending);
+  });
+
+  await check("a stop at the output limit overrides even a closing tag, and drafts stay out", () => {
+    assert.ok("problem" in extractSummary("<summary>seems complete</summary>", "max_tokens"));
+    assert.ok("problem" in extractSummary("<SUMMARY>cut", "end_turn"));
+    assert.ok("problem" in extractSummary("cut</summary", "end_turn"));
+    assert.deepEqual(extractSummary("<SUMMARY><analysis>draft</analysis>keep</SUMMARY>", "end_turn"), {
+      summary: "keep",
+    });
+  });
+
+  await check("clearing uses the configured minimum size and history length, and keeps error details", async () => {
+    await withCompaction(
+      { ...low, keepRecentMessages: 2, microcompactMinMessages: 6, microcompactMinChars: 300 },
+      async () => {
+        const messages = calls(
+          ["first", "error", "last"].map((label) => ({
+            name: "Read",
+            input: { file_path: label },
+            result: big(label, 500),
+          })),
+        );
+        const failure = messages[3]!.content[0]!;
+        assert.ok(typeof failure !== "string" && failure.type === "tool_result");
+        failure.is_error = true;
+        const result = await compactMessages(messages, undefined, { model: FIXTURE_MODEL });
+        assert.equal(noteCount(result.messages), 1);
+        assert.match(text(result.messages), /Read first/);
+        assert.ok(text(result.messages).includes(big("error", 500).replace("\n", "\\n")));
+      },
+    );
+  });
+
+  await check("summary limits and request retries respect the Harness", async () => {
+    await withCompaction({ summaryMaxTokens: 512, summaryResultChars: 128, summaryTrimRetries: 0 }, async () => {
+      fixture.requests.length = 0;
+      fixture.script([{ kind: "text", text: "<summary>done</summary>" }]);
+      const messages: MessageParam[] = [
+        ...calls([{ name: "Read", input: { file_path: "sample" }, result: big("sample", 1000) }]),
+        {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "private draft", signature: "secret" },
+            { type: "text", text: "work" },
+          ],
+        },
+        ...textTurns(9),
+      ];
+      await compactMessages(messages, undefined, { force: true, model: FIXTURE_MODEL });
+      const request = fixture.requests.find(isSummaryRequest)!;
+      assert.equal(request.body.max_tokens, 512);
+      assert.match(summaryInput(request), /879 characters left out/);
+      assert.doesNotMatch(summaryInput(request), /private draft|secret/);
+      fixture.requests.length = 0;
+      fixture.script([{ kind: "error", status: 400, message: "prompt is too long: 300000 tokens > 200000" }]);
+      await assert.rejects(
+        compactMessages(messages, undefined, { force: true, model: FIXTURE_MODEL }),
+        /prompt is too long/,
+      );
+      assert.equal(fixture.requests.filter(isSummaryRequest).length, 1);
+    });
+  });
+
   await check("the analysis draft is left out of the summary", async () => {
     assert.deepEqual(extractSummary("<analysis>draft</analysis>\n<summary>\nkept\n</summary>", "end_turn"), {
       summary: "kept",
@@ -501,6 +583,62 @@ try {
     });
   });
 
+  await check(
+    "files omitted from an oversized tail are eligible for restoration, but denied files stay out",
+    async () => {
+      const pending: MessageParam = { role: "user", content: "leave the README alone" };
+      const history = [
+        ...textTurns(10),
+        ...calls([{ name: "Read", input: { file_path: "src/old.ts" }, result: big("oversized", 50_000) }]),
+        pending,
+      ];
+      await withCompaction({ contextWindow: 20_000 }, async () => {
+        fixture.script([{ kind: "text", text: "<summary>ran checks</summary>" }]);
+        const result = await compactMessages(history, undefined, { model: FIXTURE_MODEL, force: true, cwd });
+        assert.deepEqual(result.messages.at(-1), pending);
+        assert.deepEqual(restoredPaths(result.summary ?? ""), ["src/old.ts 5"]);
+        assert.ok(!text(result.messages).includes("toolu_0"), "the call and result leave together");
+        const denied = await restoreWorkingState(history, [], {
+          cwd,
+          autoCompactThreshold: 4_000,
+          permissions: { sessionRules: { deny: ["Read(src/old.ts)"], allow: [] } },
+        });
+        assert.equal(denied, undefined);
+      });
+      await withCompaction({ restoreFileBytes: 20 }, async () => {
+        assert.equal(await restoreWorkingState(history, [], { cwd, autoCompactThreshold: 4_000 }), undefined);
+      });
+    },
+  );
+
+  await check("restored items, plan and file headings all count toward the budget", async () => {
+    const state = await restoreWorkingState(workedOn(), [], {
+      cwd,
+      autoCompactThreshold: 1_200,
+      planItems: async () => "pending".repeat(50),
+      planFile: async () => ({ path: "/plans/foo.md", content: "x".repeat(800) }),
+    });
+    assert.ok(state?.includes("pending") && state.length <= 1_200);
+  });
+
+  await check("restoring a notebook keeps cell sources, leaving out outputs and metadata", async () => {
+    const file_path = "cells.ipynb";
+    await writeJson(path.join(cwd, file_path), {
+      cells: [
+        {
+          cell_type: "code",
+          source: ["print(42)"],
+          outputs: [{ text: "output-marker" }],
+          metadata: { name: "meta-marker" },
+        },
+      ],
+    });
+    const history = calls([{ name: "Read", input: { file_path }, result: "print(42)" }]);
+    const restored = await restoreWorkingState(history, [], { cwd, autoCompactThreshold: 4_000 });
+    assert.ok(restored && restored.includes("print(42)"));
+    assert.doesNotMatch(restored, /output-marker|meta-marker/);
+  });
+
   await check("open plan items and the plan file come back; restorePlan off leaves them out", async () => {
     const planItems = async () => "Your plan's unfinished items:\n- [ ] write the tests";
     assert.ok((await compactWorked({ planItems })).includes("- [ ] write the tests"));
@@ -521,6 +659,40 @@ try {
   });
 
   console.log("In a session");
+
+  await check("each retry has its own trace id and the compaction decision links to the accepted summary", async () => {
+    const runtime = await createAgentRuntime({
+      cwd,
+      trust: "session",
+      services: false,
+      logger: { warn() {}, error() {} },
+    });
+    try {
+      const session = await runtime.createSession({ persist: false });
+      fixture.script([
+        { kind: "text", text: "first answer" },
+        { kind: "text", text: "<summary>incomplete" },
+        { kind: "text", text: "<summary>accepted</summary>" },
+      ]);
+      await session.send("hello");
+      await session.runCommand("compact");
+      const page = await session.getTrace();
+      const attempts = page.entries.flatMap((e) =>
+        e.kind === "request" && e.request.purpose === "compaction" ? [e.request.requestId] : [],
+      );
+      assert.equal(attempts.length, 2);
+      assert.notEqual(attempts[0], attempts[1]);
+      const decisions = page.entries.flatMap((e) => (e.kind === "decision" ? [e.decision] : []));
+      assert.equal(decisions.find((d) => d.kind === "compaction")?.requestId, attempts[1]);
+      assert.deepEqual(
+        decisions.filter((d) => d.kind === "model_route" && d.detail.role === "compaction").map((d) => d.requestId),
+        attempts,
+      );
+      await session.close();
+    } finally {
+      await runtime.dispose();
+    }
+  });
 
   await check("a turn past the clearing threshold sends notes while the session keeps every result", async () => {
     await writeFile(path.join(cwd, "wide.txt"), lines(200, "wide"));

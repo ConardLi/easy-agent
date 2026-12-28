@@ -179,6 +179,7 @@ const TurnResultSchema: z.ZodType = z.lazy(() =>
     control: ControlReplySchema.optional(),
     reason: z.enum(["completed", "aborted", "model_error", "max_turns", "blocking_limit"]).optional(),
     toolTurns: z.number().int().optional(),
+    stopMessage: z.string().optional(),
     followUps: z.array(TurnResultSchema),
   }),
 );

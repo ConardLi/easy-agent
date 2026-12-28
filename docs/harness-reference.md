@@ -47,9 +47,14 @@ Columns:
 |---|---|---|---|---|---|---|
 | `tools.include` | `string[]` | unset |  | last wins | yes | Only these tools. |
 | `tools.exclude` | `string[]` | unset |  | last wins | yes | Leave out these tools. |
-| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars?, maxTimeoutMs?, persistCwd?, background? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars. |
+| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars?, rejectBinary?, readNotebooks?, resizeImages?, maxImageBytes?, maxNotebookBytes?, maxResults?, excludeGit?, maxFallbackBytes?, sortByMtime?, maxTimeoutMs?, persistCwd?, background? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime. |
 | `tools.respectGitignore` | `boolean` | `true` | `respectGitignore` (project and local need trust) | last wins | yes | Glob and Grep skip files ignored by git. |
 | `tools.readBeforeEdit` | `boolean` | `true` |  | last wins | yes | Edit, MultiEdit, and Write change an existing file only after Read, and only while it is unchanged since. |
+| `tools.editDiagnostics` | `boolean` | `true` |  | last wins | yes | Report new errors from an active language server after editing. |
+| `tools.diagnosticTimeoutMs` | `integer > 0, ≤ 5000` | `800` |  | last wins | yes | Total time in milliseconds for both diagnostic snapshots. |
+| `tools.diagnosticLimit` | `integer > 0, ≤ 50` | `5` |  | last wins | yes | Maximum new errors shown per edit. |
+| `tools.formatters` | `{ [name]: string[] }` | unset |  | last wins | yes | Optional formatters by file extension. Each array contains the absolute executable path and fixed arguments. Reads stdin and writes stdout. |
+| `tools.formatterTimeoutMs` | `integer > 0, ≤ 30000` | `2000` |  | last wins | yes | Maximum time in milliseconds for one formatter. |
 | `tools.webSearchBackend` | `"bing" \| "api"` | unset | `EASY_AGENT_WEB_SEARCH_BACKEND` | last wins | yes | WebSearch backend; unset picks one from the model endpoint. |
 
 ## `prompt`
@@ -83,6 +88,12 @@ Columns:
 | `compaction.microcompact` | `boolean` | `true` |  | last wins | yes | Clear old results of tools that can be called again (Read, Grep, Bash, ...) and old images once the conversation reaches compaction.microcompactThreshold or has been idle. |
 | `compaction.microcompactThreshold` | `number > 0, ≤ 1` | `0.5` |  | last wins | yes | Fraction of the effective window at which old tool results are cleared; never past the auto-compaction threshold. |
 | `compaction.microcompactIdleMinutes` | `integer ≥ 0` | `60` |  | last wins | yes | Minutes without a model response after which the next turn clears old tool results whatever the size; 0 turns it off. |
+| `compaction.microcompactMinMessages` | `integer > 0` | `10` |  | last wins | yes | Minimum history length before clearing old tool results and images. |
+| `compaction.microcompactMinChars` | `integer > 0` | `1000` |  | last wins | yes | Minimum length of a text tool result eligible for clearing. |
+| `compaction.summaryMaxTokens` | `integer > 0` | `8000` |  | last wins | yes | Output limit of the summary request, capped by the model's output budget. |
+| `compaction.summaryResultChars` | `integer ≥ 4` | `4000` |  | last wins | yes | Characters kept from the start and end of each tool result in the summary request. |
+| `compaction.summaryTrimRetries` | `integer ≥ 0, ≤ 10` | `3` |  | last wins | yes | Retries with earlier messages removed when the summary input exceeds the model window. Set to 0 to disable retries. |
+| `compaction.restoreFileBytes` | `integer > 0, ≤ 10000000` | `1000000` |  | last wins | yes | Maximum size in bytes of a file restored after a summary. |
 | `compaction.restoreFiles` | `integer ≥ 0` | `5` |  | last wins | yes | Files read or changed before a summary whose current content follows it; 0 turns it off. |
 | `compaction.restorePlan` | `boolean` | `true` |  | last wins | yes | Follow a summary with the unfinished plan items and the approved plan file. |
 | `compaction.restoreTokens` | `integer > 0` | `20000` |  | last wins | yes | Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold. |
@@ -175,6 +186,11 @@ Columns:
 | `features.experimentalBetas` | `boolean` | `true` | `EASY_AGENT_DISABLE_EXPERIMENTAL_BETAS` | last wins | yes | Experimental beta request fields. |
 | `features.maxRetries` | `integer ≥ 0` | `10` | `EASY_AGENT_MAX_RETRIES` | last wins | yes | Retries for a failed model request. |
 | `features.maxTurns` | `integer > 0` | unset | `maxTurns` (project and local need trust) | last wins | yes | Tool-turn limit per request; unset uses the frontend default. |
+| `features.retryInterruptedStreams` | `boolean` | `true` |  | last wins | yes | Retry an interrupted response before the first tool call, within maxRetries. |
+| `features.repeatedFailureLimit` | `number \| integer ≥ 3` | `3` |  | last wins | yes | Stop after this many identical consecutive tool failures. Warn on the second. Zero disables the guard. |
+| `features.coerceToolInput` | `boolean` | `true` |  | last wins | yes | Accept JSON boolean and number strings for explicitly typed tool fields before validation. |
+| `features.pairTruncatedCalls` | `boolean` | `true` |  | last wins | yes | Report closed calls before an output cutoff as cancelled, without executing them. |
+| `features.subagentMaxTurns` | `integer > 0` | `30` |  | last wins | yes | Default tool-turn limit for a sub-agent without its own limit. |
 
 ## `session`
 

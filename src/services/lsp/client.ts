@@ -21,6 +21,7 @@ export class LspClient {
   private startPromise?: Promise<void>;
   private restarts = 0;
   private documents = new Map<string, number>();
+  private diagnosticWaiters = new Map<string, (diagnostics?: unknown[]) => void>();
   private capabilities: Record<string, unknown> = {};
   status: "stopped" | "starting" | "ready" | "failed" = "stopped";
   error?: string;
@@ -85,7 +86,11 @@ export class LspClient {
           workspaceFolders: [{ uri: pathToFileURL(this.cwd).href, name: "workspace" }],
           capabilities: {
             workspace: { configuration: true },
-            textDocument: { synchronization: { dynamicRegistration: false } },
+            textDocument: {
+              synchronization: { dynamicRegistration: false },
+              publishDiagnostics: { versionSupport: true },
+              diagnostic: { dynamicRegistration: false, relatedDocumentSupport: false },
+            },
           },
           initializationOptions: this.config.initializationOptions,
         },
@@ -103,6 +108,7 @@ export class LspClient {
   }
 
   private fail(error: Error): void {
+    for (const finish of this.diagnosticWaiters.values()) finish();
     this.status = this.stopping ? "stopped" : "failed";
     this.error = this.stopping ? undefined : error.message;
     for (const item of this.pending.values()) {
@@ -178,6 +184,11 @@ export class LspClient {
       this.restarts++;
     }
     await this.start();
+    this.syncDocument(uri, languageId, text);
+  }
+
+  private syncDocument(uri: string, languageId: string, text: string): number {
+    this.diagnosticWaiters.get(uri)?.();
     const version = this.documents.get(uri);
     if (version === undefined) {
       this.notify("textDocument/didOpen", { textDocument: { uri, languageId, version: 1, text } });
@@ -195,6 +206,46 @@ export class LspClient {
         });
       this.documents.set(uri, version + 1);
     }
+    return (version ?? 0) + 1;
+  }
+
+  /** A per-revision snapshot. An unavailable report is different from a clean document. */
+  async diagnostics(
+    uri: string,
+    languageId: string,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<unknown[] | undefined> {
+    if (this.status !== "ready" || signal.aborted || Buffer.byteLength(text) > MAX_FRAME / 2) return;
+    const version = this.syncDocument(uri, languageId, text);
+    if (this.capabilities.diagnosticProvider) {
+      const report = (await this.requestRaw(
+        "textDocument/diagnostic",
+        { textDocument: { uri } },
+        this.config.requestTimeout,
+        signal,
+      )) as { items?: unknown };
+      if (this.documents.get(uri) === version && Array.isArray(report?.items)) return report.items;
+      return;
+    }
+    // Install before yielding to the event loop, so even an immediate publish is observed.
+    return new Promise((resolve) => {
+      let quiet: ReturnType<typeof setTimeout> | undefined;
+      const finish = (result?: unknown[]) => {
+        clearTimeout(quiet);
+        this.diagnosticWaiters.delete(uri);
+        signal.removeEventListener("abort", cancel);
+        resolve(result);
+      };
+      const cancel = () => finish();
+      signal.addEventListener("abort", cancel, { once: true });
+      this.diagnosticWaiters.set(uri, (items) => {
+        if (!items) return cancel();
+        // Some servers clear existing diagnostics before publishing the new set.
+        clearTimeout(quiet);
+        quiet = setTimeout(() => finish(items), 25);
+      });
+    });
   }
 
   private consume(chunk: Buffer): void {
@@ -231,6 +282,11 @@ export class LspClient {
             id: message.id,
             error: { code: -32601, message: "Client request not supported" },
           });
+      } else if (message.method === "textDocument/publishDiagnostics") {
+        const { uri, version, diagnostics } = message.params ?? {};
+        if (Array.isArray(diagnostics) && (version == null || version === this.documents.get(uri))) {
+          this.diagnosticWaiters.get(uri)?.(diagnostics);
+        }
       } else if (typeof message.id === "number") {
         const item = this.pending.get(message.id);
         if (!item) continue;

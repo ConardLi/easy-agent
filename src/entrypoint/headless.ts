@@ -289,6 +289,12 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
     session.subscribe(onEvent);
     const result = await session.send(input);
     reason = result.reason;
+    if (reason === "max_turns") {
+      const help = options.saveSession
+        ? `Resume the saved session with --resume ${sessionId}, or raise --max-turns.`
+        : "Run again with a higher --max-turns or set features.maxTurns on the Agent.";
+      finalText = [finalText, `Stopped after ${numTurns} tool turns. ${help}`].filter(Boolean).join("\n");
+    }
   } catch (error) {
     // A thrown error never produced a clean result. The structured formats
     // (json / stream-json) still emit a valid `result` line so programmatic

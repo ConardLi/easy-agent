@@ -22,7 +22,7 @@ import type {
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { RequestTrace } from "../../../trace/requestTrace.js";
-import { applyCachedPromptTokens, resultToString, normalizeStopReason } from "./translateShared.js";
+import { applyCachedPromptTokens, resultToString, normalizeStopReason, requireStreamEnd } from "./translateShared.js";
 
 interface GeminiFunctionCall {
   name: string;
@@ -194,6 +194,9 @@ async function* parseGeminiNative(stream: ReadableStream<Uint8Array>): AsyncGene
     } catch {
       return;
     }
+    if (json.error || (json.promptFeedback as { blockReason?: string } | undefined)?.blockReason) {
+      throw new Error("Gemini rejected the request.");
+    }
     if (!started) {
       started = true;
       const id = typeof json.responseId === "string" ? json.responseId : `gemini-${Date.now()}`;
@@ -336,6 +339,7 @@ export async function* assembleGemini(
     }
   }
 
+  requireStreamEnd(Boolean(rawStopReason));
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
   const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
   yield { type: "message_done", stopReason, usage };
