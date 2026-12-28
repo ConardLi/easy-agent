@@ -88,6 +88,7 @@ interface OpenSession {
   /** Editor requests still waiting for an answer, by SDK interaction id. */
   readonly asking: Map<string, () => void>;
   lastError: string | null;
+  modelTurnId: string | null;
   /** ACP chunks already sent for the current, uncommitted model reply. */
   partial: "reply" | "thought" | null;
   /** A prompt is being handled; set from `session/prompt` until it answers. */
@@ -327,6 +328,7 @@ export class AcpAgent {
       tools: new Map(),
       asking: new Map(),
       lastError: null,
+      modelTurnId: null,
       partial: null,
       prompting: false,
       cancelRequested: false,
@@ -439,10 +441,34 @@ export class AcpAgent {
     this.#update(open, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
   }
 
+  // A streamed call can be dropped before its input is committed. Close its
+  // editor card without publishing speculative arguments or a synthetic result.
+  #closeAbandonedTools(open: OpenSession): void {
+    for (const toolCallId of open.tools.keys()) {
+      this.#update(open, { sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+    }
+    open.tools.clear();
+  }
+
   #onEvent(open: OpenSession, event: SessionEvent): void {
     switch (event.type) {
       case "turn_started":
-        if (event.runsModel) open.partial = null;
+        if (event.runsModel) {
+          open.modelTurnId = event.turnId;
+          open.partial = null;
+        }
+        return;
+      case "turn_completed":
+      case "turn_failed":
+        if (open.modelTurnId === event.turnId) {
+          this.#closeAbandonedTools(open);
+          open.modelTurnId = null;
+        }
+        return;
+      case "tool_results":
+        // All calls with actual results already had their tool_completed
+        // events. A cutoff may instead send only a continuation prompt.
+        this.#closeAbandonedTools(open);
         return;
       case "text_delta":
         if (event.text.trim()) open.partial = "reply";
@@ -453,6 +479,7 @@ export class AcpAgent {
         this.#update(open, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: event.thinking } });
         return;
       case "stream_restart":
+        this.#closeAbandonedTools(open);
         // ACP can only append chunks. Separate the two attempts in the live view.
         if (open.partial) {
           this.#update(open, {

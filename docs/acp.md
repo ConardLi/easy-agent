@@ -80,6 +80,8 @@ Add `--harness <name|file|package>` to the agent's arguments to run another Agen
 
 ACP streams text and thoughts as they arrive. The editor cannot retract chunks it has already received, so when a model request restarts after sending partial output, Easy Agent displays a short notice separating the attempts. Only the committed reply appears when you reload the session.
 
+If a stream ends or restarts before a tool call is complete, its pending card changes to `failed`. Easy Agent discards the incomplete arguments and leaves the tool unexecuted.
+
 Permission rules, the sandbox, and the Auto Mode classifier decide before a request reaches the editor; the editor cannot approve a call that settings deny. Easy Agent runs tools itself, in the session's directory, and does not use the editor's file system or terminal methods.
 
 ## Authentication

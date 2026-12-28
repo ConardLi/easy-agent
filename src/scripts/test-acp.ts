@@ -521,23 +521,38 @@ try {
     assert.equal(await resumer.stop(), 0);
   });
 
-  await check("retries separate partial output from the replacement only after visible chunks", async () => {
-    const reply = (content: ReplayContentBlock[], interrupted = false): ReplayStep => ({
+  await check("retries separate partial output and close discarded tool cards", async () => {
+    const reply = (
+      content: ReplayContentBlock[],
+      end: "end_turn" | "tool_use" | "max_tokens" | "eof" = "end_turn",
+    ): ReplayStep => ({
       response: {
         kind: "message",
         content,
-        stopReason: "end_turn",
+        stopReason: end === "eof" ? "end_turn" : end,
         usage: { input_tokens: 12, output_tokens: 5 },
-        ...(interrupted ? { interrupt: "eof" } : {}),
+        ...(end === "eof" ? { interrupt: "eof" } : {}),
       },
     });
+    const cut = (id: string): ReplayContentBlock => ({
+      type: "tool_use",
+      id,
+      name: "Write",
+      input: {},
+      inputChunks: ['{"file_path":"never-write.txt","content":"unfinished'],
+    });
     const replay = createReplayServer([
-      reply([{ type: "text", text: "Partial" }], true),
+      reply([{ type: "text", text: "Partial" }], "eof"),
       reply([{ type: "text", text: "Complete." }]),
-      reply([{ type: "thinking", thinking: "" }], true),
+      reply([{ type: "thinking", thinking: "" }], "eof"),
       reply([{ type: "text", text: "Another reply." }]),
-      reply([{ type: "thinking", thinking: "Partial thought" }], true),
+      reply([{ type: "thinking", thinking: "Partial thought" }], "eof"),
       reply([{ type: "text", text: "Final." }]),
+      reply([cut("reused")], "max_tokens"),
+      reply([cut("reused")], "max_tokens"),
+      reply([{ type: "tool_use", id: "reused", name: "Read", input: { file_path: "notes.txt" } }], "tool_use"),
+      reply([{ type: "text", text: "Recovered." }]),
+      reply([cut("lost")], "eof"),
     ]);
     await replay.start();
     try {
@@ -562,6 +577,17 @@ try {
       await editor.prompt(id, "Third.");
       assert.equal(editor.text(id).slice(before), "Another reply.Final.");
       assert.match(JSON.stringify(editor.updatesOf(id, "agent_thought_chunk")), /disregard the partial thought/i);
+      const statuses = (callId: string) =>
+        editor
+          .toolUpdates(id, callId)
+          .flatMap((u) => ("status" in u && u.status && u.status !== "in_progress" ? [u.status] : []));
+      await editor.prompt(id, "Read after two cutoffs.");
+      assert.deepEqual(statuses("reused"), ["pending", "failed", "pending", "failed", "pending", "completed"]);
+      await rejectsWith(editor.prompt(id, "Disconnect during a call."), -32603);
+      assert.deepEqual(statuses("lost"), ["pending", "failed"]);
+      assert.equal(editor.permissionRequests.length, 0);
+      assert.doesNotMatch(JSON.stringify(editor.updatesOf(id)), /never-write/);
+      assert.doesNotMatch(JSON.stringify(replay.exchanges.map((x) => x.request.body.messages)), /never-write/);
       assert.equal(await editor.stop(), 0);
     } finally {
       await replay.close();

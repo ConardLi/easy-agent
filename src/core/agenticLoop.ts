@@ -71,6 +71,15 @@ const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
 
+/** Nothing visible to resume. Give each remaining attempt a smaller goal. */
+function emptyOutputRecovery(attempt: number): string {
+  if (attempt === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT - 1)
+    return "Output token limit hit. This is the last continuation. Give a brief answer based on verified progress and identify any unfinished work.";
+  if (attempt > 0)
+    return "Output token limit hit again. Work through a single example now. Use a short tool call to check it if needed, then proceed incrementally.";
+  return "Output token limit hit. No visible answer or tool call arrived. Skip the recap. Choose one small next step and call the tool directly, or give a concise answer if no tool is needed.";
+}
+
 export type LoopTerminationReason = "completed" | "aborted" | "model_error" | "max_turns" | "blocking_limit";
 
 export interface LoopState {
@@ -1409,10 +1418,11 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       const recoveryMessage: MessageParam = markMessageSource(
         {
           role: "user",
-          content:
-            retryTool || !committed.length
-              ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
-              : MAX_OUTPUT_TOKENS_RECOVERY_PROMPT,
+          content: retryTool
+            ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
+            : committed.length
+              ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
+              : emptyOutputRecovery(maxOutputTokensRecoveryCount),
         },
         "meta",
       );

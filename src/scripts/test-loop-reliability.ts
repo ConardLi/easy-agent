@@ -146,6 +146,22 @@ try {
   assert.doesNotMatch(JSON.stringify(dropped.bodies[1]!.messages), /"closed"|"cut"/);
   console.log("Escalation respects model limits and cancelled calls stay paired.");
 
+  const noAnswer = message([{ type: "thinking", thinking: "private draft" }], "max_tokens");
+  const recovered = await replay([noAnswer, noAnswer, noAnswer, done], {}, 8000);
+  assert.equal(recovered.result.reason, "completed");
+  const prompts = recovered.bodies.slice(1).map(({ messages }) => {
+    assert.ok(Array.isArray(messages));
+    return JSON.stringify(messages.at(-1));
+  });
+  assert.equal(new Set(prompts).size, 3);
+  assert.match(prompts[0]!, /No visible answer/);
+  assert.match(prompts[1]!, /single example/);
+  assert.match(prompts[2]!, /last continuation/);
+  assert.doesNotMatch(JSON.stringify(recovered.bodies), /private draft/);
+  const emptyExhausted = await replay([noAnswer, noAnswer, noAnswer, noAnswer, done], {}, 8000);
+  assert.equal(emptyExhausted.bodies.length, 4);
+  assert.equal(emptyExhausted.result.reason, "model_error");
+
   const failure = (n: number, file = "missing.txt") =>
     message([call("t" + n, "Read", n % 2 ? { file_path: file, limit: 1 } : { limit: 1, file_path: file })], "tool_use");
   const stuck = await replay([failure(1), failure(2), failure(3), done]);
