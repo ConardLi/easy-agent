@@ -132,7 +132,11 @@ function isErrno(error: unknown, code: string): boolean {
   return (error as NodeJS.ErrnoException)?.code === code;
 }
 
-async function canonicalizePath(target: string, allowMissing: boolean): Promise<CanonicalizedPath> {
+async function canonicalizePath(
+  target: string,
+  allowMissing: boolean,
+  declaredRoots: readonly string[] = [],
+): Promise<CanonicalizedPath> {
   try {
     return { resolvedPath: await fs.realpath(target), exists: true };
   } catch (error) {
@@ -149,6 +153,12 @@ async function canonicalizePath(target: string, allowMissing: boolean): Promise<
     try {
       const currentStats = await fs.lstat(current);
       if (currentStats.isSymbolicLink()) {
+        // A new child can be missing under a valid, explicitly declared workspace alias.
+        // Never treat a broken link as an ordinary missing directory and walk past it.
+        if (missingSegments.length && declaredRoots.includes(current)) {
+          const root = await fs.realpath(current).catch(() => undefined);
+          if (root) return { resolvedPath: path.join(root, ...missingSegments.reverse()), exists: false };
+        }
         throw new WorkspacePathError(`Dangling symbolic link is not allowed: ${current}`);
       }
       const real = await fs.realpath(current);
@@ -186,7 +196,7 @@ async function resolveWorkspacePathDetails(
     );
   }
 
-  const candidate = await canonicalizePath(requestedPath, allowMissing);
+  const candidate = await canonicalizePath(requestedPath, allowMissing, matchingRoots);
   for (const declaredRoot of matchingRoots) {
     let root: CanonicalizedPath;
     try {

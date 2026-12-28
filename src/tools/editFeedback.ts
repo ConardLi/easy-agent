@@ -1,4 +1,5 @@
-import { extname, isAbsolute, relative, sep } from "node:path";
+import { realpath } from "node:fs/promises";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { isProjectTrusted } from "../config/globalState.js";
@@ -98,8 +99,12 @@ export class EditFeedback {
 
   private async prepareEdit(file: string, before: Buffer | null, edited: Buffer): Promise<Buffer> {
     const { cwd, abortSignal, getPermissionMode } = this.context;
-    const path = relative(cwd, file);
-    if (getPermissionMode?.() === "plan" || isAbsolute(path) || path.startsWith(".." + sep)) return edited;
+    if (getPermissionMode?.() === "plan") return edited;
+    // The guarded write supplies a canonical file even when the workspace was opened through a link.
+    const root = await realpath(cwd).catch(() => undefined);
+    if (!root) return edited;
+    const path = relative(root, file);
+    if (isAbsolute(path) || path === ".." || path.startsWith(".." + sep)) return edited;
     const harness = await harnessFor(cwd).catch(() => undefined);
     if (!harness) return edited;
     const extension = extname(file);
@@ -126,7 +131,8 @@ export class EditFeedback {
     const language = entry.registration.config.extensionToLanguage[extension]!;
     const timeout = AbortSignal.timeout(harnessValue<number>(harness, "tools.diagnosticTimeoutMs"));
     const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
-    if (!(await mayDiagnose(file, this.context, signal).catch(() => false))) return bytes;
+    // Check the declared workspace path so rules see both the alias and its canonical target.
+    if (!(await mayDiagnose(resolve(cwd, path), this.context, signal).catch(() => false))) return bytes;
     const snapshot = async (data: Buffer) =>
       entry.client.diagnostics(uri, language, decodeText(data, { strict: true }).text, signal);
     const previous = before === null ? [] : await snapshot(before).catch(() => undefined);

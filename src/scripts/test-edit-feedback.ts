@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Tool } from "../tools/Tool.js";
 
-const cwd = await realpath(await mkdtemp(join(tmpdir(), "easy-edit-feedback-")));
+const root = await realpath(await mkdtemp(join(tmpdir(), "easy-edit-feedback-")));
+const cwd = join(root, "workspace");
+const alias = join(root, "alias");
 for (const key of Object.keys(process.env)) {
   if (/^(?:ANTHROPIC_|EASY_AGENT_)/.test(key)) delete process.env[key];
 }
@@ -21,6 +23,7 @@ const { fileEditTool } = await import("../tools/fileEditTool.js");
 const { multiEditTool } = await import("../tools/multiEditTool.js");
 const { fileWriteTool } = await import("../tools/fileWriteTool.js");
 const { FileReadLedger } = await import("../tools/fileReads.js");
+const { setAdditionalAllowedRoots } = await import("../tools/pathUtils.js");
 const server = fileURLToPath(new URL("./fixtures/editLsp.mjs", import.meta.url));
 const file_path = join(cwd, "a file.ts");
 const spec = (tools: Record<string, unknown>) =>
@@ -47,6 +50,8 @@ async function run(
   return String(result.content);
 }
 try {
+  await mkdir(cwd);
+  await symlink(cwd, alias, process.platform === "win32" ? "junction" : "dir");
   for (const pull of [false, true]) {
     const config = LspServerSchema.parse({
       command: process.execPath,
@@ -100,6 +105,21 @@ try {
       "no forbidden revision reached the server",
     );
     assert.match(String((await runInLoop([])).executions[0]!.result.content), /ERRloop0/);
+    const throughAlias = (content: string, deny: string[] = []) =>
+      withHarness(spec({}), () =>
+        fileWriteTool.call(
+          { file_path: "a file.ts", content },
+          { cwd: alias, sessionPermissionRules: { allow: [], deny } },
+        ),
+      );
+    assert.match(String((await throughAlias("ERRalias")).content), /ERRalias/);
+    assert.equal(await latest(), "ERRalias", "the server sees the canonical URI");
+    for (const deniedPath of ["a file.ts", join(alias, "a file.ts"), file_path]) {
+      const denied = await throughAlias("ERRblocked", [`LSP(${deniedPath})`]);
+      assert.equal(denied.isError, undefined);
+      assert.doesNotMatch(String(denied.content), /ERRblocked/);
+      assert.equal(await latest(), "ERRalias", "path-specific denies still apply through an alias");
+    }
     await rm(file_path);
     assert.match(await run(fileWriteTool, { content: "ERRcreated" }), /ERRcreated/);
     {
@@ -120,6 +140,31 @@ try {
   assert.match(untrusted, /trusted workspace/i);
   assert.equal(await readFile(file_path, "utf8"), "first");
   await trustProjectForSession(cwd);
+  await trustProjectForSession(alias);
+  const linked = await withHarness(spec(upper), () =>
+    fileWriteTool.call({ file_path: "linked.ts", content: "linked" }, { cwd: alias }),
+  );
+  assert.equal(linked.isError, undefined, String(linked.content));
+  assert.equal(await readFile(join(cwd, "linked.ts"), "utf8"), "LINKED");
+  const missing = join(root, "missing");
+  const brokenAlias = join(root, "broken-alias");
+  await symlink(missing, brokenAlias, process.platform === "win32" ? "junction" : "dir");
+  const broken = await withHarness(spec({}), () =>
+    fileWriteTool.call({ file_path: "new.ts", content: "denied" }, { cwd: brokenAlias }),
+  );
+  assert.equal(broken.isError, true);
+  await assert.rejects(lstat(missing), { code: "ENOENT" });
+  const outside = join(root, "outside.ts");
+  setAdditionalAllowedRoots([root]);
+  try {
+    const extra = await withHarness(spec(upper), () =>
+      fileWriteTool.call({ file_path: outside, content: "outside" }, { cwd: alias }),
+    );
+    assert.equal(extra.isError, undefined, String(extra.content));
+    assert.equal(await readFile(outside, "utf8"), "outside", "additional roots do not opt in to workspace formatting");
+  } finally {
+    setAdditionalAllowedRoots([]);
+  }
   const controller = new AbortController();
   const pending = withHarness(spec(formatter("setInterval(()=>{},100)")), () =>
     fileWriteTool.call({ file_path, content: "cancelled" }, { cwd, abortSignal: controller.signal }),
@@ -162,5 +207,5 @@ try {
   console.log("Edit feedback: push, pull, before/after, timeout, trust, formatting and ledger passed");
 } finally {
   await stopAllLspServers();
-  await rm(cwd, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true });
 }
