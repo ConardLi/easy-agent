@@ -464,6 +464,11 @@ function summaryInput(messages: readonly MessageParam[]): MessageParam[] {
     const content = message.content.flatMap((block): ContentBlockParam[] => {
       if (block.type === "image" || block.type === "document") return [placeholder(block.type)];
       if (block.type === "redacted_thinking" || block.type === "thinking") return [];
+      if (block.type === "tool_use") {
+        // Providers can attach a reasoning signature to the call itself.
+        const { type, id, name, input } = block;
+        return [{ type, id, name, input }];
+      }
       if (block.type !== "tool_result") return [block];
       if (typeof block.content === "string") return [{ ...block, content: shortenedForSummary(block.content, limit) }];
       if (!Array.isArray(block.content)) return [block];

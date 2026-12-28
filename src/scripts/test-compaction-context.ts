@@ -382,10 +382,15 @@ try {
         },
         ...textTurns(9),
       ];
+      const first = messages[0]!.content;
+      assert.ok(Array.isArray(first) && first[0]?.type === "tool_use");
+      Object.assign(first[0], { thoughtSignature: "secret-tool-signature" });
       await compactMessages(messages, undefined, { force: true, model: FIXTURE_MODEL });
       const request = fixture.requests.find(isSummaryRequest)!;
       assert.equal(request.body.max_tokens, 512);
       assert.match(summaryInput(request), /879 characters left out/);
+      assert.match(summaryInput(request), /toolu_0.*Read.*file_path/);
+      assert.match(JSON.stringify(first[0]), /secret-tool-signature/);
       assert.doesNotMatch(summaryInput(request), /private draft|secret/);
       fixture.requests.length = 0;
       fixture.script([{ kind: "error", status: 400, message: "prompt is too long: 300000 tokens > 200000" }]);
