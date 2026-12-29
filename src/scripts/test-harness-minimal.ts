@@ -157,6 +157,8 @@ try {
       "experimentalBetas",
       "retryInterruptedStreams",
       "repeatedFailureLimit",
+      "progressRecovery",
+      "planReminder",
       "coerceToolInput",
       "pairTruncatedCalls",
       "subagentMaxTurns",

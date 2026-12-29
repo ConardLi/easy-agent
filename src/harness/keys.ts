@@ -682,7 +682,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "features.progressRecovery",
       "features",
-      "Prompt for progress after repeated inspection and renew the continuation budget once after a successful file edit.",
+      "Refocus extended inspection and verification. Renew the continuation budget once after a successful file edit.",
       true,
     ),
     applied: true,

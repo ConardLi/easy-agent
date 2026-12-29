@@ -26,6 +26,7 @@ process.chdir(cwd);
 const { createAgentRuntime } = await import("../sdk/index.js");
 const { validateToolInput } = await import("../tools/inputValidation.js");
 const { runTools } = await import("../core/agenticLoop.js");
+const { ProgressReminder } = await import("../core/progressReminder.js");
 
 const say = (text: string): ReplayContentBlock => ({ type: "text", text });
 const call = (id: string, name: string, input: Record<string, unknown>): ReplayContentBlock => ({
@@ -213,6 +214,70 @@ try {
   assert.equal(noRenewal.result.reason, "model_error");
   const readsOnly = await replay([noAnswer, noAnswer, noAnswer, inspect("read"), noAnswer, done], {}, 8000);
   assert.equal(readsOnly.result.reason, "model_error");
+  const checkRounds = Array.from({ length: 12 }, (_, i) =>
+    message([call(`check${i}`, "Read", { file_path: "target.txt", limit: i + 1 })], "tool_use"),
+  );
+  const verified = await replay([create("checked"), ...checkRounds, noAnswer, noAnswer, done], {}, 8000, false, true);
+  const historyAt = (n: number) => JSON.stringify(verified.bodies[n]!.messages);
+  assert.doesNotMatch(historyAt(4), /Review the verification/);
+  assert.match(historyAt(5), /Review the verification/);
+  assert.equal(historyAt(13).match(/Review the verification/g)?.length, 1);
+  assert.equal(historyAt(13).match(/Stop expanding/g)?.length, 1);
+  assert.match(historyAt(14), /Output token limit hit\. Stop expanding/);
+  assert.match(historyAt(15), /unfinished requirement/);
+  assert.doesNotMatch(historyAt(14), /smallest testable change|Work through a single example/);
+  assert.equal(verified.result.reason, "completed");
+  // A large parallel batch is one round. Different temporary checks, even those
+  // returning errors, do not constitute edits or replenish the reminders.
+  const checks = new ProgressReminder();
+  const operation = (toolName: string, id: number, isError = false) => ({
+    toolUseId: String(id),
+    toolName,
+    toolInput: { command: `check ${id}` },
+    result: { content: String(id), isError },
+  });
+  assert.ok(checks.observe([operation("Edit", 0)]));
+  const hints: number[] = [];
+  for (let n = 1; n <= 32; n++) {
+    const batch =
+      n === 1
+        ? Array.from({ length: 8 }, (_, i) => operation("Read", 100 + i))
+        : [operation(n % 2 ? "Bash" : "PowerShell", n, n === 3 || n === 9)];
+    assert.equal(checks.observe(batch), false);
+    if (checks.next(true)) hints.push(n);
+  }
+  assert.deepEqual(hints, [4, 10]);
+  const readOnly = new ProgressReminder();
+  for (let i = 1; i <= 8; i++) readOnly.observe([operation("Read", i)]);
+  const neutral = readOnly.next(false);
+  assert.match(neutral!, /requested findings/);
+  assert.doesNotMatch(neutral!, /edit tool|testable change/);
+  const withheld = await replay([create("withheld"), ...checkRounds, done]);
+  assert.doesNotMatch(
+    JSON.stringify(withheld.bodies),
+    /Review the verification|Stop expanding|smallest testable change/,
+  );
+  for (const off of [{ progressRecovery: false }, { planReminder: false }]) {
+    const quiet = await replay([create(Object.keys(off)[0]!), ...checkRounds, done], off, 8000, false, true);
+    assert.doesNotMatch(JSON.stringify(quiet.bodies), /Review the verification|Stop expanding/);
+  }
+  const editedAgain = await replay(
+    [create("draftA"), ...checkRounds.slice(0, 3), create("draftB"), ...checkRounds.slice(3, 6), done],
+    {},
+    8000,
+    false,
+    true,
+  );
+  assert.doesNotMatch(JSON.stringify(editedAgain.bodies), /Review the verification/);
+  const longInspection = await replay([...checkRounds, done]);
+  const inspection = JSON.stringify(longInspection.bodies.at(-1)!.messages);
+  assert.equal(inspection.match(/Check your progress/g)?.length, 1);
+  assert.equal(inspection.match(/Pause further experiments/g)?.length, 1);
+  const planning = await replay([...checkRounds, done], {}, 8000, false, false, "plan");
+  assert.doesNotMatch(
+    JSON.stringify(planning.bodies),
+    /smallest testable change|Review the verification|Pause further experiments/,
+  );
   console.log("Only a successful edit can renew continuations, once. Plan mode and read-only work retain their scope.");
 
   const failure = (n: number, file = "missing.txt") =>

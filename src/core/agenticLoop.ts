@@ -42,6 +42,7 @@ import { resolveProfile, getProfileBaseURL } from "../services/api/providers/pro
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { openPlanText, PLAN_REMINDER_PREFIX, PlanReminderTracker } from "./planReminder.js";
+import { NEXT_STEP, ProgressReminder } from "./progressReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -70,11 +71,6 @@ export const INTERACTIVE_MAX_TOOL_TURNS = 200;
 const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
-
-const NEXT_STEP =
-  "For a read-only task, answer from the evidence so far or check the one missing fact. " +
-  "Only if the user requested a change and it is permitted, make the smallest testable change to the file you have read now. " +
-  "Use an edit tool, then verify and refine the result. Defer further exploration unless a specific blocker requires it.";
 
 /** Nothing visible to resume. Give each remaining attempt a smaller goal. */
 function emptyOutputRecovery(attempt: number, focus: boolean): string {
@@ -968,10 +964,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
   let renewedAfterEdit = false;
-  let readTarget = false;
-  let inspections = 0;
-  let reminded = false;
-  let attemptedEdit = false;
+  const progress = new ProgressReminder();
   let hasAttemptedReactiveCompact = false;
   // A compaction within this turn that failed is not tried again on every
   // round; the blocking check below then ends the turn as before.
@@ -1140,13 +1133,11 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       ? ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema)
       : [];
     const recoverProgress = harnessSetting<boolean>("features.progressRecovery");
+    const canRemind = () => recoverProgress && !planReminder.planUpdated && restorePermissions().mode !== "plan";
     const canFocus = () =>
-      recoverProgress &&
-      readTarget &&
-      !attemptedEdit &&
-      !planReminder.planUpdated &&
+      progress.canFocus &&
+      canRemind() &&
       !params.subagentInfo?.readOnlyShell &&
-      restorePermissions().mode !== "plan" &&
       currentTools.some((tool) => FILE_HISTORY_TOOLS.has(tool.name) && tool.capabilities?.writes === "workspace");
     const prepared = prepareToolSearchRequest({
       tools: currentTools,
@@ -1444,7 +1435,9 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
             : committed.length
               ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
-              : emptyOutputRecovery(maxOutputTokensRecoveryCount, canFocus()),
+              : progress.verifying && canRemind()
+                ? progress.verificationRecovery(maxOutputTokensRecoveryCount)
+                : emptyOutputRecovery(maxOutputTokensRecoveryCount, canFocus()),
         },
         "meta",
       );
@@ -1576,35 +1569,19 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
 
     // A rejected write, a search or a shell command never resets the counter.
     // Even with successful edits, renew at most once per user request.
-    const edits = executions.filter((execution) => FILE_HISTORY_TOOLS.has(execution.toolName));
-    if (edits.length) {
-      attemptedEdit = true;
-      if (
-        recoverProgress &&
-        !renewedAfterEdit &&
-        maxOutputTokensRecoveryCount &&
-        edits.some((e) => !e.result.isError)
-      ) {
-        maxOutputTokensRecoveryCount = 0;
-        renewedAfterEdit = true;
-      }
+    const edited = progress.observe(executions);
+    if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
+      maxOutputTokensRecoveryCount = 0;
+      renewedAfterEdit = true;
     }
-    if (executions.some((e) => e.toolName === "Read" && !e.result.isError)) readTarget = true;
-    const inspecting =
-      executions.length > 0 &&
-      executions.every((e) => !e.result.isError && ["Read", "Grep", "Glob", "Bash", "PowerShell"].includes(e.toolName));
-    inspections = inspecting ? inspections + 1 : 0;
     let reminder = await planReminder.afterRound(
       executions.map((execution) => execution.toolName),
       currentTools,
     );
-    if (!reminder && !reminded && inspections >= 3 && canFocus() && harnessSetting<boolean>("features.planReminder")) {
-      reminded = true;
-      if (!(await planItemsNow().catch(() => undefined)))
-        reminder = markMessageSource(
-          { role: "user", content: `${PLAN_REMINDER_PREFIX}\nCheck your progress. ${NEXT_STEP}` },
-          "meta",
-        );
+    if (!reminder && canRemind() && harnessSetting<boolean>("features.planReminder")) {
+      const hint = progress.next(canFocus());
+      if (hint && !(await planItemsNow().catch(() => undefined)))
+        reminder = markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${hint}` }, "meta");
     }
     if (reminder) {
       state = { ...state, messages: [...state.messages, reminder] };

@@ -71,6 +71,7 @@ export const MINIMAL_SPEC: Readonly<HarnessSpec> = deepFreeze({
     planReminder: false,
     retryInterruptedStreams: true,
     repeatedFailureLimit: 3,
+    progressRecovery: true,
     coerceToolInput: true,
     pairTruncatedCalls: true,
     subagentMaxTurns: 30,
