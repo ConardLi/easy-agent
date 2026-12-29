@@ -199,6 +199,14 @@ try {
   await run(fileWriteTool, { file_path: created, content: "first" }, upper, ledger);
   await run(fileEditTool, { file_path: created, old_string: "FIRST", new_string: "second" }, upper, ledger);
   assert.equal(await readFile(created, "utf8"), "SECOND");
+  // A successful exit with nonempty stdout cannot certify a truncated input.
+  // Exceed the pipe buffer so closing stdin interrupts an outstanding write.
+  const complete = "x".repeat(2 * 1024 * 1024);
+  const premature = formatter('require("fs").closeSync(0); process.stdout.write("partial"); setTimeout(()=>{},50)');
+  const kept = await run(fileWriteTool, { file_path: created, content: complete }, premature, ledger);
+  assert.match(kept, /formatting failed/i);
+  assert.ok((await readFile(created, "utf8")) === complete, "keep the complete edit on a broken pipe");
+  assert.equal(ledger.state(created, Buffer.from(complete)), "read");
   for (const code of ["process.exit(1)", "process.stdout.write('')", "setInterval(()=>{},100)"]) {
     const result = await run(fileWriteTool, { content: "keep" }, { ...formatter(code), formatterTimeoutMs: 300 });
     assert.match(result, /formatting failed/i);

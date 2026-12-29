@@ -187,6 +187,7 @@ export class EditFeedback {
       cwd,
       signal: abortSignal,
       stdin: text,
+      requireFullStdin: true,
       timeoutMs: harnessValue<number>(harness, "tools.formatterTimeoutMs"),
       maxOutputBytes: FORMAT_LIMIT,
     });

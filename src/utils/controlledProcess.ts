@@ -13,6 +13,8 @@ export interface ControlledProcessOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   stdin?: string | Uint8Array;
+  /** Report a broken pipe or unfinished input when stdout will replace the input. */
+  requireFullStdin?: boolean;
   signal?: AbortSignal;
   timeoutMs: number;
   idleTimeoutMs?: number;
@@ -303,7 +305,7 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
     child.stdout?.on("data", onData(stdout, stdoutDecoder, options.onStdout));
     child.stderr?.on("data", onData(stderr, stderrDecoder, options.onStderr));
     child.stdin?.on("error", (error: Error) => {
-      if ((error as NodeJS.ErrnoException).code !== "EPIPE") stdinError = error;
+      if (options.requireFullStdin || (error as NodeJS.ErrnoException).code !== "EPIPE") stdinError = error;
     });
     child.on("error", (error: Error) => {
       spawnError = error;
@@ -311,6 +313,9 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
     });
     child.once("close", async (exitCode, exitSignal) => {
       closed = true;
+      if (options.requireFullStdin && !child.stdin?.writableFinished) {
+        stdinError ??= new Error("Process closed before all input was written");
+      }
       clearTimeout(wallTimer);
       if (idleTimer) clearTimeout(idleTimer);
       if (killTimer) clearTimeout(killTimer);
