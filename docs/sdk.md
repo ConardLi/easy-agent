@@ -720,7 +720,11 @@ Every event carries `sessionId` and `seq`, a per-session sequence number. A new 
 
 Tool display metadata is experimental (`ToolRenderMetadata` and `ToolRenderKind` types in `eagent/sdk`). `tool_started`, `tool_completed`, and permission interactions carry optional `render: { kind, summaryKey? }`. Kinds are `generic`, `terminal`, `diff`, `read`, `search`, `web`, `subagent`, and `question`; `summaryKey` names the input field to show as the primary target. Diff cards use `content`, `old_string`/`new_string`, or `edits` for the preview. `SessionState.toolDisplay` maps tool names to their current declarations so a restored conversation can render without importing tool implementations. Metadata is not written into model messages or tool schemas. Clients should use a readable generic view for unknown kinds, and retain their legacy rendering when metadata is absent. Presentation never grants permission or selects an execution path.
 
-Stop reasons are `completed`, `aborted`, `model_error`, `max_turns`, and `blocking_limit`.
+Stop reasons are `completed`, `aborted`, `model_error`, `max_turns`, and `blocking_limit`. An optional `stopMessage` on both `TurnResult` and `turn_completed` explains how to proceed when the tool-turn limit is reached or a repeated tool failure stops the model loop (`model_error`).
+
+A `stream_restart` with reason `stream_retry` discards the provisional text and thinking from an interrupted response. Clear the in-progress display before processing the next deltas. The following `api_retry` uses the same retry budget as a connection failure. Once any tool call starts, the runtime surfaces a stream failure directly.
+
+Tool arguments in the wire transcript keep their original representation. The `tool_completed.input` field and the permission request carry the validated values used for execution. For example, a numeric field sent as `"10"` can appear as `10` when `features.coerceToolInput` is enabled. On an output cutoff, earlier complete calls can be committed with an error result indicating truncation. None of those tools run.
 
 All events, states, and requests are plain JSON, so they can be forwarded to another process unchanged.
 

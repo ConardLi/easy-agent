@@ -46,6 +46,19 @@ export const ToolConfigSchema = z.strictObject({
   maxLines: PositiveInteger.optional(),
   /** Read: characters of one line before the rest of the line is cut. */
   maxLineChars: PositiveInteger.optional(),
+  /** Read: reject binary data, display notebook source cells and downscale large image previews. */
+  rejectBinary: z.boolean().optional(),
+  readNotebooks: z.boolean().optional(),
+  resizeImages: z.boolean().optional(),
+  maxImageBytes: PositiveInteger.optional(),
+  maxNotebookBytes: PositiveInteger.optional(),
+  /** Grep and Glob: maximum rows returned and whether to skip Git internals. */
+  maxResults: PositiveInteger.optional(),
+  excludeGit: z.boolean().optional(),
+  /** Maximum file size when Grep runs without ripgrep. */
+  maxFallbackBytes: PositiveInteger.optional(),
+  /** Glob: show recently modified files first. */
+  sortByMtime: z.boolean().optional(),
   /** Bash and PowerShell: the longest timeout a call may set. */
   maxTimeoutMs: PositiveInteger.optional(),
   /** Bash: the next command starts in the directory the last one ended in. */
@@ -57,7 +70,15 @@ export type ToolConfig = z.infer<typeof ToolConfigSchema>;
 /** Tools that read `timeoutMs` and `maxOutputBytes`. */
 export const SHELL_TOOLS = ["Bash", "PowerShell"] as const;
 /** Settings only Read uses. */
-export const READ_ONLY_SETTINGS = ["maxLines", "maxLineChars"] as const;
+export const READ_ONLY_SETTINGS = [
+  "maxLines",
+  "maxLineChars",
+  "rejectBinary",
+  "readNotebooks",
+  "resizeImages",
+  "maxImageBytes",
+  "maxNotebookBytes",
+] as const;
 /** Settings only Bash uses. */
 export const BASH_ONLY_SETTINGS = ["persistCwd", "background"] as const;
 
@@ -100,6 +121,12 @@ export const HarnessSpecSchema = z.strictObject({
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
       readBeforeEdit: z.boolean().optional(),
+      editDiagnostics: z.boolean().optional(),
+      diagnosticTimeoutMs: PositiveInteger.max(5000).optional(),
+      diagnosticLimit: PositiveInteger.max(50).optional(),
+      /** A fixed executable and arguments. Input and output are UTF-8 text. */
+      formatters: z.record(z.string().regex(/^\.[\w+-]+$/), z.array(z.string().min(1)).min(1)).optional(),
+      formatterTimeoutMs: PositiveInteger.max(30000).optional(),
       webSearchBackend: z.enum(["bing", "api"]).optional(),
     })
     .optional(),
@@ -136,6 +163,18 @@ export const HarnessSpecSchema = z.strictObject({
       microcompactThreshold: z.number().gt(0).max(1).optional(),
       /** Minutes without a model response after which old tool results are cleared; 0 turns it off. */
       microcompactIdleMinutes: z.number().int().nonnegative().optional(),
+      /** Minimum history length before clearing old tool results and images. */
+      microcompactMinMessages: PositiveInteger.optional(),
+      /** Minimum length of a text tool result eligible for clearing. */
+      microcompactMinChars: PositiveInteger.optional(),
+      /** Output limit of the summary request, capped by the model's output budget. */
+      summaryMaxTokens: PositiveInteger.optional(),
+      /** Characters kept from the start and end of each tool result in the summary request. */
+      summaryResultChars: z.number().int().min(4).optional(),
+      /** Retries with earlier messages removed when the summary input exceeds the model window. Set to 0 to disable retries. */
+      summaryTrimRetries: z.number().int().min(0).max(10).optional(),
+      /** Maximum size in bytes of a file restored after a summary. */
+      restoreFileBytes: z.number().int().positive().max(10_000_000).optional(),
       /** Recently read or changed files whose content follows a summary; 0 turns it off. */
       restoreFiles: z.number().int().nonnegative().optional(),
       /** Follow a summary with the unfinished plan items and the approved plan file. */
@@ -179,6 +218,12 @@ export const HarnessSpecSchema = z.strictObject({
       experimentalBetas: z.boolean().optional(),
       maxRetries: z.number().int().nonnegative().optional(),
       maxTurns: z.number().int().positive().optional(),
+      retryInterruptedStreams: z.boolean().optional(),
+      repeatedFailureLimit: z.union([z.literal(0), z.number().int().min(3)]).optional(),
+      progressRecovery: z.boolean().optional(),
+      coerceToolInput: z.boolean().optional(),
+      pairTruncatedCalls: z.boolean().optional(),
+      subagentMaxTurns: z.number().int().positive().optional(),
     })
     .optional(),
   session: z.strictObject({ checkpoints: z.boolean().optional(), autoTitle: z.boolean().optional() }).optional(),

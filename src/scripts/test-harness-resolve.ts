@@ -234,6 +234,12 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "model.roles.compaction": features.modelRoles.compaction,
     "model.roles.webFetch": features.modelRoles.webFetch,
     "features.maxTurns": maxTurns,
+    "features.retryInterruptedStreams": true,
+    "features.repeatedFailureLimit": 3,
+    "features.progressRecovery": true,
+    "features.coerceToolInput": true,
+    "features.pairTruncatedCalls": true,
+    "features.subagentMaxTurns": 30,
     "model.main":
       (await readMergedStringSetting(cwd, "model")) ??
       (env.EASY_AGENT_PROFILE?.trim() || (env.EASY_AGENT_MODEL ? "@environment" : "")),
@@ -283,6 +289,12 @@ async function currentValues(): Promise<Record<string, unknown>> {
     // after a summary, came later with these defaults.
     "compaction.microcompactThreshold": 0.5,
     "compaction.microcompactIdleMinutes": 60,
+    "compaction.microcompactMinMessages": 10,
+    "compaction.microcompactMinChars": 1_000,
+    "compaction.summaryMaxTokens": 8_000,
+    "compaction.summaryResultChars": 4_000,
+    "compaction.summaryTrimRetries": 3,
+    "compaction.restoreFileBytes": 1_000_000,
     "compaction.restoreFiles": 5,
     "compaction.restorePlan": true,
     "compaction.restoreTokens": 20_000,
@@ -293,6 +305,11 @@ async function currentValues(): Promise<Record<string, unknown>> {
     // The plan reminder came later and is on by default.
     "features.planReminder": true,
     "tools.readBeforeEdit": true,
+    "tools.editDiagnostics": true,
+    "tools.diagnosticTimeoutMs": 800,
+    "tools.diagnosticLimit": 5,
+    "tools.formatters": undefined,
+    "tools.formatterTimeoutMs": 2000,
     "skills.include": undefined,
     "plugins.include": undefined,
     "plugins.exclude": undefined,

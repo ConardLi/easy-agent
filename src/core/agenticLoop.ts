@@ -15,6 +15,7 @@ import {
   type PermissionRuleSet,
   type PermissionSettings,
 } from "../permissions/permissions.js";
+import { isReadOnlyCommand } from "../tools/bashReadOnlyAnalysis.js";
 import { streamMessage } from "../services/api/streaming.js";
 import { featureSettingsOf } from "../config/features.js";
 import { getFlagSettings } from "../config/sources.js";
@@ -40,7 +41,8 @@ import { appendTextToContent, prependTextToContent } from "../tools/contentBlock
 import { resolveProfile, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
-import { openPlanText, PlanReminderTracker } from "./planReminder.js";
+import { openPlanText, PLAN_REMINDER_PREFIX, PlanReminderTracker } from "./planReminder.js";
+import { NEXT_STEP, ProgressReminder } from "./progressReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -52,6 +54,7 @@ import { runPreToolUseHooks, runPostToolUseHooks, runStopHooks, runSubagentStopH
 import { runInRequestFrame } from "../trace/requestTrace.js";
 import { recordDecision, summarizeInput } from "../trace/decisions.js";
 import type { PermissionDecisionDetail } from "../trace/decisionTypes.js";
+import { RepeatedFailures } from "./repeatedFailures.js";
 import { markMessageSource } from "./messageSources.js";
 
 /** Default tool-turn limit for one request; Headless runs keep this value. */
@@ -68,6 +71,18 @@ export const INTERACTIVE_MAX_TOOL_TURNS = 200;
 const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
+
+/** Nothing visible to resume. Give each remaining attempt a smaller goal. */
+function emptyOutputRecovery(attempt: number, focus: boolean): string {
+  if (attempt === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT - 1)
+    return "Output token limit hit. This is the last continuation. Give a brief answer based on verified progress and identify any unfinished work.";
+  if (focus && attempt > 0)
+    return "Output token limit hit. Narrow the scope to one concrete result. If an edit is requested and permitted, implement just the first part now. Otherwise state what you can verify and what remains unknown.";
+  if (focus) return "Output token limit hit. No visible answer or tool call arrived. " + NEXT_STEP;
+  if (attempt > 0)
+    return "Output token limit hit. Work through a single example now. Use a short tool call to check it if needed, then proceed incrementally.";
+  return "Output token limit hit. No visible answer or tool call arrived. Skip the recap. Choose one small next step and call the tool directly, or give a concise answer if no tool is needed.";
+}
 
 export type LoopTerminationReason = "completed" | "aborted" | "model_error" | "max_turns" | "blocking_limit";
 
@@ -103,7 +118,7 @@ export type AgenticLoopEvent =
     }
   | { type: "assistant_message"; message: MessageParam }
   | { type: "tool_result_message"; message: MessageParam }
-  | { type: "turn_complete"; reason: LoopTerminationReason; turnCount: number }
+  | { type: "turn_complete"; reason: LoopTerminationReason; turnCount: number; stopMessage?: string }
   | { type: "token_warning"; warning: TokenWarningResult }
   | {
       /**
@@ -120,13 +135,13 @@ export type AgenticLoopEvent =
   | {
       /**
        * The loop is about to re-run the current turn from scratch —
-       * either after a silent max_tokens escalation to 64K, or after a
-       * reactive compaction triggered by a prompt-too-long error. The UI uses
+       * after an output budget increase, a transient stream interruption,
+       * or reactive compaction triggered by a prompt-too-long error. The UI uses
        * this to clear any partially-streamed text so the re-run renders
        * cleanly instead of concatenating onto the truncated output.
        */
       type: "stream_restart";
-      reason: "max_tokens_escalation" | "reactive_compact";
+      reason: "max_tokens_escalation" | "reactive_compact" | "stream_retry";
     }
   | {
       /**
@@ -218,7 +233,7 @@ export interface QueryParams {
    * leaves this undefined; runChildAgent + runAsyncAgent pass their
    * own id + type so SubagentStop hooks fire per-agent.
    */
-  subagentInfo?: { agentId: string; agentType: string };
+  subagentInfo?: { agentId: string; agentType: string; readOnlyShell?: boolean };
   /** Do not apply modelRoles when the caller/user selected a model explicitly. */
   explicitModel?: boolean;
   /**
@@ -230,6 +245,9 @@ export interface QueryParams {
 }
 
 export interface RunToolsOptions {
+  failures?: RepeatedFailures;
+  /** Built-in exploration cannot run arbitrary shell commands, even with approval. */
+  readOnlyShell?: boolean;
   /** The sub-agent whose calls these are; lifecycle hook events carry it. */
   agent?: { id: string; type: string };
   permissionMode?: PermissionMode;
@@ -463,6 +481,27 @@ async function executeToolBlock(
     };
   }
   const toolInput = validated.input;
+  if (
+    options.readOnlyShell &&
+    tool.name === "Bash" &&
+    (toolInput.run_in_background ||
+      toolInput.dangerouslyDisableSandbox ||
+      typeof toolInput.command !== "string" ||
+      !isReadOnlyCommand(toolInput.command))
+  ) {
+    return {
+      denied: true,
+      execution: {
+        toolUseId: block.id,
+        toolName: block.name,
+        toolInput,
+        result: {
+          isError: true,
+          content: "Explore only accepts read-only foreground Bash commands with the configured sandbox.",
+        },
+      },
+    };
+  }
 
   try {
     while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
@@ -673,6 +712,8 @@ async function executeToolBlock(
     // the right tool-call card in the UI.
     const callContext: ToolContext = {
       ...context,
+      permissionSettings: settings ?? context.permissionSettings,
+      sessionPermissionRules: options.sessionPermissionRules ?? context.sessionPermissionRules,
       confirmedPreview: Boolean(surfacedRequest && tool.permissionPreview),
       preventSandboxFallback: effectiveMode === "yolo",
       toolUseId: block.id,
@@ -856,6 +897,8 @@ export async function runTools(
     }
   }
 
+  options.failures?.observe(executions, harnessSetting<number>("features.repeatedFailureLimit"));
+
   // Build the final tool_results message in the same order as the
   // original tool_use blocks — the API requires this strict pairing.
   const toolResults = executions.map((e) => ({
@@ -891,6 +934,7 @@ async function runBlocksSerially(
 
 export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEvent, AgenticLoopResult> {
   const maxTurns = params.maxTurns ?? MAX_TOOL_TURNS;
+  const failures = new RepeatedFailures();
   let state: LoopState = {
     messages: [...params.messages],
     turnCount: 0,
@@ -913,12 +957,14 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   //   max_tokens (the silent 64K escalation). Reset to undefined after a
   //   normal turn or once multi-turn recovery takes over.
   // `maxOutputTokensRecoveryCount`: how many continuation prompts we've
-  //   injected after the escalation still hit the cap (bounded by the limit).
+  //   injected after hitting the cap. A successful edit can renew this budget once.
   // `hasAttemptedReactiveCompact`: one-shot guard so a prompt-too-long error
   //   triggers compaction at most once — without it, "compact → still too
   //   long → compact" would loop forever burning API calls.
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
+  let renewedAfterEdit = false;
+  const progress = new ProgressReminder();
   let hasAttemptedReactiveCompact = false;
   // A compaction within this turn that failed is not tried again on every
   // round; the blocking check below then ends the turn as before.
@@ -937,6 +983,12 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   });
   const cleared = params.clearedContent ?? new ClearedContent();
   // The open plan items, for the state a summary brings back.
+  const restorePermissions = () => ({
+    sessionId: params.toolContext.sessionId,
+    mode: (params.toolContext.getPermissionMode?.() as PermissionMode | undefined) ?? params.permissionMode,
+    settings: params.permissionSettings,
+    sessionRules: params.sessionPermissionRules,
+  });
   const planItemsNow = () =>
     openPlanText(
       params.toolContext.sessionId ?? "default",
@@ -956,6 +1008,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     if (state.turnCount > 0 && params.beforeModelCall) {
       const incoming = await params.beforeModelCall();
       if (incoming.length > 0) {
+        failures.reset();
         if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
         for (const message of incoming) yield { type: "tool_result_message", message };
@@ -1005,6 +1058,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               ...(params.abortSignal ? { signal: params.abortSignal } : {}),
               trigger: "auto",
               planItems: planItemsNow,
+              permissions: restorePermissions(),
               cleared,
             }),
           );
@@ -1078,6 +1132,13 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     const currentTools = effectiveModelMetadata(profile).tools
       ? ((params.getTools ? params.getTools() : params.tools) ?? []).filter(hasValidToolInputSchema)
       : [];
+    const recoverProgress = harnessSetting<boolean>("features.progressRecovery");
+    const canRemind = () => recoverProgress && !planReminder.planUpdated && restorePermissions().mode !== "plan";
+    const canFocus = () =>
+      progress.canFocus &&
+      canRemind() &&
+      !params.subagentInfo?.readOnlyShell &&
+      currentTools.some((tool) => FILE_HISTORY_TOOLS.has(tool.name) && tool.capabilities?.writes === "workspace");
     const prepared = prepareToolSearchRequest({
       tools: currentTools,
       messages: sentMessages,
@@ -1122,6 +1183,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // Capture a surfaced stream error so the outer scope can decide
     // on a recovery path (reactive compact) instead of failing inline.
     let streamError: { error: Error; category?: string } | undefined;
+    let startedTool = false;
 
     dispatch?.model(1);
     try {
@@ -1167,12 +1229,11 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             break;
           case "tool_use_start":
           case "tool_use_input":
+            startedTool = true;
             yield value;
             break;
           case "retry":
-            // The API layer is backing off before re-issuing the request.
-            // Surface it so the UI can show the countdown; no content was
-            // streamed yet, so nothing needs clearing.
+            if (value.discardPartial) yield { type: "stream_restart", reason: "stream_retry" };
             yield {
               type: "api_retry",
               attempt: value.attempt,
@@ -1213,6 +1274,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       // hasAttemptedReactiveCompact so we never loop on it.
       if (
         streamError.category === "prompt_too_long" &&
+        !startedTool &&
         !hasAttemptedReactiveCompact &&
         state.messages.length > 0 &&
         isAutoCompactEnabled()
@@ -1228,6 +1290,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               trigger: "reactive",
               force: true,
               planItems: planItemsNow,
+              permissions: restorePermissions(),
               cleared,
             }),
           );
@@ -1239,7 +1302,15 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             };
             // Clear any partially-streamed text and reset token override.
             maxOutputTokensOverride = undefined;
+            lastCallUsage = { input_tokens: 0, output_tokens: 0 };
             yield { type: "stream_restart", reason: "reactive_compact" };
+            yield {
+              type: "context_compacted",
+              messages: [...state.messages],
+              didCompact: true,
+              ...(compactResult.summary !== undefined ? { summary: compactResult.summary } : {}),
+              ...(compactResult.strategy ? { strategy: compactResult.strategy } : {}),
+            };
             continue;
           }
         } catch {
@@ -1281,10 +1352,28 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     }
     maxOutputTokensOverride = undefined;
 
-    // A cut-off tool call must neither execute nor become an unmatched
-    // tool_use in the next request. Keep visible partial text for resuming.
+    // The last block might be partial even if the accumulated JSON parses.
+    // Preserve earlier complete calls with an explicit cancellation, never
+    // execute them or leave an unmatched tool_use on the next request.
+    const paired = new Set<string>();
+    const pairCalls = truncated && harnessSetting<boolean>("features.pairTruncatedCalls");
     const committed = truncated
-      ? assistantContent.filter((block) => block.type === "text" && block.text.trim())
+      ? assistantContent.filter((block, index) => {
+          if (block.type === "text") return block.text.trim() !== "";
+          if (!pairCalls || block.type !== "tool_use" || index === assistantContent.length - 1) return false;
+          if (
+            !block.id ||
+            !block.name ||
+            paired.has(block.id) ||
+            !block.input ||
+            typeof block.input !== "object" ||
+            Array.isArray(block.input) ||
+            Object.hasOwn(block.input, "_raw")
+          )
+            return false;
+          paired.add(block.id);
+          return true;
+        })
       : assistantContent;
     state = { ...state, turnCount: nextTurnCount, aborted: false };
     if (!truncated || committed.length) {
@@ -1303,6 +1392,33 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     };
 
     if (truncated) {
+      if (paired.size) {
+        const content = "Output was truncated. This call did not run.";
+        const results = markMessageSource(
+          {
+            role: "user",
+            content: [...paired].map((tool_use_id) => ({
+              type: "tool_result" as const,
+              tool_use_id,
+              content,
+              is_error: true,
+            })),
+          },
+          "tool_result",
+        );
+        state = { ...state, messages: [...state.messages, results] };
+        for (const block of committed) {
+          if (block.type === "tool_use")
+            yield {
+              type: "tool_use_done",
+              id: block.id,
+              name: block.name,
+              input: block.input,
+              result: { content, isError: true },
+            };
+        }
+        yield { type: "tool_result_message", message: results };
+      }
       if (maxOutputTokensRecoveryCount >= MAX_OUTPUT_TOKENS_RECOVERY_LIMIT) {
         const error = new Error(
           "Model output token limit reached after repeated continuations. Resume with a smaller step or increase the model's output limit.",
@@ -1315,10 +1431,13 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       const recoveryMessage: MessageParam = markMessageSource(
         {
           role: "user",
-          content:
-            retryTool || !committed.length
-              ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
-              : MAX_OUTPUT_TOKENS_RECOVERY_PROMPT,
+          content: retryTool
+            ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
+            : committed.length
+              ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
+              : progress.verifying && canRemind()
+                ? progress.verificationRecovery(maxOutputTokensRecoveryCount)
+                : emptyOutputRecovery(maxOutputTokensRecoveryCount, canFocus()),
         },
         "meta",
       );
@@ -1334,6 +1453,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       if (params.beforeModelCall && state.turnCount < maxTurns) {
         const incoming = await params.beforeModelCall();
         if (incoming.length > 0) {
+          failures.reset();
           if (dispatch) dispatch.modelSetupAttempted = false;
           state = { ...state, messages: [...state.messages, ...incoming] };
           for (const message of incoming) yield { type: "tool_result_message", message };
@@ -1405,6 +1525,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             conversationMessages: state.messages,
             model: params.model,
             availableTools: currentTools,
+            readOnlyShell: params.subagentInfo?.readOnlyShell,
+            failures,
             toolSearchEnabled: prepared.enabled,
             ...(params.subagentInfo
               ? { agent: { id: params.subagentInfo.agentId, type: params.subagentInfo.agentType } }
@@ -1434,17 +1556,43 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     };
     yield { type: "tool_result_message", message: toolResultsMessage };
 
-    const reminder = await planReminder.afterRound(
+    if (failures.stopMessage && !cancelled()) {
+      yield { type: "error", error: new Error(failures.stopMessage) };
+      yield {
+        type: "turn_complete",
+        reason: "model_error",
+        turnCount: state.turnCount,
+        stopMessage: failures.stopMessage,
+      };
+      return { state, usage: totalUsage, lastCallUsage, reason: "model_error" };
+    }
+
+    // A rejected write, a search or a shell command never resets the counter.
+    // Even with successful edits, renew at most once per user request.
+    const edited = progress.observe(executions);
+    if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
+      maxOutputTokensRecoveryCount = 0;
+      renewedAfterEdit = true;
+    }
+    let reminder = await planReminder.afterRound(
       executions.map((execution) => execution.toolName),
       currentTools,
     );
+    if (!reminder && canRemind() && harnessSetting<boolean>("features.planReminder")) {
+      const hint = progress.next(canFocus());
+      if (hint && !(await planItemsNow().catch(() => undefined)))
+        reminder = markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${hint}` }, "meta");
+    }
     if (reminder) {
       state = { ...state, messages: [...state.messages, reminder] };
       yield { type: "tool_result_message", message: reminder };
     }
   }
 
-  yield { type: "turn_complete", reason: "max_turns", turnCount: state.turnCount };
+  const stopMessage = params.subagentInfo
+    ? `Stopped after ${state.turnCount} tool turns. Delegate a smaller step or raise features.subagentMaxTurns or this agent's own maxTurns limit.`
+    : `Stopped after ${state.turnCount} tool turns. Send another message to continue this session, or raise features.maxTurns.`;
+  yield { type: "turn_complete", reason: "max_turns", turnCount: state.turnCount, stopMessage };
   return {
     state,
     usage: totalUsage,

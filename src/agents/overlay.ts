@@ -19,9 +19,9 @@
  *   - permission mode: never wider than the parent's current mode
  *     (plan < default < auto); allow rules: the parent's only; deny and ask
  *     rules: the parent's and the sub-agent's;
- *   - plugins (their code components), command hooks, the sandbox, trace
+ *   - plugins (their code components), command hooks, formatters, the sandbox, trace
  *     and checkpoint settings: the parent's, unchanged;
- *   - the Auto Mode classifier and Agent Teams: on only when on for both;
+ *   - the Auto Mode classifier, edit diagnostics, and Agent Teams: on only when on for both;
  *   - prompt sections and context sources defined in code: off when the
  *     parent does not run them.
  * Whatever a sub-agent asked for beyond that is reported as a narrowing.
@@ -217,13 +217,15 @@ const INHERITED_KEYS = [
   "hooks.enabled",
   "hooks.include",
   "hooks.exclude",
+  "tools.formatters",
+  "tools.formatterTimeoutMs",
   "sandbox.enabled",
   "trace.level",
   "session.checkpoints",
 ] as const;
 
 /** Switches a sub-agent has on only when its parent has them on. */
-const CAPPED_SWITCHES = ["features.autoModeClassifier", "features.agentTeams"] as const;
+const CAPPED_SWITCHES = ["features.autoModeClassifier", "features.agentTeams", "tools.editDiagnostics"] as const;
 
 export interface ComposedSubAgentHarness {
   /** The frozen harness the sub-agent runs with; limited to the parent's. */

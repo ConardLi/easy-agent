@@ -7,7 +7,7 @@ import { recordDecision } from "../trace/decisions.js";
 import { harnessSetting } from "../harness/active.js";
 import { runtimeWorkspace } from "../state/workspace.js";
 import { debugLog } from "../utils/log.js";
-import { markMessageSource } from "../core/messageSources.js";
+import { copyMessageSource, markMessageSource } from "../core/messageSources.js";
 import {
   buildTokenBudgetSnapshot,
   estimateSystemPromptTokens,
@@ -26,12 +26,10 @@ import {
 import type { MessageParam, ContentBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { Usage } from "../types/message.js";
 import { COMPACT_DISCOVERED_TOOLS_KEY, extractDiscoveredToolNames } from "../utils/toolSearch.js";
-import { restoreWorkingState } from "./compactionRestore.js";
-import { existingPlan } from "./plans.js";
+import { restoreWorkingState, type RestoreOptions } from "./compactionRestore.js";
 
 /** A cleared tool result starts with this. */
 export const OLD_TOOL_RESULT_PLACEHOLDER = "[Old tool result cleared";
-const MICROCOMPACT_MIN_MESSAGES = 10;
 /** Tools whose results the model can get again by calling them again. */
 const CLEARABLE_TOOLS = new Set([
   "Read",
@@ -44,42 +42,23 @@ const CLEARABLE_TOOLS = new Set([
   "WebSearch",
   "LSP",
 ]);
-/** Results shorter than this stay: clearing them saves little and loses the detail. */
-const MIN_CLEARED_CHARS = 1_000;
 
 const NO_TOOLS_PREAMBLE = `CRITICAL: Respond with TEXT ONLY. Do NOT call any tools.
 
 - Do NOT use Read, Bash, Grep, Glob, Edit, Write, or ANY other tool.
 - You already have all the context you need in the conversation above.
 - Tool calls will be REJECTED and will waste your only turn — you will fail the task.
-- Your entire response must be plain text: an <analysis> block followed by a <summary> block.
+- Return a single <summary>...</summary> block. Omit drafts and reasoning.
 `;
-
-const DETAILED_ANALYSIS_INSTRUCTION_BASE = `Before providing your final summary, wrap your analysis in <analysis> tags to organize your thoughts and ensure you've covered all necessary points. In your analysis process:
-
-1. Chronologically analyze each message and section of the conversation. For each section thoroughly identify:
-   - The user's explicit requests and intents
-   - Your approach to addressing the user's requests
-   - Key decisions, technical concepts and code patterns
-   - Specific details like:
-     - file names
-     - full code snippets
-     - function signatures
-     - file edits
-   - Errors that you ran into and how you fixed them
-   - Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.
-2. Double-check for technical accuracy and completeness, addressing each required element thoroughly.`;
 
 const BASE_COMPACT_PROMPT = `Your task is to create a detailed summary of the conversation so far, paying close attention to the user's explicit requests and your previous actions.
 This summary should be thorough in capturing technical details, code patterns, and architectural decisions that would be essential for continuing development work without losing context.
-
-${DETAILED_ANALYSIS_INSTRUCTION_BASE}
 
 Your summary should include the following sections:
 
 1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail
 2. Key Technical Concepts: List all important technical concepts, technologies, and frameworks discussed.
-3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created. Pay special attention to the most recent messages and include full code snippets where applicable and include a summary of why this file read or edit is important.
+3. Files and Code Sections: Enumerate specific files and code sections examined, modified, or created. Pay special attention to the most recent messages and include the paths, relevant line ranges and reason for each important read or edit.
 4. Errors and fixes: List all errors that you ran into, and how you fixed them. Pay special attention to specific user feedback that you received, especially if the user told you to do something differently.
 5. Problem Solving: Document problems solved and any ongoing troubleshooting efforts.
 6. All user messages: List ALL user messages that are not tool results. These are critical for understanding the users' feedback and changing intent.
@@ -122,6 +101,8 @@ export interface CompactionCheckOptions {
   usageAnchorIndex?: number;
   systemPrompt?: string;
   force?: boolean;
+  /** Suppress automatic summaries while the failure circuit breaker is open. */
+  microOnly?: boolean;
   /** The conversation's model; the Agent's compaction role wins over it, and the main model stands in without either. */
   model?: string;
   /** Workspace of the session; the compaction role's profile is resolved there. */
@@ -134,6 +115,8 @@ export interface CompactionCheckOptions {
   idleMs?: number;
   /** The open plan items as text, for the state a summary brings back. */
   planItems?: () => Promise<string | undefined>;
+  /** Current read permissions still apply to files brought back from earlier turns. */
+  permissions?: RestoreOptions["permissions"];
   /**
    * The conversation's record of cleared content. With it, clearing adds to
    * the record and leaves the returned conversation as it was; send the
@@ -163,7 +146,7 @@ function collectToolResultIdsFromMessage(message: MessageParam): string[] {
 
 function microCompactToolResultContent(content: unknown): string | null {
   if (Array.isArray(content)) {
-    const hasOnlyBinary = content.every((b: any) => b.type === "image" || b.type === "document");
+    const hasOnlyBinary = content.length > 0 && content.every((b) => b.type === "image" || b.type === "document");
     if (hasOnlyBinary) return "[image]";
   }
   return null;
@@ -204,32 +187,43 @@ function clearedNote(name: string, input: unknown): string {
   return `${OLD_TOOL_RESULT_PLACEHOLDER} to save context: ${describeCall(name, input)}. Call the tool again if you need the result.]`;
 }
 
-/** Each tool call's name and input, by id. */
-function toolCallsById(messages: readonly MessageParam[]): Map<string, { name: string; input: unknown }> {
-  const calls = new Map<string, { name: string; input: unknown }>();
-  for (const message of messages) {
-    if (!isContentBlocks(message.content)) continue;
-    for (const block of message.content) {
-      if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input });
-    }
+/** Call ids are local to an assistant response. Leave ambiguous pairs untouched. */
+function toolCallsById(message: MessageParam | undefined) {
+  const calls = new Map<string, { name: string; input: unknown } | null>();
+  if (message?.role !== "assistant" || !isContentBlocks(message.content)) return calls;
+  for (const block of message.content) {
+    if (block.type === "tool_use") calls.set(block.id, calls.has(block.id) ? null : block);
   }
   return calls;
 }
 
+type ResultBlock = Extract<ContentBlockParam, { type: "tool_result" }>;
+
 /**
  * What micro-compaction has cleared in one conversation: tool results by
- * call id, and messages whose images are collapsed. The conversation itself
+ * block identity, and messages whose images are collapsed. The conversation itself
  * keeps everything, so the UI, the transcript, and rewind still have the
  * results; `modelView` gives what the model is sent instead.
  */
 export class ClearedContent {
-  readonly results = new Set<string>();
-  readonly imageMessages = new WeakSet<object>();
+  #notes = new WeakMap<ResultBlock, string>();
+  #resultCount = 0;
+  imageMessages = new WeakSet<object>();
   #imageCount = 0;
   #unsentSavings = 0;
 
   get size(): number {
-    return this.results.size + this.#imageCount;
+    return this.#resultCount + this.#imageCount;
+  }
+
+  noteFor(block: ResultBlock): string | undefined {
+    return this.#notes.get(block);
+  }
+
+  addResult(block: ResultBlock, note: string): void {
+    if (this.#notes.has(block)) return;
+    this.#notes.set(block, note);
+    this.#resultCount++;
   }
 
   /**
@@ -258,7 +252,9 @@ export class ClearedContent {
 
   /** Forget everything, after a summary replaced the conversation. */
   reset(): void {
-    this.results.clear();
+    this.#notes = new WeakMap();
+    this.#resultCount = 0;
+    this.imageMessages = new WeakSet<object>();
     this.#imageCount = 0;
     this.#unsentSavings = 0;
   }
@@ -284,66 +280,53 @@ function hasImage(message: MessageParam): boolean {
   return isContentBlocks(message.content) && message.content.some((block) => block.type === "image");
 }
 
-/** The results and image messages outside the recent window that are worth clearing and not cleared yet. */
-function clearableContent(
-  messages: readonly MessageParam[],
-  cleared: ClearedContent,
-): { resultIds: string[]; imageMessages: MessageParam[] } {
+/** Record results and images outside the recent window, reporting each newly cleared result. */
+function clearOldContent(messages: readonly MessageParam[], cleared: ClearedContent): string[] {
   const resultIds: string[] = [];
-  const imageMessages: MessageParam[] = [];
-  if (messages.length < MICROCOMPACT_MIN_MESSAGES) return { resultIds, imageMessages };
-  const calls = toolCallsById(messages);
-  const end = Math.max(0, messages.length - keepRecentMessages());
-  for (const message of messages.slice(0, end)) {
+  if (messages.length < harnessSetting<number>("compaction.microcompactMinMessages")) return resultIds;
+  const minChars = harnessSetting<number>("compaction.microcompactMinChars");
+  const end = Math.min(messages.length - keepRecentMessages(), pendingStart(messages));
+  for (let index = 0; index < end; index++) {
+    const message = messages[index]!;
     if (!isContentBlocks(message.content)) continue;
-    if (hasImage(message) && !cleared.imageMessages.has(message)) imageMessages.push(message);
+    if (hasImage(message)) cleared.addImageMessage(message);
+    if (message.role !== "user") continue;
+    const calls = toolCallsById(messages[index - 1]);
     for (const block of message.content) {
-      if (block.type !== "tool_result" || cleared.results.has(block.tool_use_id)) continue;
-      if (microCompactToolResultContent(block.content)) {
-        resultIds.push(block.tool_use_id);
-        continue;
-      }
-      // Tool results carry no tool name: the call with the same id has it.
+      if (block.type !== "tool_result" || block.is_error || cleared.noteFor(block)) continue;
       const call = calls.get(block.tool_use_id);
       if (!call || !CLEARABLE_TOOLS.has(call.name)) continue;
-      const text = toolResultText(block.content);
-      if (text.startsWith(OLD_TOOL_RESULT_PLACEHOLDER) || text.length < MIN_CLEARED_CHARS) continue;
+      const note = microCompactToolResultContent(block.content) ?? clearedNote(call.name, call.input);
+      // Image reads include a text caption alongside the image.
+      const hasBinary =
+        Array.isArray(block.content) && block.content.some((item) => item.type === "image" || item.type === "document");
+      if (!hasBinary) {
+        const text = toolResultText(block.content);
+        if (text.startsWith(OLD_TOOL_RESULT_PLACEHOLDER) || text.length < minChars || text.length <= note.length)
+          continue;
+      }
+      cleared.addResult(block, note);
       resultIds.push(block.tool_use_id);
     }
   }
-  return { resultIds, imageMessages };
-}
-
-/** Record in `cleared` what is worth clearing now; returns the ids of the results it adds. */
-function clearOldContent(messages: readonly MessageParam[], cleared: ClearedContent): string[] {
-  const { resultIds, imageMessages } = clearableContent(messages, cleared);
-  for (const id of resultIds) cleared.results.add(id);
-  for (const message of imageMessages) cleared.addImageMessage(message);
   return resultIds;
 }
 
 /** The conversation as the model is sent it: cleared results replaced by a note, collapsed images by `[image]`. */
 export function modelView(messages: MessageParam[], cleared: ClearedContent | undefined): MessageParam[] {
   if (!cleared || cleared.size === 0) return messages;
-  const calls = toolCallsById(messages);
   return messages.map((message) => {
     if (!isContentBlocks(message.content)) return message;
     const collapseImages = cleared.imageMessages.has(message);
-    if (
-      !collapseImages &&
-      !message.content.some((block) => block.type === "tool_result" && cleared.results.has(block.tool_use_id))
-    ) {
+    if (!collapseImages && !message.content.some((block) => block.type === "tool_result" && cleared.noteFor(block))) {
       return message;
     }
     const content = message.content.map((block) => {
       if (block.type === "image" && collapseImages) return { type: "text" as const, text: "[image]" };
-      if (block.type !== "tool_result" || !cleared.results.has(block.tool_use_id)) return block;
-      const binary = microCompactToolResultContent(block.content);
-      if (binary) return { ...block, content: binary };
-      const call = calls.get(block.tool_use_id);
-      return { ...block, content: clearedNote(call?.name ?? "tool", call?.input) };
+      const note = block.type === "tool_result" ? cleared.noteFor(block) : undefined;
+      return note ? { ...block, content: note } : block;
     });
-    return { ...message, content } as MessageParam;
+    return copyMessageSource(message, { ...message, content } as MessageParam);
   });
 }
 
@@ -354,8 +337,8 @@ function keepRecentMessages(): number {
 
 /**
  * Clear old results of tools that can be called again, and old images,
- * keeping the Agent's number of recent messages as they are. Results under
- * about a thousand characters, and results already cleared, stay. Returns
+ * keeping the Agent's number of recent messages as they are. Short results,
+ * errors, and results already cleared stay. Returns
  * the conversation as the model would be sent it.
  */
 export function microCompactMessages(messages: MessageParam[]): {
@@ -420,16 +403,26 @@ export function getMessagesAfterCompactBoundary(messages: MessageParam[]): Messa
   return messages.slice(absoluteIndex + 1);
 }
 
+/** Only an earlier, unpaired call can account for a result. A later turn may reuse the id. */
+function hasDanglingResult(messages: MessageParam[], start: number): boolean {
+  const pending = new Set<string>();
+  for (let index = start; index < messages.length; index++) {
+    const message = messages[index]!;
+    for (const id of collectToolResultIdsFromMessage(message)) {
+      if (!pending.delete(id)) return true;
+    }
+    for (const id of collectToolIdsFromMessage(message)) pending.add(id);
+  }
+  return false;
+}
+
 /**
  * The first start after `start` that drops at least one message and leaves no
  * `tool_result` without its call, or the end when every message is dropped.
  */
 function nextSmallerTailStart(messages: MessageParam[], start: number): number {
   for (let next = start + 1; next < messages.length; next++) {
-    const tail = messages.slice(next);
-    const toolUses = new Set(tail.flatMap(collectToolIdsFromMessage));
-    const dangling = tail.flatMap(collectToolResultIdsFromMessage).some((id) => !toolUses.has(id));
-    if (!dangling) return next;
+    if (!hasDanglingResult(messages, next)) return next;
   }
   return messages.length;
 }
@@ -437,59 +430,50 @@ function nextSmallerTailStart(messages: MessageParam[], start: number): number {
 function findPreservedTailStart(messages: MessageParam[], desiredCount: number): number {
   let start = Math.max(0, messages.length - desiredCount);
 
-  while (start > 0) {
-    const tail = messages.slice(start);
-    const toolUses = new Set(tail.flatMap(collectToolIdsFromMessage));
-    const toolResults = new Set(tail.flatMap(collectToolResultIdsFromMessage));
-    const hasDanglingResult = [...toolResults].some((toolUseId) => !toolUses.has(toolUseId));
-    if (!hasDanglingResult) {
-      return start;
-    }
-    start -= 1;
-  }
-
-  return 0;
+  while (start > 0 && hasDanglingResult(messages, start)) start--;
+  return start;
 }
 
-/** Output tokens of a summary request, at most what the window reserves for output. */
-const SUMMARY_MAX_TOKENS = 8_000;
-/** Times the summary request is retried with its earliest messages left out. */
-const MAX_SUMMARY_TRIMS = 3;
+/** Consecutive user prompts awaiting a reply must survive even a short or over-budget history. */
+function pendingStart(messages: readonly MessageParam[]): number {
+  let start = messages.length;
+  while (start > 0) {
+    const message = messages[start - 1]!;
+    if (message.role !== "user" || collectToolResultIdsFromMessage(message).length) break;
+    start--;
+  }
+  return start;
+}
+
 /** Share of the request's estimated tokens each trim leaves out, at least. */
 const SUMMARY_TRIM_SHARE = 0.25;
 
-/** A tool result longer than this goes into the summary request shortened. */
-const SUMMARY_RESULT_CHARS = 4_000;
-const SUMMARY_RESULT_HEAD = 3_000;
-const SUMMARY_RESULT_TAIL = 1_000;
-
-/** `text` within the summary request's limit for one result: its start and end, and how much is left out. */
-function shortenedForSummary(text: string): string {
-  if (text.length <= SUMMARY_RESULT_CHARS) return text;
-  const left = text.length - SUMMARY_RESULT_HEAD - SUMMARY_RESULT_TAIL;
-  return `${text.slice(0, SUMMARY_RESULT_HEAD)}\n[… ${left} characters left out of the summary request …]\n${text.slice(-SUMMARY_RESULT_TAIL)}`;
+/** Preserve both context and outcome of a long tool result in the summary request. */
+function shortenedForSummary(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const tail = Math.floor(limit / 4);
+  return `${text.slice(0, limit - tail)}\n[… ${text.length - limit} characters left out of the summary request …]\n${text.slice(-tail)}`;
 }
 
-/**
- * The conversation as the summary request carries it: tool results longer
- * than 4000 characters keep their start and end, images and documents are
- * placeholders, and reasoning keeps its text without signatures. Recent
- * results can be larger than the whole window; the summary needs what they
- * were, and the files come back after it as they are on disk.
- */
+/** Summarize visible text and calls. The summary model need not receive reasoning, signatures, or binary data. */
 function summaryInput(messages: readonly MessageParam[]): MessageParam[] {
+  const limit = harnessSetting<number>("compaction.summaryResultChars");
   const placeholder = (type: string) => ({ type: "text" as const, text: type === "image" ? "[image]" : `[${type}]` });
   return messages.map((message) => {
     if (!isContentBlocks(message.content)) return message;
     const content = message.content.flatMap((block): ContentBlockParam[] => {
       if (block.type === "image" || block.type === "document") return [placeholder(block.type)];
-      if (block.type === "redacted_thinking") return [];
-      if (block.type === "thinking") return [{ type: "text", text: `(reasoning) ${block.thinking}` }];
+      if (block.type === "redacted_thinking" || block.type === "thinking") return [];
+      if (block.type === "tool_use") {
+        // Providers can attach a reasoning signature to the call itself.
+        const { type, id, name, input } = block;
+        return [{ type, id, name, input }];
+      }
       if (block.type !== "tool_result") return [block];
-      if (typeof block.content === "string") return [{ ...block, content: shortenedForSummary(block.content) }];
+      if (typeof block.content === "string") return [{ ...block, content: shortenedForSummary(block.content, limit) }];
       if (!Array.isArray(block.content)) return [block];
       const binary = microCompactToolResultContent(block.content);
-      return [{ ...block, content: binary ?? shortenedForSummary(toolResultText(block.content)) }];
+      return [{ ...block, content: binary ?? shortenedForSummary(toolResultText(block.content), limit) }];
     });
     return { ...message, content } as MessageParam;
   });
@@ -503,22 +487,27 @@ function summaryInputTokens(input: readonly MessageParam[]): number {
 const SHORTER_SUMMARY_INSTRUCTION = `
 
 ## Length
-Your previous summary was cut off at the output limit. Keep the analysis brief and write a shorter summary: give file paths and signatures instead of whole code, and keep only the snippets needed to continue.`;
+Your previous summary was cut off at the output limit. Write a shorter summary. Keep only the file paths, signatures and snippets needed to continue.`;
 
 /** Why a summary is not usable, or its text. */
 export function extractSummary(
   text: string,
   stopReason: string | null | undefined,
 ): { summary: string } | { problem: string } {
-  const opened = text.lastIndexOf("<summary>");
-  const closed = text.lastIndexOf("</summary>");
-  if (opened !== -1 && closed > opened) {
-    const summary = text.slice(opened + "<summary>".length, closed).trim();
-    return summary ? { summary } : { problem: "the summary is empty" };
+  const cut = { problem: "the summary was cut off at the output limit" };
+  if (stopReason === "max_tokens") return cut;
+  // Ignore draft text even when the provider puts it within the summary.
+  const visible = text.replace(/<(analysis|think)>[\s\S]*?(?:<\/\1>|$)/gi, "").trim();
+  if (/<\/?(?:summary|analysis|think)\b[^>]*$/i.test(visible)) return cut;
+  const tags = [...visible.matchAll(/<\/?summary\s*>/gi)];
+  if (tags.length !== 0 && tags.length !== 2) return cut;
+  const opened = tags.at(-2);
+  const closed = tags.at(-1);
+  let summary = visible;
+  if (closed) {
+    if (!opened || opened[0].startsWith("</") || !closed[0].startsWith("</")) return cut;
+    summary = visible.slice(opened.index! + opened[0].length, closed.index).trim();
   }
-  if (stopReason === "max_tokens" || opened !== -1) return { problem: "the summary was cut off at the output limit" };
-  // A model that does not use the tags: everything except the analysis draft.
-  const summary = text.replace(/<analysis>[\s\S]*?(<\/analysis>|$)/g, "").trim();
   return summary ? { summary } : { problem: "the summary is empty" };
 }
 
@@ -540,24 +529,25 @@ function withoutEarliest(messages: MessageParam[]): MessageParam[] {
 /**
  * Ask the compaction model for a summary of `messages`. The request carries
  * them shortened (`summaryInput`), without the earliest ones when they cannot
- * fit the summary model's window. The analysis draft the prompt asks for is
- * left out. A summary cut off at the output limit is asked for once more,
- * shorter, and is an error the second time. A request the model refuses as
- * too long is sent again without its earliest messages, up to three times.
+ * fit the summary model's window. A summary cut off at the output limit is
+ * asked for once more, shorter, and is an error the second time. A request the model refuses as
+ * too long is sent again without its earliest messages, within the retry limit.
  * The summary says how many messages it does not cover.
  */
 async function summarizeMessages(
   messages: MessageParam[],
   focus: string | undefined,
   options: Pick<CompactionCheckOptions, "model" | "cwd" | "signal">,
-  requestId?: string,
+  nextRequestId: () => string,
 ): Promise<{ summary: string; droppedMessages: number }> {
   const extraInstruction = focus ? `\n\n## Compact Instructions\n${focus}` : "";
-  const target = await resolveSideRequestModel("compaction", options.model, options.cwd, requestId);
+  const resolveTarget = () => resolveSideRequestModel("compaction", options.model, options.cwd, nextRequestId());
+  let target = await resolveTarget();
   // The window keeps part of itself for output; the summary stays within it.
   const summaryModel = target.model ?? options.model ?? harnessSetting<string>("model.main");
   const reservedForOutput = getContextWindowForModel(summaryModel) - getEffectiveContextWindowSize(summaryModel);
-  const maxTokens = Math.max(1_000, Math.min(SUMMARY_MAX_TOKENS, reservedForOutput));
+  const maxTokens = Math.max(1, Math.min(harnessSetting<number>("compaction.summaryMaxTokens"), reservedForOutput));
+  const trimRetries = harnessSetting<number>("compaction.summaryTrimRetries");
   const prompt = NO_TOOLS_PREAMBLE + BASE_COMPACT_PROMPT + extraInstruction + SHORTER_SUMMARY_INSTRUCTION;
   const inputBudget = getEffectiveContextWindowSize(summaryModel) - Math.ceil(prompt.length / 4);
   // A conversation that cannot fit the summary model's window leaves out
@@ -571,6 +561,8 @@ async function summarizeMessages(
   let trims = 0;
   let shorter = false;
   for (;;) {
+    options.signal?.throwIfAborted();
+    if (trims || shorter) target = await resolveTarget();
     debugLog("compact", "summary_request", {
       messageCount: input.length,
       inputTokens: summaryInputTokens(input),
@@ -599,7 +591,7 @@ async function summarizeMessages(
         trace: { purpose: "compaction", role: target.role, requestId: target.requestId },
       });
     } catch (error) {
-      if (!isPromptTooLongError(error) || trims >= MAX_SUMMARY_TRIMS || options.signal?.aborted) throw error;
+      if (!isPromptTooLongError(error) || trims >= trimRetries || options.signal?.aborted) throw error;
       const next = withoutEarliest(input);
       if (next.length === 0) throw error;
       debugLog("compact", "summary_too_long", { dropped: input.length - next.length, trims: trims + 1 });
@@ -706,7 +698,7 @@ export async function compactMessages(
     }));
   }
 
-  const autoCompact = harnessSetting<boolean>("compaction.auto");
+  const autoCompact = !options.microOnly && harnessSetting<boolean>("compaction.auto");
   if (!options.force && (!autoCompact || budget.estimatedConversationTokens < budget.autoCompactThreshold)) {
     debugLog("compact", "skip_full_compact", {
       reason: autoCompact ? "below_auto_threshold" : "auto_compaction_off",
@@ -779,7 +771,7 @@ async function fullCompaction(
   const lifecycle = beginCompaction(trigger, microCompacted);
   const started = performance.now();
   // The summary request's id, so the decision names it.
-  const summaryRequestId = strategy ? undefined : randomUUID();
+  let summaryRequestId: string | undefined;
   let droppedForSummary = 0;
   const record = (outcome: "compacted" | "failed", messagesAfter?: number, error?: unknown) =>
     recordDecision("compaction", () => ({
@@ -836,46 +828,48 @@ async function fullCompaction(
     };
   }
 
-  const { summary: summaryText, droppedMessages } = await summarizeMessages(
-    microCompacted,
-    focus,
-    options,
-    summaryRequestId,
-  ).catch(compaction.failed);
+  const { summary: summaryText, droppedMessages } = await summarizeMessages(microCompacted, focus, options, () => {
+    summaryRequestId = randomUUID();
+    return summaryRequestId;
+  }).catch(compaction.failed);
   droppedForSummary = droppedMessages;
   const desiredTailCount = keepRecentMessages();
+  const pending = pendingStart(microCompacted);
   const tailStart =
     microCompacted.length <= desiredTailCount
-      ? microCompacted.length // short conversation: summary covers everything, no tail
-      : findPreservedTailStart(microCompacted, desiredTailCount);
-  // The files and plan the summarized messages worked from, as they are now.
-  const restored = await restoreWorkingState(microCompacted.slice(0, tailStart), microCompacted.slice(tailStart), {
-    cwd: options.cwd ?? runtimeWorkspace(),
-    autoCompactThreshold: context.budget.autoCompactThreshold,
-    ...(options.planItems ? { planItems: options.planItems } : {}),
-    planFile: existingPlan,
-  }).catch(() => undefined);
-  const summary = restored ? `${summaryText}\n\n${restored}` : summaryText;
-  // The kept messages can hold tool results large enough that the summary
-  // frees nothing: drop them, oldest first, until the result fits the budget
-  // the compaction has to reach.
+      ? pending
+      : Math.min(pending, findPreservedTailStart(microCompacted, desiredTailCount));
+
+  // Resolve the final tail before choosing files. A large read may have
+  // moved from the preserved tail to the summarized part to make room.
   const systemPromptTokens = options.systemPrompt ? estimateSystemPromptTokens(options.systemPrompt) : 0;
-  const overBudget = (candidate: MessageParam[]) =>
-    roughTokenCountEstimationForMessages(candidate) + systemPromptTokens > context.budget.autoCompactThreshold;
+  const remaining = (candidate: MessageParam[]) =>
+    context.budget.autoCompactThreshold - systemPromptTokens - roughTokenCountEstimationForMessages(candidate);
   let start = tailStart;
-  let compacted = assemble(summary, microCompacted.slice(start));
-  while (start < microCompacted.length && overBudget(compacted)) {
-    start = nextSmallerTailStart(microCompacted, start);
-    compacted = assemble(summary, microCompacted.slice(start));
+  let compacted = assemble(summaryText, microCompacted.slice(start));
+  while (start < pending && remaining(compacted) < 0) {
+    start = Math.min(pending, nextSmallerTailStart(microCompacted, start));
+    compacted = assemble(summaryText, microCompacted.slice(start));
   }
   const tail = microCompacted.slice(start);
-
+  const restored = await restoreWorkingState(microCompacted.slice(0, start), tail, {
+    cwd: options.cwd ?? runtimeWorkspace(),
+    autoCompactThreshold: context.budget.autoCompactThreshold,
+    // The conversation estimate counts 4 characters as 1 token, then adds 1/3.
+    maxChars: remaining(compacted) * 3 - 4,
+    planItems: options.planItems,
+    permissions: options.permissions,
+    signal: options.signal,
+  }).catch(() => undefined);
+  if (options.signal?.aborted) return compaction.failed(options.signal.reason);
+  const summary = restored ? `${summaryText}\n\n${restored}` : summaryText;
+  if (restored) compacted = assemble(summary, tail);
   debugLog("compact", "full_compact_applied", {
     focus: focus ?? null,
     tailStart,
     droppedForBudget: start - tailStart,
     preservedTailCount: tail.length,
-    stillOverBudget: overBudget(compacted),
+    stillOverBudget: remaining(compacted) < 0,
     originalMessageCount: context.originalMessageCount,
     compactedMessageCount: compacted.length,
   });

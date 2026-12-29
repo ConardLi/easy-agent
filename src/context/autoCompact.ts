@@ -1,5 +1,5 @@
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
-import { type ClearedContent, compactMessages, type CompactionResult, estimateSentTokens } from "./compaction.js";
+import { compactMessages, type CompactionCheckOptions, type CompactionResult } from "./compaction.js";
 import {
   getAutoCompactThreshold,
   getBlockingLimit,
@@ -8,7 +8,6 @@ import {
   WARNING_THRESHOLD_BUFFER_TOKENS,
 } from "../utils/tokens.js";
 import { debugLog } from "../utils/log.js";
-import type { Usage } from "../types/message.js";
 import { defineSessionState } from "../state/sessionScope.js";
 import { harnessSetting } from "../harness/active.js";
 
@@ -75,7 +74,7 @@ export function isAtBlockingLimit(estimatedTokens: number, model: string): boole
   return estimatedTokens >= getBlockingLimit(model);
 }
 
-export function shouldAutoCompact(estimatedTokens: number, model: string, querySource?: string): boolean {
+function autoSummaryEnabled(querySource?: string): boolean {
   if (querySource === "compact" || querySource === "session_memory" || !isAutoCompactEnabled()) {
     return false;
   }
@@ -85,66 +84,38 @@ export function shouldAutoCompact(estimatedTokens: number, model: string, queryS
     });
     return false;
   }
-  return estimatedTokens >= getAutoCompactThreshold(model);
+  return true;
 }
 
+export function shouldAutoCompact(estimatedTokens: number, model: string, querySource?: string): boolean {
+  return autoSummaryEnabled(querySource) && estimatedTokens >= getAutoCompactThreshold(model);
+}
+
+/** At turn start, make one budget decision after clearing. A summary can
+ * still be over a very low threshold because it cannot shrink the system prompt. */
 export async function autoCompactIfNeeded(
   messages: MessageParam[],
   model: string,
-  options: {
-    usage?: Usage;
-    usageAnchorIndex?: number;
-    systemPrompt?: string;
-    querySource?: string;
-    cwd?: string;
-    signal?: AbortSignal;
-    /** The conversation's record of cleared content; the estimate counts what the model is sent. */
-    cleared?: ClearedContent;
-    planItems?: () => Promise<string | undefined>;
-  },
-): Promise<{ result: CompactionResult; didAutoCompact: boolean }> {
-  const estimatedTokens = estimateSentTokens(messages, options.cleared, options);
-
-  if (!shouldAutoCompact(estimatedTokens, model, options.querySource)) {
-    return {
-      result: { messages, didCompact: false, didMicroCompact: false },
-      didAutoCompact: false,
-    };
-  }
-
-  debugLog("autoCompact", "triggering", {
-    estimatedTokens,
-    threshold: getAutoCompactThreshold(model),
-    consecutiveFailures: autoCompactFailures().consecutive,
-  });
-
+  options: Omit<CompactionCheckOptions, "model" | "force" | "trigger" | "microOnly">,
+): Promise<CompactionResult> {
   try {
     const result = await compactMessages(messages, undefined, {
-      usage: options.usage,
-      usageAnchorIndex: options.usageAnchorIndex,
-      systemPrompt: options.systemPrompt,
+      ...options,
       model,
-      ...(options.cwd ? { cwd: options.cwd } : {}),
-      ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.cleared ? { cleared: options.cleared } : {}),
-      ...(options.planItems ? { planItems: options.planItems } : {}),
-      force: true,
+      microOnly: !autoSummaryEnabled(),
     });
-    autoCompactFailures().consecutive = 0;
-    return { result, didAutoCompact: result.didCompact };
+    if (result.didCompact) resetAutoCompactFailures();
+    return result;
   } catch (error) {
-    // An interrupt is not a failure of compaction.
-    if (options.signal?.aborted) {
-      return { result: { messages, didCompact: false, didMicroCompact: false }, didAutoCompact: false };
+    // Before a turn, report a failed summary to the caller, preserving its
+    // history. An interrupt does not count against automatic compaction.
+    if (!options.signal?.aborted) {
+      autoCompactFailures().consecutive++;
+      debugLog("autoCompact", "failure", {
+        error: error instanceof Error ? error.message : String(error),
+        consecutiveFailures: autoCompactFailures().consecutive,
+      });
     }
-    autoCompactFailures().consecutive++;
-    debugLog("autoCompact", "failure", {
-      error: error instanceof Error ? error.message : String(error),
-      consecutiveFailures: autoCompactFailures().consecutive,
-    });
-    return {
-      result: { messages, didCompact: false, didMicroCompact: false },
-      didAutoCompact: false,
-    };
+    throw error;
   }
 }

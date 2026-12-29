@@ -67,6 +67,8 @@ export interface ReplayMessageResponse {
    * open for up to this many ms so a test can deterministically abort mid-stream.
    */
   holdAfterFirstChunkMs?: number;
+  /** End the body after content, before the terminal message_delta / message_stop. */
+  interrupt?: "eof" | "overload" | "disconnect";
 }
 
 export interface ReplayErrorResponse {
@@ -1078,6 +1080,23 @@ export function createReplayServer(steps: readonly ReplayStep[]): ReplayServer {
       const events = buildSseEvents(reply, index + 1);
       response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
       response.flushHeaders();
+
+      if (reply.interrupt) {
+        settled = true;
+        notifyStreamStarted(index);
+        const partial = events.slice(0, -2).join("");
+        if (reply.interrupt === "disconnect") {
+          response.write(partial);
+          schedule(() => response.destroy(), 50);
+          return;
+        }
+        const tail =
+          reply.interrupt === "overload"
+            ? sse("error", { type: "error", error: { type: "overloaded_error", message: "temporary overload" } })
+            : "";
+        response.end(partial + tail);
+        return;
+      }
 
       if (reply.holdAfterFirstChunkMs && events.length > 3) {
         const head = events.slice(0, 3).join("");

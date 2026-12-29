@@ -161,11 +161,12 @@ export interface StreamErrorEvent {
 /**
  * Emitted by the retry wrapper while it is waiting to re-issue a
  * request after a transient failure (429 / 5xx / network). Carries enough for
- * the UI to show "Retrying in Xs… (attempt N/M)". Yielded BEFORE any content,
- * so it never interleaves with partial assistant text.
+ * the UI to show "Retrying in Xs… (attempt N/M)". A partial reply must be
+ * cleared before new deltas arrive.
  */
 export interface StreamRetryEvent {
   type: "retry";
+  discardPartial?: boolean;
   attempt: number;
   maxRetries: number;
   delayMs: number;

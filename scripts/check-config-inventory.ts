@@ -171,9 +171,9 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const MICROCOMPACT_MIN_MESSAGES = 10;",
-    summary: "Messages before old tool results are cleared.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_MICROCOMPACT_MIN_MESSAGES = 10;",
+    summary: "Minimum history length before clearing old tool results and images. (compaction.microcompactMinMessages)",
   },
   {
     component: "compaction",
@@ -209,33 +209,35 @@ const BEHAVIOR_CONSTANTS: BehaviorConstant[] = [
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const MIN_CLEARED_CHARS = 1_000;",
-    summary: "Tool results shorter than this are not cleared.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_MIN_CLEARED_CHARS = 1_000;",
+    summary: "Minimum length of a text tool result eligible for clearing. (compaction.microcompactMinChars)",
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const SUMMARY_MAX_TOKENS = 8_000;",
-    summary: "Output limit of the summary request, at most the room the window keeps for output.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_SUMMARY_MAX_TOKENS = 8_000;",
+    summary: "Output limit of the summary request, capped by the model's output budget. (compaction.summaryMaxTokens)",
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const MAX_SUMMARY_TRIMS = 3;",
-    summary: "Times a summary request too long for the model is sent again without its earliest messages.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_MAX_SUMMARY_TRIMS = 3;",
+    summary:
+      "Retries with earlier messages removed when the summary input exceeds the model window. Set to 0 to disable retries. (compaction.summaryTrimRetries)",
   },
   {
     component: "compaction",
-    file: "src/context/compaction.ts",
-    declaration: "const SUMMARY_RESULT_CHARS = 4_000;",
-    summary: "Tool results longer than this go into the summary request by their start and end.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_SUMMARY_RESULT_CHARS = 4_000;",
+    summary:
+      "Characters kept from the start and end of each tool result in the summary request. (compaction.summaryResultChars)",
   },
   {
     component: "compaction",
-    file: "src/context/compactionRestore.ts",
-    declaration: "const MAX_FILE_BYTES = 1_000_000;",
-    summary: "Files larger than this are not brought back after a summary.",
+    file: "src/harness/keys.ts",
+    declaration: "export const DEFAULT_RESTORE_FILE_BYTES = 1_000_000;",
+    summary: "Maximum size in bytes of a file restored after a summary. (compaction.restoreFileBytes)",
   },
   {
     component: "tools",

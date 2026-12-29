@@ -264,6 +264,12 @@ await check("without an Agent, and with an empty one, the prompt is the built-in
   assert.equal(empty.static, builtIn.static);
   assert.equal(empty.text, builtIn.text);
   assert.match(builtIn.static, /You are Easy Agent/);
+  assert.match(builtIn.static, /Read with offset and limit/);
+  assert.match(builtIn.static, /Check each requirement.*boundary cases/);
+  assert.match(builtIn.static, /test each place it applies/);
+  assert.match(builtIn.static, /first working change/);
+  assert.match(builtIn.static, /Batch related checks/);
+  assert.doesNotMatch(builtIn.static, /wc -l|sample with head/);
   for (const text of [
     "Current working directory",
     "Git branch at session start",

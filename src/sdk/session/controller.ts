@@ -950,6 +950,7 @@ export class SessionController {
 
     let outcome: { handled: boolean; reason?: TurnResult["reason"] };
     let toolTurns: number | undefined;
+    let stopMessage: string | undefined;
     // `/think` and `/effort` change the thinking settings without an engine event.
     const thinkingBefore = isLlmTriggering ? null : JSON.stringify(this.#thinkingState());
     try {
@@ -964,7 +965,10 @@ export class SessionController {
           outcome = step.value;
           break;
         }
-        if (step.value.type === "turn_complete") toolTurns = step.value.turnCount;
+        if (step.value.type === "turn_complete") {
+          toolTurns = step.value.turnCount;
+          stopMessage = step.value.stopMessage;
+        }
         await this.#onEngineEvent(step.value);
       }
       await this.#recorder?.flush();
@@ -985,7 +989,10 @@ export class SessionController {
 
     const continuation = this.#control.stopped ? null : this.#continuation;
     this.#continuation = null;
-    if (this.#control.stopped) outcome.reason = "aborted";
+    if (this.#control.stopped) {
+      outcome.reason = "aborted";
+      stopMessage = undefined;
+    }
     this.#control.finish(
       outcome.reason === "aborted"
         ? "cancelled"
@@ -999,6 +1006,7 @@ export class SessionController {
       handled: outcome.handled,
       ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
       ...(toolTurns !== undefined ? { toolTurns } : {}),
+      ...(stopMessage ? { stopMessage } : {}),
       ...(continuation ? { continuation: continuation.kind as TurnContinuation } : {}),
     });
 
@@ -1007,6 +1015,7 @@ export class SessionController {
       handled: outcome.handled,
       ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
       ...(toolTurns !== undefined ? { toolTurns } : {}),
+      ...(stopMessage ? { stopMessage } : {}),
       followUps: [],
     };
     if (outcome.reason === "completed") this.#startTitle();

@@ -9,7 +9,7 @@
 
 import { currentDispatch } from "../../core/sessionControl.js";
 import type Anthropic from "@anthropic-ai/sdk";
-import { APIError } from "@anthropic-ai/sdk";
+import { APIConnectionError, APIError } from "@anthropic-ai/sdk";
 import type { MessageParam, TextBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { getAnthropicClientForProfile, getDefaultModel, DEFAULT_MAX_TOKENS } from "./client.js";
 import { getProfileBaseURL, resolveProfile, type ModelProfile } from "./providers/profile.js";
@@ -307,6 +307,7 @@ async function* streamOnce(
   const toolInputJsonByIndex = new Map<number, string>();
   let messageId = "";
   let stopReason = "";
+  let completed = false;
 
   const usage: Usage = {
     input_tokens: 0,
@@ -364,6 +365,7 @@ async function* streamOnce(
       }
 
       case "message_stop": {
+        completed = true;
         // Stream complete — yield the final done event
         yield { type: "message_done", stopReason, usage };
         break;
@@ -485,6 +487,9 @@ async function* streamOnce(
     }
   }
 
+  if (!completed && !stopReason) {
+    throw new APIConnectionError({ message: "The response ended before the model finished." });
+  }
   const content = contentBlocks.filter(Boolean);
   writeStreamDebug("assembled", {
     stopReason,
@@ -532,23 +537,38 @@ function incompatibleThinkingHistory(error: unknown): boolean {
   );
 }
 
+const TRANSIENT_TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "ECONNABORTED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+
+// A provider using fetch may surface a socket failure as a wrapped
+// TypeError. Keep transport failures distinct from parse or caller errors.
+function streamFailure(error: unknown): unknown {
+  if (!(error instanceof Error) || error instanceof APIError || error.name === "AbortError") return error;
+  // The SDK can wrap fetch's TypeError, whose cause is the socket error.
+  let cause: unknown = error;
+  for (let depth = 0; depth < 3 && cause instanceof Error; depth++) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (code && TRANSIENT_TRANSPORT_CODES.has(code)) {
+      return new APIConnectionError({ message: "The model connection was interrupted.", cause: error });
+    }
+    cause = cause.cause;
+  }
+  return error;
+}
+
 /**
- * Send a streaming request to the Anthropic API and yield StreamEvents,
- * transparently retrying transient failures (429 / 5xx / network) with
- * exponential backoff before any content is surfaced.
- *
- * This is the main communication primitive — everything else builds on top.
- *
- * Retry safety: an attempt is only retried while it has NOT yet yielded any
- * content (text / tool_use). The first-party API surfaces transient errors at
- * connection time — on the first pull of the underlying SSE stream, before our
- * own events flow — so in practice the retry happens cleanly. If an error
- * arrives mid-stream (after content), we don't replay; we surface it, because
- * silently re-running would duplicate already-shown output.
- *
- * On a non-retryable error, or once retries are exhausted, we yield a single
- * `error` event carrying a friendly, category-tagged message (matching the
- * pre-Stage-27 contract: the caller sees one `error` event and stops).
+ * Transient failures use the shared backoff and attempt budget. Text and
+ * thinking are provisional until the message completes. Once any tool has
+ * appeared, do not replay this attempt, even on a retryable transport error.
  */
 export async function* streamMessage(params: StreamRequestParams): AsyncGenerator<StreamEvent, StreamResult> {
   params = { ...params, profile: params.profile ?? (await resolveProfile(params.model ?? getDefaultModel())) };
@@ -565,6 +585,7 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
     const replayed = new Set<object>();
     const inner = streamOnce(params, trace, replayed);
     let hasYieldedContent = false;
+    let startedTool = false;
 
     try {
       while (true) {
@@ -575,9 +596,11 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
         }
         if (value.type === "message_start") trace.firstEvent();
         if (value.type !== "message_start") hasYieldedContent = true;
+        if (value.type === "tool_use_start" || value.type === "tool_use_input") startedTool = true;
         yield value;
       }
-    } catch (error) {
+    } catch (failure) {
+      const error = streamFailure(failure);
       writeStreamDebug("stream_error", {
         attempt,
         message: redactConnectionMessage(error instanceof Error ? error.message : String(error), params.profile),
@@ -619,12 +642,15 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
       });
       consecutive529 = decision.consecutive529;
 
-      // Only retry if the decision allows it AND nothing has been streamed yet
-      // (re-running after partial output would duplicate visible content).
-      if (decision.retry && !hasYieldedContent) {
+      if (
+        decision.retry &&
+        !startedTool &&
+        (!hasYieldedContent || harnessSetting<boolean>("features.retryInterruptedStreams"))
+      ) {
         trace.retry({ attempt, category: classifyAPIError(error), delayMs: decision.delayMs });
         yield {
           type: "retry",
+          ...(hasYieldedContent ? { discardPartial: true } : {}),
           attempt,
           maxRetries,
           delayMs: decision.delayMs,
@@ -634,6 +660,11 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
         await sleep(decision.delayMs, params.signal);
         const dispatch = currentDispatch();
         while (dispatch?.paused && !params.signal?.aborted) await dispatch.wait(params.signal);
+        if (dispatch?.cancelled || params.signal?.aborted) {
+          trace.fail("aborted");
+          yield { type: "error", error: new Error("Request was aborted."), category: "aborted" };
+          return errorStreamResult();
+        }
         continue;
       }
 

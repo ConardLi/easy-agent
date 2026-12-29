@@ -1,6 +1,7 @@
 import { Ajv, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2019 } from "ajv/dist/2019.js";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { harnessSetting } from "../harness/active.js";
 import type { Tool } from "./Tool.js";
 import { logWarn } from "../utils/log.js";
 
@@ -174,6 +175,40 @@ export type ToolInputValidation =
   | { ok: true; input: Record<string, unknown> }
   | { ok: false; message: string; input?: Record<string, unknown> };
 
+// Only convert strings at fields that explicitly require one scalar type.
+// Do not guess between union branches, mutate the wire transcript, coerce
+// truthy values, or accept JS-specific syntax such as hex and whitespace.
+function typedValues(value: unknown, schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return value;
+  const { type, properties, items } = schema as Record<string, unknown>;
+  if (typeof value === "string") {
+    if (type === "boolean" && (value === "true" || value === "false")) return value === "true";
+    if (type !== "number" && type !== "integer") return value;
+    if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)) return value;
+    const number = Number(value);
+    if (!Number.isFinite(number) || (Number.isInteger(number) && !Number.isSafeInteger(number))) return value;
+    // Avoid accepting e.g. 1e-400 as zero or rounding a large fraction
+    // up to the next integer on an integer-only field.
+    if (number === 0 && /[1-9]/.test(value.split(/[Ee]/)[0]!)) return value;
+    if (type === "integer" && !/^-?(?:0|[1-9]\d*)$/.test(value)) return value;
+    return number;
+  }
+  if (Array.isArray(value)) {
+    if (!items || Array.isArray(items) || "prefixItems" in schema) return value;
+    return value.map((child) => typedValues(child, items));
+  }
+  if (value && typeof value === "object" && properties && typeof properties === "object") {
+    const fields = properties as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [
+        key,
+        Object.hasOwn(fields, key) ? typedValues(child, fields[key]) : child,
+      ]),
+    );
+  }
+  return value;
+}
+
 export function validateToolInput(tool: Tool, input: unknown): ToolInputValidation {
   const compiled = compileSchema(tool);
   if (!compiled.validate) return { ok: false, message: "tool input schema is invalid" };
@@ -188,6 +223,12 @@ export function validateToolInput(tool: Tool, input: unknown): ToolInputValidati
   }
   if (structuralError) return { ok: false, message: structuralError };
   if (compiled.validate(input)) return { ok: true, input: input as Record<string, unknown> };
+  if (harnessSetting<boolean>("features.coerceToolInput")) {
+    const normalized = typedValues(input, compiled.schema);
+    if (normalized !== input && compiled.validate(normalized)) {
+      return { ok: true, input: normalized as Record<string, unknown> };
+    }
+  }
   const errors = (compiled.validate.errors ?? []).slice(0, 3).map(describeError);
   return {
     ok: false,

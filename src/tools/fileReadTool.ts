@@ -2,13 +2,20 @@
  * FileReadTool — Read file contents with optional line range.
  */
 
-import { activeHarness, harnessSetting } from "../harness/active.js";
+import { readdir } from "node:fs/promises";
+import { activeHarness, harnessFor, harnessSetting } from "../harness/active.js";
 import { toolConfigOf } from "../harness/selection.js";
 import { getContextWindowForModel } from "../utils/tokens.js";
 import { DEFAULT_MAX_RESULT_SIZE_CHARS, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
-import { readWorkspaceEntry, WorkspaceFileTooLargeError, WorkspacePathError } from "./pathUtils.js";
-import { decodeText } from "./textFormat.js";
-import { formatImageSizeError, imageBufferAsBlock, isImagePath, MAX_IMAGE_BYTES } from "./imageUtils.js";
+import {
+  resolveSafePath,
+  withValidatedWorkspacePath,
+  WorkspaceFileTooLargeError,
+  WorkspacePathError,
+} from "./pathUtils.js";
+import { readPage } from "./readPage.js";
+import { previewImage } from "./imagePreview.js";
+import { formatImageSizeError, isImagePath, MAX_IMAGE_BYTES } from "./imageUtils.js";
 
 interface FileReadInput {
   file_path: string;
@@ -43,8 +50,7 @@ function contextShareChars(): number {
 }
 
 /** Read's limits: built-in values sized to the main model's context window, or the Agent's `tools.config.Read`. */
-export function readLimits(): ReadLimits {
-  const config = toolConfigOf(activeHarness(), "Read");
+export function readLimits(config = toolConfigOf(activeHarness(), "Read")): ReadLimits {
   return {
     maxLines: config.maxLines ?? DEFAULT_READ_MAX_LINES,
     maxLineChars: config.maxLineChars ?? DEFAULT_READ_MAX_LINE_CHARS,
@@ -60,40 +66,13 @@ function readDescription(limits: ReadLimits): string {
     "the result of a longer file says how many lines it has, " +
     "so read on with offset, or find the lines you need with Grep and read that range with offset and limit. " +
     `A line longer than ${limits.maxLineChars} characters is cut, and the result says so. ` +
-    "Read several files in one response when you need them all. A directory path returns its entries, and an image file returns the image."
+    "Read several files in one response when you need them all. Directories return entries. Images and Jupyter notebook source cells are supported."
   );
-}
-
-/** Characters kept free in a result's size for its header line and notes. */
-const RESULT_FRAME_CHARS = 400;
-
-/** A line longer than `maxChars`, cut with a marker of how much is left out. */
-function cutLongLine(line: string, maxChars: number): string {
-  return line.length <= maxChars ? line : `${line.slice(0, maxChars)} [… ${line.length - maxChars} more characters]`;
-}
-
-/** How many of `lines`, numbered from `startLine`, fit in `maxChars` characters of numbered output; at least one. */
-function linesWithin(lines: readonly string[], startLine: number, maxChars: number): number {
-  const padWidth = String(startLine + lines.length - 1).length;
-  let used = 0;
-  for (let index = 0; index < lines.length; index++) {
-    used += padWidth + 1 + lines[index]!.length + 1;
-    if (used > maxChars) return Math.max(1, index);
-  }
-  return lines.length;
-}
-
-function addLineNumbers(content: string, startLine: number): string {
-  const lines = content.split("\n");
-  const maxLineNum = startLine + lines.length - 1;
-  const padWidth = String(maxLineNum).length;
-
-  return lines.map((line, index) => `${String(startLine + index).padStart(padWidth, " ")}\t${line}`).join("\n");
 }
 
 export const fileReadTool: Tool = {
   name: "Read",
-  searchHint: "read files, images, PDFs, notebooks",
+  searchHint: "read files, images, Jupyter notebook cells",
   capabilities: { reads: "workspace", planModeAllowed: true, targets: { pathKeys: ["file_path"] } },
   render: { kind: "read", summaryKey: "file_path" },
   get description() {
@@ -128,52 +107,56 @@ export const fileReadTool: Tool = {
     const imagePath = isImagePath(input.file_path);
 
     try {
-      const entry = await readWorkspaceEntry(input.file_path, context.cwd, {
-        ...(imagePath ? { maxFileBytes: MAX_IMAGE_BYTES } : {}),
-      });
-      if (entry.kind === "directory") {
-        return { content: `Directory listing for ${input.file_path}:\n${entry.entries.join("\n")}` };
-      }
-
-      if (isImagePath(entry.requestedPath)) {
-        const img = imageBufferAsBlock(entry.requestedPath, entry.data);
-        if (!img.ok) {
-          return { content: `Error: ${img.error}`, isError: true };
-        }
-        return {
-          content: [
-            { type: "text", text: `Read image ${input.file_path} (${img.mediaType}, ${img.bytes} bytes)` },
-            img.block,
-          ],
-        };
-      }
-
-      context.fileReads?.record(entry.resolvedPath, entry.data, entry.stats.mtimeMs);
-      const limits = readLimits();
-      // Lines are shown without their line break, CRLF or LF, and without a byte-order mark.
-      const allLines = decodeText(entry.data)
-        .text.split("\n")
-        .map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
-      const startIdx = Math.max(0, offset - 1);
-      const lineLimit = limit ? limit : limits.maxLines;
-      const rawLines = allLines.slice(startIdx, Math.min(allLines.length, startIdx + lineLimit));
-      const candidateLines = rawLines.map((line) => cutLongLine(line, limits.maxLineChars));
-      const fitting = linesWithin(candidateLines, startIdx + 1, limits.maxChars - RESULT_FRAME_CHARS);
-      const selectedLines = candidateLines.slice(0, fitting);
-      const cut = rawLines.slice(0, fitting).filter((line) => line.length > limits.maxLineChars).length;
-      const endIdx = startIdx + selectedLines.length;
-      const sizeCut = fitting < candidateLines.length;
-      const numbered = addLineNumbers(selectedLines.join("\n"), startIdx + 1);
-      const numLines = selectedLines.length;
-      const rangeInfo =
-        startIdx > 0 || endIdx < allLines.length
-          ? ` (lines ${startIdx + 1}-${startIdx + numLines} of ${allLines.length})`
-          : ` (${allLines.length} lines)`;
+      const config = toolConfigOf(await harnessFor(context.cwd), "Read");
+      const limits = readLimits(config);
+      const start = Math.max(1, Math.floor(offset));
+      const count = limit && limit > 0 ? Math.floor(limit) : limits.maxLines;
+      const requested = resolveSafePath(input.file_path, context.cwd);
+      const entry = await withValidatedWorkspacePath(
+        input.file_path,
+        context.cwd,
+        async (resolvedPath, stats, handle) => {
+          if (stats.isDirectory()) {
+            const entries = await readdir(resolvedPath);
+            return { result: { content: `Directory listing for ${input.file_path}:\n${entries.join("\n")}` } };
+          }
+          if (!handle) throw new WorkspacePathError(`Cannot open file: ${input.file_path}`);
+          const notebook = requested.toLowerCase().endsWith(".ipynb") && config.readNotebooks !== false;
+          const maxBytes = imagePath
+            ? Math.min(
+                config.maxImageBytes ?? 32 * 1024 * 1024,
+                config.resizeImages === false ? MAX_IMAGE_BYTES : Infinity,
+              )
+            : notebook
+              ? (config.maxNotebookBytes ?? 16 * 1024 * 1024)
+              : undefined;
+          if (maxBytes !== undefined && stats.size > maxBytes)
+            throw new WorkspaceFileTooLargeError(stats.size, maxBytes);
+          if (imagePath) {
+            return { result: previewImage(input.file_path, await handle.readFile({ signal: context.abortSignal })) };
+          }
+          const page = await readPage(handle, {
+            start,
+            count,
+            limits,
+            notebook,
+            rejectBinary: config.rejectBinary !== false,
+            digest: !!context.fileReads,
+            signal: context.abortSignal,
+          });
+          return { page, resolvedPath, mtimeMs: stats.mtimeMs };
+        },
+      );
+      if (entry.result) return entry.result;
+      const { numbered, end, total, cut, digest } = entry.page;
+      if (digest) context.fileReads?.recordDigest(entry.resolvedPath, digest, entry.mtimeMs);
+      if (start > total) return { content: `${requested} (${total} lines)\nOffset ${start} exceeds the file length.` };
+      const rangeInfo = start > 1 || end < total ? ` (lines ${start}-${end} of ${total})` : ` (${total} lines)`;
       const notes: string[] = [];
-      if ((!limit || sizeCut) && endIdx < allLines.length) {
+      if ((!limit || end - start + 1 < count) && end < total) {
         notes.push(
-          `[The file has ${allLines.length} lines; lines ${startIdx + 1}-${endIdx} are shown. ` +
-            `Read on with offset ${endIdx + 1}, or find the lines you need with Grep and read that range.]`,
+          `[The file has ${total} lines; lines ${start}-${end} are shown. ` +
+            `Read on with offset ${end + 1}, or find the lines you need with Grep and read that range.]`,
         );
       }
       if (cut > 0) {
@@ -183,14 +166,13 @@ export const fileReadTool: Tool = {
         );
       }
       const tail = notes.length > 0 ? `\n\n${notes.join("\n")}` : "";
-
-      return { content: `${entry.requestedPath}${rangeInfo}\n${numbered}${tail}` };
+      return { content: `${requested}${rangeInfo}\n${numbered}${tail}` };
     } catch (error: unknown) {
       if (error instanceof WorkspacePathError) {
         return { content: `Error: ${error.message}`, isError: true };
       }
       if (error instanceof WorkspaceFileTooLargeError && imagePath) {
-        return { content: `Error: ${formatImageSizeError(error.actualBytes)}`, isError: true };
+        return { content: `Error: ${formatImageSizeError(error.actualBytes, error.maxBytes)}`, isError: true };
       }
       const err = error as NodeJS.ErrnoException;
       if (err.code === "ENOENT") {

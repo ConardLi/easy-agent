@@ -30,7 +30,7 @@ import type {
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { RequestTrace } from "../../../trace/requestTrace.js";
-import { applyCachedPromptTokens, normalizeStopReason } from "./translateShared.js";
+import { applyCachedPromptTokens, normalizeStopReason, requireStreamEnd } from "./translateShared.js";
 
 type OpenAIResponsesNativeEvent =
   | { type: "message_start"; id: string; model: string }
@@ -64,9 +64,16 @@ async function* parseOpenAIResponsesNative(
   // only carries output_index) can be routed to the right tool_call_start.
   const activeFunctionCalls = new Map<number, string>();
   let lastFunctionCallId: string | undefined;
+  let completed = false;
 
   const handleEvent = function* (name: string | undefined, payload: string): Generator<OpenAIResponsesNativeEvent> {
-    if (!payload || payload === "[DONE]") return;
+    if (!payload) return;
+    if (payload === "[DONE]") {
+      // A compatible endpoint may use a terminal sentinel alone. A real
+      // response.completed / incomplete event always takes precedence.
+      if (!completed) yield { type: "message_end", stop_reason: "end_turn" };
+      return;
+    }
     let data: Record<string, unknown>;
     try {
       data = JSON.parse(payload) as Record<string, unknown>;
@@ -131,6 +138,7 @@ async function* parseOpenAIResponsesNative(
       }
       case "response.incomplete":
       case "response.completed": {
+        completed = true;
         const response = data.response as Record<string, unknown> | undefined;
         const incomplete = eventType === "response.incomplete" || response?.status === "incomplete";
         const reason = (response?.incomplete_details as Record<string, unknown> | undefined)?.reason;
@@ -159,8 +167,10 @@ async function* parseOpenAIResponsesNative(
         };
         break;
       }
+      case "response.failed":
       case "error": {
-        const error = data.error as Record<string, unknown> | undefined;
+        const response = data.response as Record<string, unknown> | undefined;
+        const error = (data.error ?? response?.error) as Record<string, unknown> | undefined;
         yield {
           type: "error",
           message: (error?.message as string) || (data.message as string) || "Unknown error",
@@ -317,6 +327,7 @@ export async function* assembleOpenAIResponses(
     finalizeToolInput(block, toolInputJsonById.get(id));
   }
 
+  requireStreamEnd(Boolean(rawStopReason));
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
   const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
 

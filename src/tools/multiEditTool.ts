@@ -1,3 +1,4 @@
+import { EditFeedback } from "./editFeedback.js";
 import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { resolveSafePath, updateWorkspaceFileData, WorkspacePathError } from "./pathUtils.js";
 import { ConcurrentFileModificationError } from "../utils/atomicFile.js";
@@ -91,11 +92,12 @@ export const multiEditTool: Tool = {
 
     const ledger = context.fileReads && (await readBeforeEditEnabled(context.cwd)) ? context.fileReads : undefined;
     try {
-      const result = await updateWorkspaceFileData(input.file_path, context.cwd, (data, resolvedPath) => {
+      const feedback = new EditFeedback(context);
+      const result = await updateWorkspaceFileData(input.file_path, context.cwd, async (data, resolvedPath) => {
         if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit");
         const decoded = decodeText(data, { strict: true });
         const edit = applyEditsToContent(decoded.text, input.edits);
-        const bytes = encodeText(edit.content, decoded.format);
+        const bytes = await feedback.prepare(resolvedPath, data, encodeText(edit.content, decoded.format));
         return {
           data: bytes,
           value: { bytes, resolvedPath, replacements: edit.totalReplacements, inexact: edit.inexact },
@@ -108,7 +110,7 @@ export const multiEditTool: Tool = {
           `\nedit #${index + 1}: old_string did not match exactly; it was matched where ${describeMatch(kind)}.`,
       );
       return {
-        content: `Updated file: ${result.requestedPath} — applied ${input.edits.length} edit(s), ${result.value.replacements} replacement(s)${notes.join("")}`,
+        content: `Updated file: ${result.requestedPath} — applied ${input.edits.length} edit(s), ${result.value.replacements} replacement(s)${notes.join("")}${await feedback.finish()}`,
       };
     } catch (error: unknown) {
       if (error instanceof FileNotReadError) {

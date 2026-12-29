@@ -585,7 +585,11 @@ try {
         await runtime.dispose();
       }
     };
-    assert.ok((await twoTurns(small)) > 0, "with auto on, the second turn compacts");
+    assert.equal(
+      await twoTurns(small),
+      1,
+      "even if the system prompt alone exceeds the threshold, summarize the history only once",
+    );
     assert.equal(await twoTurns({ ...small, auto: false }), 0, "with auto off, it does not");
 
     const tooLong: ScriptStep = { kind: "error", status: 400, message: "prompt is too long: 300000 tokens > 200000" };

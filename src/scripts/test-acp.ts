@@ -26,6 +26,7 @@ import * as readline from "node:readline";
 import { PassThrough, Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import { Ajv2020 } from "ajv/dist/2020.js";
+import { createReplayServer, type ReplayContentBlock, type ReplayStep } from "./fixtures/modelReplay.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-acp-")));
 const home = path.join(root, "home");
@@ -518,6 +519,79 @@ try {
     assert.ok(!sessions.some((session) => session.sessionId === sessionId));
     await rejectsWith(resumer.connection.loadSession({ sessionId, cwd, mcpServers: [] }), -32002);
     assert.equal(await resumer.stop(), 0);
+  });
+
+  await check("retries separate partial output and close discarded tool cards", async () => {
+    const reply = (
+      content: ReplayContentBlock[],
+      end: "end_turn" | "tool_use" | "max_tokens" | "eof" = "end_turn",
+    ): ReplayStep => ({
+      response: {
+        kind: "message",
+        content,
+        stopReason: end === "eof" ? "end_turn" : end,
+        usage: { input_tokens: 12, output_tokens: 5 },
+        ...(end === "eof" ? { interrupt: "eof" } : {}),
+      },
+    });
+    const cut = (id: string): ReplayContentBlock => ({
+      type: "tool_use",
+      id,
+      name: "Write",
+      input: {},
+      inputChunks: ['{"file_path":"never-write.txt","content":"unfinished'],
+    });
+    const replay = createReplayServer([
+      reply([{ type: "text", text: "Partial" }], "eof"),
+      reply([{ type: "text", text: "Complete." }]),
+      reply([{ type: "thinking", thinking: "" }], "eof"),
+      reply([{ type: "text", text: "Another reply." }]),
+      reply([{ type: "thinking", thinking: "Partial thought" }], "eof"),
+      reply([{ type: "text", text: "Final." }]),
+      reply([cut("reused")], "max_tokens"),
+      reply([cut("reused")], "max_tokens"),
+      reply([{ type: "tool_use", id: "reused", name: "Read", input: { file_path: "notes.txt" } }], "tool_use"),
+      reply([{ type: "text", text: "Recovered." }]),
+      reply([cut("lost")], "eof"),
+    ]);
+    await replay.start();
+    try {
+      const editor = start({
+        env: {
+          EASY_AGENT_PROTOCOL: "anthropic",
+          EASY_AGENT_MODEL: "fixture-model",
+          EASY_AGENT_BASE_URL: replay.baseURL,
+          EASY_AGENT_API_KEY: "fixture-token",
+        },
+      });
+      await editor.initialize();
+      const id = await editor.newSession();
+      await editor.prompt(id, "First.");
+      assert.match(editor.text(id), /^Partial\n\n\[.*disregard the partial reply.*\]\n\nComplete\.$/i);
+      const before = editor.text(id).length;
+      await editor.prompt(id, "Second.");
+      assert.equal(editor.text(id).slice(before), "Another reply.");
+      const history = JSON.stringify(replay.exchanges[2]!.request.body.messages);
+      assert.match(history, /Complete\./);
+      assert.doesNotMatch(history, /Partial|disregard the partial reply/);
+      await editor.prompt(id, "Third.");
+      assert.equal(editor.text(id).slice(before), "Another reply.Final.");
+      assert.match(JSON.stringify(editor.updatesOf(id, "agent_thought_chunk")), /disregard the partial thought/i);
+      const statuses = (callId: string) =>
+        editor
+          .toolUpdates(id, callId)
+          .flatMap((u) => ("status" in u && u.status && u.status !== "in_progress" ? [u.status] : []));
+      await editor.prompt(id, "Read after two cutoffs.");
+      assert.deepEqual(statuses("reused"), ["pending", "failed", "pending", "failed", "pending", "completed"]);
+      await rejectsWith(editor.prompt(id, "Disconnect during a call."), -32603);
+      assert.deepEqual(statuses("lost"), ["pending", "failed"]);
+      assert.equal(editor.permissionRequests.length, 0);
+      assert.doesNotMatch(JSON.stringify(editor.updatesOf(id)), /never-write/);
+      assert.doesNotMatch(JSON.stringify(replay.exchanges.map((x) => x.request.body.messages)), /never-write/);
+      assert.equal(await editor.stop(), 0);
+    } finally {
+      await replay.close();
+    }
   });
 
   console.log("\n[5] editor configuration");

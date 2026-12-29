@@ -45,7 +45,12 @@ import { writeStreamDebug } from "../../../utils/streamDebug.js";
 import type { EffortLevel } from "../../../utils/thinking.js";
 import { hasTaskBudget, requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
 import { allowsPromptCaching, validateDeclaredCapabilities } from "./capabilities.js";
-import { applyCachedPromptTokens, normalizeStopReason, observeOpenAIChatCachedTokens } from "./translateShared.js";
+import {
+  applyCachedPromptTokens,
+  normalizeStopReason,
+  observeOpenAIChatStream,
+  requireStreamEnd,
+} from "./translateShared.js";
 import { renderToolReferencesAsText, stripDeferLoading } from "../../../utils/toolSearch.js";
 import {
   buildGeminiContents,
@@ -467,7 +472,7 @@ export async function* streamViaProvider(
   }
 
   const parse = parserFor(prepared.provider);
-  const observed = prepared.provider === "openai" ? observeOpenAIChatCachedTokens(response.body) : null;
+  const observed = prepared.provider === "openai" ? observeOpenAIChatStream(response.body) : null;
 
   // Accumulators — mirror streaming.ts so the assembled message is identical.
   const contentBlocks: ContentBlock[] = [];
@@ -572,6 +577,8 @@ export async function* streamViaProvider(
       }
     }
   }
+
+  if (observed) requireStreamEnd(observed.complete());
 
   // Authoritative finalize: some providers/parsers don't emit `tool_call_end`,
   // so parse every tool block's accumulated argument JSON here regardless.

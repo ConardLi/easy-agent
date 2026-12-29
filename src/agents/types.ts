@@ -52,7 +52,7 @@ export interface AgentDefinition {
   model?: string;
 
   /** Hard cap on the sub-agent's loop iterations. Defaults to
-   * DEFAULT_AGENT_MAX_TURNS in runAgent.ts. */
+   * the parent's features.subagentMaxTurns. */
   maxTurns?: number;
 
   /** Sub-agent's permission mode. Defaults to inheriting the parent's. */

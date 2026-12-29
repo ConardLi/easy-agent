@@ -6,6 +6,7 @@
  * (providerStream.ts) can all depend on them without importing one another.
  */
 
+import { APIConnectionError } from "@anthropic-ai/sdk";
 import type { Usage } from "../../../types/message.js";
 
 /**
@@ -52,26 +53,41 @@ export function applyCachedPromptTokens(usage: Usage, cachedTokens: number | und
 /**
  * Pass an OpenAI Chat Completions SSE body through unchanged while reading
  * `usage.prompt_tokens_details.cached_tokens` from the final usage chunk
- * (the shared stream parser drops that field).
+ * and tracking the wire finish signal. The parser drops the cache field
+ * and infers a successful stop on a bare EOF.
  */
-export function observeOpenAIChatCachedTokens(body: ReadableStream<Uint8Array>): {
+export function observeOpenAIChatStream(body: ReadableStream<Uint8Array>): {
   stream: ReadableStream<Uint8Array>;
   cachedTokens: () => number | undefined;
+  complete: () => boolean;
 } {
   const decoder = new TextDecoder();
   let pending = "";
   let cached: number | undefined;
+  let complete = false;
   const scan = (line: string): void => {
     const trimmed = line.trim();
-    if (!trimmed.startsWith("data:") || !trimmed.includes("cached_tokens")) return;
-    try {
-      const value = (
-        JSON.parse(trimmed.slice(5)) as { usage?: { prompt_tokens_details?: { cached_tokens?: unknown } } }
-      ).usage?.prompt_tokens_details?.cached_tokens;
-      if (typeof value === "number") cached = value;
-    } catch {
-      /* not a JSON data line */
+    if (!trimmed.startsWith("data:")) return;
+    const data = trimmed.slice(5).trim();
+    if (data === "[DONE]") {
+      complete = true;
+      return;
     }
+    if (!/"(?:finish_reason|usage|error)"/.test(data)) return;
+    let payload: {
+      error?: { message?: string };
+      choices?: { finish_reason?: string | null }[];
+      usage?: { prompt_tokens_details?: { cached_tokens?: unknown } };
+    };
+    try {
+      payload = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (payload?.error) throw new Error(payload.error.message || "Provider stream error");
+    if (payload?.choices?.[0]?.finish_reason || (payload?.usage && !payload.choices?.length)) complete = true;
+    const value = payload?.usage?.prompt_tokens_details?.cached_tokens;
+    if (typeof value === "number") cached = value;
   };
   const stream = body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -89,7 +105,11 @@ export function observeOpenAIChatCachedTokens(body: ReadableStream<Uint8Array>):
       },
     }),
   );
-  return { stream, cachedTokens: () => cached };
+  return { stream, cachedTokens: () => cached, complete: () => complete };
+}
+
+export function requireStreamEnd(complete: boolean): void {
+  if (!complete) throw new APIConnectionError({ message: "The response ended before the model finished." });
 }
 
 /** Normalize a provider/universal stop reason to the Anthropic vocabulary. */
