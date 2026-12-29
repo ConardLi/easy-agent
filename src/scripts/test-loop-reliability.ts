@@ -7,6 +7,7 @@ import type { SessionEvent } from "../sdk/types.js";
 import type { Tool } from "../tools/Tool.js";
 import {
   createReplayServer,
+  REPLAY_API_KEY,
   replayProfile,
   type ReplayContentBlock,
   type ReplayMessageResponse,
@@ -27,6 +28,7 @@ const { createAgentRuntime } = await import("../sdk/index.js");
 const { validateToolInput } = await import("../tools/inputValidation.js");
 const { runTools } = await import("../core/agenticLoop.js");
 const { ProgressReminder } = await import("../core/progressReminder.js");
+const { streamMessage } = await import("../services/api/streaming.js");
 
 const say = (text: string): ReplayContentBlock => ({ type: "text", text });
 const call = (id: string, name: string, input: Record<string, unknown>): ReplayContentBlock => ({
@@ -97,7 +99,53 @@ async function replay(
   }
 }
 
+async function fetchFailure(failure: Error) {
+  let calls = 0;
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => {
+      if (++calls === 1) throw failure;
+      return new Response(
+        'data: {"id":"test","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    };
+    const events: string[] = [];
+    for await (const event of streamMessage({
+      profile: {
+        id: "local",
+        ...replayProfile("https://fixture.invalid"),
+        protocol: "openai-chat",
+        apiKey: REPLAY_API_KEY,
+      },
+      messages: [{ role: "user", content: "hi" }],
+      system: "fixture",
+    })) {
+      events.push(event.type);
+    }
+    return { calls, events };
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
 try {
+  const wrapped = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+  for (const code of ["UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "EAI_AGAIN", "ECONNABORTED"]) {
+    const { calls, events } = await fetchFailure(wrapped(code));
+    assert.equal(calls, 2, code);
+    assert.ok(events.includes("retry") && !events.includes("error"), code);
+  }
+  for (const error of [
+    wrapped("CERT_HAS_EXPIRED"),
+    new TypeError("malformed input"),
+    new DOMException("stop", "AbortError"),
+  ]) {
+    const { calls, events } = await fetchFailure(error);
+    assert.equal(calls, 1, error.message);
+    assert.ok(events.includes("error") && !events.includes("retry"), error.message);
+  }
+
   for (const fault of ["eof", "overload", "disconnect"] as const) {
     const { result, bodies, events } = await replay([message([say("discard me")], "end_turn", fault), done]);
     assert.equal(result.reason, "completed");

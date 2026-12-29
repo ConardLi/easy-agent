@@ -537,6 +537,18 @@ function incompatibleThinkingHistory(error: unknown): boolean {
   );
 }
 
+const TRANSIENT_TRANSPORT_CODES = new Set([
+  "ECONNRESET",
+  "ECONNABORTED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+]);
+
 // A provider using fetch may surface a socket failure as a wrapped
 // TypeError. Keep transport failures distinct from parse or caller errors.
 function streamFailure(error: unknown): unknown {
@@ -545,7 +557,7 @@ function streamFailure(error: unknown): unknown {
   let cause: unknown = error;
   for (let depth = 0; depth < 3 && cause instanceof Error; depth++) {
     const code = (cause as NodeJS.ErrnoException).code;
-    if (code && ["ECONNRESET", "EPIPE", "ETIMEDOUT", "UND_ERR_SOCKET", "UND_ERR_BODY_TIMEOUT"].includes(code)) {
+    if (code && TRANSIENT_TRANSPORT_CODES.has(code)) {
       return new APIConnectionError({ message: "The model connection was interrupted.", cause: error });
     }
     cause = cause.cause;

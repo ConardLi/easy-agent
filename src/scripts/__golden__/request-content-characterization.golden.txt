@@ -30,7 +30,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -127,7 +127,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -237,7 +237,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -312,7 +312,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -391,7 +391,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -466,7 +466,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -545,7 +545,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -609,7 +609,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -685,7 +685,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -788,7 +788,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -841,7 +841,7 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11518 chars 657711d887f5>>",
+      "content": "<<S9 11850 chars d13697b4ccb2>>",
       "role": "system"
     },
     {
@@ -897,7 +897,7 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11518 chars 657711d887f5>>"
+        "text": "<<S9 11850 chars d13697b4ccb2>>"
       }
     ]
   },
@@ -954,7 +954,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S11 2980 chars f6525e7df811>>",
+      "text": "<<S11 3312 chars 73d840395628>>",
       "type": "text"
     },
     {
@@ -1029,7 +1029,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -1104,7 +1104,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3261 chars 43c5338ff03b>>",
+      "text": "<<S1 3593 chars 28a64981a203>>",
       "type": "text"
     },
     {
@@ -1149,7 +1149,7 @@ body: {
 
 ## Content
 
-=== S1 (43c5338ff03b)
+=== S1 (28a64981a203)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -1168,7 +1168,9 @@ Put independent read-only calls in one response so they run in parallel. Wait fo
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
+
+Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
@@ -2586,7 +2588,7 @@ This session is being continued from a previous conversation that ran out of con
 
 The user said hello and the assistant greeted them.
 
-=== S9 (657711d887f5)
+=== S9 (d13697b4ccb2)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -2605,7 +2607,9 @@ Put independent read-only calls in one response so they run in parallel. Wait fo
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
+
+Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
@@ -3774,7 +3778,7 @@ WebSearch
   }
 }
 
-=== S11 (f6525e7df811)
+=== S11 (73d840395628)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
@@ -3791,7 +3795,9 @@ Put independent read-only calls in one response so they run in parallel. Wait fo
 
 For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
 
-Work in small, testable steps. Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits.
+Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
+
+Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
