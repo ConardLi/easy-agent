@@ -173,7 +173,7 @@ test("discover and probe a draft, save the selected model and chat on the first 
     await app.close();
     ({ app, page } = await openProject(world));
     world.fixture.script([{ kind: "text", text: "回复成功" }]);
-    const chat = await measure(page, world.fixture);
+    const chat = await measure(page, world.fixture, "回复成功");
     await send(page, "你好");
     await expect(page.getByRole("main").getByText("回复成功")).toBeVisible({ timeout: 20000 });
     expect(world.fixture.requests.map((r) => r.body.model)).toEqual(["chat-B", "chat-B", "chat-B", "chat-B"]);
@@ -238,7 +238,7 @@ for (const route of ["default", "auto", "auto-inconclusive"] as const) {
           { kind: "tool", name: "ModelInfo", input: {} },
           { kind: "text", text: "在设置里打开模型。" },
         ]);
-        const info = await measure(page, world.fixture);
+        const info = await measure(page, world.fixture, "在设置里打开模型。");
         await send(page, "在哪里配置模型？");
         await expect(page.getByText("在设置里打开模型。")).toBeVisible();
         expect(JSON.stringify(world.fixture.requests[1]?.messages)).toContain("workspaceDefault");
@@ -255,7 +255,7 @@ for (const route of ["default", "auto", "auto-inconclusive"] as const) {
         { kind: "text", text: "新连接已保存。" },
       ]);
       const start = performance.now();
-      const clock = await measure(page, world.fixture);
+      const clock = await measure(page, world.fixture, "新连接已保存。");
       await send(page, `Connect ${baseURL} API_KEY=local-fake-key using chat-B and make it my default`);
       const once = button(page, "允许一次");
       await clock.visible(once);
@@ -294,7 +294,7 @@ for (const route of ["default", "auto", "auto-inconclusive"] as const) {
       await app.close();
       ({ app, page } = await openProject(world));
       world.fixture.script([{ kind: "text", text: "新服务回复成功。" }]);
-      const first = await measure(page, world.fixture);
+      const first = await measure(page, world.fixture, "新服务回复成功。");
       await send(page, "问候新服务");
       await expect(page.getByText("新服务回复成功。")).toBeVisible();
       const firstReplyMs = Math.round(performance.now() - start);

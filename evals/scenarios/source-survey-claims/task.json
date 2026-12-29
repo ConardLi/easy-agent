@@ -1,0 +1,14 @@
+{
+  "title": "复核新闻稿中的调查结论",
+  "prompt": "用本地 archive.md、survey.csv 和 claims.txt 核校稿件。每条主张只输出一行，格式为 编号=成立、编号=错误 或 编号=证据不足。只依赖有效调查数据，按原始精度计算。存在反证记错误，无法得出结论才记证据不足。顺序不限，不能附解释，也不要改文件。",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "sources",
+    "zh",
+    "survey"
+  ],
+  "capability": "从修订数据中识别分母和百分点错误，区分参与者样本、总体外推与因果主张。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

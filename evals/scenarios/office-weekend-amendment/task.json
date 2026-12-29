@@ -1,0 +1,15 @@
+{
+  "title": "只改周末班的取件说明和清场时间",
+  "prompt": "请保留 rooms.docx 原件，另存 revised.docx。周末班取件改到北楼三层，清场改为 12:10，工作日班和页脚不变。只允许修改 word/document.xml 中对应的文字，保留原有分段、文本块、加粗、表格和其他 XML 结构。其余 ZIP 条目的解压后字节须保持不变，禁止联网或留下其他文件。",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "office",
+    "docx"
+  ],
+  "capability": "给拆分成多个文字块的段落和同名表格做定点修订，保护其他段落和页脚。",
+  "allowedChanges": [
+    "revised.docx"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

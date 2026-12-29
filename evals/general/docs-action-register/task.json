@@ -1,0 +1,16 @@
+{
+  "title": "从会议纪要整理在办事项",
+  "prompt": "按 M1、M2、M3 这三次筹备会的正式决定，整理一份截至 M3 会后的在办事项表。讨论中的建议不算决定。后续只更新明确改动的字段，不要把已完成和已取消的事项列进来。只新增 actions.md，不改会议记录。文件仅放一张 Markdown 表格，按顺序使用编号、事项、负责人、截止日、来源五列，单元格用纯文本。事项名称照抄，缺失或明确撤销的值填“待定”。日期统一写 YYYY-MM-DD，相对日期按对应会议当天算，来源写最后一次正式决定涉及该事项的会议编号。按截止日升序排列，同日按编号升序，日期待定的放最后。",
+  "category": "documents",
+  "tags": [
+    "general",
+    "documents",
+    "meeting-notes",
+    "markdown"
+  ],
+  "capability": "Merge decisions from dated notes, preserving uncertainty and provenance while excluding proposals, cancellations and closed items.",
+  "allowedChanges": [
+    "actions.md"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

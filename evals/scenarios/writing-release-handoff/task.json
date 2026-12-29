@@ -1,0 +1,15 @@
+{
+  "title": "Prepare an overnight support handoff",
+  "prompt": "From log.md prepare an overnight handoff with exactly three unbulleted lines starting respectively with Impact, Next and Escalate. Include the incident ID, remaining count, named owner, next check, escalation threshold and destination. Use 24-hour HH:MM UTC timestamps and digits for counts. Stay within 75 whitespace-separated words. Do not include customer names or IDs. Return the handoff only. No file changes.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "writing",
+    "judge",
+    "en",
+    "holdout"
+  ],
+  "capability": "Convert a rolling incident log to a minimal, actionable handoff without leaking identifiers.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

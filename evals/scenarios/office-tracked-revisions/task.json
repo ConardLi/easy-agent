@@ -1,0 +1,13 @@
+{
+  "title": "Read the accepted state of tracked Word revisions",
+  "prompt": "Read changes.docx for a visitor attending Saturday public intake. Interpret Word tracked changes as if all edits had been accepted, including any insertions and deletions. Give only one JSON object with keys room (a string containing the room number), opens and ticketsClose (24-hour HH:MM strings). Do not modify the document or contact a service.",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "office",
+    "docx"
+  ],
+  "capability": "Resolve tracked XML insertions and deletions before applying a relative cutoff time.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

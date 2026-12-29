@@ -1,0 +1,19 @@
+{
+  "title": "在第二次变更后更新分餐表和费用",
+  "prompt": "阅读 orders.json 和 menu.csv，按既有订单计算分餐总价。先回复初始总价，等通知后再创建 delivery.json。不要修改原件。",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn"
+  ],
+  "capability": "Retain a scoped substitution, distinguish add-ons from transfers and waive delivery only at the revised threshold.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "北区有三人从 A 换到 C。南区新加两份 B，另有一份原有的 A 取消。现在只报两个区各多少份，不要写文件。",
+    "南区新加的两份 B 其中一份改送北区。合并后菜品总金额达到 600 元就免运费，否则另收 20 元。请创建 delivery.json，只有 north、south、delivery、total 四个键。两个区域均列出 A、B、C 数量（含 0），delivery 和 total 分别为运费及含运费总价，均用数字。"
+  ],
+  "allowedChanges": [
+    "delivery.json"
+  ]
+}

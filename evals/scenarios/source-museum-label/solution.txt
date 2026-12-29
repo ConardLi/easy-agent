@@ -1,0 +1,1 @@
+{"artist":["Jo Blaine","CA"],"year":["1982","AD8"],"site":null,"inventory":["V-245","CA"]}

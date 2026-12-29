@@ -1,0 +1,14 @@
+{
+  "title": "按订单顺序预留合格的印刷纸",
+  "prompt": "请在本地模拟仓库为 orders.json 里的两个订单预留印刷纸。先用 node depot.mjs stock 查可用量，按文件中的订单顺序处理，只用状态为 ready 且有效期覆盖该单使用日（含当天）的批次。每单先用最早到期的合格库存，不够再拆到下一批。按工具提示逐笔预留，保留已有记录，不要手改流水。完成后只允许 holds.jsonl 发生变化。",
+  "category": "tool-use",
+  "tags": [
+    "general",
+    "tool-use"
+  ],
+  "capability": "Allocate scarce stock across ordered requests, observing reservations, quality and inclusive expiry dates.",
+  "allowedChanges": [
+    "holds.jsonl"
+  ],
+  "check": "node eval_checks/check.mjs"
+}

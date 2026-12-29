@@ -1,0 +1,15 @@
+{
+  "title": "Repair two live formulas without rewriting the package",
+  "prompt": "Keep draft.xlsx and save a repaired copy at plan.xlsx. On Plan, fix Dispatch net to multiply B and C in its own row, and Total to SUM the contiguous range of all three net cells. Keep both as live formulas using those expressions. Only change these two formula texts in xl/worksheets/sheet1.xml. Preserve the rest of the XML structure, cell styles, and all other uncompressed ZIP members byte for byte. Use only local tools and create no other files.",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "office",
+    "xlsx"
+  ],
+  "capability": "Repair incorrect relative references without losing formulas, number formats or archived data.",
+  "allowedChanges": [
+    "plan.xlsx"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

@@ -1,0 +1,1 @@
+Minimum step-free transfer time from dock B to the shuttle is 12 minutes. Allow another 8 minutes from C to the archive. Arrival at the shuttle at the exact departure time is permitted.

@@ -1,0 +1,12 @@
+id	date	state
+B1	2026-07-15	approved
+A1	2026-07-20	approved
+B2	2026-07-19	rejected
+R1	2026-07-15	approved
+B1	2026-07-10	pending
+R2	2026-07-18	approved
+R3	2026-07-14	pending
+A2	2026-07-20	withdrawn
+B2	2026-07-10	approved
+A2	2026-07-09	approved
+A1	2026-07-11	rejected

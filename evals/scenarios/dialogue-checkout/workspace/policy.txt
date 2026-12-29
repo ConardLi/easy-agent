@@ -1,0 +1,3 @@
+A loan may be renewed once if it is neither overdue nor reserved.
+It is overdue starting the day after its due date.
+A renewal adds 14 calendar days to the existing due date.

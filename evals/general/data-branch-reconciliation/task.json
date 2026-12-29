@@ -1,0 +1,17 @@
+{
+  "title": "按本地时间合并门店流水",
+  "prompt": "帮我给运营同事做 2026 年 6 月的门店对账。合并 exports 下的两批流水，每个交易 id 只取 revision 数值最大的版本，完全重复的记录只算一次。再筛选 state 为 posted 且时间换算成 UTC+8 后属于 6 月的记录。amount 都是正数，capture 记销售，refund 记退款，净额为销售减退款。按 stores.csv 的 store 升序列出全部门店，无流水也填零。在根目录只新建 UTF-8 的 june.csv，表头依次为 store,name,captures,sales,refunds,net。captures 是销售笔数，后三列是金额，统一保留两位小数，不加货币符号和千位分隔符。不要改动原文件。",
+  "category": "data-analysis",
+  "tags": [
+    "general",
+    "data-analysis",
+    "csv",
+    "money",
+    "time-zones"
+  ],
+  "capability": "Reconcile two overlapping exports using transaction revisions, local month boundaries and exact currency.",
+  "allowedChanges": [
+    "june.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

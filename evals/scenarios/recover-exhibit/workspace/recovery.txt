@@ -1,0 +1,4 @@
+Current controller, display and audio versions are 5, 4 and 3. Choose one version per module.
+All three must have health green. Use only triples for which the controller supports both
+the display and the audio according to compatibility.csv. Minimize modules changed, then
+total replacement minutes. Already installed versions need no replacement.

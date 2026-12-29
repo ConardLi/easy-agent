@@ -1,0 +1,15 @@
+{
+  "title": "Close a branch ledger after release decisions",
+  "prompt": "From shops.xlsx create only settlement.csv. Join Transactions to the highest numeric sequence per order in Approvals. Include only released orders with a posted charge, and only posted lines on those orders. Subtract refunds, even if this leaves a zero balance. Omit branches with no qualifying order. Use the header branch,orders,netCents with distinct order counts and integer cents, one row per branch, any order. Leave the original untouched. Use local tools only.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "office",
+    "xlsx"
+  ],
+  "capability": "Join across workbook tabs, resolve out-of-order approvals and handle fully refunded orders.",
+  "allowedChanges": [
+    "settlement.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

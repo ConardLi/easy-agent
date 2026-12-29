@@ -8,7 +8,7 @@ import * as path from "node:path";
 import { gateProblems } from "./conditions.js";
 import { builtAgent, modelSetup, REPOSITORY_ROOT, readRun, runEval } from "./runner.js";
 import { renderReport, type TrialResult } from "./summary.js";
-import { loadTasks, selectTasks, validateTask } from "./tasks.js";
+import { EVAL_SUITES, loadSuiteTasks, loadTasks, selectTasks, selectTrack, validateTask } from "./tasks.js";
 
 export const EVAL_USAGE = `Usage:
   npm run eval -- --model <profile> [options]    Run the tasks and write the results
@@ -16,8 +16,13 @@ export const EVAL_USAGE = `Usage:
   npm run eval -- --list [--tasks ...]           List the tasks
 
 Options:
-  --tasks <patterns>      Comma-separated: a task ID, an ID prefix ending in *, or tag:<name>
-  --tasks-dir <dir>       Where the tasks are (default: evals/tasks)
+  --suite <name>          ${EVAL_SUITES.map((s) => s.directory).join(", ")} or all
+                          Default: tasks for runs, all for --list and --validate
+  --tasks <patterns>      Comma-separated task IDs, prefixes ending in *, tag:<name> or category:<name>
+  --tasks-dir <dir>       Custom task directory instead of a shipped suite
+  --track <name>          smoke, regular, holdout, all (offline fixtures) or live (public lookups)
+                          Explicit tracks default to all suites. Runs default to regular.
+  --milestones            Sample constrained workspace checks on copies for diagnostic runs
   --model <profile>       Model profile ID (default: "model" of the settings)
   --config <file>         Settings file holding the profile (default: your user settings and
                           this directory's .easy-agent/settings.json and settings.local.json)
@@ -40,6 +45,8 @@ Exit status: 0 the run finished and any requested gate passed, or every task is 
 class UsageError extends Error {}
 
 const VALUE_FLAGS = [
+  "track",
+  "suite",
   "tasks",
   "tasks-dir",
   "model",
@@ -51,7 +58,7 @@ const VALUE_FLAGS = [
   "baseline",
   "agent",
 ] as const;
-const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "gate", "help"] as const;
+const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "gate", "milestones", "help"] as const;
 
 type Flags = Partial<Record<(typeof VALUE_FLAGS)[number], string>> & Partial<Record<(typeof SWITCHES)[number], true>>;
 
@@ -144,18 +151,33 @@ export async function runEvalCommand(
 ): Promise<number> {
   try {
     const flags = parse(argv);
+    if (flags.gate && (flags.milestones || flags.track === "live"))
+      throw new UsageError("diagnostic sampling and live lookups cannot be used with --gate");
     if (flags.gate && (!flags.baseline || flags.validate || flags.list))
       throw new UsageError("--gate requires a run with --baseline");
     if (flags.help) {
       io.out(`${EVAL_USAGE}\n`);
       return 0;
     }
-    const tasksDir = path.resolve(io.cwd, flags["tasks-dir"] ?? path.join(REPOSITORY_ROOT, "evals", "tasks"));
-    const tasks = selectTasks(await loadTasks(tasksDir), flags.tasks ? flags.tasks.split(",").filter(Boolean) : []);
-    if (tasks.length === 0) throw new Error(`${tasksDir}: no tasks.`);
+    if (flags.suite && flags["tasks-dir"]) throw new UsageError("choose --suite or --tasks-dir, not both");
+    const available = flags["tasks-dir"]
+      ? await loadTasks(path.resolve(io.cwd, flags["tasks-dir"]))
+      : await loadSuiteTasks(
+          path.join(REPOSITORY_ROOT, "evals"),
+          flags.suite ?? (flags.list || flags.validate || flags.track !== undefined ? "all" : "tasks"),
+        );
+    const inventory = Boolean(flags.list || flags.validate);
+    const tasks = selectTasks(
+      selectTrack(available, flags.track ?? (inventory ? "all" : "regular"), inventory),
+      flags.tasks === undefined ? [] : flags.tasks.split(",").map((s) => s.trim()),
+    );
+    if (!tasks.length) throw new Error("no evaluation tasks");
 
     if (flags.list) {
-      for (const task of tasks) io.out(`${task.id}  [${task.language}; ${task.tags.join(", ")}]  ${task.title}\n`);
+      for (const task of tasks)
+        io.out(
+          `${task.id}  [${task.language ?? task.category + " / " + task.delivery}; ${task.tags.join(", ")}]  ${task.title}\n`,
+        );
       return 0;
     }
     if (flags.validate) {
@@ -198,6 +220,7 @@ export async function runEvalCommand(
       outDir,
       ...(baseline ? { baseline } : {}),
       ...(flags.gate ? { gate: true } : {}),
+      ...(flags.milestones ? { milestones: true } : {}),
       ...(flags.sandbox ? { sandbox: true } : {}),
       ...(flags["keep-workspaces"] ? { keepWorkspaces: true } : {}),
       onTrial: (result: TrialResult, done, total) =>

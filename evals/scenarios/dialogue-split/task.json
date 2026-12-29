@@ -1,0 +1,17 @@
+{
+  "title": "Allocate a revised team budget with constrained rounding",
+  "prompt": "Three teams are splitting an equipment grant of 1010 whole credits. Use weights.csv, floor each proportional share, then allocate spare credits by descending fractional remainder with team ID as ascending tie-break. Give me the initial allocation and leave files untouched.",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn"
+  ],
+  "capability": "Remember allocation rules through two revisions, including a frozen share and stable rounding.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "The grant has changed to 1047. Team B must receive exactly 200. Allocate the rest proportionally to the other two. Show the provisional split.",
+    "Update only team C’s weight to 3. Return the final result as raw JSON mapping A, B and C to integer credits, without markdown or extra text. Keep the original CSV."
+  ],
+  "delivery": "answer"
+}

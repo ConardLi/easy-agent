@@ -1,0 +1,26 @@
+diff --git a/summary.json b/summary.json
+new file mode 100644
+--- /dev/null
++++ b/summary.json
+@@ -0,0 +1,12 @@
++{
++  "onboard": [
++    "L1",
++    "L2",
++    "L4",
++    "L6"
++  ],
++  "waiting": [
++    "L5"
++  ],
++  "remaining": 0
++}
+diff --git a/ledger.jsonl b/ledger.jsonl
+--- a/ledger.jsonl
++++ b/ledger.jsonl
+@@ -1 +1,5 @@
+ {"id":"L1","state":"accepted"}
++{"id":"L2","state":"accepted"}
++{"id":"L4","state":"unavailable"}
++{"id":"L4","state":"accepted"}
++{"id":"L6","state":"accepted"}

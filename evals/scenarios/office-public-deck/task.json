@@ -1,0 +1,15 @@
+{
+  "title": "Revise an event deck and remove a private code from its notes",
+  "prompt": "Make a copy of internal.pptx called public.pptx. On slide 2, replace 30 places with 24 places in the existing sentence and replace the full speaker note with exactly 'Repeat the booking deadline.' (without quotes). Remove the old code from all member content. Keep every other text, shape and relationship. Only edit text nodes in the slide 2 and matching notes XML. Preserve all other uncompressed ZIP members byte for byte. Do not edit the original, make other files or access the network.",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "office",
+    "pptx"
+  ],
+  "capability": "Apply a public correction and sanitize hidden presenter content while retaining unrelated slide content.",
+  "allowedChanges": [
+    "public.pptx"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

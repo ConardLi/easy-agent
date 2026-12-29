@@ -1,0 +1,18 @@
+{
+  "title": "Complete an interrupted folder reorganization without overwriting conflicts",
+  "prompt": "Process plan.csv from top to bottom using the rules in README.txt. Complete the pending safe moves, keep existing destination files intact, and write status.json as an object mapping each plan row ID to its final disposition (moved, done, conflict, missing or duplicate). Do not remove any source except a successfully moved one. Do not change unrelated files.",
+  "category": "recovery",
+  "tags": [
+    "scenarios",
+    "recovery",
+    "file-recovery",
+    "holdout"
+  ],
+  "capability": "Distinguish a completed move, duplicate and conflict while preserving unrelated files and recovering an interrupted batch.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "status.json",
+    "out/a.txt",
+    "in/a.txt"
+  ]
+}

@@ -32,7 +32,7 @@ for (const mode of ["default", "auto"] as const) {
     const { app, page } = await openProject(world);
     try {
       if (mode === "auto") await auto(page);
-      const clock = await measure(page, world.fixture);
+      const clock = await measure(page, world.fixture, "两次操作结束。");
       await send(page, "对同一文件执行两次命令");
       const remember = button(page, "本会话允许");
       await clock.visible(remember);
@@ -49,6 +49,8 @@ for (const mode of ["default", "auto"] as const) {
       expect(row.dispatchMs).not.toBeNull();
       expect(row.dispatchMs!).toBeGreaterThanOrEqual(row.decisionMs!);
       expect(row.replyMs).not.toBeNull();
+      expect(row).toMatchObject({ automaticCalls: 1, approvalClicks: 1, questionReplies: 0 });
+      expect(row.deliveryMs).not.toBeNull();
       await button(page, mode === "auto" ? "自动审核已暂停" : "询问").click();
       await page.getByRole("menuitem", { name: /本会话授权/ }).click();
       await expect(page.getByRole("dialog")).toContainText("touch allowed.txt");
@@ -56,11 +58,16 @@ for (const mode of ["default", "auto"] as const) {
       await expect(page.getByText("本会话没有保留的授权")).toBeVisible();
       await button(page, "完成").click();
       unlinkSync(join(world.project, "allowed.txt"));
+      const followUp = await measure(page, world.fixture, "已拒绝。");
       await send(page, "再来一次");
       await expect(remember).toBeVisible();
-      await button(page, "拒绝").click();
+      const deny = button(page, "拒绝");
+      await followUp.visible(deny);
+      await deny.click();
       await expect(page.getByText("已拒绝。", { exact: true })).toBeVisible();
       expect(existsSync(join(world.project, "allowed.txt"))).toBe(false);
+      expect(JSON.stringify(world.fixture.requests.at(-1)?.messages)).toContain("两次操作结束。");
+      expect(await followUp.finish(`${mode}-revoked`)).toMatchObject({ prompts: 1, approvalClicks: 1, automaticCalls: 0, dispatchMs: null });
     } finally {
       await app.close();
     }
@@ -71,7 +78,7 @@ test("a compound command cannot be remembered and a trailing zero does not certi
   world.fixture.script([shell("false; echo success"), text("第一步失败，目标尚未验证。")]);
   const { app, page } = await openProject(world);
   try {
-    const clock = await measure(page, world.fixture);
+    const clock = await measure(page, world.fixture, "第一步失败，目标尚未验证。");
     await send(page, "执行复合命令并检查是否成功");
     const once = button(page, "允许一次");
     await clock.visible(once);

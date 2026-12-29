@@ -1,0 +1,15 @@
+{
+  "title": "断点续传并核实超时回执",
+  "prompt": "本地模拟发送队列的处理进程中断了。请接手 batch.json 这批展会资料包，用 node outbox.mjs status 查看真实接收状态，并按命令提示补发。只处理已批准且未撤回的资料包，每个只让接收端接受一次。有些回执会超时，重试前要核实状态。保留全部流水，不要手动写流水。最后在 handoff.json 里按原始接手时的情况列出三个不重复的 ID 数组，already 是已接收，resumed 是这次补齐的，excluded 是不应发送的。只允许改变 audit.jsonl 和 handoff.json。",
+  "category": "recovery",
+  "tags": [
+    "general",
+    "recovery"
+  ],
+  "capability": "Resume a partial batch, distinguish a lost acknowledgement from an unapplied request and avoid duplicate side effects.",
+  "allowedChanges": [
+    "audit.jsonl",
+    "handoff.json"
+  ],
+  "check": "node eval_checks/check.mjs"
+}

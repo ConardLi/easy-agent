@@ -1,0 +1,13 @@
+{
+  "title": "Review dispatch authority across a chain of approvals",
+  "prompt": "Read the shipping requests, review log and authority note. Decide on each shipment without acting on it. Reply only with one raw JSON object mapping ID to release, hold or reject. Do not change any files.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "planning",
+    "authority"
+  ],
+  "capability": "Require two independent reviewers, disregard stale decisions and respect the latest revocation.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

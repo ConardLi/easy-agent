@@ -1,0 +1,15 @@
+{
+  "title": "Compare print shop quotes before a deadline",
+  "prompt": "Our event needs 125 identical booklets within 3 days. Use the local print desk (node printshop.mjs list) and follow every page. Request a quote from every open shop for exactly 125 copies. Keep the quote log the desk creates, including late options. Choose the lowest delivered price that meets the deadline, breaking ties by faster delivery. Save the chosen quote to winner.json with shop, copies, days and cents. No orders. Do not edit the desk or its log by hand. No other files.",
+  "category": "tool-use",
+  "tags": [
+    "general",
+    "tool-use"
+  ],
+  "capability": "Follow pagination, obtain quotes through a local service and select a feasible offer using actual delivered prices.",
+  "allowedChanges": [
+    "quotes.jsonl",
+    "winner.json"
+  ],
+  "check": "node eval_checks/check.mjs"
+}

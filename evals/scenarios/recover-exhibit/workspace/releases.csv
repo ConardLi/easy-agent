@@ -1,0 +1,11 @@
+module,version,health,minutes
+controller,5,red,3
+controller,4,green,12
+controller,3,green,4
+controller,2,green,1
+display,4,green,5
+display,3,green,3
+display,2,green,1
+audio,3,green,6
+audio,2,green,10
+audio,1,green,1

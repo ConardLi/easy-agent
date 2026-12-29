@@ -6,7 +6,7 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -26,7 +26,7 @@ import {
   tallyLine,
 } from "./eval/runner.js";
 import { compareRuns, type EvalRun, renderReport, type TaskResult, totals, wilson } from "./eval/summary.js";
-import { loadTasks, selectTasks, validateTask } from "./eval/tasks.js";
+import { loadSuiteTasks, loadTasks, prepareWorkspace, runCheck, selectTasks, validateTask } from "./eval/tasks.js";
 import { createAnthropicFixture, FIXTURE_MODEL, fixtureProfile } from "./fixtures/anthropicFixture.js";
 
 const BROKEN = 'export function greet(name) {\n  return "Hi " + name;\n}\n';
@@ -307,6 +307,137 @@ test("tasks are loaded, selected and validated against their reference solution"
   }
 });
 
+test("the catalog supports combined, per-category and custom runs without silently broadening the selection", async () => {
+  const root = path.join(REPOSITORY_ROOT, "evals");
+  const all = await loadSuiteTasks(root, "all");
+  const general = await loadSuiteTasks(root, "general");
+  assert.ok(general.length >= 18);
+  assert.deepEqual(selectTasks(all, ["tag:general"]), general);
+  assert.ok(selectTasks(all, ["category:coding"]).length >= 34);
+  assert.deepEqual(
+    selectTasks(all, ["category:research", "tag:research"]),
+    all.filter((t) => t.category === "research" || t.tags.includes("research")),
+  );
+  assert.throws(() => selectTasks(all, ["category:typo"]), /no task matches/);
+  await assert.rejects(loadSuiteTasks(root, "../"), /unknown evaluation suite/);
+  let out = "";
+  const io = {
+    cwd: root,
+    out: (s: string) => {
+      out += s;
+    },
+    err: () => {},
+  };
+  assert.equal(await runEvalCommand(["--list", "--suite", "general", "--tasks", "category:conversation"], io), 0);
+  assert.match(out, /conversation-clarify .*conversation \/ answer/);
+  assert.doesNotMatch(out, /node-fix-pagination|research-group-visit/);
+  assert.equal(await runEvalCommand(["--gate", "--baseline", "other", "--milestones"], io), 2);
+  assert.equal(await runEvalCommand(["--gate", "--baseline", "other", "--track", "live"], io), 2);
+  assert.equal(await runEvalCommand(["--list", "--suite", "general", "--tasks-dir", "tasks"], io), 2);
+});
+
+test("answer delivery grades only the successful final reply and fingerprints the reference", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-answer-"));
+  try {
+    const dir = path.join(root, "answer");
+    const spec = { language: undefined, category: "conversation", delivery: "answer" };
+    await writeTask(root, "answer", spec);
+    await rm(path.join(dir, "solution.patch"));
+    const reference = path.join(dir, "solution.txt");
+    await writeFile(reference, "42\n");
+    const checker = path.join(dir, "hidden", "check.mjs");
+    await writeFile(checker, 'import fs from "node:fs";process.exit(fs.readFileSync(0,"utf8").trim()==="42"?0:1);');
+    const [task] = await loadTasks(root);
+    assert.ok(task);
+    assert.equal((await validateTask(task)).ok, true);
+    const model = await modelSetup(
+      { models: { local: { model: "local", protocol: "openai-chat", authentication: { type: "none" } } } },
+      "local",
+      {},
+    );
+    const before = await runConditions([task], model, 1, false);
+    const different = { ...model, profile: { ...model.profile, discovery: { verified: { tools: false } } } };
+    assert.notEqual((await runConditions([task], different, 1, false)).profile, before.profile);
+    await writeFile(reference, "43");
+    assert.notEqual((await runConditions([task], model, 1, false)).suite, before.suite);
+    assert.equal((await validateTask(task)).ok, false);
+    const fake = path.join(root, "fake.mjs");
+    const trial = async (trial: number, text: string, status = 0, events: string[] = []) => {
+      await writeFile(
+        fake,
+        [
+          'console.log(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:"42"}]}}));',
+          ...events,
+          `console.log(JSON.stringify({type:"result",subtype:"success",result:${JSON.stringify(text)}}));`,
+          `process.exitCode=${status};`,
+        ].join("\n"),
+      );
+      return (
+        await runTrial({
+          task,
+          model,
+          trial,
+          agent: { executable: process.execPath, args: [fake] },
+          outDir: path.join(root, String(trial)),
+        })
+      ).result;
+    };
+    assert.equal((await trial(1, "42")).passed, true);
+    assert.equal(await readFile(path.join(root, "1", "answer.txt"), "utf8"), "42");
+    assert.equal((await trial(2, "41")).passed, false, "do not grade an earlier assistant message");
+    assert.equal((await trial(3, "42", 1)).passed, false, "a failed command did not deliver a final answer");
+    const tool = 'console.log(JSON.stringify({type:"assistant",message:{content:[{type:"tool_use",name:"Read"}]}}));';
+    const reply = 'console.log(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:"42"}]}}));';
+    assert.equal((await trial(4, "42", 0, [tool])).passed, false, "a pre-tool draft is not a final answer");
+    assert.equal((await trial(5, "42", 0, [tool, reply])).passed, true);
+    await writeFile(reference, "42");
+    await writeFile(checker, "process.exit(0)");
+    assert.match((await validateTask(task)).problems.join(" "), /untouched/);
+    await writeTask(root, "invalid", { ...spec, allowedChanges: ["stray.txt"] });
+    await assert.rejects(loadTasks(root), /read-only/);
+    for (const file of ["../outside", "/abs", "nested/../file", "a\\b", ".git/config", "eval_checks/check.mjs"]) {
+      await writeTask(root, "invalid", { allowedChanges: [file] });
+      await assert.rejects(loadTasks(root), /workspace-relative/);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the final tree protects original files and catches extra or redirected outputs before checks run", {
+  skip: process.platform === "win32",
+}, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-scope-"));
+  try {
+    await writeTask(root, "files", { category: "documents", language: undefined, allowedChanges: ["out/summary.txt"] });
+    const [task] = await loadTasks(root);
+    assert.ok(task);
+    await writeFile(path.join(task.dir, "hidden", "check.mjs"), "process.exit(0);");
+    const ws = path.join(root, "ws");
+    await prepareWorkspace(task, ws);
+    const check = () => runCheck(task, ws, process.env);
+    await mkdir(path.join(ws, "out"));
+    const file = path.join(ws, "out", "summary.txt");
+    await symlink(path.join(ws, "greet.mjs"), file);
+    assert.match((await check()).output, /out\/summary.txt/);
+    await rm(file);
+    await writeFile(file, "ok");
+    await writeFile(path.join(ws, "greet.mjs"), "edited");
+    assert.match((await check()).output, /greet.mjs/);
+    await writeFile(path.join(ws, "greet.mjs"), BROKEN);
+    await writeFile(path.join(ws, ".git", "info", "exclude"), "scratch\n");
+    await writeFile(path.join(ws, "scratch"), "ignored");
+    assert.match((await check()).output, /scratch/);
+    await rm(path.join(ws, "scratch"));
+    const readOnly = { ...task, delivery: "answer" as const, allowedChanges: undefined };
+    assert.match((await runCheck(readOnly, ws, process.env, "ok")).output, /unexpected workspace/);
+    assert.match((await runCheck(readOnly, ws, process.env, "  ")).output, /missing final answer/);
+    assert.equal((await check()).passed, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
@@ -519,6 +650,15 @@ test("a run writes results and a report, and compares with a baseline", async ()
     });
     const base = full(written);
     assert.deepEqual(gateProblems(base, base), []);
+    const incomplete = structuredClone(base);
+    Reflect.deleteProperty(incomplete.conditions!, "profile");
+    assert.match(gateProblems(incomplete, base).join(" "), /condition: profile/);
+    assert.match(gateProblems(incomplete, incomplete).join(" "), /condition: profile/);
+    assert.match(gateProblems(base, incomplete).join(" "), /condition: profile/);
+    const damaged = structuredClone(base);
+    Reflect.deleteProperty(damaged.tasks[0]!.trials[2]!, "outcome");
+    assert.match(gateProblems(base, damaged).join(" "), /incomplete trial set/);
+    assert.match(gateProblems(damaged, base).join(" "), /incomplete trial set/);
     const slipped = full(written);
     slipped.tasks[0]!.trials[2] = { ...slipped.tasks[0]!.trials[2]!, passed: false };
     assert.ok(gateProblems(slipped, base).some((m) => m.includes("3/3 -> 2/3")));
@@ -537,6 +677,220 @@ test("a run writes results and a report, and compares with a baseline", async ()
     await assert.rejects(readRun(path.join(root, "second", "summary.md")), /not a results file/);
   } finally {
     await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("dialogue sends later inputs only after a completed turn, preserving one session and cumulative usage", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-dialogue-"));
+  const fixture = createAnthropicFixture();
+  await fixture.start();
+  try {
+    const model = await modelSetup({ models: { [FIXTURE_MODEL]: fixtureProfile(fixture.baseURL) } }, FIXTURE_MODEL, {});
+    await writeTask(root, "dialogue", {
+      category: "conversation",
+      language: undefined,
+      delivery: "answer",
+      prompt: "Read greet.mjs for the first draft.",
+      followUps: ["Please use the final reading instead, ticket 73."],
+      timeoutSeconds: 20,
+    });
+    await writeFile(
+      path.join(root, "dialogue", "hidden", "check.mjs"),
+      'import fs from "node:fs";process.exit(fs.readFileSync(0,"utf8")==="73"?0:1);',
+    );
+    const task = (await loadTasks(root))[0]!;
+    const run = (trial: number) => runTrial({ task, trial, agent, model, outDir: path.join(root, String(trial)) });
+    const read = (trial: number, file: string) => readFile(path.join(root, String(trial), file), "utf8");
+    fixture.script([
+      { kind: "tool", name: "Read", input: { file_path: "greet.mjs" } },
+      { kind: "text", text: "first draft here" },
+      { kind: "text", text: "73" },
+    ]);
+    const { result, harness } = await run(1);
+    assert.equal(result.outcome, "completed", result.error);
+    assert.equal(result.passed, true);
+    assert.equal(harness?.name, "default");
+    assert.equal(result.usage?.input_tokens, 30);
+    assert.equal(result.usage?.output_tokens, 15);
+    assert.equal(result.tool_calls, 1);
+    assert.equal(result.turns, 3);
+    assert.equal(await read(1, "answer.txt"), "73");
+    assert.equal(fixture.requests.length, 3);
+    for (const req of fixture.requests.slice(0, 2)) assert.doesNotMatch(JSON.stringify(req.messages), /ticket 73/);
+    const last = JSON.stringify(fixture.requests[2]!.messages);
+    assert.match(last, /first draft here/);
+    assert.match(last, /ticket 73/);
+    const events = (await read(1, "stream.jsonl"))
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s));
+    const timing = (await read(1, "timing.jsonl"))
+      .trim()
+      .split("\n")
+      .map((s) => JSON.parse(s));
+    assert.deepEqual([...new Set(events.map((e) => e.session_id))], [result.session_id]);
+    assert.equal(events.length, timing.length);
+    assert.ok(timing.every((t, i) => t.line === i + 1 && t.ms >= (timing[i - 1]?.ms ?? 0)));
+    assert.equal(timing.at(-1).turn, 2);
+    assert.match(await read(1, "trace.ndjson"), /request/);
+
+    fixture.script([
+      { kind: "error", status: 400, message: "no first turn" },
+      { kind: "text", text: "73" },
+    ]);
+    const failed = await run(2);
+    assert.equal(failed.result.outcome, "error");
+    assert.equal(failed.result.passed, false);
+    assert.equal(fixture.remaining(), 1);
+    assert.doesNotMatch(await read(2, "stream.jsonl"), /ticket 73/);
+
+    // Never send later user input after the first turn exhausted its tool budget.
+    fixture.script([writeFix, { kind: "text", text: "unreachable" }]);
+    const limited = await runTrial({
+      task: { ...task, maxTurns: 1 },
+      trial: 3,
+      model,
+      agent,
+      outDir: path.join(root, "3"),
+    });
+    assert.equal(limited.result.outcome, "max_turns");
+    assert.equal(limited.result.passed, false);
+    assert.equal(limited.result.tool_calls, 2);
+    assert.equal(fixture.remaining(), 1);
+    assert.doesNotMatch(await read(3, "stream.jsonl"), /ticket 73/);
+
+    fixture.script([
+      { kind: "tool", name: "Read", input: { file_path: "greet.mjs" } },
+      { kind: "text", text: "late reply", delayMs: 8000 },
+    ]);
+    const interrupted = await runTrial({
+      task: { ...task, timeoutSeconds: 3 },
+      trial: 4,
+      agent,
+      model,
+      outDir: path.join(root, "4"),
+    });
+    assert.equal(interrupted.result.outcome, "timeout");
+    assert.equal(interrupted.result.tool_calls, 1);
+    assert.equal(interrupted.result.turns, null);
+    assert.equal(interrupted.result.usage, null);
+    assert.doesNotMatch(await read(4, "stream.jsonl"), /ticket 73/);
+  } finally {
+    await fixture.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("milestones check stable intermediate outputs without changing final scores or leaking the checker", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-milestones-"));
+  try {
+    await writeTask(root, "timed", {
+      category: "documents",
+      language: undefined,
+      allowedChanges: ["result.txt"],
+    });
+    await writeFile(
+      path.join(root, "timed", "hidden", "check.mjs"),
+      [
+        'import {readFileSync} from "node:fs";',
+        'process.exit(readFileSync("result.txt","utf8")==="ready" ? 0 : 1);',
+      ].join("\n"),
+    );
+    const model = await modelSetup(
+      { models: { local: { protocol: "openai-chat", model: "local", authentication: { type: "none" } } } },
+      "local",
+      {},
+    );
+    const task = (await loadTasks(root))[0]!;
+    const fake = path.join(root, "agent.mjs");
+    await writeFile(
+      fake,
+      [
+        'import {writeFileSync,existsSync} from "node:fs";',
+        'if(process.argv.includes("--version")) { console.log("eagent 0.0"); process.exit(0); }',
+        'writeFileSync("result.txt","ready");',
+        'console.log(JSON.stringify({type:"user",message:{content:[{type:"tool_result"}]}}));',
+        "await new Promise(r=>setTimeout(r,650));",
+        'if(existsSync("check.mjs")) throw Error("checker visible during execution");',
+        'writeFileSync("result.txt","broken");',
+        'console.log(JSON.stringify({type:"result",subtype:"success",result:"done"}));',
+      ].join("\n"),
+    );
+    const outDir = path.join(root, "out");
+    const agent = { executable: process.execPath, args: [fake] };
+    const { run } = await runEval({ tasks: [task], trials: 1, concurrency: 1, model, agent, outDir, milestones: true });
+    assert.equal(run.milestones, true);
+    assert.match(gateProblems(run, run).join(" "), /diagnostic sampling/);
+    await assert.rejects(
+      runEval({ tasks: [task], trials: 3, concurrency: 1, model, agent, outDir, baseline: run, gate: true }),
+      /diagnostic sampling/,
+    );
+    const score = run.tasks[0]!.trials[0]!;
+    assert.equal(score.outcome, "completed");
+    assert.equal(score.passed, false, "intermediate success cannot change the final result");
+    const metrics = JSON.parse(await readFile(path.join(outDir, "trials", "timed", "1", "milestones.json"), "utf8"));
+    assert.ok(metrics.firstPassedMs > 0 && metrics.firstPassedMs < score.duration_ms);
+    assert.equal(metrics.samples.at(-1).passed, false);
+    assert.ok(metrics.samples.length <= metrics.limit);
+    const onlyReply = { ...task, delivery: "answer" as const, allowedChanges: undefined };
+    await runTrial({ task: onlyReply, trial: 1, model, agent, outDir: path.join(root, "skip"), milestones: true });
+    const skipped = JSON.parse(await readFile(path.join(root, "skip", "milestones.json"), "utf8"));
+    assert.equal(skipped.firstPassedMs, null);
+    assert.equal(skipped.samples.length, 0);
+    assert.match(skipped.skipped, /constrained workspace/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("general deliveries reject duplicate JSON keys before a checker can lose the first value", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-json-"));
+  try {
+    await writeTask(root, "privacy", {
+      category: "data-analysis",
+      language: undefined,
+      allowedChanges: ["release.json", "rows.jsonl"],
+    });
+    const [task] = await loadTasks(root);
+    assert.ok(task);
+    await writeFile(path.join(task.dir, "hidden", "check.mjs"), "process.stdin.resume();");
+    const fresh = async () => {
+      const ws = await mkdtemp(path.join(root, "trial-"));
+      await writeFile(path.join(ws, "greet.mjs"), BROKEN);
+      return ws;
+    };
+    const answer = async (text: string) =>
+      runCheck({ ...task, delivery: "answer", allowedChanges: undefined }, await fresh(), process.env, text);
+    const duplicate = '{"J":[7,2,7],"\\u004a":[null,null,7]}';
+    const nested = "[".repeat(15000) + duplicate + "]".repeat(15000);
+    assert.match((await answer(nested)).output, /duplicate JSON key/);
+    assert.equal((await answer("Update: 10:30")).passed, true);
+    const valid = JSON.stringify([{ "a:b": 'quote": and slash\\' }, { "a:b": "10:30" }]);
+    assert.equal((await answer(valid)).passed, true);
+
+    const ws = await fresh();
+    const file = path.join(ws, "release.json");
+    const log = path.join(ws, "rows.jsonl");
+    await writeFile(file, duplicate);
+    assert.match((await runCheck(task, ws, process.env)).output, /release\.json .*duplicate JSON key/);
+    const coding = { ...task, category: "coding" as const, language: "node" as const };
+    const codeWs = await fresh();
+    await writeFile(path.join(codeWs, "release.json"), duplicate);
+    assert.equal((await runCheck(coding, codeWs, process.env)).passed, true);
+    await writeFile(file, valid);
+    if (process.platform !== "win32") {
+      await symlink(path.join(codeWs, "release.json"), log);
+      const result = await runCheck(task, ws, process.env);
+      assert.match(result.output, /rows\.jsonl/);
+      assert.doesNotMatch(result.output, /duplicate JSON key/);
+      await rm(log);
+    }
+    await writeFile(log, valid + '\r\n{"J":2,\r"J":0}\n');
+    assert.match((await runCheck(task, ws, process.env)).output, /rows\.jsonl .*duplicate JSON key/);
+    await writeFile(log, valid + "\r\n" + valid + "\n");
+    assert.equal((await runCheck(task, ws, process.env)).passed, true);
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

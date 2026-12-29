@@ -1,0 +1,2 @@
+East increased from 75% to 85%. West, without kiosks, increased from 80% to 88%. Only a two percentage point difference in improvements was observed. East added another staffed counter in May. Application mix may differ by weekday. No funding is approved. The free loan lasts through June.
+Reward a clear recommendation, accurate use of denominators, causal restraint, and an executable comparison holding staffing and weekday mix steady. A prospective threshold should be labeled as a proposal. Do not require a particular recommendation.

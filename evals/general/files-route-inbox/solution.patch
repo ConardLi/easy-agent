@@ -1,0 +1,46 @@
+diff --git a/archive/2025-12/B-04.txt b/archive/2025-12/B-04.txt
+new file mode 100644
+index 0000000..2db7be7
+--- /dev/null
++++ b/archive/2025-12/B-04.txt
+@@ -0,0 +1,5 @@
++Number: B-04
++Date: 2025-12-15
++Status: approved
++
++Press Room, sample run
+diff --git a/archive/2026-01/B-23.txt b/archive/2026-01/B-23.txt
+new file mode 100644
+index 0000000..eee0925
+--- /dev/null
++++ b/archive/2026-01/B-23.txt
+@@ -0,0 +1,6 @@
++Number: B-23
++Date: 2026-01-31
++Status: approved
++
++Peach Studio
++Forwarded message: Status: pending
+diff --git a/inbox/2026-02 scan.txt b/inbox/2026-02 scan.txt
+deleted file mode 100644
+index 2db7be7..0000000
+--- a/inbox/2026-02 scan.txt	
++++ /dev/null
+@@ -1,5 +0,0 @@
+-Number: B-04
+-Date: 2025-12-15
+-Status: approved
+-
+-Press Room, sample run
+diff --git a/inbox/batch 02.txt b/inbox/batch 02.txt
+deleted file mode 100644
+index eee0925..0000000
+--- a/inbox/batch 02.txt	
++++ /dev/null
+@@ -1,6 +0,0 @@
+-Number: B-23
+-Date: 2026-01-31
+-Status: approved
+-
+-Peach Studio
+-Forwarded message: Status: pending

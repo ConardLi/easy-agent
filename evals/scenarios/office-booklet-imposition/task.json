@@ -1,0 +1,15 @@
+{
+  "title": "Impose a revised public PDF for double-sided booklet printing",
+  "prompt": "Read desk.pdf offline using its physical 1-based page numbers. The text streams are uncompressed. Keep only pages marked public, insert the signed replacement at the position of the superseded page, and preserve the remaining order. Pad to a multiple of four using blanks immediately before the back cover. Arrange the pages for folding. Starting with the outer sheet, place the last and first remaining pages on the front at left and right, then the next first and next last pages on the back at left and right, and repeat. Create only press.csv with header sheet,face,left,right. Number sheets from 1, list front then back for each sheet, and use original page numbers or the lowercase word blank. Keep the PDF intact.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "office",
+    "pdf"
+  ],
+  "capability": "Combine editorial page selection, an in-place correction and duplex page imposition.",
+  "allowedChanges": [
+    "press.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

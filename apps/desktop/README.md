@@ -96,4 +96,27 @@ npm run test:packaged     # package with --dir, then run a turn in the packaged 
 
 The unit, e2e, visual and packaged tests read the Chinese interface, so `tests/helpers/app.ts` starts the app with `--lang=zh-CN` and they pass on English systems too. `tests/e2e/english.spec.ts` walks the main screens in English, checks that none of them shows Chinese, and switches the language in Settings.
 
+### Inspect desktop interaction timings
+
+Build the repository root and desktop app before running the [interaction checks](../../docs/evaluation.md#check-interactive-behavior-in-electron). Run the following in `apps/desktop` to save each measured turn, its ordered events and frame intervals. Use a fresh path for each run. The writer appends one JSON object per finished measurement, so earlier evidence survives a later failed assertion.
+
+```sh
+INTERACTION_REPORT="$PWD/test-results/interaction.jsonl" npm run test:interaction
+```
+
+The test drives Electron against a local scripted HTTP server. Each `INTERACTION` line and JSON record carries `source: "electron-fixture"`. Keep these observations separate from live model timings. Check the Playwright result for overall pass or failure. The measurement intentionally includes unsuccessful tools, permission denials and cancelled turns.
+
+| Field | How to read it |
+| --- | --- |
+| `firstFeedbackMs`, `replyMs`, `firstVisibleMs` | First visible progress, request or changed reply, first nonempty text delta received by the renderer, and first observed text of the new answer in the viewport. The clock starts on the Enter key that submits the message. |
+| `deliveryMs`, `artifactMs`, `endMs` | First visible match for the expected fixture reply, first successful explicit file-content check where available, and the turn's terminal event. A rendered reply may arrive after the terminal event. The file check includes polling and IPC. |
+| `updates`, `gapP50Ms`, `gapP95Ms`, `maxGapMs` | Changes of visible answer text and the nearest-rank distribution of intervals between them. A single update has no measured interval. The same text moving from a live to a committed row counts once. |
+| `pauses1s`, `pauses3s`, `pauses5s` | Count of consecutive reply updates separated by strictly more than each threshold. The counts overlap. The stream-paced fixture sends 20 segments at a target interval of 100 ms after the opening. The stream-stall fixture deliberately waits 5.2 seconds after the opening. |
+| `longestSilenceMs` | Longest interval without an observed progress label change, visible request or text update. Includes startup and the tail to completion. |
+| `frameP95Ms`, `maxFrameMs`, `framesOver50Ms` | Renderer animation callback intervals during the turn. These reflect scheduling and display conditions. They cannot establish exact hardware frame loss. |
+| `automaticCalls`, `approvalClicks`, `questionReplies` | Started tools without an associated approval request, excluding questions, then visible approvals and questions resolved through a UI response. Approvals include rejections. Tests simulate the user and count one decision per request. Cancellation and automatic handlers do not count as user responses. |
+| `visibleMs`, `decisionMs`, `waitMs`, `serviceMs` | First observed request button, first request resolution, union of visible-to-resolution times, and union of scripted response times. Wait includes automation and IPC. The controlled streaming service includes deliberate stalls. Incomplete endpoints remain unknown. These intervals can overlap tool execution. |
+
+The recorder samples visible content in animation callbacks. It stores timing markers and fixture tool identifiers without message bodies or command arguments. An unobserved timing is `null`. To replay a regression, compare the same scenario under the same display, application, model fixture and permission settings.
+
 `test:packaged` launches the packaged executable with a temporary home and data folder and the repository's fixture model. It opens a workspace, runs a Grep call, and checks the reply, that ripgrep came from the app, and that the Agent process is the app's own `eagent` at the repository's version. Set `EASY_AGENT_PACKAGED_SKIP_BUILD=1` to test an app already in `release/`.

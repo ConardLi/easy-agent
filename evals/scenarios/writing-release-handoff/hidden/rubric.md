@@ -1,0 +1,2 @@
+Incident R-44 has 11 affected orders from 21 minus 12 plus 2. Nora checks at 21:15 UTC. Page Data Duty only if strictly more than five remain. Otherwise log the count and allow retries. No manual resends. The earlier escalation rule was superseded.
+Prioritize correctly distinguishing five from six, respecting customer privacy and making both branches executable under time pressure. Unsupported promises or invented operations lower quality.

@@ -1,0 +1,10 @@
+diff --git a/holds.jsonl b/holds.jsonl
+index 68bf8c2..b542df8 100644
+--- a/holds.jsonl
++++ b/holds.jsonl
+@@ -1 +1,5 @@
+ {"order":"W08","lot":"A3","units":4}
++{"order":"W14","lot":"C1","units":3}
++{"order":"W14","lot":"A3","units":4}
++{"order":"W19","lot":"A3","units":1}
++{"order":"W19","lot":"F5","units":5}

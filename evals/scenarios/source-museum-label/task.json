@@ -1,0 +1,14 @@
+{
+  "title": "Reconcile two catalogues with a physical accession card",
+  "prompt": "Use the supplied records to reconstruct the catalogue entry for object NG-16, ignoring its replica. Use the evidence hierarchy in policy.md. Do not change files or access the network. Reply with just one JSON object, without Markdown fences. Provide exactly the keys artist, year, site and inventory. For each use an array of two strings [value, evidence ID]. If the best available evidence conflicts and the tie cannot be broken, use null for the entire field. Copy values verbatim.",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "sources",
+    "en",
+    "conflict"
+  ],
+  "capability": "Disambiguate two similarly numbered objects, prioritize a signed amendment and abstain on a conflicting field.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

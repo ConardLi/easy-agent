@@ -1,0 +1,8 @@
+id,approved,zone,quantity
+R2,yes,north,2
+Q1,yes,west,1
+R5,yes,north,1
+S6,yes,north,1
+T3,no,west,1
+Q8,yes,west,3
+Y2,yes,north,1

@@ -1,0 +1,17 @@
+[
+  {
+    "magnitude": 9.1,
+    "minutes": 0,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/official20110311054624120_30"
+  },
+  {
+    "magnitude": 7.9,
+    "minutes": 29,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/usp000hvpa"
+  },
+  {
+    "magnitude": 7.7,
+    "minutes": 39,
+    "url": "https://earthquake.usgs.gov/earthquakes/eventpage/usp000hvpg"
+  }
+]

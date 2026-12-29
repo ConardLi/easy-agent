@@ -1,0 +1,17 @@
+id,service,supplier,capacity,cost,points
+V1,venue,Oak,80,490,10
+V2,venue,Bay,65,375,8
+V3,venue,Park,75,440,9
+V4,venue,Hill,58,310,11
+T1,transport,Park,60,180,6
+T2,transport,Oak,70,290,9
+T3,transport,Hill,60,220,8
+T4,transport,Bay,72,300,10
+C1,catering,Bay,75,280,9
+C2,catering,Park,65,270,8
+C3,catering,Oak,55,190,10
+C4,catering,Hill,75,200,6
+W1,workshop,Oak,60,180,9
+W2,workshop,Bay,62,150,7
+W3,workshop,Park,70,200,10
+W4,workshop,Hill,60,100,5

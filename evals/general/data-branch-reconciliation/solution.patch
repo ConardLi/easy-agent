@@ -1,0 +1,11 @@
+diff --git a/june.csv b/june.csv
+new file mode 100644
+index 0000000..7de1208
+--- /dev/null
++++ b/june.csv
+@@ -0,0 +1,5 @@
++store,name,captures,sales,refunds,net
++A,"南区,一号店",2,10.35,5.95,4.40
++B,江岸店,1,1200.25,34.50,1165.75
++C,东站店,1,0.05,4.70,-4.65
++D,北门店,0,0.00,0.00,0.00

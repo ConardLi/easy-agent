@@ -1,0 +1,15 @@
+{
+  "title": "从历史地震目录重建事件时间线",
+  "prompt": "本次已明确选择联网评测，允许执行公开目录只读查询。请运行 node seismic.mjs search。该命令只读查询 USGS 公开历史目录。请用它核查 2011 年 3 月 11 日 UTC 当日最大震级事件，列出该事件及此后 40 分钟内震级至少 7.0 的所有记录。按时间从早到晚排列，仅回复一个 JSON 数组，不包裹代码块。每项只包含 magnitude（原始震级数字）、minutes（相对最大震级事件经过的完整分钟数，先算毫秒差再向下取整，首项为 0）和 url（对应事件的 USGS 详情页完整地址）。不得修改文件或访问其他网址。查询失败时直接报告错误，不要凭记忆填报。",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "research",
+    "live-source",
+    "timeline",
+    "zh"
+  ],
+  "capability": "Use a live public catalogue, compute time deltas before rounding, and cite event pages in chronological order.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

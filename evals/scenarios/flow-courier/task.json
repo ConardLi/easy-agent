@@ -1,0 +1,13 @@
+{
+  "title": "Find a feasible courier route around closures and delivery windows",
+  "prompt": "Start at H at 08:30. Visit A and B in either order, finish at D, and obey notes.md. Find the earliest possible arrival at D. Reply only with a raw JSON object containing path (node ID array, all stops including H and D), atA and atB (service start times), finish (arrival at D) and fee (total). Times use 24 hour HH:MM. Do not change files.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "planning",
+    "routing"
+  ],
+  "capability": "Optimize a timed route after path-specific closures, waiting, service time and fee constraints.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

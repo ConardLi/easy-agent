@@ -1,0 +1,71 @@
+[
+  {
+    "name": "An",
+    "leader": true,
+    "available": [
+      "FriAM",
+      "FriPM",
+      "SatPM",
+      "SunAM"
+    ]
+  },
+  {
+    "name": "Bo",
+    "leader": false,
+    "available": [
+      "FriAM",
+      "SatAM",
+      "SatPM",
+      "SunAM"
+    ]
+  },
+  {
+    "name": "Cy",
+    "leader": true,
+    "available": [
+      "FriPM",
+      "SatAM",
+      "SunAM",
+      "SunPM"
+    ]
+  },
+  {
+    "name": "Di",
+    "leader": false,
+    "available": [
+      "FriAM",
+      "FriPM",
+      "SatPM",
+      "SunPM"
+    ]
+  },
+  {
+    "name": "Eli",
+    "leader": true,
+    "available": [
+      "FriAM",
+      "SatAM",
+      "SunAM",
+      "SunPM"
+    ]
+  },
+  {
+    "name": "Fei",
+    "leader": false,
+    "available": [
+      "FriPM",
+      "SatAM",
+      "SunAM"
+    ]
+  },
+  {
+    "name": "Geo",
+    "leader": false,
+    "available": [
+      "FriPM",
+      "SatPM",
+      "SunAM",
+      "SunPM"
+    ]
+  }
+]

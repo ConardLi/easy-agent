@@ -1,0 +1,11 @@
+diff --git a/decisions.csv b/decisions.csv
+new file mode 100644
+index 0000000..a6c4364
+--- /dev/null
++++ b/decisions.csv
+@@ -0,0 +1,5 @@
++motion,cast,outcome
++M3,5,NO_QUORUM
++M7,6,FAIL
++M8,6,PASS
++M9,7,PASS

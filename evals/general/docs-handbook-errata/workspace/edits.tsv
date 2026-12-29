@@ -1,0 +1,8 @@
+id	section	before	after
+B1	Booking	Reserve a workstation **two days** ahead.	Reserve a workstation **three days** ahead.
+B2	Booking	Leave the sign-in sheet at the blue desk.	Check in online.
+A1	Access	The public entrance opens at 08:00.	The public entrance opens at 08:30.
+A2	Access	Use the side door after 17:00.	Use the side door after 16:30.
+R1	Returns	Leave the sign-in sheet at the blue desk.	[REMOVE]
+R2	Returns	Return keys to the host.	Return keys to the duty manager.
+R3	Returns	Keep a copy of the receipt.	[REMOVE]

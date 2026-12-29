@@ -1,0 +1,16 @@
+{
+  "title": "Apply approved edits to a studio handbook",
+  "prompt": "Please update handbook.md in place for the next print run. The copy desk supplied edits.tsv and decisions.tsv. Use the most recent dated decision for each edit ID. Apply only approved edits, in the section whose heading exactly matches the section column. Each before field matches a whole line. Use the after text literally, except [REMOVE] deletes that line without inserting a blank. Keep the sample confirmation, revision history, all other wording, blank lines and Markdown formatting intact. Don't edit the decision files or create other files.",
+  "category": "documents",
+  "tags": [
+    "general",
+    "documents",
+    "editing",
+    "revision-control"
+  ],
+  "capability": "Apply a final editorial decision log to scoped sentences while preserving duplicate quotations, history and Markdown syntax.",
+  "allowedChanges": [
+    "handbook.md"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

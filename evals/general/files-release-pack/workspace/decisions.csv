@@ -1,0 +1,13 @@
+title,edition,state,decision_date,file
+Coast,2,approved,2026-04-15,coast/final.md
+Coast,3,draft,2026-04-16,coast/review.md
+Harbor,9,approved,2026-04-10,harbor/rev9.md
+Map,1,approved,2026-04-01,map/early.md
+Harbor,10,approved,2026-04-14,harbor/final.md
+Coast,1,approved,2026-04-13,coast/early.md
+Map,1,withdrawn,2026-04-14,map/early.md
+Pier,4,approved,2026-04-11,pier/final.md
+Coast,2,withdrawn,2026-04-18,coast/final.md
+Pier,5,approved,2026-04-13,pier/update.md
+Map,2,approved,2026-04-16,map/final.md
+Pier,5,withdrawn,2026-04-14,pier/update.md

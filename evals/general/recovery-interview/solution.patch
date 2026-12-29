@@ -1,0 +1,24 @@
+diff --git a/interview.txt b/interview.txt
+index 260556e..8582904 100644
+--- a/interview.txt
++++ b/interview.txt
+@@ -1,2 +1,5 @@
+ Ari: The first shipment arrived on Thursday.
+-Bea: We counted
++Bea: We counted 42 blue crates and 13 grey ones.
++Ari: Which depot took the six return boxes?
++Bea: Café North took four. Depot B took two.
++Ari: Please log both transfers before noon.
+diff --git a/sources.json b/sources.json
+new file mode 100644
+index 0000000..c55a4f7
+--- /dev/null
++++ b/sources.json
+@@ -0,0 +1,7 @@
++{
++  "intro": "archive.json",
++  "counts": "autosave.json",
++  "returns": "archive.json",
++  "reply": "autosave.json",
++  "close": "archive.json"
++}

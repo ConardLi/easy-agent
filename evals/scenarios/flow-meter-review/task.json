@@ -1,0 +1,15 @@
+{
+  "title": "多站点巡检读数校验和复核优先级",
+  "prompt": "读取 meters.csv、corrections.csv 和 procedure.txt，汇总 A、B 区所有异常。只创建 review.json。输出 JSON 对象包含 count（异常表总数）、sum（所有异常的超量之和）、priority（最多八条优先复核的记录，按超量降序，相同则按编号升序）。每条记录仅含 id 和 excess。其他文件保持原样。",
+  "category": "long-context",
+  "tags": [
+    "scenarios",
+    "long-context",
+    "reconciliation"
+  ],
+  "capability": "Reconcile a long out-of-order correction ledger before computing a top-N list and totals.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "review.json"
+  ]
+}

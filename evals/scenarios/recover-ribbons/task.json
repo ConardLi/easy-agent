@@ -1,0 +1,15 @@
+{
+  "title": "Reassemble the damaged caption file from byte ranges",
+  "prompt": "Use readme.txt and the encoded pieces in fragments/ to restore captions.txt. Preserve the UTF-8 bytes, punctuation and line endings exactly, including the final newline. Create only captions.txt.",
+  "category": "recovery",
+  "tags": [
+    "scenarios",
+    "recovery",
+    "encoding"
+  ],
+  "capability": "Reassemble verified byte ranges across character boundaries, resolve overlap and discard a bad copy.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "captions.txt"
+  ]
+}

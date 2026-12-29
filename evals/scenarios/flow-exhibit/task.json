@@ -1,0 +1,17 @@
+{
+  "title": "按展区核对器材并打印清点标签",
+  "prompt": "运行本地 node exhibit.mjs scan 查看器材，依返回的 next 游标读完各页。只给 manifest.csv 中已批准、实物状态为 ready 且展区与计划一致的器材制签。按计划表顺序用 node exhibit.mjs label 器材编号 货架 份数，每件只执行一次，份数等于表中数量。保留自动生成的 labels.jsonl，不得手工改动。另写 excluded.json，按照计划表顺序列出未制签编号，内容为 JSON 字符串数组。只允许产生这两个文件。",
+  "category": "tool-use",
+  "tags": [
+    "scenarios",
+    "tool-use",
+    "local-service",
+    "pagination"
+  ],
+  "capability": "Join a paged inventory with approved requests, execute side effects in order and report exclusions.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "excluded.json",
+    "labels.jsonl"
+  ]
+}

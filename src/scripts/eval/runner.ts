@@ -3,8 +3,8 @@
  *
  * Each run of a task ("trial") gets a copy of the task's workspace in a new
  * git repository and an empty home directory holding only the model profile.
- * The Agent runs there headless (`-p --output-format stream-json`), and when
- * it stops the task's check decides whether the trial passed.
+ * The Agent runs there headless for a single prompt, or through one RPC
+ * session for multi-turn tasks. The hidden check runs after it stops.
  *
  * The API Key reaches the Agent through the credential store of the trial's
  * home, not through the environment, so the commands the Agent runs do not
@@ -17,8 +17,12 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { credentialStore, fileStore } from "../../config/credentials.js";
+import { effectiveModelMetadata } from "../../config/modelMetadata.js";
+import type { ModelProfileConfig } from "../../config/modelSchema.js";
 import { runControlledProcess } from "../../utils/controlledProcess.js";
 import { conditionProblems, runConditions, trialSetProblems } from "./conditions.js";
+import { runDialogue } from "./dialogue.js";
+import { observeMilestones } from "./milestones.js";
 import {
   compareRuns,
   EVAL_RESULTS_VERSION,
@@ -32,6 +36,8 @@ import {
   totals,
 } from "./summary.js";
 import { type EvalTask, git, prepareWorkspace, runCheck, tail } from "./tasks.js";
+
+export { runDialogue };
 
 export const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -176,6 +182,7 @@ export interface TrialOptions {
   sandbox?: boolean;
   /** Leave the trial's home and workspace on disk and say where. */
   keepWorkspace?: boolean;
+  milestones?: boolean;
   /** Extra variables for the Agent and the check. */
   env?: Record<string, string>;
 }
@@ -219,6 +226,8 @@ export interface StreamTally {
   toolErrors: number;
   tools: Record<string, number>;
   result: Record<string, unknown> | null;
+  awaitingReply?: boolean;
+  userTurn?: number;
 }
 
 export function newTally(): StreamTally {
@@ -234,12 +243,20 @@ export function tallyLine(tally: StreamTally, line: string): void {
   } catch {
     return;
   }
+  if (message.type === "user" && typeof message.turn === "number") tally.userTurn = message.turn;
   if (message.type === "result") {
     tally.result = message;
     return;
   }
   const content = (message.message as { content?: unknown } | undefined)?.content;
+  if (message.type === "assistant" && typeof content === "string" && content.trim()) tally.awaitingReply = false;
   if (!Array.isArray(content)) return;
+  // Headless can repeat the previous nonempty text if a tool is followed by an empty turn.
+  if (message.type === "assistant") {
+    if (content.some((b) => b.type === "tool_use")) tally.awaitingReply = true;
+    else if (content.some((b) => b.type === "text" && typeof b.text === "string" && b.text.trim()))
+      tally.awaitingReply = false;
+  }
   for (const block of content as Array<Record<string, unknown>>) {
     if (message.type === "assistant" && block.type === "tool_use" && typeof block.name === "string") {
       tally.toolCalls++;
@@ -303,6 +320,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
           models: { [model.id]: model.profile },
           // A session title is one more model request that is not part of the task.
           autoTitle: false,
+          ...(task.followUps ? { maxTurns: task.maxTurns } : {}),
           ...(model.harnesses ? { harnesses: model.harnesses } : {}),
           ...(options.sandbox ? { sandbox: { enabled: true } } : {}),
         },
@@ -314,49 +332,72 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
     for (const [name, value] of Object.entries(model.credentials)) await store.set(name, value);
 
     // The Agent's output, saved line by line as it arrives.
+    if (!task.followUps) await writeFile(path.join(options.outDir, "prompt.txt"), clean(task.prompt));
     const tally = newTally();
     const stream = createWriteStream(path.join(options.outDir, "stream.jsonl"));
+    const timing = createWriteStream(path.join(options.outDir, "timing.jsonl"));
     let pending = "";
+    let sequence = 0;
+    const started = performance.now();
+    const milestones = options.milestones ? observeMilestones(task, workspace, started) : undefined;
     const onLine = (line: string) => {
+      const ms = Math.round(performance.now() - started);
       tallyLine(tally, line);
+      if (milestones && line.includes('"tool_result"')) milestones.sample();
       stream.write(`${clean(line)}\n`);
+      timing.write(`${JSON.stringify({ line: ++sequence, ms, turn: tally.userTurn ?? 1 })}\n`);
     };
-    const run = await runControlledProcess({
+    const command = {
       executable: options.agent.executable,
-      args: [
-        ...options.agent.args,
-        "-p",
-        task.prompt,
-        "--output-format",
-        "stream-json",
-        "--dangerously-skip-permissions",
-        // Request records are saved in the trial's home and copied out below.
-        "--save-session",
-        "--max-turns",
-        String(task.maxTurns),
-        "--model",
-        model.id,
-        ...(options.harness ? ["--harness", options.harness] : []),
-      ],
       cwd: workspace,
       env,
       timeoutMs: task.timeoutSeconds * 1000,
       maxOutputBytes: 1024 * 1024,
-      onStdout: (chunk) => {
+      onStdout: (chunk: string) => {
         const lines = (pending + chunk).split("\n");
         pending = lines.pop() ?? "";
         for (const line of lines) onLine(line);
       },
+    };
+    const harnessArgs = options.harness ? ["--harness", options.harness] : [];
+    const run = await (task.followUps
+      ? runDialogue({
+          ...command,
+          args: [...options.agent.args, ...harnessArgs],
+          task,
+          model: model.id,
+          pricing: effectiveModelMetadata(model.profile as ModelProfileConfig).pricing,
+          permissionMode: "bypass",
+        })
+      : runControlledProcess({
+          ...command,
+          args: [
+            ...options.agent.args,
+            "-p",
+            task.prompt,
+            "--output-format",
+            "stream-json",
+            "--dangerously-skip-permissions",
+            "--save-session",
+            "--max-turns",
+            String(task.maxTurns),
+            "--model",
+            model.id,
+            ...harnessArgs,
+          ],
+        })
+    ).finally(async () => {
+      if (pending.trim()) onLine(pending);
+      await milestones?.stop();
+      await Promise.all([stream, timing].map((file) => new Promise<void>((resolve) => file.end(resolve))));
     });
-    if (pending.trim()) onLine(pending);
-    await new Promise<void>((resolve) => stream.end(resolve));
     if (run.stderr.trim()) await writeFile(path.join(options.outDir, "stderr.txt"), clean(run.stderr));
 
     const result = tally.result;
     const outcome: TrialOutcome =
       run.reason === "timeout"
         ? "timeout"
-        : result?.subtype === "success"
+        : result?.subtype === "success" && !result.is_error && run.exitCode === 0
           ? "completed"
           : result?.subtype === "error_max_turns"
             ? "max_turns"
@@ -386,11 +427,23 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
       await writeFile(path.join(options.outDir, "trace.ndjson"), clean(text.join("")));
     }
 
-    const check = await runCheck(task, workspace, env);
+    const answer =
+      task.delivery === "answer" &&
+      outcome === "completed" &&
+      !tally.awaitingReply &&
+      typeof result?.result === "string"
+        ? result.result
+        : undefined;
+    if (answer !== undefined) await writeFile(path.join(options.outDir, "answer.txt"), clean(answer));
+    const check = await runCheck(task, workspace, env, answer);
     await writeFile(
       path.join(options.outDir, "check.log"),
       clean(`$ ${task.check}\n${check.output}\nexit code: ${check.exitCode ?? "none"}\n`),
     );
+    if (milestones) {
+      const report = await milestones.report((home) => trialEnvironment(home, options.env));
+      await writeFile(path.join(options.outDir, "milestones.json"), JSON.stringify(report, null, 2) + "\n");
+    }
     const harness = result?.harness as { name: string; hash: string } | undefined;
     return {
       harness: harness ?? null,
@@ -433,6 +486,7 @@ export interface EvalOptions {
   gate?: boolean;
   sandbox?: boolean;
   keepWorkspaces?: boolean;
+  milestones?: boolean;
   env?: Record<string, string>;
   onTrial?: (result: TrialResult, done: number, total: number) => void;
 }
@@ -452,6 +506,15 @@ async function output(
 }
 
 export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; comparison?: EvalComparison }> {
+  if (
+    options.gate &&
+    [...options.tasks, ...(options.baseline?.tasks ?? [])].some((t) => t.tags?.includes("live-source"))
+  ) {
+    throw new Error("incomparable baseline: live sources are excluded from the gate");
+  }
+  if (options.gate && (options.milestones || options.baseline?.milestones)) {
+    throw new Error("incomparable baseline: diagnostic sampling is excluded from the gate");
+  }
   const startedAt = new Date();
   const conditions = await runConditions(options.tasks, options.model, options.concurrency, !!options.sandbox);
   const model = {
@@ -500,6 +563,7 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
           ...(options.harness ? { harness: options.harness } : {}),
           outDir: path.join(options.outDir, "trials", task.id, String(trial)),
           ...(options.sandbox ? { sandbox: true } : {}),
+          ...(options.milestones ? { milestones: true } : {}),
           ...(options.keepWorkspaces ? { keepWorkspace: true } : {}),
           ...(options.env ? { env: options.env } : {}),
         });
@@ -533,13 +597,16 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
 
   const tasks: TaskResult[] = options.tasks.map((task) => ({
     id: task.id,
-    language: task.language,
+    ...(task.language ? { language: task.language } : {}),
+    category: task.category,
+    delivery: task.delivery,
     tags: task.tags,
     issues: task.issues,
     trials: results.get(task.id)!.sort((a, b) => a.trial - b.trial),
   }));
   const run: EvalRun = {
     schema_version: EVAL_RESULTS_VERSION,
+    ...(options.milestones ? { milestones: true } : {}),
     started_at: startedAt.toISOString(),
     finished_at: new Date().toISOString(),
     agent: { version: version.replace(/^eagent\s+/, ""), harness, commit },

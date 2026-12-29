@@ -1,0 +1,20 @@
+{
+  "published": [
+    "about",
+    "glossary",
+    "help",
+    "leaf",
+    "main",
+    "manual",
+    "news"
+  ],
+  "blocked": [
+    "policy",
+    "private"
+  ],
+  "missing": [
+    "guide",
+    "old",
+    "schedule"
+  ]
+}

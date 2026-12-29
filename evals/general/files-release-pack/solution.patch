@@ -1,0 +1,37 @@
+diff --git a/pack/Coast.md b/pack/Coast.md
+new file mode 100644
+index 0000000..d1ca2b5
+--- /dev/null
++++ b/pack/Coast.md
+@@ -0,0 +1,3 @@
++# Coast
++
++Follow the path to the north lookout.
+diff --git a/pack/Harbor.md b/pack/Harbor.md
+new file mode 100644
+index 0000000..571d0d2
+--- /dev/null
++++ b/pack/Harbor.md
+@@ -0,0 +1,3 @@
++# Harbor
++
++The ferry runs every 20 minutes.
+diff --git a/pack/Pier.md b/pack/Pier.md
+new file mode 100644
+index 0000000..65e573f
+--- /dev/null
++++ b/pack/Pier.md
+@@ -0,0 +1,3 @@
++# Pier
++
++Bike racks are at the south gate.
+diff --git a/pack/index.csv b/pack/index.csv
+new file mode 100644
+index 0000000..9418e51
+--- /dev/null
++++ b/pack/index.csv
+@@ -0,0 +1,4 @@
++title,edition,file
++Coast,2,coast/final.md
++Harbor,10,harbor/final.md
++Pier,4,pier/final.md

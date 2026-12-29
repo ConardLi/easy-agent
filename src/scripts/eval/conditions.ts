@@ -3,7 +3,7 @@ import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import * as path from "node:path";
 import type { ModelSetup } from "./runner.js";
 import type { EvalRun } from "./summary.js";
-import type { EvalTask } from "./tasks.js";
+import { type EvalTask, referenceFile } from "./tasks.js";
 
 export interface RunConditions {
   suite: string;
@@ -44,13 +44,15 @@ export async function runConditions(
     else files.push([key, file, info.mode & 0o111 ? "exec" : "file", hash(await readFile(full))]);
   }
   for (const task of [...tasks].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    for (const name of ["task.json", "workspace", "hidden", "solution.patch"]) await visit(task.dir, task.id, name);
+    for (const name of ["task.json", "workspace", "hidden", referenceFile(task)]) await visit(task.dir, task.id, name);
   }
   // Never include credentials, headers or raw endpoints in the result.
-  const { protocol, model: upstream, baseURL, maxTokens, capabilities, protocolOptions } = model.profile;
+  const { protocol, model: upstream, baseURL, maxTokens, capabilities, protocolOptions, discovery } = model.profile;
   return {
     suite: hash(JSON.stringify(files)),
-    profile: hash(JSON.stringify(stable({ protocol, upstream, baseURL, maxTokens, capabilities, protocolOptions }))),
+    profile: hash(
+      JSON.stringify(stable({ protocol, upstream, baseURL, maxTokens, capabilities, protocolOptions, discovery })),
+    ),
     concurrency,
     sandbox,
     node: process.version,
@@ -65,14 +67,32 @@ export function conditionProblems(
   baseline: EvalRun,
 ): string[] {
   const errors: string[] = [];
-  if (trials < 3 || trials !== baseline.trials_per_task)
+  if (!Number.isSafeInteger(trials) || trials < 3 || trials !== baseline.trials_per_task)
     errors.push("use at least three trials and the same count per task");
   if (!baseline.conditions) errors.push("baseline has no recorded run conditions");
-  else
-    for (const k of Object.keys(conditions) as (keyof RunConditions)[]) {
-      if (conditions[k] !== baseline.conditions[k]) errors.push("different run condition: " + k);
+  else {
+    // Both records may come from disk. Iterating just the candidate's keys
+    // would silently accept an absent field, even an empty conditions object.
+    const required: Record<keyof RunConditions, (v: unknown) => boolean> = {
+      suite: (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
+      profile: (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
+      concurrency: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
+      sandbox: (v) => typeof v === "boolean",
+      node: (v) => typeof v === "string" && !!v.trim(),
+      platform: (v) => typeof v === "string" && !!v.trim(),
+    };
+    const keys = new Set([...Object.keys(required), ...Object.keys(conditions), ...Object.keys(baseline.conditions)]);
+    for (const field of keys) {
+      const k = field as keyof RunConditions;
+      if (!Object.hasOwn(required, k) || !required[k](conditions[k]) || !required[k](baseline.conditions[k]))
+        errors.push("invalid run condition: " + k);
+      else if (conditions[k] !== baseline.conditions[k]) errors.push("different run condition: " + k);
     }
+  }
   if (
+    !model.id ||
+    !model.protocol ||
+    !model.model ||
     model.id !== baseline.model.id ||
     model.protocol !== baseline.model.protocol ||
     model.model !== baseline.model.model
@@ -97,6 +117,7 @@ export function trialSetProblems(run: EvalRun, ids: readonly string[]): string[]
       if (
         t.task !== id ||
         typeof t.passed !== "boolean" ||
+        !["completed", "max_turns", "timeout", "error"].includes(t.outcome) ||
         !Number.isInteger(t.trial) ||
         t.trial < 1 ||
         t.trial > run.trials_per_task ||
@@ -113,12 +134,15 @@ export function trialSetProblems(run: EvalRun, ids: readonly string[]): string[]
 
 /** The release gate compares every task, even a 3/3 to 2/3 that is still 'solved'. */
 export function gateProblems(current: EvalRun, baseline: EvalRun): string[] {
+  if (current.milestones || baseline.milestones) return ["diagnostic sampling is excluded from the gate"];
+  if ([...current.tasks, ...baseline.tasks].some((t) => t.tags?.includes("live-source")))
+    return ["live sources are excluded from the gate"];
   const errors = current.conditions
     ? conditionProblems(current.conditions, current.model, current.trials_per_task, baseline)
     : ["candidate has no recorded run conditions"];
   const ids = current.tasks.map((t) => t.id);
   errors.push(...trialSetProblems(baseline, ids), ...trialSetProblems(current, ids));
-  if (!baseline.agent.harness || !current.agent.harness || current.agent.harness.name !== baseline.agent.harness.name)
+  if (!current.agent.harness?.name || current.agent.harness.name !== baseline.agent.harness?.name)
     errors.push("different or unknown Agent selection");
   const before = new Map(baseline.tasks.map((t) => [t.id, t]));
   for (const task of current.tasks) {

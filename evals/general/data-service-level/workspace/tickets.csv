@@ -1,0 +1,11 @@
+ticket,queue,priority,opened
+B5,south,normal,2026-06-12 10:00
+B8,south,normal,2026-06-12 12:45
+A1,north,high,2026-06-12 09:01
+B6,south,high,2026-06-12 11:05
+A4,north,high,2026-06-12 23:57
+A2,north,normal,2026-06-12 09:20
+B9,south,high,2026-06-12 14:06
+B7,south,high,2026-06-12 12:25
+A3,north,high,2026-06-12 09:30
+C9,demo,normal,2026-06-12 09:00

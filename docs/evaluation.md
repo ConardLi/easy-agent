@@ -1,8 +1,8 @@
-# Evaluating the Agent on coding tasks
+# Evaluating the Agent
 
-Run the evaluation on macOS or Linux, with Node.js 22.13 or newer, npm, Git and Python 3 on the path. The bundled tasks need no downloads. The Agent itself needs a working model connection. To check the tasks without one, use `--validate`.
+Run the evaluation on macOS or Linux, with Node.js 22.13 or newer, npm, Git and Python 3 on the path. Fixture validation runs offline. A real run needs a working model connection. Only the explicit `live` track asks the Agent to look up public sources.
 
-Run `npm run test:eval-runner` for the offline runner tests and reference checks for all three suites. On macOS and Linux, production verification runs each suite in a separate process so the reference checks and runner tests have independent time limits.
+Run `npm run test:eval-runner` for the offline runner tests and reference checks for all five suites. On macOS and Linux, production verification runs each suite in a separate process so the reference checks and runner tests have independent time limits.
 
 ## Run a baseline
 
@@ -21,7 +21,64 @@ npm run eval -- --model my-profile --tasks 'tag:crlf,py-log-report' --trials 1 -
 npm run eval -- --model my-profile --out eval-results/candidate --baseline eval-results/previous/results.json
 ```
 
-Filters accept exact IDs, prefixes ending in `*`, and `tag:name`; a comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
+By default, `--list` and `--validate` include all shipped tasks. A model run without a suite or track defaults to the regular `tasks` suite. Use `--suite` to choose `tasks`, `challenges`, `repository-tasks`, `general`, `scenarios` or `all`. Use `--tasks-dir` instead for a custom directory.
+
+An explicit `--track` selects across all suites unless you also specify a suite or directory. The track applies before task filters. Check the selected IDs with `--list` before paying for a run.
+
+| Track | Selection across the shipped suites |
+| --- | --- |
+| `smoke` | Six regular tasks covering coding, data, conversation, local tools, recovery and writing. |
+| `regular` | 92 tasks suitable for repeated use. This is the default partition for model runs. |
+| `holdout` | Eight tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
+| `all` | A model run includes the 100 offline fixtures, including holdouts. Listing and validation include all 102 tasks. |
+| `live` | Two read-only public lookups. Listing and reference validation still work offline. |
+
+Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`. A comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
+
+## Evaluate general tasks
+
+The [general suite](../evals/general/) starts with two tasks in each of nine categories. Inspect the prompts and test individual categories before running a larger sample.
+
+```sh
+npm run -s eval -- --list --suite general
+npm run -s eval -- --validate --suite general --tasks category:conversation
+npm run -s eval -- --suite general --model my-profile --tasks tools-print-quotes --trials 1
+npm run -s eval -- --suite general --model my-profile --trials 1 --out eval-results/general
+```
+
+| Category | What the task checks |
+| --- | --- |
+| `file-management` | Route approved files and assemble a release without overwriting unrelated files. |
+| `data-analysis` | Reconcile transactions and calculate response times using the specified time rules. |
+| `documents` | Extract open commitments and apply only approved changes to a handbook. |
+| `research` | Reconcile dated local sources and cite the evidence supporting each finding. |
+| `conversation` | Apply corrections to a booking and identify exactly which decisions still need clarification. |
+| `long-context` | Combine records and amendments across large local exports and schedules. |
+| `tool-use` | Collect paginated quotes and reserve eligible stock with local command-line tools. |
+| `recovery` | Reconstruct a damaged transcript and resume an interrupted queue without duplicate deliveries. |
+| `planning` | Produce feasible schedules and compare options subject to budget and availability. |
+
+The inputs are fixed snapshots. Conversation tasks supply a transcript, research tasks use local sources and service commands change local files only. These checks do not measure live user interaction, browsing or external services. Review the stream alongside the resulting files to establish which tools the Agent actually used.
+
+Keep general results separate from the three established coding baselines while calibrating difficulty. A single trial is a smoke test. For repeated comparisons, use a separate baseline and the same `--gate` rules on the same selection.
+
+### Evaluate multi-step scenarios
+
+The [scenarios suite](../evals/scenarios/) includes 40 regular tasks, eight holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [updating a spreadsheet](../evals/scenarios/office-reprice-sheet/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/). A writing task can include a rubric in `hidden/rubric.md` for separate qualitative review. The runner scores the deterministic checks only.
+
+```sh
+npm run -s eval -- --list --track smoke
+npm run -s eval -- --validate --suite scenarios
+npm run -s eval -- --model my-profile --suite scenarios --tasks dialogue-gallery --trials 1
+npm run -s eval -- --model my-profile --track regular --tasks boundary-guest-list --trials 1 --milestones
+npm run -s eval -- --model my-profile --track live --trials 1
+```
+
+An optional `followUps` array in `task.json` holds subsequent user messages. The runner sends the initial prompt and each follow-up in the same RPC session, waiting for a normal turn end before sending the next. The turn limit applies per user message and the timeout covers the whole trial. Review the stream for intermediate behavior. Final checks see the last reply and the resulting workspace.
+
+Live tasks use public records that can change or become unavailable. Inspect the stream for the actual query, returned evidence and any errors. A correct answer alone cannot establish that a lookup occurred. Keep live scores separate from fixture results. The gate excludes live tasks and diagnostic sampling.
+
+With `--milestones`, the runner samples constrained workspace tasks during execution. After the Agent exits, it checks stable snapshots in separate temporary directories. It saves up to 12 snapshots in memory, each limited to 256 entries and 2 MiB of file content. Periodic samples are 250 ms apart. Checks have a two-second limit each and a shared ten-second budget. Inspect `milestones.json` for the first observed pass, skipped states and unknown results. The interval until exit may include useful verification. Sampling can miss intermediate states and never changes the final score.
 
 ## Gate a change to the default Agent
 
@@ -65,14 +122,28 @@ Each trial starts in a new Git working tree and temporary home. The runner invok
 
 ## Add a task
 
-Create `evals/tasks/<id>/`, using lowercase letters, digits and hyphens for the ID. The contents are:
+Create one directory at `evals/<suite>/<id>/`. Use a unique ID across all suites with lowercase letters, digits and hyphens. The runner discovers each directory with a `task.json` manifest. Keep the prompt, inputs, checker and reference together.
 
 | Path | Purpose |
 | --- | --- |
 | `task.json` | The prompt given to the Agent, trial limits and the command that determines success. |
 | `workspace/` | The starting project. Include the data, commands and dependencies the Agent needs offline. |
 | `hidden/` | Checks copied over the project after the Agent exits. Use `hidden/eval_checks/` to keep them separate from visible tests. |
-| `solution.patch` | A reference change that applies with `git apply` from the workspace root. |
+| `solution.patch` | For workspace delivery, a reference change that applies with `git apply` from the workspace root. |
+| `solution.txt` | For answer delivery, a sample final reply that the checker accepts on standard input. |
+
+### General tasks
+
+Set `category` to a value from the table above, include the suite tag (`general` or `scenarios`) and omit `language`. Use the `holdout` or `live-source` tag for a reserved or live task. Leave both off regular tasks. Pick one delivery method.
+
+- **Answer** (`"delivery": "answer"`). Require a successful final reply and an unchanged workspace. The checker reads the reply from standard input. It should accept equivalent valid answers wherever the prompt permits them. See [conversation-clarify](../evals/general/conversation-clarify/).
+- **Workspace** (the default). Declare `allowedChanges` as exact relative file paths, using forward slashes. The checker must still verify the required files and their content. See [tools-print-quotes](../evals/general/tools-print-quotes/).
+
+The runner compares the final tree against the starting fixture before copying in hidden checks. It checks file bytes, executable bits and unexpected paths including ignored files. It rejects symlinks, skips the root Git metadata and allows parent directories for declared outputs. This comparison cannot detect a temporary edit that was fully reverted. For noncoding tasks the runner also rejects duplicate object keys in parseable JSON replies and declared JSON or JSON Lines files. Each checker still has to enforce its own format, data and side-effect rules.
+
+Use `npm run -s eval -- --validate --tasks <id>` while writing a task. The hidden command must fail on the untouched fixture with empty input and pass on the reference solution. Also exercise plausible wrong answers, partial outputs and unintended side effects. Changes to any task file, input, hidden check or reference change the comparison fingerprint.
+
+### Coding tasks
 
 For example, a Node task can use this manifest:
 
@@ -97,9 +168,9 @@ To make the patch, copy the starting project to a temporary directory, run `git 
 
 ## Read the results
 
-The default destination is `eval-results/<timestamp>-<profile>/`, ignored by Git. Start with `summary.md`; `results.json` contains the run metadata, individual trials and totals. Under `trials/<id>/<trial>/` are the headless stream, the change made by the Agent and the check log. Trials can also contain stderr and a request trace. These files can contain model output and workspace data; keep them local.
+The default destination is `eval-results/<timestamp>-<profile>/`, ignored by Git. Start with `summary.md` for totals and the breakdown by category on general or mixed runs. `results.json` contains the run metadata, individual trials and totals. Under `trials/<id>/<trial>/` are the headless stream, the change made by the Agent and the check log. The runner saves a delivered reply for answer tasks as `answer.txt`. Trials can also contain stderr and a request trace. Keep these files local as they can contain model output and workspace data.
 
-A trial passes exactly when the hidden check exits 0. Its ending (`completed`, `max_turns`, `timeout` or `error`) is reported separately: an Agent can hit its limit after making a correct change. The overall pass rate is successful trials divided by all trials. A task counts as solved only when **more than half** of its trials passed. With three trials, two passes are enough. A baseline comparison reports tasks that crossed this threshold in either direction and compares totals on shared tasks only.
+A trial passes when it satisfies its delivery constraints and the hidden check exits 0. Its ending (`completed`, `max_turns`, `timeout` or `error`) is reported separately. An Agent can hit its limit after making a correct file change. The overall pass rate is successful trials divided by all trials. A task counts as solved only when **more than half** of its trials passed. With three trials, two passes are enough. A baseline comparison reports tasks that crossed this threshold in either direction and compares totals on shared tasks only.
 
 The 95% Wilson score interval describes sampling uncertainty in a proportion under independent Bernoulli trials. It uses the number of passed and total trials with z = 1.96, and stays within 0–100% even when every trial passes or fails. **Repeated trials on the same task are not independent**: they share a prompt, code and model. Use the reported interval as a descriptive guide, not proof of a statistically significant improvement or a prediction for other projects.
 
@@ -119,7 +190,7 @@ npm run test:visual
 
 The scenarios use temporary homes, local scripted HTTP responses and the real Electron client. They cover a service with 12 chat models and an embedding model, a configuration question, in-chat setup, reviewer failure and recovery, an equivalent multiline command, revocation, partial shell failure, long outputs, pause and cancellation. The setup tests check the actual model IDs, saved profile and first reply after restart. The command tests check file effects and the result returned to the model. YOLO has its own opt-in and isolation tests. The ordinary scenarios exercise the default and Auto approval paths.
 
-Each `INTERACTION` line reports one fixture turn. The clock starts just before sending the input. Times are in milliseconds and missing observations are `null`.
+Each `INTERACTION` line reports one fixture turn. The clock starts just before sending the input. Times are in milliseconds and missing observations are `null`. Set `INTERACTION_REPORT` to a fresh JSONL path to keep ordered events, visible reply changes, pause counts and renderer frame intervals. See the [desktop measurement guide](../apps/desktop/README.md) for the paced, stalled and interrupted streams.
 
 | Field | Measurement |
 | --- | --- |
@@ -138,4 +209,4 @@ For a comparison, use the same model, task, environment and approval choices on 
 
 In **Settings → Secrets and variables → Actions**, set repository variables `EVAL_PROTOCOL` and `EVAL_MODEL` to the wire protocol and provider's model name. Add the repository secret `EVAL_API_KEY` and, for a custom endpoint, the secret `EVAL_BASE_URL`. Then choose **Actions → Agent evaluation → Run workflow**. The optional task filter and trial count also allow a one-task smoke run.
 
-The manual workflow lets you select `tasks`, `challenges`, or `repository-tasks`; filters apply within the selected suite. The scheduled job runs the regular suite at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days; request traces, streams and settings are excluded.
+The manual workflow lets you select a shipped suite or `all`, then a track and task filter. For `live` or `holdout`, select `scenarios` or `all`. The scheduled job runs the regular `tasks` suite at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days. Request traces, streams and settings are excluded.

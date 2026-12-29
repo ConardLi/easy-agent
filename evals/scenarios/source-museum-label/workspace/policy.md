@@ -1,0 +1,1 @@
+For each field use the highest ranked applicable entry. A signed correction supersedes all other sources for the named fields only. Physical accession cards outrank catalogue extracts. Cards have equal rank regardless of when they were scanned. Catalogue extracts are equal in rank. Use the physical object ID, not the inventory code, to join entries.

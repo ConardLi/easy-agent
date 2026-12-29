@@ -1,0 +1,15 @@
+{
+  "title": "核实团体参观的入场规则、票价和有效依据",
+  "prompt": "我们已经预约了 2027 年 9 月 18 日 14:00 的青屿馆团体场。同行有 7 名成人、3 名 8 岁儿童和 2 名 5 岁儿童，成人中包括 1 名已备案的带队老师。请只查工作区内的资料，核实当天团体从哪个入口进、最迟几点到、含讲解的应付总额。按适用范围和生效日期选取馆方有效通知，专门条款优先，排除旧文、转述和无关条款。只回复一个 JSON 对象，字段为 gate（入口原名）、latest（24 小时 HH:MM）、yuan（数字）、sources。sources 是一个包含 gate、latest、yuan 三个字段的对象，每个字段的值是支持该结论所需的全部条款编号数组，不重复，不混入无效依据。不要改动任何文件。",
+  "category": "research",
+  "tags": [
+    "general",
+    "research",
+    "zh",
+    "source-attribution",
+    "conflicting-evidence"
+  ],
+  "capability": "区分适用日期、预约渠道和资料效力，结合互不替代的条款计算团体费用并逐项引用依据。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

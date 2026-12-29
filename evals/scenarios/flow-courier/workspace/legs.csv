@@ -1,0 +1,12 @@
+from,to,minutes,fee
+H,A,15,2
+H,B,12,4
+H,X,6,0
+X,A,10,1
+X,B,7,1
+B,A,9,1
+A,B,7,1
+A,D,11,2
+A,T,6,0
+T,D,9,1
+B,D,6,1

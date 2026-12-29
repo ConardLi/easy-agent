@@ -1,0 +1,13 @@
+{
+  "title": "生成发布入口的依赖闭包及失效引用",
+  "prompt": "从 main 和 help 两个站点页面出发，按 pages.json 追踪所有层级的链接。只沿状态为 public 的页面继续遍历，链接的 #fragment 去掉后视为同一目标，外部 https 链接一律忽略。仅回复一个 JSON 对象，三个值分别是可达公开页 published、被引用但未公开的页面 blocked、被引用但不存在的目标 missing。每组给去重升序的页面 ID 数组，保留入口本身。不要修改任何文件。",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "documents",
+    "links"
+  ],
+  "capability": "Traverse a cyclic publication graph and distinguish private from absent destinations without following them.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

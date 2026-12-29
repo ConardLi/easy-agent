@@ -1,0 +1,15 @@
+diff --git a/public.json b/public.json
+new file mode 100644
+--- /dev/null
++++ b/public.json
+@@ -0,0 +1,10 @@
++[
++  {
++    "id": "G7",
++    "name": "小沐"
++  },
++  {
++    "id": "G2",
++    "name": "小沐"
++  }
++]

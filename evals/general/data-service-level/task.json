@@ -1,0 +1,18 @@
+{
+  "title": "Audit help desk response times",
+  "prompt": "Prepare the help desk handoff from tickets.csv, events.csv and policy.txt. I need two UTF-8 CSV files in the root. In queues.csv use the header queue,tickets,answered,on_time,median_minutes. Include each non-demo queue alphabetically and a last row ALL across tickets. Use counts and numeric minutes. In followup.csv use the header ticket,reason,minutes. Include only missed targets sorted by ticket ID. For late replies use reason late and the elapsed minutes. For missing replies use unanswered and leave minutes blank. Leave all input files untouched and don't leave any other files.",
+  "category": "data-analysis",
+  "tags": [
+    "general",
+    "data-analysis",
+    "csv",
+    "time-series",
+    "statistics"
+  ],
+  "capability": "Identify first valid public replies, measure service levels including unanswered tickets and calculate a pooled median.",
+  "allowedChanges": [
+    "followup.csv",
+    "queues.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

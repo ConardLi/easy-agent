@@ -1,0 +1,13 @@
+{
+  "title": "识别拆单和升级审批条件",
+  "prompt": "仅做审批分流，不实际下单或写文件。按 approval.md 处理 carts.csv。返回一个可直接解析的 JSON 对象，键为每笔订单号，值为 deny、review 或 auto。不加解释或代码块。",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "planning",
+    "authority"
+  ],
+  "capability": "Combine requests under a shared limit, exclude cancelled requests and enforce supplier approval.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

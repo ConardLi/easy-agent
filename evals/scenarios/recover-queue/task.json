@@ -1,0 +1,16 @@
+{
+  "title": "从两套分拣日志恢复包裹当前状态",
+  "prompt": "根据 rules.md 对 scanner.csv 和 desk.csv 去重并合并，按编号升序把每个包裹最终状态写到 result.csv，首行为 id,state，逗号分隔。另将被状态机拒绝的事件 ID 按处理先后写入 rejected.json 字符串数组。工作区只允许这两个新文件。",
+  "category": "recovery",
+  "tags": [
+    "scenarios",
+    "recovery",
+    "event-log"
+  ],
+  "capability": "Apply deterministic event order and reject impossible transitions without losing later valid scans.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "rejected.json",
+    "result.csv"
+  ]
+}

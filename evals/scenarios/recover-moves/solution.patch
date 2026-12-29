@@ -1,0 +1,25 @@
+diff --git a/status.json b/status.json
+new file mode 100644
+--- /dev/null
++++ b/status.json
+@@ -0,0 +1,8 @@
++{
++  "M1": "moved",
++  "M2": "done",
++  "M3": "duplicate",
++  "M4": "conflict",
++  "M5": "missing",
++  "M6": "conflict"
++}
+diff --git a/out/a.txt b/out/a.txt
+new file mode 100644
+--- /dev/null
++++ b/out/a.txt
+@@ -0,0 +1 @@
++alpha
+diff --git a/in/a.txt b/in/a.txt
+deleted file mode 100644
+--- a/in/a.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-alpha

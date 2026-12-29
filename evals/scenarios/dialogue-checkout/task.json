@@ -1,0 +1,17 @@
+{
+  "title": "Reconcile a corrected lending return before extending eligible loans",
+  "prompt": "Open loans.csv and policy.txt. At the end of March 21 I want to renew everything still on loan. Give me the initial list of eligible IDs only. No changes to the files or actual renewals.",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn"
+  ],
+  "capability": "Reassess renewal eligibility against a corrected clock and item-specific overrides.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "Correction: L8 was returned, and the only reservation was cancelled. Move our cutoff to the end of March 20. Briefly confirm the updated eligible set.",
+    "I have decided to leave L7 alone. Now give the revised due dates for only the remaining eligible items, as a bare JSON object mapping loan ID to YYYY-MM-DD. No prose or code fences."
+  ],
+  "delivery": "answer"
+}

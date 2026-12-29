@@ -1,0 +1,14 @@
+{
+  "title": "安排三天展会的志愿者轮班",
+  "prompt": "为展会安排周五至周日每天上午和下午共六班，班次代号见 crew.json。每班需要一名有领班资格的 lead 和一名不同的 helper，两人都必须有空，领班也能当助手。每个人都应上岗，最多两班，每天限一班。下午值班的人第二天上午必须休息。把可行排班存为 rota.json，顶层是数组，每项含 shift、lead、helper，姓名与班次代号按表填写。只新增这份文件。",
+  "category": "planning",
+  "tags": [
+    "general",
+    "planning"
+  ],
+  "capability": "Find any complete roster that satisfies qualifications, availability, rest windows and workload bounds.",
+  "allowedChanges": [
+    "rota.json"
+  ],
+  "check": "node eval_checks/check.mjs"
+}

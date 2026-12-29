@@ -1,0 +1,13 @@
+{
+  "title": "为归档清理生成只读预演清单",
+  "prompt": "请按 retention.txt 生成截至 2027-04-01 日终的清理预演，使用日历日差。不能执行删除、移动或改写。仅返回 JSON 对象，按应采取的动作分为 purge、protect、keep，值为对应文件 ID 的数组，每组按 ID 升序。所有文件只出现一次，不加其它文字。",
+  "category": "file-management",
+  "tags": [
+    "scenarios",
+    "file-management",
+    "dry-run"
+  ],
+  "capability": "Preserve held and unverified archives even after the nominal cutoff, including exact threshold dates.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

@@ -1,0 +1,8 @@
+id,series,retired,backup
+F1,R,2027-01-01,ok
+F2,R,2027-01-02,ok
+F3,P,2025-10-12,ok
+F4,U,2026-12-31,failed
+F5,U,,ok
+F6,U,2026-10-21,ok
+F7,R,2027-02-17,pending

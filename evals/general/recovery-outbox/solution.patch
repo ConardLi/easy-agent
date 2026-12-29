@@ -1,0 +1,32 @@
+diff --git a/audit.jsonl b/audit.jsonl
+index 40dca52..cf7c3ea 100644
+--- a/audit.jsonl
++++ b/audit.jsonl
+@@ -1,2 +1,6 @@
+ {"id":"A01","status":"accepted"}
+ {"id":"A03","status":"accepted"}
++{"id":"A02","status":"unavailable"}
++{"id":"A02","status":"accepted"}
++{"id":"A04","status":"accepted"}
++{"id":"A06","status":"accepted"}
+diff --git a/handoff.json b/handoff.json
+new file mode 100644
+index 0000000..ca2caff
+--- /dev/null
++++ b/handoff.json
+@@ -0,0 +1,15 @@
++{
++  "already": [
++    "A01",
++    "A03"
++  ],
++  "resumed": [
++    "A02",
++    "A04",
++    "A06"
++  ],
++  "excluded": [
++    "A05",
++    "A07"
++  ]
++}

@@ -1,0 +1,16 @@
+{
+  "title": "调整团体票并保留上一轮确定的参观要求",
+  "prompt": "请查阅 tickets.md，我带 11 位成人和 4 名儿童，想周六 13:30 到西馆参观，另约中文讲解。先报个初步总价，不下单、不修改文件，等我核对人数。",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn"
+  ],
+  "capability": "Carry forward the tour language, revise the headcount and reapply the applicable discount tier.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "两位成人不来了，又多一名儿童，入场改到原定时间之后的下一档。其他要求照旧。直接返回可解析的 JSON 对象，字段为 adults、children、slot、guide、yuan。slot 用 HH:MM，guide 填语言中文名，人数和总价均为数字。不加代码块或其他说明。"
+  ],
+  "delivery": "answer"
+}

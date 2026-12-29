@@ -1,0 +1,16 @@
+{
+  "title": "Assign a lowest-cost relief team under daily rest constraints",
+  "prompt": "Create roster.json with keys assignments (object mapping each shift ID to a staff ID) and cents (total cost), using shifts.csv and offers.csv. Cover every shift once at minimum total cost. Each staff member may take at most two shifts. A repeat assignment requires at least 60 minutes between the end of the first and start of the next. All shifts are on the same day. Leave other files untouched.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "planning",
+    "optimization",
+    "holdout"
+  ],
+  "capability": "Optimize the full set of assignments when the cheapest individual bids violate rest constraints.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "roster.json"
+  ]
+}

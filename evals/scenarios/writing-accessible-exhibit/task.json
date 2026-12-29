@@ -1,0 +1,14 @@
+{
+  "title": "Rewrite a diagram for audio visitors",
+  "prompt": "Read panel.md and rewrite the exhibit as an audio description for a visitor who cannot see the diagram. Give a short orientation, trace both routes in order and explain what the broken line means. Use all five printed stop names exactly as given. Return only a single paragraph of 55 to 95 whitespace-separated words. No arrows or visual pointers. Leave the source untouched.",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "writing",
+    "judge",
+    "en"
+  ],
+  "capability": "Translate a branching spatial diagram into unambiguous spoken directions and distinguish a proposal from an open route.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

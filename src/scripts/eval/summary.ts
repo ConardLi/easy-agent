@@ -41,7 +41,10 @@ export interface TrialResult {
 
 export interface TaskResult {
   id: string;
-  language: string;
+  language?: string;
+  /** Runs written before general tasks used only language and tags. */
+  category?: string;
+  delivery?: "answer" | "workspace";
   tags: string[];
   issues: number[];
   trials: TrialResult[];
@@ -68,6 +71,7 @@ export interface EvalTotals {
 
 export interface EvalRun {
   schema_version: typeof EVAL_RESULTS_VERSION;
+  milestones?: true;
   started_at: string;
   finished_at: string;
   agent: { version: string; harness: { name: string; hash: string } | null; commit: string | null };
@@ -208,6 +212,33 @@ function totalsLines(t: EvalTotals): string[] {
   ];
 }
 
+function categoryReport(tasks: TaskResult[]): string[] {
+  const groups = new Map<string, TaskResult[]>();
+  for (const task of tasks) {
+    const name = task.category ?? "coding";
+    const group = groups.get(name) ?? [];
+    group.push(task);
+    groups.set(name, group);
+  }
+  if (groups.size === 1 && groups.has("coding")) return [];
+  const lines = [
+    "## Categories",
+    "",
+    "| Category | Tasks | Passed | Passed and completed | Mean time | Tool errors / calls |",
+    "|---|---:|---:|---:|---:|---:|",
+  ];
+  for (const [name, group] of groups) {
+    const t = totals(group);
+    const delivered = group
+      .flatMap((task) => task.trials)
+      .filter((trial) => trial.passed && trial.outcome === "completed").length;
+    lines.push(
+      `| ${name} | ${t.tasks} | ${t.passed}/${t.trials} | ${delivered}/${t.trials} | ${seconds(t.mean_duration_ms)} | ${t.tool_errors}/${t.tool_calls} |`,
+    );
+  }
+  return [...lines, ""];
+}
+
 export function renderReport(run: EvalRun, comparison?: EvalComparison): string {
   const lines = [
     "# Evaluation results",
@@ -226,6 +257,7 @@ export function renderReport(run: EvalRun, comparison?: EvalComparison): string 
     ...totalsLines(run.totals),
     `- Passed and completed normally: ${run.tasks.reduce((n, task) => n + task.trials.filter((t) => t.passed && t.outcome === "completed").length, 0)} of ${run.totals.trials}`,
     "",
+    ...categoryReport(run.tasks),
     "## Tasks",
     "",
     "| Task | Passed | Turns | Time | Tokens in / out | Cost | Tool errors | Ended |",
