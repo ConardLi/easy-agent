@@ -77,6 +77,12 @@ const EXCLUDED_DIRECTORIES: ExcludedDirectory[] = [
 
 const ALLOWED_MATCHES: AllowedMatch[] = [
   {
+    file: "src/context/systemPrompt.ts",
+    rule: "reference-source",
+    text: "For derived results, compute from the source records with a tool when practical.",
+    reason: "Source records are the user's input data for a calculation.",
+  },
+  {
     file: "src/styles/registry.ts",
     rule: "teaching",
     text: "HOW the agent answers (tone, structure, teaching behaviour)",
