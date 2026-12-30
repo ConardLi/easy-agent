@@ -79,6 +79,17 @@ const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
 
+/** A soft target for the next step. The provider limit and session effort stay fixed. */
+function recoveryBudget(limit: number, allowStep: boolean): string {
+  const step = Math.max(1, Math.min(512, Math.floor(limit / 4)));
+  return (
+    `Each response is limited to ${limit} output tokens. This request is for one small step only. Reason briefly (under ${step} tokens) and reserve room for the action. Do not work out the whole solution yet. ` +
+    (allowStep
+      ? "If a change was requested and authorized, implement a small, testable part first. Respect the stated limits. Complete remaining cases in later steps before delivery. If state is uncertain, check it first. "
+      : "Check just one missing fact or give the answer if ready. ")
+  );
+}
+
 /** Only consecutive empty replies warrant a different strategy. The retry
  * budget spans the whole turn, including cutoffs with a usable draft. */
 function stepwiseRecovery(
@@ -852,13 +863,14 @@ async function executeToolBlock(
     }
     if (postOutcome.blockingError) {
       const blocked = `[PostToolUse hook blocked]\n${postOutcome.blockingError}`;
-      result = {
-        ...result,
-        // On an already-errored result we append the block reason; on a
-        // previously-successful result the block reason replaces the output.
-        content: result.isError ? appendTextToContent(result.content, `\n\n${blocked}`) : blocked,
-        isError: true,
-      };
+      if (result.isError) {
+        result = { ...result, content: appendTextToContent(result.content, `\n\n${blocked}`) };
+      } else if (effectUncertain && !result[SHELL_OUTCOME]?.readOnly) {
+        // Suppressing a successful receipt cannot undo the action. Avoid a blind retry.
+        result = { ...result, ...toolInvocationError(blocked, true) };
+      } else {
+        result = { ...result, content: blocked, isError: true };
+      }
     }
 
     if (!result.isError) {
@@ -1013,6 +1025,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
   let consecutiveEmptyCutoffs = 0;
+  let reviewRecoveredEdit = false;
   let renewedAfterEdit = false;
   const progress = new ProgressReminder();
   let hasAttemptedReactiveCompact = false;
@@ -1060,6 +1073,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       if (incoming.length > 0) {
         failures.reset();
         progress.reset();
+        reviewRecoveredEdit = false;
         consecutiveEmptyCutoffs = 0;
         if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
@@ -1209,7 +1223,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // Apply one hint to this request only, using the current permissions.
     // A new request or resumed session must not inherit stale advice.
     const timeHint = params.subagentInfo ? undefined : dispatch?.deadline?.takeReminder();
-    const requestMessages = consecutiveEmptyCutoffs || timeHint ? [...prepared.messages] : prepared.messages;
+    const requestMessages =
+      consecutiveEmptyCutoffs || reviewRecoveredEdit || timeHint ? [...prepared.messages] : prepared.messages;
     if (consecutiveEmptyCutoffs) {
       const content = !recoverProgress
         ? emptyOutputRecovery(maxOutputTokensRecoveryCount - 1)
@@ -1219,8 +1234,28 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT
           ? progress.verificationRecovery(maxOutputTokensRecoveryCount - 1)
           : stepwiseRecovery(maxOutputTokensRecoveryCount, consecutiveEmptyCutoffs, progress, canSuggestEdit());
-      requestMessages.push(markMessageSource({ role: "user", content }, "meta"));
+      const brief =
+        recoverProgress && !progress.verifying && maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT
+          ? recoveryBudget(
+              requestTokenLimit(profile, maxOutputTokensOverride ?? DEFAULT_MAX_TOKENS, false),
+              canSuggestEdit() && progress.canFocus,
+            )
+          : "";
+      requestMessages.push(markMessageSource({ role: "user", content: brief + content }, "meta"));
     }
+    if (reviewRecoveredEdit && !consecutiveEmptyCutoffs && canRemind()) {
+      requestMessages.push(
+        markMessageSource(
+          {
+            role: "user",
+            content:
+              "The recovered edit is an intermediate step. Check the latest result against the original requirements, including invalid inputs, interacting rules and stated limits. Resolve any gaps before delivery. Do not repeat an action that already succeeded.",
+          },
+          "meta",
+        ),
+      );
+    }
+    reviewRecoveredEdit = false;
     if (timeHint)
       requestMessages.push(
         markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${timeHint}` }, "meta"),
@@ -1537,6 +1572,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       continue;
     }
 
+    const resumedEmpty = consecutiveEmptyCutoffs > 0;
     consecutiveEmptyCutoffs = 0;
     if (stopReason !== "tool_use") {
       while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
@@ -1662,6 +1698,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // A rejected write, a search or a shell command never resets the counter.
     // Even with successful edits, renew at most once per user request.
     const edited = progress.observe(executions, params.toolContext.cwd);
+    reviewRecoveredEdit = resumedEmpty && edited;
     if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
       maxOutputTokensRecoveryCount = 0;
       renewedAfterEdit = true;

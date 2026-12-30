@@ -131,6 +131,8 @@ const HIDDEN: ReadonlyArray<[string, MessageSource]> = [
   ["<teammate-messages>", "team_message"],
   [CONTEXT_UPDATE_MARKER, "context_update"],
   ["Output token limit hit.", "meta"],
+  ["Each response is limited to ", "meta"],
+  ["The recovered edit is an intermediate step.", "meta"],
   ["[plan-reminder]", "meta"],
   ["<command-message>", "command"],
   ["<command-name>", "command"],

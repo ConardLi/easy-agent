@@ -315,7 +315,7 @@ try {
   await writeFile(join(cwd, "target.txt"), "sample");
   const inspect = (id: string) => message([call(id, "Read", { file_path: "target.txt" })], "tool_use");
   const afterRead = await replay(
-    [inspect("inspect"), noAnswer, noAnswer, noAnswer, create("recovered"), done],
+    [inspect("inspect"), noAnswer, noAnswer, noAnswer, create("recovered"), inspect("recheck"), done],
     {},
     8000,
     false,
@@ -325,6 +325,9 @@ try {
   assert.equal(await readFile(join(cwd, "recovered"), "utf8"), "draft");
   const beforeWrite = JSON.stringify(afterRead.bodies[4]!.messages);
   assert.match(beforeWrite, /sample/);
+  assert.match(JSON.stringify(afterRead.bodies[2]!.messages), /8000 output tokens.*512 tokens/);
+  assert.match(JSON.stringify(afterRead.bodies[5]!.messages), /intermediate step.*original requirements/);
+  assert.doesNotMatch(JSON.stringify(afterRead.bodies[6]!.messages), /intermediate step|512 tokens/);
   assert.match(beforeWrite, /last continuation/);
   assert.match(beforeWrite, /one small edit/);
   assert.match(beforeWrite, /read-only/);

@@ -195,7 +195,10 @@ try {
       const note = { name: "Notation", type: "feedback", description: "units", file_name: "units.md" };
       const header = "---\nname: Notation\ndescription: units\ntype: feedback\n---";
       const save = (content: string, options = {}) => memoryWriteTool.call({ ...note, content, ...options }, { cwd });
-      assert.match(String((await save(header + "\n\nmetric")).content), /^Saved .*Indexed in MEMORY.md/);
+      const receipt = String((await save(header + "\n\nmetric")).content);
+      assert.match(receipt, /^Saved .*Indexed in MEMORY.md/);
+      assert.match(receipt, /topic header was checked.*managed memory store.*Do not use Read or shell/);
+      assert.ok(!receipt.includes(dir));
       assert.equal(await readFile(path.join(dir, "units.md"), "utf8"), header + "\n\nmetric\n");
       const example = "---\ntitle: example\n---\nbody";
       assert.match(String((await save(example)).content), /^Updated /);

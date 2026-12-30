@@ -143,6 +143,7 @@ const CODING_INSTRUCTION_SECTIONS = [
   "Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.",
   "Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.",
   "Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.",
+  "For derived results, compute from the source records with a tool when practical. Apply all constraints before comparing alternatives, including tie-breaks. Verify totals and critical cases independently against the inputs. Use assertions or compare actual and expected values directly. Printing output alone is not a check.",
   "On failure, inspect the error and change your approach.",
   "Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.",
   "Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.",
@@ -467,7 +468,11 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
         .join("\n\n")
     : "";
   // Custom section placement is authoritative, including SDK insertions.
-  const split = guidance && !codeSections().length && (!harness || !Object.keys(promptSectionSettings(harness)).length);
+  const settings = harness ? promptSectionSettings(harness) : {};
+  const customMemory =
+    Object.hasOwn(settings, "memory") ||
+    Object.values(settings).some((s) => typeof s === "object" && s.after === "memory");
+  const split = guidance && !codeSections().length && !customMemory;
   const location = withMemory ? formatMemorySystemLocation(memoryDir) : [];
   const memorySections = (split ? [guidance, ...location] : [...location, guidance]).filter(Boolean);
   if (withMemory && ignoreMemory)

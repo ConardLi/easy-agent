@@ -56,7 +56,9 @@ export const memoryWriteTool: Tool = {
         : `Saved ${type} memory to ${result.fileName}.`;
       return {
         content:
-          receipt + (result.indexed ? " Indexed in MEMORY.md." : " MEMORY.md reached its limit and omits this topic."),
+          receipt +
+          (result.indexed ? " Indexed in MEMORY.md." : " MEMORY.md reached its limit and omits this topic.") +
+          " The topic header was checked in the managed memory store. These names are not workspace paths. Do not use Read or shell commands to verify this save.",
       };
     } catch (error) {
       return {

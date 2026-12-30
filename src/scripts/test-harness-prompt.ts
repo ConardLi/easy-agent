@@ -270,6 +270,7 @@ await check("without an Agent, and with an empty one, the prompt is the built-in
   assert.match(builtIn.static, /test each place it applies/);
   assert.match(builtIn.static, /first working change/);
   assert.match(builtIn.static, /Batch related checks/);
+  assert.match(builtIn.static, /compute from the source records.*constraints.*independently.*assertions/);
   assert.doesNotMatch(builtIn.static, /wc -l|sample with head/);
   for (const text of [
     "Current working directory",
@@ -312,6 +313,9 @@ await check("only fixed memory guidance precedes workspace data in the built-in 
   }
   const custom = await get({ prompt: { sections: { memory: { after: "environment" } } } }, cwd);
   assert.ok(custom.indexOf(marker) > custom.indexOf("Current working directory"));
+  const anchored = await get({ prompt: { sections: { extra: { text: "Attached", after: "memory" } } } }, cwd);
+  assert.ok(anchored.indexOf(marker) > anchored.indexOf("Current working directory"));
+  assert.ok(anchored.indexOf("Attached") > anchored.indexOf(marker));
 });
 
 await check("the identity replaces the built-in identity and an empty one leaves it out", async () => {
