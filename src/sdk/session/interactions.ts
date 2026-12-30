@@ -89,7 +89,8 @@ export class InteractionBroker {
       this.hooks.opened(request);
       try {
         if (!this.#handling.has(request.id)) return dismissed;
-        return await Promise.race([dismissed, handler(request)]);
+        const response = await Promise.race([dismissed, handler(request)]);
+        return (checkedResponse(draft.kind, response) ?? DISMISSED[draft.kind]) as ResponseFor<K>;
       } finally {
         if (this.#handling.delete(request.id)) this.hooks.resolved(request, "handler");
       }
@@ -113,8 +114,9 @@ export class InteractionBroker {
   respond(requestId: string, response: InteractionResponse): RespondOutcome {
     const pending = this.#pending.get(requestId);
     if (!pending) return "stale";
-    assertResponseMatches(pending.request.kind, response);
-    pending.settle(response, "response");
+    const checked = checkedResponse(pending.request.kind, response);
+    if (!checked) throw new TypeError(`Response does not answer a ${pending.request.kind} request.`);
+    pending.settle(checked, "response");
     return "resolved";
   }
 
@@ -145,12 +147,26 @@ export class InteractionBroker {
   }
 }
 
-function assertResponseMatches(kind: InteractionKind, response: InteractionResponse): void {
-  const ok =
-    kind === "question"
-      ? "answers" in response || "cancelled" in response
-      : kind === "permission"
-        ? "decision" in response && ["allow_once", "allow_always", "deny"].includes(response.decision)
-        : "decision" in response && (response.decision === "approve" || response.decision === "reject");
-  if (!ok) throw new TypeError(`Response does not answer a ${kind} request.`);
+/** A JS handler can return the wrong kind of answer. Snapshot validated
+ * approval fields before settling so later mutations cannot grant access. */
+function checkedResponse(kind: InteractionKind, response: InteractionResponse): InteractionResponse | undefined {
+  if (!response || typeof response !== "object" || Array.isArray(response)) return;
+  if (kind === "question") return "answers" in response || "cancelled" in response ? response : undefined;
+  if (!("decision" in response)) return;
+  const { decision } = response;
+  if (kind === "permission") {
+    if (decision === "allow_once" || decision === "allow_always" || decision === "deny") return { decision };
+    return;
+  }
+  if (decision === "reject") {
+    const { feedback } = response;
+    if (feedback === undefined) return { decision };
+    if (typeof feedback === "string") return { decision, feedback };
+    return;
+  }
+  if (decision !== "approve") return;
+  const { clearContext, acceptEdits } = response;
+  if (clearContext !== undefined && typeof clearContext !== "boolean") return;
+  if (acceptEdits !== undefined && typeof acceptEdits !== "boolean") return;
+  return { decision, clearContext, acceptEdits };
 }

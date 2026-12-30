@@ -882,9 +882,9 @@ export class QueryEngine {
     // background reviewer finished — let me look at its output") before
     // tackling the actual user prompt.
     const batch = currentDispatch()?.notificationBatch;
-    const activeTeam = batch?.deadline ? undefined : getActiveTeam();
+    const activeTeam = getActiveTeam();
     if (activeTeam) {
-      const teamMessages = await drainUnreadMessages(TEAM_LEAD_NAME, activeTeam.teamName);
+      const teamMessages = await drainUnreadMessages(TEAM_LEAD_NAME, activeTeam.teamName, batch);
       if (teamMessages.length > 0) {
         this.messages = [
           ...this.messages,

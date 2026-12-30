@@ -177,6 +177,16 @@ export interface ToolResult {
   mcpResult?: Record<string, unknown>;
 }
 
+/** A lost receipt does not establish whether a mutating call committed. */
+export function toolInvocationError(message: string, effectUncertain: boolean): ToolResult {
+  return {
+    content: effectUncertain
+      ? `Error: The action may have taken effect. Check its state before retrying. If you cannot confirm the outcome, report the uncertainty instead of repeating the action.\n${message}`
+      : `Error: ${message}`,
+    isError: true,
+  };
+}
+
 // ─── Tool Interface ────────────────────────────────────────────────
 
 /**

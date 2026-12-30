@@ -271,6 +271,10 @@ try {
   });
   assert.equal(new Set(prompts).size, 3);
   assert.match(prompts[0]!, /No visible answer/);
+  assert.match(prompts[0]!, /each response separately/);
+  assert.match(prompts[0]!, /Keep read-only work read-only/);
+  const noReminder = await replay([noAnswer, done], { progressRecovery: false }, 8000);
+  assert.doesNotMatch(JSON.stringify(noReminder.bodies), /each response separately/);
   assert.match(prompts[1]!, /single example/);
   assert.match(prompts[2]!, /last continuation/);
   assert.doesNotMatch(JSON.stringify(recovered.bodies), /private draft/);

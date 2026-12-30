@@ -423,6 +423,105 @@ test("expired notifications wait for explicit input, without borrowing an unrela
   await session.close();
 });
 
+test("a fresh session cannot use a previous session's live lead mailbox budget", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const { createSessionScope, runInSessionScope } = await import("../state/sessionScope.js");
+  const { TEAM_LEAD_NAME } = await import("../utils/teamHelpers.js");
+  const { drainUnreadMessages, nextLeadMailboxBatch, writeToMailbox } = await import("../utils/teammateMailbox.js");
+  const team = "restored-team";
+  const owner = new SessionControl(() => {});
+  const deadline = new TurnDeadline(1000, () => 0);
+  const write = (text: string) =>
+    writeToMailbox(TEAM_LEAD_NAME, { from: "worker", text, timestamp: new Date().toISOString() }, team);
+  await runInSessionScope(createSessionScope(), () => owner.run("original", () => write("timed"), deadline));
+  await runInSessionScope(createSessionScope(), async () => {
+    assert.equal(nextLeadMailboxBatch(team), undefined);
+    assert.deepEqual(await drainUnreadMessages(TEAM_LEAD_NAME, team, { deadline }), []);
+    await write("untimed");
+    const automatic = await drainUnreadMessages(TEAM_LEAD_NAME, team, nextLeadMailboxBatch(team));
+    assert.deepEqual(
+      automatic.map((message) => message.text),
+      ["untimed"],
+    );
+    const explicit = await drainUnreadMessages(TEAM_LEAD_NAME, team);
+    assert.deepEqual(
+      explicit.map((message) => message.text),
+      ["timed"],
+    );
+  });
+});
+
+test("lead mailbox wakes only within its submission and preserves late mail for explicit input", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const { setActiveTeam, clearActiveTeam } = await import("../state/teamContext.js");
+  const { TEAM_LEAD_NAME, getTeamFilePath } = await import("../utils/teamHelpers.js");
+  const { readMailbox, writeToMailbox } = await import("../utils/teammateMailbox.js");
+  const session = await open();
+  const teamName = "timed-team";
+  const owner = new SessionControl(() => {});
+  const n = fixture.requests.length;
+  fixture.script(Array.from({ length: 4 }, () => ({ kind: "text" as const, text: "Received" })));
+  const sendMail = (text: string, deadline?: InstanceType<typeof TurnDeadline>) =>
+    runInScopeOf(session, () =>
+      owner.run(
+        "parent",
+        () => writeToMailbox(TEAM_LEAD_NAME, { text, from: "worker", timestamp: new Date().toISOString() }, teamName),
+        deadline,
+      ),
+    );
+  const unread = async () => (await readMailbox(TEAM_LEAD_NAME, teamName)).filter((m) => !m.read).map((m) => m.text);
+  runInScopeOf(session, () =>
+    setActiveTeam({
+      teamName,
+      leadAgentId: `${TEAM_LEAD_NAME}@${teamName}`,
+      teamFilePath: getTeamFilePath(teamName),
+      createdAt: Date.now(),
+    }),
+  );
+  try {
+    const hold = session.send("/help");
+    session.pause();
+    let now = 0;
+    const deadline = new TurnDeadline(1000, () => now);
+    await sendMail("before-expiry", deadline);
+    now = 1000;
+    await sendMail("late-response", deadline);
+    session.resume();
+    await hold;
+    assert.equal((await session.send("")).turnId, null);
+    assert.equal(fixture.requests.length, n);
+
+    const active = new TurnDeadline(60000, () => now);
+    now += 50000;
+    await sendMail("still-active", active);
+    await until(() => fixture.requests.length === n + 1);
+    await session.waitForIdle();
+    const timed = JSON.stringify(fixture.requests[n]?.messages);
+    assert.match(timed, /still-active/);
+    assert.match(timed, /remain in this turn/);
+    assert.doesNotMatch(timed, /before-expiry|late-response|wakeId/);
+    await sendMail("ordinary-mail");
+    await until(() => fixture.requests.length === n + 2);
+    await session.waitForIdle();
+    assert.match(JSON.stringify(fixture.requests[n + 1]?.messages), /ordinary-mail/);
+    runInScopeOf(session, () => enqueuePendingNotification({ mode: "task-notification", text: "ordinary-job" }));
+    await until(() => fixture.requests.length === n + 3);
+    await session.waitForIdle();
+    const automatic = JSON.stringify(fixture.requests[n + 2]?.messages);
+    assert.match(automatic, /ordinary-job/);
+    assert.doesNotMatch(automatic, /before-expiry|late-response/);
+    assert.deepEqual(await unread(), ["before-expiry", "late-response"]);
+    await session.send("Review the reports.");
+    assert.match(JSON.stringify(fixture.requests[n + 3]?.messages), /before-expiry.*late-response/);
+    assert.deepEqual(await unread(), []);
+  } finally {
+    runInScopeOf(session, () => clearActiveTeam());
+    await session.close();
+  }
+});
+
 test("automatic wake-up inherits its parent's remaining time", async () => {
   const { TurnDeadline } = await import("../core/turnDeadline.js");
   const { SessionControl } = await import("../core/sessionControl.js");

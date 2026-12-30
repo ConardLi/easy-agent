@@ -36,7 +36,13 @@ import type { CompactionStrategyReport } from "../context/compactionStrategy.js"
 import { emitPermissionDecided } from "../hooks/lifecycle.js";
 import { findToolByName, toolOffByAgent } from "../tools/index.js";
 import { hasValidToolInputSchema, validateToolInput } from "../tools/inputValidation.js";
-import { truncateToolResult, type Tool, type ToolContext, type ToolResult } from "../tools/Tool.js";
+import {
+  toolInvocationError,
+  truncateToolResult,
+  type Tool,
+  type ToolContext,
+  type ToolResult,
+} from "../tools/Tool.js";
 import { appendTextToContent, prependTextToContent } from "../tools/contentBlocks.js";
 import { resolveProfile, getProfileBaseURL } from "../services/api/providers/profile.js";
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
@@ -71,6 +77,20 @@ export const INTERACTIVE_MAX_TOOL_TURNS = 200;
 const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
+
+/** An empty cutoff has no public draft to continue. Give the next call a
+ * bounded objective without changing the model limits or requiring a tool. */
+function stepwiseRecovery(attempt: number, focus: boolean): string {
+  if (attempt === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT - 1) return emptyOutputRecovery(attempt, focus);
+  const next = focus
+    ? "For an authorized change, implement one small part you understand, then check it. For a read-only task, check just the missing fact."
+    : "Resolve one uncertainty with a short, permitted check if needed. Keep read-only work read-only.";
+  const goal =
+    attempt === 0
+      ? "No visible answer or action arrived. The limit applies to each response separately."
+      : "A full solution still did not fit. Start with a single example.";
+  return `Output token limit hit. ${goal} Do not restart the full analysis. ${next} Keep this step brief. You can continue after the result. If ready, give the requested answer directly.`;
+}
 
 /** Nothing visible to resume. Give each remaining attempt a smaller goal. */
 function emptyOutputRecovery(attempt: number, focus: boolean): string {
@@ -840,12 +860,7 @@ async function executeToolBlock(
     };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? (error.stack ?? error.message) : String(error);
-    const result: ToolResult = {
-      content: effectUncertain
-        ? `Error: The action may have taken effect. Check its state before retrying. If you cannot confirm the outcome, report the uncertainty instead of repeating the action.\n${errorMessage}`
-        : `Error: ${errorMessage}`,
-      isError: true,
-    };
+    const result = toolInvocationError(errorMessage, effectUncertain);
     return {
       execution: { toolUseId: block.id, toolName: block.name, toolInput, result },
     };
@@ -1474,7 +1489,9 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
               ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
               : progress.verifying && canRemind()
                 ? progress.verificationRecovery(maxOutputTokensRecoveryCount)
-                : emptyOutputRecovery(maxOutputTokensRecoveryCount, canFocus()),
+                : recoverProgress
+                  ? stepwiseRecovery(maxOutputTokensRecoveryCount, canFocus())
+                  : emptyOutputRecovery(maxOutputTokensRecoveryCount, false),
         },
         "meta",
       );

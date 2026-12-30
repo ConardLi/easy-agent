@@ -89,7 +89,7 @@ import {
 } from "../../tools/Tool.js";
 import type { Task } from "../../types/task.js";
 import type { Usage } from "../../types/message.js";
-import { hasPendingLeadMailboxSignal, subscribeMailboxWrites } from "../../utils/teammateMailbox.js";
+import { nextLeadMailboxBatch, subscribeMailboxWrites } from "../../utils/teammateMailbox.js";
 import {
   buildDefaultThinkingConfig,
   type EffortLevel,
@@ -1581,8 +1581,7 @@ export class SessionController {
 
   #nextBackgroundInput(): NotificationBatch | undefined {
     const team = getActiveTeam();
-    if (team && hasPendingLeadMailboxSignal(team.teamName)) return {};
-    return nextNotificationBatch();
+    return (team && nextLeadMailboxBatch(team.teamName)) ?? nextNotificationBatch();
   }
 
   #clearToolProgress(): void {
