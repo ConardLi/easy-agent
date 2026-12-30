@@ -3,6 +3,7 @@ import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import * as path from "node:path";
 import {
   budgetProblems,
+  EVAL_OUTPUT_TOKENS,
   MIN_STANDARD_OUTPUT_TOKENS,
   OUTPUT_BUDGET_MODES,
   type OutputBudget,
@@ -90,6 +91,14 @@ export function conditionProblems(
   const errors: string[] = [];
   if (conditions.requestedOutputTokens < MIN_STANDARD_OUTPUT_TOKENS)
     errors.push("diagnostic output budgets are excluded from the gate");
+  else if (
+    conditions.outputBudgetMode !== "standard" ||
+    conditions.maxOutputTokens < MIN_STANDARD_OUTPUT_TOKENS ||
+    conditions.requestedOutputTokens > EVAL_OUTPUT_TOKENS
+  )
+    errors.push(
+      `the gate requires a standard ${MIN_STANDARD_OUTPUT_TOKENS}–${EVAL_OUTPUT_TOKENS} effective output budget`,
+    );
   if (!Number.isSafeInteger(trials) || trials < 3 || trials !== baseline.trials_per_task)
     errors.push("use at least three trials and the same count per task");
   if (!baseline.conditions) errors.push("baseline has no recorded run conditions");

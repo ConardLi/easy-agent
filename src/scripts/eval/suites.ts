@@ -4,7 +4,7 @@ export const EVAL_SUITES = [
   { directory: "challenges", test: "eval-challenges", minimum: 5, tag: "challenge" },
   { directory: "repository-tasks", test: "eval-repository", minimum: 5, tag: "repository" },
   { directory: "general", test: "eval-general", minimum: 18, tag: "general" },
-  { directory: "scenarios", test: "eval-scenarios", minimum: 55, tag: "scenarios" },
+  { directory: "scenarios", test: "eval-scenarios", minimum: 57, tag: "scenarios" },
 ] as const;
 
 export const GENERAL_CATEGORIES = [

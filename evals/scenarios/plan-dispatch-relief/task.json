@@ -1,0 +1,10 @@
+{
+  "title": "Repair a published four-day field rota and prepare the individual changes",
+  "prompt": "四天的现场运维排班刚公布就收到几份请假单。请按交接说明 handover.md 重新调度，先把原排班受影响的岗位数压到最低，再把这次改派的费用降到最低。只新增可导入的完整班表 dispatch.json，回复调度台所需的费用和逐人调班清单。这只是预案，不要发通知。",
+  "category": "planning",
+  "tags": ["scenarios", "frontier", "planning", "optimization", "zh"],
+  "capability": "Repair a published multi-day schedule with linked rest windows, absences and frozen duties. Optimize disruption before pricing and reconcile each staff notice with the delivered plan.",
+  "allowedChanges": ["dispatch.json"],
+  "requireAnswer": true,
+  "check": "node eval_checks/check.mjs"
+}

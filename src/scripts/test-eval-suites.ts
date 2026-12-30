@@ -42,6 +42,9 @@ for (const { directory, minimum, tag } of groups) {
       assert.ok(CAPABILITY_ANCHORS.every((id) => capability.some((t) => t.id === id)));
       assert.ok(capability.filter((t) => t.tags.includes("transfer")).length >= 6);
       assert.ok(capability.every((t) => objective.includes(t)));
+      const calibration = all.filter((t) => t.tags.includes("frontier"));
+      assert.ok(calibration.length >= 2);
+      assert.ok(calibration.every((t) => objective.includes(t) && !regression.includes(t) && t.requireAnswer));
       assert.ok(capability.some((t) => t.category === "conversation"));
       assert.ok(capability.some((t) => t.requireAnswer));
       assert.ok(capability.filter((t) => t.category !== "coding").length > capability.length / 2);

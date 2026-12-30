@@ -1,0 +1,10 @@
+{
+  "title": "六月印务结算交接",
+  "prompt": "月底要把三家印厂的付款申请交给出纳。请离线核对目录里的验收记录、往来通知和预付流水，按 close.md 在 june.xlsx 原表上完成本期结算。只改这份工作簿。最后将出纳导入所需的交接数据直接回复给我，不实际付款。",
+  "category": "data-analysis",
+  "tags": ["scenarios", "frontier", "office", "xlsx", "zh"],
+  "capability": "Reconcile amended receipts and advances across vendors, preserve a live workbook and hand off payable amounts and evidence for exceptions.",
+  "allowedChanges": ["june.xlsx"],
+  "requireAnswer": true,
+  "check": "python3 -I eval_checks/check.py"
+}

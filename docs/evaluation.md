@@ -31,10 +31,10 @@ An explicit `--track` selects across all suites unless you also specify a suite 
 | `capability` | Twelve objective probes, four coding and eight general. Six fixed tasks and six transfer tasks cover revisions, conflicting evidence, multi-step recovery and delivery. |
 | `regression` | All 29 coding tasks and the eight non-coding probes, 37 tasks total. |
 | `smoke` | Six regular tasks covering coding, data, conversation, local tools, recovery and writing. |
-| `regular` | 87 tasks suitable for repeated use, including five requiring review. |
-| `objective` | 82 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
+| `regular` | 89 tasks suitable for repeated use, including five requiring review. |
+| `objective` | 84 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
 | `holdout` | Thirteen tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
-| `all` | A model run includes the 100 offline fixtures, including holdouts. Listing and validation include all 102 tasks. |
+| `all` | A model run includes the 102 offline fixtures, including holdouts. Listing and validation include all 104 tasks. |
 | `live` | Two read-only public lookups. Listing and reference validation still work offline. |
 
 Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`. A comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
@@ -43,9 +43,20 @@ Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`
 
 The isolated trial requests 32,768 output tokens per main model call, overriding a saved generation preference only in that trial. Declared output and context limits still apply. The standard range is 32,000–32,768. Inspect `conditions.requestedOutputTokens`, `conditions.maxOutputTokens`, `conditions.outputBudgetMode` and each trial’s `output_limits`. The latter comes from main request traces. Auxiliary calls have separate limits. Missing or inconsistent evidence makes the run unverifiable.
 
-Use `--max-output-tokens N` only for a deliberate budget experiment. Explicit lower budgets are diagnostic and cannot be gated. Report model or context restrictions separately. Keep historical reports and establish a fresh baseline when changing the budget or task set. A different budget, even inside the standard range, requires a fresh baseline for an exact before/after gate.
+Use `--max-output-tokens N` only for a deliberate budget experiment. Only standard budgets can be gated. Explicit lower budgets, custom higher budgets and limits imposed by model capabilities or context estimates are separate experiments. Keep historical reports and establish a fresh baseline when changing the budget or task set. A different budget, even inside the standard range, requires a fresh baseline for an exact before/after gate.
 
 Use one pass on the twelve probes to locate failures. For each one, inspect the first wrong decision, tool outcome, resulting files and final reply. Check whether the error recurs across tasks before changing the Agent. Use the full objective track and separate holdouts to test generalization. Freeze the strategy before seeing outcomes. Picking the best run for each task after scoring only estimates an upper bound.
+
+### Check whether a comparison can detect an improvement
+
+When a probe set saturates, keep its results as regression evidence. Report the separate calibration slice below before using it to choose a strategy. It includes a constrained shift repair and a vendor workbook close. Both require an actionable file and a consistent handoff. They are part of the objective track and stay outside the twelve probes and the release gate. They are public tasks, so keep independent holdouts for final claims.
+
+```sh
+npm run -s eval -- --validate --track objective --tasks tag:frontier
+npm run -s eval -- --sandbox --model my-profile --track objective --tasks tag:frontier --trials 1
+```
+
+Record corrections, failed tool calls and the cost of recovery even on passing tasks. A failing test that exposes a defect can be useful. Look at the tool input, response and subsequent action before attributing an error to the Agent. Retire tasks with an uncheckable requirement, a leaked solution or duplicate coverage only after checking that a stronger fixture or deterministic offline test still covers the behavior.
 
 ## Evaluate general tasks
 
@@ -76,7 +87,7 @@ Report coding and non-coding results separately as well as the combined score. A
 
 ### Evaluate multi-step scenarios
 
-The [scenarios suite](../evals/scenarios/) includes 40 regular tasks, thirteen holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
+The [scenarios suite](../evals/scenarios/) includes 42 regular tasks, thirteen holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
 
 Use `--track objective` for automated comparisons. Review writing separately with `--track regular --tasks tag:judge` and each task's `hidden/rubric.md`. An answer can satisfy the automated format and keyword checks while reversing a decision or giving incorrect instructions. Report those checks and the qualitative review separately. The sixth writing task stays in the holdout partition.
 
@@ -134,7 +145,7 @@ npm run -s eval -- --sandbox --track regression --model my-profile \
   --baseline eval-results/before/results.json --gate
 ```
 
-`--gate` requires at least three trials per task with the same count on both sides. A missing trial, a different task set or changed fixture bytes, model profile, parallelism, sandbox, Node version or platform invalidates the comparison. Each task's pass count must hold or improve: a change from 3/3 to 2/3 fails even if another task improves. Exit status 1 signals a failed gate; if trials ran, the scores are saved first. Results predating the conditions record can still be compared without `--gate`. The Agent commit and the resolved Harness hash may change: their effect is what the comparison measures. Record the build commit, any changes outside it, and the score files with the PR.
+`--gate` requires at least three trials per task with the same count on both sides. A missing trial, a different task set or changed fixture bytes, model profile, parallelism, sandbox, Node version or platform invalidates the comparison. Each task's pass count must hold or improve: a change from 3/3 to 2/3 fails even if another task improves. Exit status 1 signals a failed gate; if trials ran, the scores are saved first. Keep reports without request-limit records as historical evidence only. The Agent commit and the resolved Harness hash may change: their effect is what the comparison measures. Record the build commit, any changes outside it, and the score files with the PR.
 
 Inspect time, turns, uncached input, cache reads/writes, output and known cost alongside passes. Missing prices mean cost is unknown. The 60–80% calibration target measures how much room a suite has to detect improvements; it is not a passing threshold for a PR.
 

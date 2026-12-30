@@ -849,7 +849,7 @@ test("a run writes results and a report, and compares with a baseline", async ()
     );
     for (const task of capped.tasks)
       for (const trial of task.trials) trial.output_limits = trial.output_limits!.map(() => 8192);
-    assert.deepEqual(gateProblems(capped, capped), []);
+    assert.match(gateProblems(capped, capped).join(" "), /requires a standard/);
     assert.match(gateProblems(capped, base).join(" "), /different run condition: maxOutputTokens/);
     capped.conditions!.outputBudgetMode = "standard";
     assert.match(gateProblems(capped, capped).join(" "), /inconsistent output budget/);
