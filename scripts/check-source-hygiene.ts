@@ -77,6 +77,12 @@ const EXCLUDED_DIRECTORIES: ExcludedDirectory[] = [
 
 const ALLOWED_MATCHES: AllowedMatch[] = [
   {
+    file: "src/core/progressReminder.ts",
+    rule: "reference-source",
+    text: "Check the actual state of each target and locate the original implementation before continuing.",
+    reason: "A partial edit requires checking the existing implementation in the user's workspace.",
+  },
+  {
     file: "src/context/systemPrompt.ts",
     rule: "reference-source",
     text: "For derived results, compute from the source records with a tool when practical.",
