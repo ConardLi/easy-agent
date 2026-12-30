@@ -141,7 +141,7 @@ async function* streamOnce(
   // each path sources its client and model from the explicitly resolved profile.
   const profile = params.profile ?? (await resolveProfile(params.model ?? getDefaultModel()));
   if (profile.protocol !== "anthropic") {
-    return yield* streamViaProvider(profile, params, trace);
+    return yield* streamViaProvider(profile, { ...params, replayed }, trace);
   }
 
   profileRequestHeaders(profile);
@@ -525,8 +525,15 @@ async function* streamOnce(
 
 // ─── Public Streaming Function (with retry) ────────────────────────
 
-function incompatibleThinkingHistory(error: unknown): boolean {
-  if (!(error instanceof APIError) || error.status !== 400) return false;
+function incompatibleThinkingHistory(error: unknown, chat: boolean): boolean {
+  if (!(error instanceof APIError)) return false;
+  if (
+    chat &&
+    (error.status === 400 || error.status === 422) &&
+    error.message.includes("Unsupported field reasoning_content")
+  )
+    return true;
+  if (error.status !== 400) return false;
   const body = error.error as { error?: { reason?: string; code?: string; message?: string } } | undefined;
   const detail = body?.error;
   return (
@@ -624,15 +631,16 @@ export async function* streamMessage(params: StreamRequestParams): AsyncGenerato
         !hasYieldedContent &&
         !repairedHistory &&
         replayed.size > 0 &&
-        attempt <= maxRetries &&
-        incompatibleThinkingHistory(error)
+        incompatibleThinkingHistory(error, params.profile?.protocol === "openai-chat")
       ) {
-        repairedHistory = true;
         forgetThinkingOrigins(replayed);
-        trace.retry({ attempt, category: "incompatible_thinking_history", delayMs: 0 });
-        const dispatch = currentDispatch();
-        while (dispatch?.paused && !params.signal?.aborted) await dispatch.wait(params.signal);
-        continue;
+        if (attempt <= maxRetries) {
+          repairedHistory = true;
+          trace.retry({ attempt, category: "incompatible_thinking_history", delayMs: 0 });
+          const dispatch = currentDispatch();
+          while (dispatch?.paused && !params.signal?.aborted) await dispatch.wait(params.signal);
+          continue;
+        }
       }
 
       const decision = decideRetry(error, attempt, {

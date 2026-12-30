@@ -195,6 +195,199 @@ try {
   assert.equal(requests.length, before + 2);
   assert.equal(queue.length, 0);
   console.log("✓ Only explicit thinking-history rejections retry once, without mutating chat history");
+  // Chat fields must remain private to the matching live session and
+  // endpoint. The fixture intentionally splits a multibyte character.
+  const { createSessionScope, runInSessionScope } = await import("../state/sessionScope.js");
+  const { flushRequestTraces } = await import("../trace/traceStore.js");
+  const { getTracePath } = await import("../session/storage.js");
+  const chat: ModelProfile = {
+    id: "chat",
+    protocol: "openai-chat",
+    model: "opaque",
+    baseURL: first.baseURL,
+    apiKey: first.apiKey,
+    protocolOptions: { "openai-chat": { reasoningOff: "none" } },
+    capabilities: { tools: true, contextWindow: 100000 },
+  };
+  const tools = [{ name: "Glob", input_schema: { type: "object" as const, properties: {} } }];
+  const prompt: MessageParam = { role: "user", content: "List files" };
+  const secret = "private-片段";
+  function chatResponse(call = false, reason: unknown = secret, finish = call ? "tool_calls" : "stop") {
+    const delta = call
+      ? {
+          tool_calls: [0, 1].map((index) => ({
+            index,
+            id: "glob-" + index,
+            type: "function",
+            function: { name: "Glob", arguments: JSON.stringify({ pattern: index ? "*.md" : "*.txt" }) },
+          })),
+        }
+      : { content: "Done" };
+    const data =
+      [
+        { role: "assistant", reasoning_content: typeof reason === "string" ? reason.slice(0, 8) : reason },
+        { reasoning_content: typeof reason === "string" ? reason.slice(8) : null },
+        delta,
+        {},
+      ]
+        .map(
+          (value, index) =>
+            "data: " +
+            JSON.stringify({
+              id: "cmpl-test",
+              choices: [{ index: 0, delta: value, finish_reason: index === 3 ? finish : null }],
+            }) +
+            "\r\n\r\n",
+        )
+        .join("") + "data: [DONE]\r\n\r\n";
+    const bytes = Buffer.from(data);
+    const cut = bytes.indexOf("片") + 1;
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          if (cut > 0) controller.enqueue(bytes.subarray(0, cut));
+          controller.enqueue(bytes.subarray(cut));
+          controller.close();
+        },
+      }),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
+  async function ask(history: MessageParam[], target = chat, includeTools = true, disabled = false) {
+    const gen = streamMessage({
+      profile: target,
+      messages: history,
+      ...(includeTools ? { tools } : {}),
+      ...(disabled ? { thinking: { type: "disabled" as const } } : {}),
+    });
+    while (true) {
+      const event = await gen.next();
+      if (event.done) return event.value.assistantMessage as MessageParam;
+      if (event.value.type === "error") throw event.value.error;
+      assert.doesNotMatch(JSON.stringify(event.value), /private-片段/);
+    }
+  }
+  const replay = () =>
+    last()
+      .messages.filter((m) => m.role === "assistant")
+      .map((m) => (m as { reasoning_content?: string }).reasoning_content);
+  queue.push(chatResponse(true));
+  const response = await ask([prompt]);
+  const history: MessageParam[] = [
+    prompt,
+    response,
+    {
+      role: "user",
+      content: [0, 1].map((index) => ({
+        type: "tool_result" as const,
+        tool_use_id: "glob-" + index,
+        content: "none",
+      })),
+    },
+  ];
+  assert.doesNotMatch(JSON.stringify(history), /private-片段|reasoning_content/);
+  queue.push(chatResponse(false, "second"));
+  const next = await ask(history);
+  assert.deepEqual(replay(), [secret]);
+  assert.equal(last().messages.filter((m) => String(m.role) === "tool").length, 2);
+  queue.push(chatResponse());
+  await ask([...history, next, prompt]);
+  assert.deepEqual(replay(), [secret, "second"]);
+  for (const run of [
+    () => ask(history, chat, false),
+    () => ask(history, chat, true, true),
+    () => ask(history, { ...chat, id: "other" }),
+    () => ask(history, { ...chat, headers: { "X-Tenant": "new" } }),
+    () => ask(history, { ...chat, apiKey: "other-key" }),
+    () => ask(history, { ...chat, model: "other" }),
+    () => ask(history, { ...chat, baseURL: "https://two.invalid" }),
+    () => ask(JSON.parse(JSON.stringify(history))),
+    () => runInSessionScope(createSessionScope(), () => ask(history)),
+  ]) {
+    queue.push(chatResponse());
+    await run();
+    assert.deepEqual(replay(), [undefined]);
+  }
+  for (const broken of [chatResponse(false, {}, "stop"), chatResponse(false, secret, "length")]) {
+    queue.push(broken, chatResponse());
+    await ask([prompt, await ask([prompt]), prompt]);
+    assert.deepEqual(replay(), [undefined]);
+  }
+  queue.push(
+    Response.json(
+      { detail: [{ loc: ["messages", 1, "reasoning_content"], type: "string_too_long", input: secret }] },
+      { status: 422 },
+    ),
+  );
+  await assert.rejects(ask(history), (exception: Error) => {
+    assert.doesNotMatch(exception.message + JSON.stringify(exception.cause), /private-片段/);
+    return /rejected a request containing reasoning_content/.test(exception.message);
+  });
+  before = requests.length;
+  queue.push(
+    Response.json(
+      {
+        error: { message: "Unsupported parameter: reasoning_effort" },
+        body: { messages: [{ reasoning_content: secret }] },
+      },
+      { status: 400 },
+    ),
+  );
+  await assert.rejects(ask(history), /rejected a request/);
+  assert.equal(requests.length, before + 1);
+  queue.push(rejected("other_error"));
+  await assert.rejects(ask(history), /other_error/);
+  before = requests.length;
+  queue.push(
+    Response.json({ error: { message: "Unrecognized field reasoning_content", input: secret } }, { status: 422 }),
+    chatResponse(),
+  );
+  await ask(history);
+  assert.equal(requests.length, before + 2);
+  assert.deepEqual(replay(), [undefined]);
+  assert.equal(last().messages.filter((m) => String(m.role) === "tool").length, 2);
+  const { observeOpenAIChatStream } = await import("../services/api/providers/translateShared.js");
+  for (const standard of [undefined, 0, 512]) {
+    const usage = { prompt_cache_hit_tokens: 1234, prompt_tokens_details: { cached_tokens: standard } };
+    const observed = observeOpenAIChatStream(
+      new Response("data: " + JSON.stringify({ choices: [], usage }) + "\n\n").body!,
+    );
+    await new Response(observed.stream).text();
+    assert.equal(observed.cachedTokens(), standard ?? 1234);
+  }
+  const { id: _id, ...settings } = chat;
+  await writeFile(
+    join(root, ".easy-agent", "settings.json"),
+    JSON.stringify({
+      model: "chat",
+      models: { chat: settings },
+      autoTitle: false,
+      harnesses: { full: { trace: { level: "full" } } },
+    }),
+  );
+  const { resetSettingsCache } = await import("../config/sources.js");
+  resetSettingsCache();
+  const live = await createAgentRuntime({ cwd, trust: "session", services: false, harness: { name: "full" } });
+  try {
+    const s = await live.createSession({ model: "chat" });
+    queue.push(chatResponse(true), chatResponse());
+    assert.equal((await s.send("List files.")).reason, "completed");
+    assert.deepEqual(replay(), [secret]);
+    assert.doesNotMatch(JSON.stringify(s.getState().messages), /private-片段|reasoning_content/);
+    await s.close();
+    await flushRequestTraces();
+    const log = await readFile(await getTracePath(cwd, s.id), "utf8");
+    assert.match(log, /"type":"content"/);
+    assert.doesNotMatch(log, /private-片段|reasoning_content/);
+    assert.doesNotMatch(
+      await readFile((await getSessionPaths(cwd, s.id)).transcriptPath, "utf8"),
+      /private-片段|reasoning_content/,
+    );
+  } finally {
+    await live.dispose();
+  }
+  assert.equal(queue.length, 0);
+  console.log("✓ Chat continuation is route-bound, survives parallel calls and stays out of sessions and full traces");
 } finally {
   globalThis.fetch = originalFetch;
   process.chdir(originalCwd);

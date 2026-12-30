@@ -56,15 +56,23 @@ export function applyCachedPromptTokens(usage: Usage, cachedTokens: number | und
  * and tracking the wire finish signal. The parser drops the cache field
  * and infers a successful stop on a bare EOF.
  */
-export function observeOpenAIChatStream(body: ReadableStream<Uint8Array>): {
+export function observeOpenAIChatStream(
+  body: ReadableStream<Uint8Array>,
+  sanitizeError?: (text: string) => string,
+): {
   stream: ReadableStream<Uint8Array>;
   cachedTokens: () => number | undefined;
   complete: () => boolean;
+  continuation: () => string | undefined;
 } {
   const decoder = new TextDecoder();
   let pending = "";
   let cached: number | undefined;
   let complete = false;
+  // Only accept the dedicated replay field on the primary Chat choice. Do
+  // not guess from visible text, reasoning summaries or another protocol.
+  let continuation: string | undefined;
+  let invalid = false;
   const scan = (line: string): void => {
     const trimmed = line.trim();
     if (!trimmed.startsWith("data:")) return;
@@ -73,20 +81,33 @@ export function observeOpenAIChatStream(body: ReadableStream<Uint8Array>): {
       complete = true;
       return;
     }
-    if (!/"(?:finish_reason|usage|error)"/.test(data)) return;
+    if (!/"(?:finish_reason|usage|error|reasoning_content)"/.test(data)) return;
     let payload: {
       error?: { message?: string };
-      choices?: { finish_reason?: string | null }[];
-      usage?: { prompt_tokens_details?: { cached_tokens?: unknown } };
+      choices?: { index?: number; finish_reason?: string | null; delta?: { reasoning_content?: unknown } }[];
+      usage?: { prompt_tokens_details?: { cached_tokens?: unknown }; prompt_cache_hit_tokens?: unknown };
     };
     try {
       payload = JSON.parse(data);
     } catch {
+      invalid = true;
       return;
     }
-    if (payload?.error) throw new Error(payload.error.message || "Provider stream error");
+    if (payload?.error) {
+      const message = payload.error.message || "Provider stream error";
+      throw new Error(sanitizeError?.(message) ?? message);
+    }
+    const first = payload?.choices?.[0];
+    const part = first?.delta?.reasoning_content;
+    if (payload?.choices && (payload.choices.length > 1 || (first?.index ?? 0) !== 0)) invalid = true;
+    if (!invalid && part != null) {
+      // Drop the entire field on malformed or oversized input. A partial
+      // replay is not a valid continuation.
+      if (typeof part !== "string" || (continuation?.length ?? 0) + part.length > 2 ** 20) invalid = true;
+      else continuation = (continuation ?? "") + part;
+    }
     if (payload?.choices?.[0]?.finish_reason || (payload?.usage && !payload.choices?.length)) complete = true;
-    const value = payload?.usage?.prompt_tokens_details?.cached_tokens;
+    const value = payload?.usage?.prompt_tokens_details?.cached_tokens ?? payload?.usage?.prompt_cache_hit_tokens;
     if (typeof value === "number") cached = value;
   };
   const stream = body.pipeThrough(
@@ -105,7 +126,12 @@ export function observeOpenAIChatStream(body: ReadableStream<Uint8Array>): {
       },
     }),
   );
-  return { stream, cachedTokens: () => cached, complete: () => complete };
+  return {
+    stream,
+    cachedTokens: () => cached,
+    complete: () => complete,
+    continuation: () => (invalid ? undefined : continuation),
+  };
 }
 
 export function requireStreamEnd(complete: boolean): void {
