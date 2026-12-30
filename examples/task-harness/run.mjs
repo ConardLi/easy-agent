@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /** Pick a recipe once, before opening a runtime. The prompt never selects arbitrary files or code. */
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
 
 /**
  * A transparent starting point for a host that knows only the first user message.
@@ -10,14 +10,17 @@ import { pathToFileURL } from "node:url";
  */
 export function chooseRecipe(prompt) {
   const text = prompt.normalize("NFKC").trim();
+  // A file extension can name an input or an existing command. Require
+  // evidence of software work before treating it as the thing to change.
+  const development =
+    /\b(?:refactor\w*|debug\w*|codebase|unit tests?|compile[rs]?|implement(?:ing)?|bugfix|npm (?:run |test)|node --test|pytest)\b|重构|单元测试|编译|调试|修复缺陷|源码|代码库|(?:实现|修改|修复|检查|优化|解释|审查|编写)(?:这段|这个)?(?:代码(?!块)|函数|接口)/iu;
+  const codeTarget =
+    /\b(?:implementation|source code|tests?|function|method|bug|api|typescript|javascript|python)\b|\.(?:[cm]?[jt]sx?|py|rs|go|java|cpp)\b|\b\w+\([^()\n]{0,80}\)|函数|接口|程序/iu;
+  const modification =
+    /\b(?:add|fix|replace|extend|repair|update|rewrite|optimize|change|migrate|support|explain)\b|修改|修复|更新|替换|扩展|调整|迁移|优化|解释/iu;
+  if (development.test(text) || (modification.test(text) && codeTarget.test(text))) return "maintenance";
   if (
-    /\b(?:codebase|refactor\w*|debug\w*|regression|repository|implementation|unit tests?|patch|function|compiler|bug|api|typescript|javascript|python)\b|\.(?:[cm]?[jt]sx?|py|rs|go|java|cpp)\b|重构|代码|单元测试|编译|调试|接口|函数|仓库|补丁|修复缺陷/iu.test(
-      text,
-    )
-  )
-    return "maintenance";
-  if (
-    /\b(?:analy[sz]\w*|evidence|sources?|citations?|compare|reconcile|eligib\w*|audit\w*|rank\w*|summari[sz]\w*|dataset|records?|reports?|calculate|recommend\w*|survey|polic(?:y|ies)|invoice\w*|csv)\b|分析|核对|校对|证据|资料|记录|引文|引用|汇总|报告|数据|计算|统计|对比|比较|筛选|排序|推荐|依据|规则/iu.test(
+    /\b(?:analy[sz]\w*|evidence|sources?|citations?|compare|reconcile|eligib\w*|audit\w*|rank\w*|summari[sz]\w*|dataset|records?|reports?|calculate|recommend\w*|survey|polic(?:y|ies)|invoice\w*|csv)\b|分析|核对|校对|证据|资料|记录|引文|引用|汇总|报告|数据|计算|统计|对比|比较|筛选|排序|推荐|依据|规则|审批|判断|归档|核实/iu.test(
       text,
     )
   )
@@ -56,6 +59,8 @@ async function main(args) {
     process.stderr.write("[profile] " + name + " " + (await runtime.getHarness()).hash + "\n");
     const session = await runtime.createSession({
       persist: false,
+      // There is no frontend to respond to questions or plan approvals.
+      interactions: [],
       handlers: {
         permission(request) {
           process.stderr.write("[confirmation declined] " + request.toolName + "\n");
@@ -78,4 +83,8 @@ async function main(args) {
   }
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) await main(process.argv.slice(2));
+// argv can contain a symlinked directory even when the module URL is canonical.
+const entry = process.argv[1];
+if (entry && existsSync(entry) && realpathSync(entry) === realpathSync(new URL(import.meta.url))) {
+  await main(process.argv.slice(2));
+}

@@ -19,7 +19,7 @@ node examples/task-harness/run.mjs --run "Explain the implementation in src/inde
 node dist/eagent.js --harness examples/task-harness/evidence.json
 ```
 
-Use `--run` only with a configured model and a workspace where the task is authorized. It sends the request and may run tools. This non-interactive example declines requests for confirmation. The CLI supports interactive approval. Use only recipes you trust. The selector accepts a fixed list of names and reads the JSON relative to the module. Each spec extends `default`. It leaves model selection, trust, read-before-edit, approval and sandbox settings alone. Explicit selection replaces a workspace's preferred Agent, so hosts with a required profile should keep that profile and skip automatic selection.
+Use `--run` only with a configured model and a workspace where the task is authorized. It sends the request and may run tools. This non-interactive example denies permission requests, rejects plan approvals and cancels questions. Tools already allowed by your settings may still run. The CLI supports interactive approval. Use only recipes you trust. The selector accepts a fixed list of names and reads the JSON relative to the module. Each spec extends `default`. It leaves model selection, trust, read-before-edit, approval and sandbox settings alone. Explicit selection replaces a workspace's preferred Agent, so hosts with a required profile should keep that profile and skip automatic selection.
 
 For a multi-turn task, call the exported `chooseRecipe` once, then keep the same runtime and session across turns. Preserve explicit choices and restored sessions. The example uses a single non-persistent session and logs the selected name and resolved hash on stderr. No settings file is changed.
 

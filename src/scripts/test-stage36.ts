@@ -1369,6 +1369,11 @@ try {
         ["direct", "Rename a folder"],
         ["maintenance", "重构函数"],
         ["evidence", "核对原始资料"],
+        ["evidence", "核对仓库中的商品代码，回复不要用代码块"],
+        ["evidence", "Compare invoices using the provided export.js command."],
+        ["direct", "把三份文件移动到仓库目录。"],
+        ["maintenance", "Fix the failing tests in this project."],
+        ["maintenance", "优化这个函数的边界处理。"],
         ["default", "Hello"],
         ["direct", "--profile", "direct", "Review the implementation"],
       ] as const) {
@@ -1379,6 +1384,18 @@ try {
           pick.stderr,
         );
       }
+      const aliasDir = path.join(sdkProject, "recipe-link");
+      await fs.symlink(recipes, aliasDir, "junction");
+      const linked = await runAsync(
+        process.execPath,
+        [path.join(aliasDir, "run.mjs"), "Compare the reports."],
+        routeOptions,
+      );
+      assert(
+        linked.status === 0 && linked.stdout.trim() === "evidence" && !modelFixture.requests.length,
+        "task-harness preview also runs through a linked directory",
+        linked.stderr,
+      );
       const invalidChoice = await runAsync(
         process.execPath,
         [routeExample, "--profile", "../other", "Hi"],
@@ -1395,6 +1412,44 @@ try {
           JSON.stringify(modelFixture.requests[0]?.body.system).includes("Preserve source identifiers"),
         "task-harness runs the selected recipe on the first request through the installed SDK",
         routed.stderr,
+      );
+
+      // A non-interactive host cannot answer a pending question. Exercise the same
+      // recipe, discovering the question tool first if this provider defers it.
+      const routeTools = (modelFixture.requests[0]?.body.tools as Array<{ name: string }> | undefined) ?? [];
+      const findQuestion = !routeTools.some((tool) => tool.name === "AskUserQuestion");
+      modelFixture.requests.length = 0;
+      modelFixture.script([
+        ...(findQuestion
+          ? [{ kind: "tool" as const, name: "ToolSearch", input: { query: "select:AskUserQuestion" } }]
+          : []),
+        {
+          kind: "tool",
+          name: "AskUserQuestion",
+          input: { questions: [{ question: "Format?", header: "Format", options: [{ label: "A" }, { label: "B" }] }] },
+        },
+        { kind: "tool", name: "Write", input: { file_path: "route-denied.txt", content: "x" } },
+        { kind: "text", text: "Nothing was written." },
+      ]);
+      const unattended = await runAsync(
+        process.execPath,
+        [routeExample, "--run", "Compare the reports."],
+        routeOptions,
+      );
+      const finalMessages = JSON.stringify(modelFixture.requests.at(-1)?.body.messages ?? []);
+      assert(
+        unattended.status === 0 &&
+          unattended.stdout.includes("Nothing was written.") &&
+          unattended.stderr.includes("[confirmation declined] Write") &&
+          finalMessages.includes("declined to answer") &&
+          finalMessages.includes("Permission denied for Write") &&
+          modelFixture.requests.length === (findQuestion ? 4 : 3) &&
+          !(await fs
+            .access(path.join(exampleProject, "route-denied.txt"))
+            .then(() => true)
+            .catch(() => false)),
+        "task-harness cancels unanswered questions and denies unapproved writes without waiting for a frontend",
+        `${unattended.stderr}${unattended.stdout}${finalMessages}`.slice(-2_000),
       );
 
       // The smallest Agent: minimal and one prompt section; confirmations approved only with --yes.
