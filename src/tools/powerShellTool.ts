@@ -2,7 +2,7 @@ import type { Tool, ToolContext, ToolResult } from "./Tool.js";
 import { readMergedEnv } from "../utils/settings.js";
 import { decideSandboxExecution, loadSandboxSettings } from "../sandbox/index.js";
 import { runControlledProcess } from "../utils/controlledProcess.js";
-import { formatShellRun, keepOutputFile, resolveTimeouts } from "./shellExecution.js";
+import { foregroundTimeouts, formatShellRun, keepOutputFile, resolveTimeouts } from "./shellExecution.js";
 import { OutputSpool } from "./shellSession.js";
 import { shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
 import { childProcessEnvironment, configurationEnvironment } from "../config/environment.js";
@@ -59,7 +59,6 @@ export const powerShellTool: Tool = {
     const limits = shellToolLimits("PowerShell");
     const timeout = resolveTimeouts(input, limits);
     if (typeof timeout === "string") return { content: `Error: ${timeout}`, isError: true };
-    const { timeoutMs, idleTimeoutMs } = timeout;
 
     let sandboxLabel = "disabled";
     try {
@@ -92,6 +91,10 @@ export const powerShellTool: Tool = {
       settingsEnv = {};
     }
 
+    if (context.abortSignal?.aborted) return { content: "Command aborted", isError: true };
+    const budget = foregroundTimeouts(timeout, limits);
+    if ("content" in budget) return budget;
+    const { timeoutMs, idleTimeoutMs, deadlineLimited } = budget;
     const exe = resolveExecutable();
     const spool = new OutputSpool(limits.maxOutputBytes);
     try {
@@ -117,6 +120,7 @@ export const powerShellTool: Tool = {
       return formatShellRun({
         header: [`Command: ${input.command}`, `Sandbox: ${sandboxLabel}`],
         notes: [timeout.note],
+        deadlineLimited,
         run,
         timeoutMs,
         idleTimeoutMs,

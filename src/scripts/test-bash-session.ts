@@ -44,6 +44,9 @@ const { createAgentRuntime } = await import("../sdk/index.js");
 const { bashTool } = await import("../tools/bashTool.js");
 const { bashOutputTool, killBashTool } = await import("../tools/backgroundShellTools.js");
 const { ShellSession } = await import("../tools/shellSession.js");
+const { SessionControl } = await import("../core/sessionControl.js");
+const { TurnDeadline } = await import("../core/turnDeadline.js");
+const tool = await import("../tools/Tool.js");
 type Shell = InstanceType<typeof ShellSession>;
 type ToolResult = Awaited<ReturnType<typeof bashTool.call>>;
 
@@ -350,10 +353,73 @@ await check("background commands are refused without a session or when the Agent
 
 console.log("Bash: output and timeouts");
 
+await check("a foreground timeout leaves a receipt and does not replay or finish a partial write", async () => {
+  const control = new SessionControl(() => {});
+  let now = 0;
+  const deadline = new TurnDeadline(600_000, () => now);
+  now = 584_200; // 15,800 ms remain, including the default 15,000 ms for closing the turn.
+  const command = "echo $$ > writer.pid; echo once >> receipt; echo partial; sleep 4; echo late >> receipt";
+  const result = await control.run("writer", () => run({ command, timeout: 300_000 }), deadline);
+  assert.equal(result.isError, true);
+  assert.equal(result[tool.SHELL_OUTCOME]?.stopped, true);
+  assert.match(text(result), /Timed out after 800 ms/);
+  assert.match(text(result), /turn deadline/);
+  assert.match(text(result), /Check partial changes/);
+  assert.match(text(result), /STDOUT:\npartial\n/);
+  const pid = Number(await readFile(path.join(cwd, "writer.pid"), "utf8"));
+  assert.ok(Number.isInteger(pid) && pid > 0);
+  assert.equal(alive(pid), false, "the writer has exited before the timeout is reported");
+
+  now += 800;
+  const retry = await control.run("retry", () => run({ command }), deadline);
+  assert.equal(retry.isError, true);
+  assert.match(text(retry), /not started/);
+  assert.equal(await readFile(path.join(cwd, "receipt"), "utf8"), "once\n");
+});
+
+await check("a zero reserve allows work until hard expiry, and an untimed turn has no cutoff", async () => {
+  const control = new SessionControl(() => {});
+  let now = 0;
+  const deadline = new TurnDeadline(10_000, () => now);
+  now = 8_500;
+  const off = withBash({ finishReserveMs: 0 });
+  const input = { command: "echo ran >> turns" };
+  assert.match(text(await control.run("reserved", () => run(input), deadline)), /not started/);
+  await control.run("allowed", () => ok(input, undefined, off), deadline);
+  now = 10_000;
+  const expired = await control.run("expired", () => run(input, undefined, off), deadline);
+  assert.equal(expired.isError, true);
+  assert.match(text(expired), /Command aborted/);
+  await control.run("untimed", () => ok(input));
+  assert.equal(await readFile(path.join(cwd, "turns"), "utf8"), "ran\nran\n");
+});
+
+await check("background commands keep the hard deadline during the foreground reserve", async () => {
+  const shell = new ShellSession();
+  try {
+    const control = new SessionControl(() => {});
+    let now = 0;
+    const deadline = new TurnDeadline(10_000, () => now);
+    now = 9_000;
+    const output = await control.run(
+      "background",
+      () => ok({ command: "exec sleep 5", run_in_background: true }, shell),
+      deadline,
+    );
+    const id = /as (bash_\d+)/.exec(output)?.[1] ?? "";
+    assert.equal(shell.background.get(id)?.status, "running");
+    now = 10_000;
+    await waitFor(async () => shell.background.get(id)?.status === "killed", "hard expiry to stop the command");
+  } finally {
+    await shell.close();
+  }
+});
+
 await check("a timeout returns the output printed until then", async () => {
   const result = await run({ command: "echo started; sleep 5", timeout: 400 });
   assert.equal(result.isError, true);
   assert.match(text(result), /Timed out after 400 ms; the command was stopped\. Output up to then is below\./);
+  assert.doesNotMatch(text(result), /turn deadline/);
   assert.match(text(result), /Execution interrupted\. Check partial changes before retrying/);
   assert.match(text(result), /STDOUT:\nstarted\n/);
   const idle = await run({ command: "echo once; sleep 5", timeout: 10_000, idleTimeout: 400 });

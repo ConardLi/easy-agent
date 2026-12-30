@@ -381,6 +381,8 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
             "--save-session",
             "--max-turns",
             String(task.maxTurns),
+            "--deadline-ms",
+            String(Date.now() + command.timeoutMs),
             "--model",
             model.id,
             ...harnessArgs,
@@ -395,7 +397,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
 
     const result = tally.result;
     const outcome: TrialOutcome =
-      run.reason === "timeout"
+      run.reason === "timeout" || result?.timed_out === true
         ? "timeout"
         : result?.subtype === "success" && !result.is_error && run.exitCode === 0
           ? "completed"
@@ -404,7 +406,9 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
             : "error";
     const detail =
       outcome === "timeout"
-        ? `no result after ${task.timeoutSeconds}s`
+        ? result?.timed_out === true
+          ? "Agent reported that the task deadline expired"
+          : `no result after ${task.timeoutSeconds}s`
         : outcome === "error"
           ? executionError(
               run.stderr,

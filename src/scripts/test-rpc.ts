@@ -287,6 +287,11 @@ try {
       protocol.RpcErrorCode.InvalidParams,
     );
     assert.ok(Array.isArray(failure.error.data?.issues));
+    for (const timeoutMs of [0, -1, 1.5, 2147483648, "1000", null]) {
+      const params = { sessionId: "nope", input: "hi", timeoutMs };
+      assert.equal(validateClientMessage({ jsonrpc: "2.0", id: 1, method: "session/send", params }), false);
+      await rejects(rpc.call("session/send", params, { valid: false }), protocol.RpcErrorCode.InvalidParams);
+    }
     const missing = await rejects(
       rpc.call("session/send", { sessionId: "nope", input: "hi" }),
       protocol.RpcErrorCode.SessionNotFound,
@@ -395,7 +400,9 @@ try {
     const done = rpc.call("session/send", { sessionId, input: "Write it." });
     await until("permission request", () => opened(rpc, sessionId).length === before + 1);
     assert.deepEqual(await rpc.call("session/interrupt", { sessionId }), { outcome: "permission_denied" });
-    assert.equal((await done).reason, "aborted");
+    const interrupted = await done;
+    assert.equal(interrupted.reason, "aborted");
+    assert.equal(interrupted.timedOut, undefined);
     assert.equal(fixture.remaining(), 0);
     assert.deepEqual(await rpc.call("session/interrupt", { sessionId }), { outcome: "idle" });
   });
@@ -456,6 +463,30 @@ try {
     await rpc.call("session/respond", { sessionId, requestId: request.id, response: { decision: "deny" } });
     await first;
     assert.equal((await queued).reason, "completed");
+  });
+
+  await check("session/send limits queued and active submissions independently", async () => {
+    fixture.script([
+      { kind: "text", text: "Late response.", delayMs: 2000 },
+      { kind: "text", text: "Ready again." },
+    ]);
+    const calls = fixture.requests.length;
+    const active = rpc.call("session/send", { sessionId, input: "A slow turn.", timeoutMs: 1000 });
+    await until("slow request", () => fixture.requests.length === calls + 1);
+    const queued = await rpc.call("session/send", { sessionId, input: "Expire in queue.", queue: true, timeoutMs: 1 });
+    assert.equal(queued.turnId, null);
+    assert.equal(queued.reason, "aborted");
+    assert.equal(queued.timedOut, true);
+    assert.equal((await rpc.call("session/progress", { sessionId })).state, "running");
+    const expired = await active;
+    assert.equal(typeof expired.turnId, "string");
+    assert.equal(expired.reason, "aborted");
+    assert.equal(expired.timedOut, true);
+    assert.match(String(expired.stopMessage), /Time limit/);
+    const next = await rpc.call("session/send", { sessionId, input: "Continue.", timeoutMs: 2147483647 });
+    assert.equal(next.reason, "completed");
+    assert.equal(next.timedOut, undefined);
+    assert.equal(fixture.requests.length, calls + 2);
   });
 
   await check("insert adds input to the running turn, after the pending tool call is answered", async () => {

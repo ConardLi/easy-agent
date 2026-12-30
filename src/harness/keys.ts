@@ -239,7 +239,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "tools.config",
       "tools",
-      "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
+      "Settings of single tools by name: timeoutMs, maxTimeoutMs, finishReserveMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
     ),
     applied: true,
   },

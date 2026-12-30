@@ -17,6 +17,16 @@ export class TurnDeadline {
     return Math.max(0, Math.ceil(this.#end - this.clock()));
   }
 
+  /**
+   * Leave a single window at the end for collecting the result and replying.
+   * Base it on the original budget so retries cannot keep moving the boundary.
+   * A short turn always keeps at least 85% for work, including queue time.
+   */
+  remainingForWorkMs(maxReserveMs: number): number {
+    const reserveMs = Math.min(maxReserveMs, Math.floor(this.timeoutMs * 0.15));
+    return Math.max(0, this.remainingMs - reserveMs);
+  }
+
   get expired(): boolean {
     return this.remainingMs === 0;
   }

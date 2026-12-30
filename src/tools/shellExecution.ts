@@ -243,8 +243,13 @@ export async function managedShellCall(
 
   // Publish output only after command preparation succeeds. This prevents a
   // failed fail-closed setup from leaving a stale running indicator.
-  const timeoutMs = Math.min(timeout.timeoutMs, Math.max(1, deadline?.remainingMs ?? Infinity));
-  const idleTimeoutMs = Math.min(timeout.idleTimeoutMs, timeoutMs);
+  const budget = foregroundTimeouts(timeout, limits);
+  if ("content" in budget) {
+    if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
+    if (cwdFile) readEndDirectory(cwdFile);
+    return budget;
+  }
+  const { timeoutMs, idleTimeoutMs, deadlineLimited } = budget;
   const progressId = context.toolUseId;
   if (progressId) startBashProgress(progressId, timeoutMs);
   const spool = new OutputSpool(limits.maxOutputBytes);
@@ -299,6 +304,7 @@ export async function managedShellCall(
         start.cwd !== context.cwd ? `Working directory: ${start.cwd}` : "",
       ],
       notes: [start.note, timeout.note, cwdNote],
+      deadlineLimited,
       run: { ...run, stderr: annotatedStderr },
       timeoutMs,
       idleTimeoutMs,
@@ -344,6 +350,29 @@ export function resolveTimeouts(
   };
 }
 
+/** Evaluate after environment and sandbox preparation, immediately before starting a foreground process. */
+export function foregroundTimeouts(
+  command: { timeoutMs: number; idleTimeoutMs: number },
+  limits: ShellToolLimits,
+): { timeoutMs: number; idleTimeoutMs: number; deadlineLimited: boolean } | ToolResult {
+  const dispatch = currentDispatch();
+  if (dispatch?.cancelled) return { content: "Command aborted", isError: true };
+  const available = dispatch?.deadline?.remainingForWorkMs(limits.finishReserveMs) ?? Infinity;
+  if (available === 0) {
+    return {
+      content:
+        "Command not started. The remaining time before the turn deadline is reserved for reporting. Identify any unfinished work.",
+      isError: true,
+    };
+  }
+  const timeoutMs = Math.min(command.timeoutMs, available);
+  return {
+    timeoutMs,
+    idleTimeoutMs: Math.min(command.idleTimeoutMs, timeoutMs),
+    deadlineLimited: timeoutMs < command.timeoutMs,
+  };
+}
+
 /** The whole-output file of a cut run, kept until the session closes; no file when nothing was cut. */
 export function keepOutputFile(
   spool: OutputSpool,
@@ -386,6 +415,7 @@ export function shellDiagnostics(
 export function formatShellRun(params: {
   readOnly?: boolean;
   header: string[];
+  deadlineLimited?: boolean;
   notes: (string | undefined)[];
   run: ControlledProcessResult;
   timeoutMs: number;
@@ -414,6 +444,9 @@ export function formatShellRun(params: {
           : "",
     (run.stdoutTruncated || run.stderrTruncated) && !params.outputFile
       ? "Output truncated. Check any missing evidence before relying on this result."
+      : "",
+    run.reason === "timeout" && params.deadlineLimited
+      ? "The turn deadline limited this command. Report unfinished checks and avoid repeating work with uncertain effects."
       : "",
     ...params.notes,
     run.stdout ? `\nSTDOUT:\n${run.stdout}` : "",

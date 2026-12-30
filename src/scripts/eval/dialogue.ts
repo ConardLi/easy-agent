@@ -19,6 +19,9 @@ interface DialogueOptions extends Omit<ControlledProcessOptions, "stdin"> {
 /** Emit the same public envelopes as print mode, plus the delivered user inputs. */
 export async function runDialogue(options: DialogueOptions) {
   const { task, model, permissionMode, pricing, onStdout, ...processOptions } = options;
+  // Startup and every submission share the outer watchdog's budget.
+  const deadline = performance.now() + options.timeoutMs;
+  let timedOut = false;
   let input: Writable;
   let sessionId = "";
   let turn = 0;
@@ -97,11 +100,20 @@ export async function runDialogue(options: DialogueOptions) {
       sessionId = opened.sessionId;
       emit({ type: "system", subtype: "init", model });
       for (const prompt of [task.prompt, ...(task.followUps ?? [])]) {
+        const timeoutMs = Math.floor(deadline - performance.now());
+        if (timeoutMs <= 0) {
+          timedOut = true;
+          reason = "aborted";
+          error = "The task deadline expired before the next input.";
+          break;
+        }
         turn++;
         answer = "";
         error = "";
         emit({ type: "user", message: { role: "user", content: prompt } });
-        const completed = (await call("session/send", { sessionId, input: prompt })) as TurnResult;
+        let completed = (await call("session/send", { sessionId, input: prompt, timeoutMs })) as TurnResult;
+        while (completed.followUps?.length) completed = completed.followUps[completed.followUps.length - 1]!;
+        timedOut = completed.timedOut === true;
         reason = completed.reason;
         if (reason !== "completed") {
           error ||= completed.stopMessage ?? reason ?? "No model turn completed";
@@ -122,6 +134,7 @@ export async function runDialogue(options: DialogueOptions) {
       type: "result",
       subtype: ok ? "success" : reason === "max_turns" ? "error_max_turns" : "error_during_execution",
       is_error: !ok,
+      ...(timedOut ? { timed_out: true } : {}),
       result: ok ? answer : error,
       // A timeout can interrupt a turn after a tool call but before its final counters arrive.
       num_turns: measured ? toolTurns : undefined,

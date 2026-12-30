@@ -61,6 +61,8 @@ export const ToolConfigSchema = z.strictObject({
   sortByMtime: z.boolean().optional(),
   /** Bash and PowerShell: the longest timeout a call may set. */
   maxTimeoutMs: PositiveInteger.optional(),
+  /** Maximum time to keep for final output on a timed foreground shell call. */
+  finishReserveMs: z.number().int().min(0).max(2_147_483_647).optional(),
   /** Bash: the next command starts in the directory the last one ended in. */
   persistCwd: z.boolean().optional(),
   /** Bash: commands may run in the background. */

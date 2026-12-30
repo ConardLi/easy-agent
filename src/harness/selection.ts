@@ -114,7 +114,7 @@ export function toolConfigProblems(resolved: ResolvedHarness, builtInNames: read
       problems.push(`tools.config.${name} names no built-in tool`);
       continue;
     }
-    const shellOnly = (["timeoutMs", "maxOutputBytes", "maxTimeoutMs"] as const).filter(
+    const shellOnly = (["timeoutMs", "maxOutputBytes", "maxTimeoutMs", "finishReserveMs"] as const).filter(
       (key) => settings[key] !== undefined,
     );
     if (shellOnly.length > 0 && !(SHELL_TOOLS as readonly string[]).includes(name)) {

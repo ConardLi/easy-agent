@@ -3650,6 +3650,11 @@
                 "queue": {
                   "type": "boolean"
                 },
+                "timeoutMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 2147483647
+                },
                 "images": {
                   "type": "array",
                   "items": {
@@ -16642,6 +16647,10 @@
         },
         "stopMessage": {
           "type": "string"
+        },
+        "timedOut": {
+          "type": "boolean",
+          "const": true
         },
         "followUps": {
           "type": "array",

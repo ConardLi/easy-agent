@@ -591,6 +591,7 @@ test("only the queued submission expires, without interrupting the current or ne
   assert.equal(expired.turnId, null);
   assert.equal(expired.handled, false);
   assert.equal(expired.reason, "aborted");
+  assert.equal(expired.timedOut, true);
   assert.match(expired.stopMessage!, /Time limit/);
   assert.equal(fixture.requests.length, n + 1);
   const next = session.send("Read again.", { queue: true });
@@ -618,6 +619,7 @@ test("expiry dismisses paused approval and cannot authorize a stale write", asyn
   const next = session.send("Next turn.", { queue: true });
   const result = await turn;
   assert.equal(result.reason, "aborted");
+  assert.equal(result.timedOut, true);
   assert.match(result.stopMessage!, /Time limit/);
   assert.deepEqual(completed, [result.stopMessage]);
   assert.equal(session.respond(request.id, { decision: "allow_once" }), "stale");
@@ -636,6 +638,7 @@ test("a delayed tool response cannot trigger a write after the deadline", async 
   const result = await session.send("Wait for a delayed write.", { timeoutMs: 400 });
   assert.equal(fixture.requests.length, n + 1);
   assert.equal(result.reason, "aborted");
+  assert.equal(result.timedOut, true);
   assert.match(result.stopMessage!, /Time limit/);
   assert.equal((await session.send("Ready yet?")).reason, "completed");
   assert.equal(started.includes("expired-tool"), false);
@@ -664,4 +667,69 @@ test("the remaining time reminder only appears on the eligible model request", a
   await session.send("Review the result.");
   assert.doesNotMatch(JSON.stringify(fixture.requests[n + 1]?.messages), /remain in this turn/);
   await session.close();
+});
+
+test("foreground work has a fixed cutoff even when a command is retried", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const { foregroundTimeouts } = await import("../tools/shellExecution.js");
+  const { shellToolLimits } = await import("../tools/shellToolConfig.js");
+  const owner = new SessionControl(() => {});
+  let now = 0;
+  const deadline = new TurnDeadline(600_000, () => now);
+  const command = { timeoutMs: 300_000, idleTimeoutMs: 200_000 };
+  const limits = shellToolLimits("Bash");
+  const plan = (reserve = limits.finishReserveMs) =>
+    owner.run("test", () => foregroundTimeouts(command, { ...limits, finishReserveMs: reserve }), deadline);
+  assert.deepEqual(foregroundTimeouts(command, limits), { ...command, deadlineLimited: false });
+  assert.deepEqual(plan(), { ...command, deadlineLimited: false });
+  now = 454_642;
+  assert.equal(deadline.remainingMs, 145_358);
+  assert.deepEqual(plan(), { timeoutMs: 130_358, idleTimeoutMs: 130_358, deadlineLimited: true });
+  assert.deepEqual(plan(0), { timeoutMs: 145_358, idleTimeoutMs: 145_358, deadlineLimited: true });
+  assert.deepEqual(plan(2000), { timeoutMs: 143_358, idleTimeoutMs: 143_358, deadlineLimited: true });
+  const idle = { timeoutMs: 300_000, idleTimeoutMs: 500 };
+  assert.deepEqual(
+    owner.run("test", () => foregroundTimeouts(idle, limits), deadline),
+    {
+      timeoutMs: 130_358,
+      idleTimeoutMs: 500,
+      deadlineLimited: true,
+    },
+  );
+  now = 585_000;
+  const skipped = plan();
+  assert.ok(
+    "content" in skipped &&
+      skipped.isError &&
+      typeof skipped.content === "string" &&
+      /not started/.test(skipped.content),
+  );
+  assert.equal(deadline.expired, false);
+  now += 15_000;
+  assert.equal(deadline.expired, true);
+  assert.equal(new TurnDeadline(1_000, () => 0).remainingForWorkMs(15_000), 850);
+});
+
+test("a timed foreground command returns its partial result to the model before the turn ends", {
+  skip: process.platform === "win32",
+}, async () => {
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([
+    { kind: "tool", name: "Bash", input: { command: "printf 'receipt-27\\n'; sleep 30", timeout: 60_000 } },
+    { kind: "text", text: "Received 27. Verification did not finish." },
+  ]);
+  try {
+    const result = await session.send("Run the operation once and report its status.", { timeoutMs: 6500 });
+    assert.equal(result.reason, "completed");
+    assert.equal(result.timedOut, undefined);
+    assert.equal(fixture.requests.length, n + 2);
+    const messages = JSON.stringify(fixture.requests[n + 1]?.messages);
+    assert.match(messages, /Timed out after/);
+    assert.match(messages, /turn deadline/);
+    assert.match(messages, /STDOUT:.*receipt-27/);
+  } finally {
+    await session.close();
+  }
 });

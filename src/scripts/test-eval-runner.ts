@@ -25,7 +25,15 @@ import {
   runTrial,
   tallyLine,
 } from "./eval/runner.js";
-import { compareRuns, type EvalRun, renderReport, type TaskResult, totals, wilson } from "./eval/summary.js";
+import {
+  compareRuns,
+  type EvalRun,
+  renderReport,
+  type TaskResult,
+  totals,
+  type TrialResult,
+  wilson,
+} from "./eval/summary.js";
 import { loadSuiteTasks, loadTasks, prepareWorkspace, runCheck, selectTasks, validateTask } from "./eval/tasks.js";
 import { createAnthropicFixture, FIXTURE_MODEL, fixtureProfile } from "./fixtures/anthropicFixture.js";
 
@@ -527,6 +535,24 @@ test("the final tree protects original files and catches extra or redirected out
   }
 });
 
+// The host and SDK share a deadline. Only a terminal report can supply turn and usage counters.
+function checkTimeout(result: TrialResult, stream: string, turns: number): void {
+  assert.equal(result.outcome, "timeout");
+  const tally = newTally();
+  for (const line of stream.split("\n")) tallyLine(tally, line);
+  if (tally.result?.timed_out === true) {
+    assert.equal(tally.result.is_error, true);
+    assert.equal(result.error, "Agent reported that the task deadline expired");
+    assert.equal(result.turns, turns);
+    assert.equal(result.usage?.input_tokens, (turns - 1) * 10);
+    assert.equal(result.usage?.output_tokens, (turns - 1) * 5);
+  } else {
+    assert.equal(result.error, "no result after 3s");
+    assert.equal(result.turns, null);
+    assert.equal(result.usage, null);
+  }
+}
+
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
@@ -601,12 +627,12 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
 
     // Timeout: the reply comes after the task's limit; the Agent is stopped.
     fixture.script([{ kind: "text", text: "too late", delayMs: 8000 }]);
+    const started = Date.now();
     const slow = await trial("slow", 1);
-    assert.equal(slow.result.outcome, "timeout");
+    checkTimeout(slow.result, await saved("slow", 1, "stream.jsonl"), 1);
     assert.equal(slow.result.passed, false);
-    assert.equal(slow.result.turns, null);
-    assert.match(slow.result.error ?? "", /no result after 3s/);
-    assert.ok(slow.result.duration_ms >= 3000 && slow.result.duration_ms < 8000);
+    // The absolute deadline is set before the process starts.
+    assert.ok(Date.now() - started >= 3000 && slow.result.duration_ms < 8000);
   } finally {
     await fixture.close();
     await rm(root, { recursive: true, force: true });
@@ -860,11 +886,38 @@ test("dialogue sends later inputs only after a completed turn, preserving one se
       model,
       outDir: path.join(root, "4"),
     });
-    assert.equal(interrupted.result.outcome, "timeout");
+    const interruptedStream = await read(4, "stream.jsonl");
+    checkTimeout(interrupted.result, interruptedStream, 2);
     assert.equal(interrupted.result.tool_calls, 1);
-    assert.equal(interrupted.result.turns, null);
-    assert.equal(interrupted.result.usage, null);
-    assert.doesNotMatch(await read(4, "stream.jsonl"), /ticket 73/);
+    assert.doesNotMatch(interruptedStream, /ticket 73/);
+
+    // Observe the actual RPC requests. Startup and earlier turns spend the same task budget.
+    const peer = path.join(root, "observe.mjs");
+    await writeFile(
+      peer,
+      `import {createInterface} from "node:readline";
+      for await (const line of createInterface({input: process.stdin})) {
+        const {id, method, params} = JSON.parse(line);
+        if (method === "session/send") console.error(params.timeoutMs);
+        if (method === "session/create" || method === "session/send") {
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        const result = method === "session/send" ? {reason:"completed"} : {sessionId:"test"};
+        console.log(JSON.stringify({jsonrpc:"2.0", id, result}));
+      }`,
+    );
+    await runTrial({
+      task,
+      trial: 5,
+      agent: { executable: process.execPath, args: [peer] },
+      model,
+      outDir: path.join(root, "5"),
+    });
+    const budgets = (await read(5, "stderr.txt")).trim().split("\n").map(Number);
+    assert.equal(budgets.length, 2);
+    assert.ok(budgets.every((ms) => Number.isInteger(ms) && ms > 0));
+    assert.ok(budgets[0]! <= task.timeoutSeconds * 1000 - 40);
+    assert.ok(budgets[1]! <= budgets[0]! - 40);
   } finally {
     await fixture.close();
     await rm(root, { recursive: true, force: true });

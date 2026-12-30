@@ -289,6 +289,24 @@ await check("tools.config gives one tool's settings and reports names and keys t
   );
 });
 
+await check("the shell finish reserve accepts zero and rejects invalid limits", () => {
+  const configured = (finishReserveMs: number) =>
+    resolveSpec({ tuned: { tools: { config: { Bash: { finishReserveMs } } } } }, "tuned");
+  assert.deepEqual(toolConfigOf(configured(0), "Bash"), { finishReserveMs: 0 });
+  for (const limit of [-1, 0.1, 2_147_483_648]) {
+    assert.ok(
+      configured(limit).issues.some((issue) => issue.level === "error" && issue.path?.startsWith("tools.config.Bash")),
+      `invalid reserve: ${limit}`,
+    );
+  }
+  const config = { PowerShell: { finishReserveMs: 2500 }, Read: { finishReserveMs: 100 } };
+  const resolved = resolveSpec({ tuned: { tools: { config } } }, "tuned");
+  assert.deepEqual(toolConfigOf(resolved, "PowerShell"), config.PowerShell);
+  assert.deepEqual(toolConfigProblems(resolved, ["PowerShell", "Read"]), [
+    "tools.config.Read: finishReserveMs apply only to Bash and PowerShell",
+  ]);
+});
+
 await check("without a selection or a runtime every enabled tool stays", () => {
   const expected = getRegisteredTools()
     .filter((tool) => tool.isEnabled())
@@ -475,7 +493,7 @@ try {
   });
 
   await check("tools.config sets the shell timeout and output limit and a tool's result limit", async () => {
-    const shellLimits = { timeoutMs: 1500, maxOutputBytes: 40 };
+    const shellLimits = { timeoutMs: 1500, maxOutputBytes: 40, finishReserveMs: 1000 };
     await writeJson(userSettings, {
       harnesses: {
         ...harnesses,
@@ -523,6 +541,21 @@ try {
       const slow = await shell.call({ command: `node -e "setTimeout(() => {}, 20000)"` }, { cwd });
       assert.match(String(slow.content), /^Timed out after 1500 ms; the command was stopped/m);
       assert.equal(slow.isError, true);
+      assert.doesNotMatch(String(slow.content), /turn deadline/);
+      const { SessionControl } = await import("../core/sessionControl.js");
+      const { TurnDeadline } = await import("../core/turnDeadline.js");
+      const control = new SessionControl(() => {});
+      let now = 0;
+      const deadline = new TurnDeadline(10_000, () => now);
+      now = 8_000; // 2000 ms left, including 1000 ms reserved in this Agent's settings.
+      const timed = await control.run(
+        "shell",
+        () => shell.call({ command: process.platform === "win32" ? "Start-Sleep -Seconds 5" : "sleep 5" }, { cwd }),
+        deadline,
+      );
+      assert.equal(timed.isError, true);
+      assert.match(String(timed.content), /Timed out after 1000 ms/);
+      assert.match(String(timed.content), /turn deadline/);
       // The checks below are about output limits and which timeout applies, not
       // about speed. Windows runners can take many seconds to start PowerShell and
       // then a nested Node process, so use PowerShell's own commands there and

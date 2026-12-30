@@ -550,7 +550,14 @@ export class SessionController {
 
   async #sendText(input: string, images: PastedImage[], deadline?: TurnDeadline): Promise<TurnResult> {
     if (deadline?.expired)
-      return { handled: false, turnId: null, reason: "aborted", stopMessage: deadline.message, followUps: [] };
+      return {
+        handled: false,
+        turnId: null,
+        reason: "aborted",
+        timedOut: true,
+        stopMessage: deadline.message,
+        followUps: [],
+      };
     const batch = input || images.length ? undefined : this.#inScope(() => this.#nextBackgroundInput());
     if (batch?.deadline && (!deadline || batch.deadline.remainingMs <= deadline.remainingMs)) deadline = batch.deadline;
     if (!input && !images.length && !batch) {
@@ -1061,6 +1068,7 @@ export class SessionController {
     });
 
     const result: TurnResult = {
+      ...(expired && !this.#control.stopped ? { timedOut: true } : {}),
       turnId,
       handled: outcome.handled,
       ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
@@ -1078,6 +1086,7 @@ export class SessionController {
         turnId: null,
         handled: false,
         reason: "aborted",
+        timedOut: true,
         stopMessage: deadline.message,
         followUps: [],
       });

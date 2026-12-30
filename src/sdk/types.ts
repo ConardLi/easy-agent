@@ -941,6 +941,8 @@ export interface TurnResult {
   stopMessage?: string;
   /** Tool turns the agentic loop ran. */
   toolTurns?: number;
+  /** The submission deadline expired. User cancellation also aborts a turn but omits this flag. */
+  timedOut?: true;
   /** Turns the session ran afterwards on its own (plan follow-ups). */
   followUps: TurnResult[];
 }

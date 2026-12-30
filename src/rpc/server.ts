@@ -181,8 +181,8 @@ export class RpcServer {
         ...(fromMessage !== undefined ? { fromMessage } : {}),
       }),
     }),
-    "session/send": async ({ sessionId, input, queue, images }) =>
-      this.#session(sessionId).send(input, { queue, images }),
+    "session/send": async ({ sessionId, input, queue, images, timeoutMs }) =>
+      this.#session(sessionId).send(input, { queue, images, timeoutMs }),
     "session/progress": async ({ sessionId }) => this.#session(sessionId).getProgress(),
     "session/pause": async ({ sessionId }) => this.#session(sessionId).pause(),
     "session/continue": async ({ sessionId }) => this.#session(sessionId).resume(),

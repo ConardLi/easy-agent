@@ -296,6 +296,34 @@ async function buildRecording(): Promise<string> {
     const stopped = JSON.parse(timeout.stdout);
     assert.equal(stopped.is_error, true);
     assert.match(stopped.result, /Time limit of 500 ms/);
+    assert.equal(stopped.timed_out, true);
+    assert.match(help.stdout, /--deadline-ms/);
+    const atStart = requests.length;
+    for (const flags of [
+      ["--deadline-ms", "1.5"],
+      ["--deadline-ms", String(Date.now() + 3_000_000_000)],
+      ["--deadline-ms", "1", "--timeout-ms", "500"],
+    ]) {
+      const invalid = await runCli(cwd, home, baseURL, ["-p", "test", ...flags]);
+      assert.equal(invalid.code, 1);
+      assert.match(invalid.stderr, /--deadline-ms/);
+    }
+    const past = await runCli(cwd, home, baseURL, [
+      "-p",
+      "Do not start.",
+      "--model",
+      FIXTURE_MODEL,
+      "--deadline-ms",
+      String(Date.now() - 1),
+      "--output-format",
+      "json",
+    ]);
+    const expired = JSON.parse(past.stdout);
+    assert.equal(past.code, 1);
+    assert.equal(expired.timed_out, true);
+    assert.equal(expired.is_error, true);
+    assert.equal(expired.num_turns, 0);
+    assert.equal(requests.length, atStart);
 
     const beforeText = requests.length;
     const textResult = await runCli(

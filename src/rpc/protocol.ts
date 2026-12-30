@@ -180,6 +180,7 @@ const TurnResultSchema: z.ZodType = z.lazy(() =>
     reason: z.enum(["completed", "aborted", "model_error", "max_turns", "blocking_limit"]).optional(),
     toolTurns: z.number().int().optional(),
     stopMessage: z.string().optional(),
+    timedOut: z.literal(true).optional(),
     followUps: z.array(TurnResultSchema),
   }),
 );
@@ -965,6 +966,8 @@ export const MethodParams = {
     input: z.string(),
     /** Wait for a running turn to finish instead of failing with `busy`. */
     queue: z.boolean().optional(),
+    /** Milliseconds for this submission, including queue time and automatic follow-ups. */
+    timeoutMs: z.number().int().positive().max(2147483647).optional(),
     /** Base64 images the model sees with the input. */
     images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
   }),
