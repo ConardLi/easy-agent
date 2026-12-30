@@ -28,7 +28,9 @@ export async function runDialogue(options: DialogueOptions) {
   let answer = "";
   let error = "";
   let toolTurns = 0;
-  let endedTurns = 0;
+  const endedTurns: string[] = [];
+  const reportedTurns: string[] = [];
+  let measured = false;
   let usage: Usage | undefined;
   let harness: { name: string; hash: string } | undefined;
   const bypass = permissionMode === "bypass";
@@ -65,7 +67,7 @@ export async function runDialogue(options: DialogueOptions) {
           usage = event.usage.total;
           break;
         case "turn_completed":
-          endedTurns++;
+          endedTurns.push(event.turnId);
           toolTurns += event.toolTurns ?? 0;
           break;
         case "request_opened": {
@@ -85,6 +87,14 @@ export async function runDialogue(options: DialogueOptions) {
     },
   });
   const call = (method: string, params: Record<string, unknown> = {}) => peer.request(method, params).response;
+  // A single submission can approve a plan and run its implementation. Only
+  // turns that actually started have a corresponding completion event.
+  function recordSubmission(result: TurnResult): TurnResult {
+    if (result.turnId !== null) reportedTurns.push(result.turnId);
+    let last = result;
+    for (const next of result.followUps ?? []) last = recordSubmission(next);
+    return last;
+  }
   async function converse() {
     let reason: TurnResult["reason"];
     try {
@@ -111,12 +121,21 @@ export async function runDialogue(options: DialogueOptions) {
         answer = "";
         error = "";
         emit({ type: "user", message: { role: "user", content: prompt } });
-        let completed = (await call("session/send", { sessionId, input: prompt, timeoutMs })) as TurnResult;
-        while (completed.followUps?.length) completed = completed.followUps[completed.followUps.length - 1]!;
+        measured = false;
+        const submission = (await call("session/send", { sessionId, input: prompt, timeoutMs })) as TurnResult;
+        const completed = recordSubmission(submission);
+        measured =
+          reportedTurns.length > 0 &&
+          endedTurns.length === reportedTurns.length &&
+          reportedTurns.every((id, index) => id === endedTurns[index]);
         timedOut = completed.timedOut === true;
         reason = completed.reason;
         if (reason !== "completed") {
           error ||= completed.stopMessage ?? reason ?? "No model turn completed";
+          break;
+        }
+        if (!measured) {
+          error = "The RPC turn completion events do not match the submitted turns.";
           break;
         }
       }
@@ -128,7 +147,7 @@ export async function runDialogue(options: DialogueOptions) {
     } finally {
       input.end();
     }
-    const measured = turn > 0 && endedTurns === turn;
+    measured &&= endedTurns.length === reportedTurns.length;
     const ok = reason === "completed" && measured;
     emit({
       type: "result",

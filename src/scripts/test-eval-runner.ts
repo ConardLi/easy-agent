@@ -896,28 +896,63 @@ test("dialogue sends later inputs only after a completed turn, preserving one se
     await writeFile(
       peer,
       `import {createInterface} from "node:readline";
+      const mode = process.argv[2];
+      const emit = event => console.log(JSON.stringify({
+        jsonrpc:"2.0", method:"session/event", params:{sessionId:"test", ...event}
+      }));
+      let send = 0;
       for await (const line of createInterface({input: process.stdin})) {
         const {id, method, params} = JSON.parse(line);
         if (method === "session/send") console.error(params.timeoutMs);
         if (method === "session/create" || method === "session/send") {
           await new Promise(resolve => setTimeout(resolve, 50));
         }
-        const result = method === "session/send" ? {reason:"completed"} : {sessionId:"test"};
+        let result = {sessionId:"test"};
+        if (method === "session/send") {
+          send++;
+          const turnId = "turn-" + send;
+          result = {turnId, reason:"completed", followUps:[]};
+          emit({type:"turn_completed", turnId, toolTurns:1});
+          if (send === 1) {
+            const timedOut = mode === "timeout";
+            result.followUps.push({turnId:"implementation", reason:timedOut ? "aborted" : "completed", timedOut, followUps:[]});
+            emit({type:"turn_completed", turnId:mode === "mismatch" ? "other" : "implementation", toolTurns:2});
+          }
+          emit({type:"usage_changed", usage:{total:{input_tokens:send * 30, output_tokens:send * 10}}});
+          emit({type:"assistant_message", message:{role:"assistant", content:send === 2 ? "73" : "draft"}});
+        }
         console.log(JSON.stringify({jsonrpc:"2.0", id, result}));
       }`,
     );
-    await runTrial({
-      task,
-      trial: 5,
-      agent: { executable: process.execPath, args: [peer] },
-      model,
-      outDir: path.join(root, "5"),
-    });
+    const observe = (trial: number, mode: string) =>
+      runTrial({
+        task,
+        trial,
+        agent: { executable: process.execPath, args: [peer, mode] },
+        model,
+        outDir: path.join(root, String(trial)),
+      });
+    const approved = await observe(5, "approve");
+    assert.equal(approved.result.outcome, "completed");
+    assert.equal(approved.result.passed, true);
+    assert.equal(approved.result.turns, 4);
+    assert.equal(approved.result.usage?.input_tokens, 60);
     const budgets = (await read(5, "stderr.txt")).trim().split("\n").map(Number);
     assert.equal(budgets.length, 2);
     assert.ok(budgets.every((ms) => Number.isInteger(ms) && ms > 0));
     assert.ok(budgets[0]! <= task.timeoutSeconds * 1000 - 40);
     assert.ok(budgets[1]! <= budgets[0]! - 40);
+
+    const expired = await observe(6, "timeout");
+    assert.equal(expired.result.outcome, "timeout");
+    assert.equal(expired.result.turns, 3);
+    assert.equal(expired.result.usage?.input_tokens, 30);
+    assert.doesNotMatch(await read(6, "stream.jsonl"), /ticket 73/);
+
+    const mismatch = await observe(7, "mismatch");
+    assert.equal(mismatch.result.outcome, "error");
+    assert.equal(mismatch.result.usage, null);
+    assert.doesNotMatch(await read(7, "stream.jsonl"), /ticket 73/);
   } finally {
     await fixture.close();
     await rm(root, { recursive: true, force: true });

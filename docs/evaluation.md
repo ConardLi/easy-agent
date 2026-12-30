@@ -80,6 +80,8 @@ npm run -s eval -- --model my-profile --track live --trials 1
 
 An optional `followUps` array in `task.json` holds subsequent user messages. The runner sends the initial prompt and each follow-up in the same RPC session, waiting for a normal turn end before sending the next. The turn limit applies per user message and the timeout covers the whole trial. Review the stream for intermediate behavior. Final checks see the last reply and the resulting workspace.
 
+An approved plan can start additional turns within a single submission. The runner matches completion events against the turn IDs returned by the session, including those automatic turns. It uses the latest cumulative usage snapshot. A mismatch prevents further inputs and leaves counters unavailable.
+
 Live tasks use public records that can change or become unavailable. Inspect the stream for the actual query, returned evidence and any errors. A correct answer alone cannot establish that a lookup occurred. Keep live scores separate from fixture results. The gate excludes live tasks and diagnostic sampling.
 
 With `--milestones`, the runner samples constrained workspace tasks during execution. After the Agent exits, it checks stable snapshots in separate temporary directories. It saves up to 12 snapshots in memory, each limited to 256 entries and 2 MiB of file content. Periodic samples are 250 ms apart. Checks have a two-second limit each and a shared ten-second budget. Inspect `milestones.json` for the first observed pass, skipped states and unknown results. The interval until exit may include useful verification. Sampling can miss intermediate states and never changes the final score.
