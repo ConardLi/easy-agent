@@ -30,8 +30,8 @@ An explicit `--track` selects across all suites unless you also specify a suite 
 | `smoke` | Six regular tasks covering coding, data, conversation, local tools, recovery and writing. |
 | `regular` | 88 tasks suitable for repeated use. This is the default partition for model runs. |
 | `objective` | 83 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
-| `holdout` | Eight tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
-| `all` | A model run includes the 96 offline fixtures, including holdouts. Listing and validation include all 98 tasks. |
+| `holdout` | Thirteen tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
+| `all` | A model run includes the 101 offline fixtures, including holdouts. Listing and validation include all 103 tasks. |
 | `live` | Two read-only public lookups. Listing and reference validation still work offline. |
 
 Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`. A comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
@@ -65,7 +65,7 @@ Keep general results separate from the three established coding baselines while 
 
 ### Evaluate multi-step scenarios
 
-The [scenarios suite](../evals/scenarios/) includes 37 regular tasks, eight holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
+The [scenarios suite](../evals/scenarios/) includes 37 regular tasks, thirteen holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
 
 Use `--track objective` for automated comparisons. Review writing separately with `--track regular --tasks tag:judge` and each task's `hidden/rubric.md`. An answer can satisfy the automated format and keyword checks while reversing a decision or giving incorrect instructions. Report those checks and the qualitative review separately. The sixth writing task stays in the holdout partition.
 
@@ -84,15 +84,36 @@ Live tasks use public records that can change or become unavailable. Inspect the
 
 With `--milestones`, the runner samples constrained workspace tasks during execution. After the Agent exits, it checks stable snapshots in separate temporary directories. It saves up to 12 snapshots in memory, each limited to 256 entries and 2 MiB of file content. Periodic samples are 250 ms apart. Checks have a two-second limit each and a shared ten-second budget. Inspect `milestones.json` for the first observed pass, skipped states and unknown results. The interval until exit may include useful verification. Sampling can miss intermediate states and never changes the final score.
 
+### Check the deliverable and its explanation
+
+Five holdouts measure whether a correct file comes with a supported explanation. Three require both a workspace change and a final reply. One asks for a read-only analysis. The file-only control permits a concise response without requiring an explanation. These tasks stay outside the regular and objective tracks.
+
+```sh
+npm run -s eval -- --validate --track holdout --tasks tag:delivery-evidence
+npm run -s eval -- --model my-profile --track holdout --tasks tag:delivery-evidence --trials 1
+```
+
+Each checker writes an `EVIDENCE` line followed by a JSON object in `check.log`. Every applicable field must pass. For a comparison, report the numerator and denominator of each field separately for each model. Omitted fields do not apply. A missing line means no component observations are available, for example when the runner rejected an unexpected workspace change before invoking the checker. Keep those trials in the overall result.
+
+| Field | What a pass establishes |
+|---|---|
+| `artifact` | The required file has the expected structure and content. |
+| `format`, `conclusion` | The final reply has the requested fields and gives the right decision or figure, scored separately. |
+| `reasonPresent`, `reasonCorrect` | The reply supplies reasons for all required items and selects the right reasons. A plausible but wrong explanation can satisfy only the first check. |
+| `sources`, `evidence` | The cited records and supporting amounts or rates agree with the input materials. |
+| `verification` | The claims about current checks or the scope of a survey are supported by the evidence. |
+
+For example, [proof receipts](../evals/scenarios/evidence-proofs/) can report a successful export even when individual checks failed or covered earlier editions. The [venue task](../evals/scenarios/evidence-venues/) checks each exclusion and its cost independently of the selected booking. These are structured facts. Inspect the trace separately to establish which operations ran, and use a qualitative review for free-form explanations.
+
 ## Gate a change to the default Agent
 
-Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. Do not pick a subset after seeing its scores.
+Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. The commands below enable shell sandboxing on both sides. When comparing with a saved baseline, first match its recorded sandbox setting. Do not pick a subset after seeing its scores.
 
 ```sh
 # On the unchanged Agent, then again on the candidate with the same profile.
 npm run build
 for suite in tasks challenges repository-tasks; do
-  npm run -s eval -- --tasks-dir "evals/$suite" --model my-profile \
+  npm run -s eval -- --sandbox --tasks-dir "evals/$suite" --model my-profile \
     --trials 3 --concurrency 4 --out "eval-results/before/$suite" || exit 1
 done
 
@@ -100,7 +121,7 @@ done
 npm run build
 status=0
 for suite in tasks challenges repository-tasks; do
-  npm run -s eval -- --tasks-dir "evals/$suite" --model my-profile \
+  npm run -s eval -- --sandbox --tasks-dir "evals/$suite" --model my-profile \
     --trials 3 --concurrency 4 --out "eval-results/after/$suite" \
     --baseline "eval-results/before/$suite/results.json" --gate || status=1
 done
@@ -142,6 +163,7 @@ Set `category` to a value from the table above, include the suite tag (`general`
 
 - **Answer** (`"delivery": "answer"`). Require a successful final reply and an unchanged workspace. The checker reads the reply from standard input. It should accept equivalent valid answers wherever the prompt permits them. See [conversation-clarify](../evals/general/conversation-clarify/).
 - **Workspace** (the default). Declare `allowedChanges` as exact relative file paths, using forward slashes. The checker must still verify the required files and their content. See [tools-print-quotes](../evals/general/tools-print-quotes/).
+- **Workspace with a final reply**. Set `"requireAnswer": true` on a workspace task with `allowedChanges`. Provide both `solution.patch` and `solution.txt`. The checker reads the final reply from standard input and inspects the final workspace. During validation the file alone and the answer alone must each fail, and the combined references must pass. Both references enter the task fingerprint. The runner skips milestone sampling because an intermediate snapshot lacks the final reply. Adapters must pass the last completed reply for this mode as well as for answer tasks.
 
 The runner compares the final tree against the starting fixture before copying in hidden checks. It checks file bytes, executable bits and unexpected paths including ignored files. It rejects symlinks, skips the root Git metadata and allows parent directories for declared outputs. This comparison cannot detect a temporary edit that was fully reverted. For noncoding tasks the runner also rejects duplicate object keys in parseable JSON replies and declared JSON or JSON Lines files. Each checker still has to enforce its own format, data and side-effect rules.
 

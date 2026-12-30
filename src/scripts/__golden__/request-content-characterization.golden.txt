@@ -30,14 +30,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -127,14 +127,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -237,14 +237,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -312,14 +312,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S3 8342 chars 590e089a8243>>",
+      "text": "<<S3 8342 chars 529d6865172e>>",
       "type": "text"
     }
   ],
@@ -391,14 +391,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -466,14 +466,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S5 8433 chars 13c5c16e7a73>>",
+      "text": "<<S5 8433 chars ad18897825c0>>",
       "type": "text"
     }
   ],
@@ -524,7 +524,7 @@ body: {
     {
       "content": [
         {
-          "text": "<<S6 212 chars cc3431651e8d>>",
+          "text": "<<S6 252 chars f0ea6401521f>>",
           "type": "text"
         },
         {
@@ -545,14 +545,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -568,11 +568,7 @@ body: {
     "<<T5 Glob>>",
     "<<T6 Grep>>",
     "<<T7 Bash>>",
-    "<<T14 MemoryWrite>>",
-    "<<T15 TaskCreate>>",
-    "<<T16 TaskUpdate>>",
     "<<T20 Skill>>",
-    "<<T22 Agent>>",
     "<<T26 ToolSearch>>"
   ]
 }
@@ -609,14 +605,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -685,14 +681,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -788,14 +784,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -841,11 +837,11 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11863 chars fe8202932880>>",
+      "content": "<<S9 11872 chars 8906b2a2027e>>",
       "role": "system"
     },
     {
-      "content": "<<S10 202 chars ebdd7de40ce9>>",
+      "content": "<<S10 242 chars df9615e6866c>>",
       "role": "user"
     }
   ],
@@ -862,12 +858,8 @@ body: {
     "<<T32 Glob>>",
     "<<T33 Grep>>",
     "<<T34 Bash>>",
-    "<<T35 MemoryWrite>>",
-    "<<T36 TaskCreate>>",
-    "<<T37 TaskUpdate>>",
-    "<<T38 Skill>>",
-    "<<T39 Agent>>",
-    "<<T40 ToolSearch>>"
+    "<<T35 Skill>>",
+    "<<T36 ToolSearch>>"
   ]
 }
 
@@ -882,7 +874,7 @@ body: {
     {
       "parts": [
         {
-          "text": "<available-deferred-tools>\nAskUserQuestion\nBashOutput\nConnectModel\nEnterPlanMode\nKillBash\nListMcpResources\nModelInfo\nReadMcpResource\nTaskGet\nTaskList\nWebFetch\nWebSearch\n</available-deferred-tools>"
+          "text": "<<S11 236 chars 1049c8c9b364>>"
         },
         {
           "text": "Hello."
@@ -897,26 +889,22 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11863 chars fe8202932880>>"
+        "text": "<<S9 11872 chars 8906b2a2027e>>"
       }
     ]
   },
   "tools": [
     {
       "functionDeclarations": [
-        "<<T41 Read>>",
-        "<<T42 Write>>",
-        "<<T43 Edit>>",
-        "<<T44 MultiEdit>>",
-        "<<T45 Glob>>",
-        "<<T46 Grep>>",
-        "<<T47 Bash>>",
-        "<<T48 MemoryWrite>>",
-        "<<T49 TaskCreate>>",
-        "<<T50 TaskUpdate>>",
-        "<<T51 Skill>>",
-        "<<T52 Agent>>",
-        "<<T53 ToolSearch>>"
+        "<<T37 Read>>",
+        "<<T38 Write>>",
+        "<<T39 Edit>>",
+        "<<T40 MultiEdit>>",
+        "<<T41 Glob>>",
+        "<<T42 Grep>>",
+        "<<T43 Bash>>",
+        "<<T44 Skill>>",
+        "<<T45 ToolSearch>>"
       ]
     }
   ]
@@ -954,14 +942,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S11 3481 chars b59d551dfbe6>>",
+      "text": "<<S12 3490 chars c95132334848>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8099 chars f1056482a044>>",
+      "text": "<<S2 8099 chars f6cb2af6ba6a>>",
       "type": "text"
     }
   ],
@@ -1029,14 +1017,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S12 3724 chars 69186f3fdf54>>",
+      "text": "<<S13 3724 chars 69186f3fdf54>>",
       "type": "text"
     }
   ],
@@ -1104,14 +1092,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3762 chars 4e308d7d3d77>>",
+      "text": "<<S1 3771 chars 81c53f27e3e4>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S13 8402 chars 4b1b5d690624>>",
+      "text": "<<S14 8402 chars 4b1b5d690624>>",
       "type": "text"
     }
   ],
@@ -1149,7 +1137,7 @@ body: {
 
 ## Content
 
-=== S1 (4e308d7d3d77)
+=== S1 (81c53f27e3e4)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -1158,7 +1146,7 @@ Treat the current working directory and explicitly configured additional directo
 
 Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Use Read before editing or overwriting an existing file. Keep changes in place and within scope. Preserve existing behavior unless the user asks for a change.
 
 Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
@@ -1166,7 +1154,7 @@ For Easy Agent model settings, answer directly (Settings → Models, /model for 
 
 Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
-For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
+For complex work that needs tracking, use TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress and update it as work proceeds. A single simple change needs no plan.
 
 Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
 
@@ -1174,29 +1162,18 @@ Check each requirement against the actual result, including boundary cases and h
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
-When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+On failure, inspect the error and change your approach.
 
 Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished. Ground reasons and figures in the original inputs and latest corrections. Verify the final artifact independently of your proposed answer. Claim only what the checks actually establish.
 
 </SYSTEM_STATIC_CONTEXT>
 
-=== S2 (f1056482a044)
+=== S2 (f6cb2af6ba6a)
 <SYSTEM_DYNAMIC_CONTEXT>
-
-Environment:
-- Current working directory: <CWD>
-- Today's date: <DATE>
-- Operating system: <OS>
-
-You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
-
-The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
-
-The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
@@ -1280,6 +1257,17 @@ Use memory for information that should help in future conversations, not just th
 
 If information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.
 
+Environment:
+- Current working directory: <CWD>
+- Today's date: <DATE>
+- Operating system: <OS>
+
+You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
+
+The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
+
+The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
+
 Memory index:
 # Project Memory
 
@@ -1357,9 +1345,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Read"
 }
 
-=== T2 (be563bebe61d)
+=== T2 (b7f29b0aff20)
 {
-  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it with the Read tool this session and it is unchanged. Shell output does not count. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
   "input_schema": {
     "properties": {
       "content": {
@@ -1380,9 +1368,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Write"
 }
 
-=== T3 (67cad78a10ad)
+=== T3 (a2ea0590aaa5)
 {
-  "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+  "description": "Replace text in an existing file. Use the Read tool first. Shell output does not count, and an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string exactly, excluding Read's line numbers and tab. Preserves line endings, encoding and BOM. Unique fallbacks try quote style, trailing spaces, then uniform indentation shifts (re-indenting new_string). The result identifies the fallback. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "input_schema": {
     "properties": {
       "file_path": {
@@ -1394,11 +1382,11 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "old_string": {
-        "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
+        "description": "Exact text including indentation",
         "type": "string"
       },
       "replace_all": {
-        "description": "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",
+        "description": "Replace every occurrence (default false).",
         "type": "boolean"
       }
     },
@@ -1537,9 +1525,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Grep"
 }
 
-=== T7 (714d45ef130e)
+=== T7 (816f039cb8de)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.\nExit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\nFresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root.\nA command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). Allow time for long jobs.\nEach stream keeps ~30000 bytes from both ends. For cuts, grep or tail the full output file named in the result.\nNo terminal or input. Use noninteractive flags and avoid pagers and editors.\nFor servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash.",
   "input_schema": {
     "properties": {
       "command": {
@@ -1555,7 +1543,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "number"
       },
       "run_in_background": {
-        "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+        "description": "Start in the background and return a job id.",
         "type": "boolean"
       },
       "timeout": {
@@ -2091,30 +2079,8 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ConnectModel"
 }
 
-=== S3 (590e089a8243)
+=== S3 (529d6865172e)
 <SYSTEM_DYNAMIC_CONTEXT>
-
-Environment:
-- Current working directory: <CWD>
-- Today's date: <DATE>
-- Operating system: <OS>
-
-Project memory (AGENT.md):
-# Source: <CWD>/AGENTS.md
-# Project rules
-
-Run `npm test` before every commit.
-
-# Source: <CWD>/AGENT.md
-# Agent notes
-
-Prefer small pull requests.
-
-You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
-
-The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
-
-The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
@@ -2197,6 +2163,28 @@ If the user is about to act on a remembered fact, verify it first. If memory con
 Use memory for information that should help in future conversations, not just this one.
 
 If information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.
+
+Environment:
+- Current working directory: <CWD>
+- Today's date: <DATE>
+- Operating system: <OS>
+
+Project memory (AGENT.md):
+# Source: <CWD>/AGENTS.md
+# Project rules
+
+Run `npm test` before every commit.
+
+# Source: <CWD>/AGENT.md
+# Agent notes
+
+Prefer small pull requests.
+
+You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
+
+The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
+
+The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Memory index:
 # Project Memory
@@ -2329,19 +2317,8 @@ Rules:
 
 Plan file: <HOME>/.easy-agent/plans/<SLUG>.md
 
-=== S5 (13c5c16e7a73)
+=== S5 (ad18897825c0)
 <SYSTEM_DYNAMIC_CONTEXT>
-
-Environment:
-- Current working directory: <CWD>
-- Today's date: <DATE>
-- Operating system: <OS>
-
-You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
-
-The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
-
-The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
@@ -2424,6 +2401,17 @@ If the user is about to act on a remembered fact, verify it first. If memory con
 Use memory for information that should help in future conversations, not just this one.
 
 If information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.
+
+Environment:
+- Current working directory: <CWD>
+- Today's date: <DATE>
+- Operating system: <OS>
+
+You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
+
+The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
+
+The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Memory index:
 # Project Memory
@@ -2507,18 +2495,22 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ToolSearch"
 }
 
-=== S6 (cc3431651e8d)
+=== S6 (f0ea6401521f)
 <available-deferred-tools>
+Agent
 AskUserQuestion
 BashOutput
 ConnectModel
 EnterPlanMode
 KillBash
 ListMcpResources
+MemoryWrite
 ModelInfo
 ReadMcpResource
+TaskCreate
 TaskGet
 TaskList
+TaskUpdate
 WebFetch
 WebSearch
 mcp__echo__echo
@@ -2570,7 +2562,7 @@ This session is being continued from a previous conversation that ran out of con
 
 The user said hello and the assistant greeted them.
 
-=== S9 (fe8202932880)
+=== S9 (8906b2a2027e)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -2579,7 +2571,7 @@ Treat the current working directory and explicitly configured additional directo
 
 Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Use Read before editing or overwriting an existing file. Keep changes in place and within scope. Preserve existing behavior unless the user asks for a change.
 
 Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
@@ -2587,7 +2579,7 @@ For Easy Agent model settings, answer directly (Settings → Models, /model for 
 
 Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
-For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
+For complex work that needs tracking, use TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress and update it as work proceeds. A single simple change needs no plan.
 
 Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
 
@@ -2595,28 +2587,17 @@ Check each requirement against the actual result, including boundary cases and h
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
-When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+On failure, inspect the error and change your approach.
 
 Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished. Ground reasons and figures in the original inputs and latest corrections. Verify the final artifact independently of your proposed answer. Claim only what the checks actually establish.
 
 </SYSTEM_STATIC_CONTEXT>
 
 <SYSTEM_DYNAMIC_CONTEXT>
-
-Environment:
-- Current working directory: <CWD>
-- Today's date: <DATE>
-- Operating system: <OS>
-
-You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
-
-The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
-
-The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
@@ -2700,6 +2681,17 @@ Use memory for information that should help in future conversations, not just th
 
 If information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.
 
+Environment:
+- Current working directory: <CWD>
+- Today's date: <DATE>
+- Operating system: <OS>
+
+You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
+
+The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
+
+The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
+
 Memory index:
 # Project Memory
 
@@ -2751,18 +2743,22 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== S10 (ebdd7de40ce9)
+=== S10 (df9615e6866c)
 <available-deferred-tools>
+Agent
 AskUserQuestion
 BashOutput
 ConnectModel
 EnterPlanMode
 KillBash
 ListMcpResources
+MemoryWrite
 ModelInfo
 ReadMcpResource
+TaskCreate
 TaskGet
 TaskList
+TaskUpdate
 WebFetch
 WebSearch
 </available-deferred-tools>Hello.
@@ -2796,10 +2792,10 @@ WebSearch
   "type": "function"
 }
 
-=== T29 (64d15f747d25)
+=== T29 (6e7e19faec7b)
 {
   "function": {
-    "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
+    "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it with the Read tool this session and it is unchanged. Shell output does not count. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
     "name": "Write",
     "parameters": {
       "properties": {
@@ -2822,10 +2818,10 @@ WebSearch
   "type": "function"
 }
 
-=== T30 (52e520ae11d0)
+=== T30 (ae9f54a279ad)
 {
   "function": {
-    "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+    "description": "Replace text in an existing file. Use the Read tool first. Shell output does not count, and an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string exactly, excluding Read's line numbers and tab. Preserves line endings, encoding and BOM. Unique fallbacks try quote style, trailing spaces, then uniform indentation shifts (re-indenting new_string). The result identifies the fallback. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
     "name": "Edit",
     "parameters": {
       "properties": {
@@ -2838,11 +2834,11 @@ WebSearch
           "type": "string"
         },
         "old_string": {
-          "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
+          "description": "Exact text including indentation",
           "type": "string"
         },
         "replace_all": {
-          "description": "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",
+          "description": "Replace every occurrence (default false).",
           "type": "boolean"
         }
       },
@@ -2991,10 +2987,10 @@ WebSearch
   "type": "function"
 }
 
-=== T34 (71310ac69869)
+=== T34 (7e7eac3924c9)
 {
   "function": {
-    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+    "description": "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.\nExit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\nFresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root.\nA command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). Allow time for long jobs.\nEach stream keeps ~30000 bytes from both ends. For cuts, grep or tail the full output file named in the result.\nNo terminal or input. Use noninteractive flags and avoid pagers and editors.\nFor servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash.",
     "name": "Bash",
     "parameters": {
       "properties": {
@@ -3011,7 +3007,7 @@ WebSearch
           "type": "number"
         },
         "run_in_background": {
-          "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+          "description": "Start in the background and return a job id.",
           "type": "boolean"
         },
         "timeout": {
@@ -3028,156 +3024,7 @@ WebSearch
   "type": "function"
 }
 
-=== T35 (0db556c55f6a)
-{
-  "function": {
-    "description": "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
-    "name": "MemoryWrite",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "content": {
-          "description": "Complete Markdown body without frontmatter.",
-          "type": "string"
-        },
-        "description": {
-          "description": "One-line hook used in MEMORY.md.",
-          "type": "string"
-        },
-        "file_name": {
-          "description": "Optional .md file name without directories. Omit for automatic naming.",
-          "type": "string"
-        },
-        "name": {
-          "description": "Short memory title.",
-          "type": "string"
-        },
-        "type": {
-          "description": "Memory type.",
-          "enum": [
-            "user",
-            "feedback",
-            "project",
-            "reference"
-          ],
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "description",
-        "type",
-        "content"
-      ],
-      "type": "object"
-    }
-  },
-  "type": "function"
-}
-
-=== T36 (83253fee5b4a)
-{
-  "function": {
-    "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
-    "name": "TaskCreate",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "activeForm": {
-          "description": "Present-continuous form shown in the spinner when the task is in_progress, e.g. 'Fixing login bug'. If omitted, the subject is used.",
-          "type": "string"
-        },
-        "description": {
-          "description": "What needs to be done. One or two paragraphs is fine.",
-          "minLength": 1,
-          "type": "string"
-        },
-        "metadata": {
-          "additionalProperties": true,
-          "description": "Free-form metadata attached to the task.",
-          "type": "object"
-        },
-        "subject": {
-          "description": "Imperative one-line title, e.g. 'Fix login bug'.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "subject",
-        "description"
-      ],
-      "type": "object"
-    }
-  },
-  "type": "function"
-}
-
-=== T37 (4c7ecc5db4a7)
-{
-  "function": {
-    "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
-    "name": "TaskUpdate",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "activeForm": {
-          "description": "Present-continuous form shown in the spinner while the task is in_progress.",
-          "type": "string"
-        },
-        "addBlockedBy": {
-          "description": "Task ids that block this task (upstream dependencies).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "addBlocks": {
-          "description": "Task ids that this task blocks (downstream dependencies).",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "description": {
-          "description": "New description.",
-          "type": "string"
-        },
-        "metadata": {
-          "additionalProperties": true,
-          "description": "Metadata keys to merge. Set a key to null to delete it.",
-          "type": "object"
-        },
-        "status": {
-          "description": "New status. 'deleted' removes the task and cleans up references.",
-          "enum": [
-            "pending",
-            "in_progress",
-            "completed",
-            "deleted"
-          ],
-          "type": "string"
-        },
-        "subject": {
-          "description": "New subject (imperative form).",
-          "type": "string"
-        },
-        "taskId": {
-          "description": "The id of the task to update.",
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "taskId"
-      ],
-      "type": "object"
-    }
-  },
-  "type": "function"
-}
-
-=== T38 (359cae18df0f)
+=== T35 (359cae18df0f)
 {
   "function": {
     "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
@@ -3203,62 +3050,7 @@ WebSearch
   "type": "function"
 }
 
-=== T39 (d79983cd5a5a)
-{
-  "function": {
-    "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
-    "name": "Agent",
-    "parameters": {
-      "additionalProperties": false,
-      "properties": {
-        "description": {
-          "description": "A short (3-5 word) name for the task, shown in the UI.",
-          "type": "string"
-        },
-        "isolation": {
-          "description": "Filesystem isolation level. 'worktree' runs the sub-agent inside a fresh `git worktree` so its file edits don't touch the main working copy until you review them. When omitted, falls back to the agent definition's `isolation` field, then to 'none'. Setting this explicitly OVERRIDES the agent definition — pass 'none' only when you have a strong reason to bypass an agent that was defined with worktree isolation. Worktree isolation requires the working directory to be inside a git repository; otherwise the sub-agent runs without isolation and a warning is returned alongside the result.",
-          "enum": [
-            "none",
-            "worktree"
-          ],
-          "type": "string"
-        },
-        "model": {
-          "description": "Optional model override for this sub-agent. If omitted, the agent definition's `model` is used; if that is also omitted, the parent's model is used.",
-          "type": "string"
-        },
-        "name": {
-          "description": "Agent Teams only — register this sub-agent as a named teammate under the active team. The name becomes the address other members use in `SendMessage({ to: \"<name>\", ... })`. Must be a short alphanumeric handle (e.g. \"backend\", \"reviewer\"). Requires `team_name` to also be set and forces `run_in_background: true` (a named teammate that runs in the foreground would never be reachable by a message). Available only when the Agent Teams feature flag is on; omit otherwise.",
-          "type": "string"
-        },
-        "prompt": {
-          "description": "Self-contained task description for the sub-agent. The sub-agent has no access to the main conversation, so include all the context it needs.",
-          "type": "string"
-        },
-        "run_in_background": {
-          "description": "If true, the sub-agent runs in the background. The tool call returns immediately with `{ status: 'async_launched', agent_id, output_file }`. You will be automatically notified via a `<task-notification>` user message when the sub-agent finishes — do NOT sleep, poll, or proactively check on its progress. Use foreground (default) when you need the agent's results before you can proceed; use background only when you have independent work to do in parallel.",
-          "type": "boolean"
-        },
-        "subagent_type": {
-          "description": "Which sub-agent definition to use (e.g. 'general-purpose', 'Explore', or a custom name from .easy-agent/agents/). Defaults to 'general-purpose'.",
-          "type": "string"
-        },
-        "team_name": {
-          "description": "Agent Teams only — the team to which this named teammate belongs. Must match the currently active team (the one returned by your previous `TeamCreate` call). Required when `name` is set; ignored otherwise.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "prompt",
-        "description"
-      ],
-      "type": "object"
-    }
-  },
-  "type": "function"
-}
-
-=== T40 (de6497eb51b2)
+=== T36 (de6497eb51b2)
 {
   "function": {
     "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
@@ -3284,7 +3076,27 @@ WebSearch
   "type": "function"
 }
 
-=== T41 (14e2090ced0c)
+=== S11 (1049c8c9b364)
+<available-deferred-tools>
+Agent
+AskUserQuestion
+BashOutput
+ConnectModel
+EnterPlanMode
+KillBash
+ListMcpResources
+MemoryWrite
+ModelInfo
+ReadMcpResource
+TaskCreate
+TaskGet
+TaskList
+TaskUpdate
+WebFetch
+WebSearch
+</available-deferred-tools>
+
+=== T37 (14e2090ced0c)
 {
   "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 16000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. Directories return entries. Images and Jupyter notebook source cells are supported.",
   "name": "Read",
@@ -3310,9 +3122,9 @@ WebSearch
   }
 }
 
-=== T42 (dada4f360932)
+=== T38 (819a724cfc4a)
 {
-  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
+  "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it with the Read tool this session and it is unchanged. Shell output does not count. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
   "name": "Write",
   "parameters": {
     "properties": {
@@ -3333,9 +3145,9 @@ WebSearch
   }
 }
 
-=== T43 (b34d481270c0)
+=== T39 (ae15fd97ded1)
 {
-  "description": "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark. When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, and indentation that differs by the same amount on every line (new_string is then re-indented to match). Such a match must be unique, and the result says which was used. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+  "description": "Replace text in an existing file. Use the Read tool first. Shell output does not count, and an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string exactly, excluding Read's line numbers and tab. Preserves line endings, encoding and BOM. Unique fallbacks try quote style, trailing spaces, then uniform indentation shifts (re-indenting new_string). The result identifies the fallback. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
   "name": "Edit",
   "parameters": {
     "properties": {
@@ -3348,11 +3160,11 @@ WebSearch
         "type": "string"
       },
       "old_string": {
-        "description": "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
+        "description": "Exact text including indentation",
         "type": "string"
       },
       "replace_all": {
-        "description": "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",
+        "description": "Replace every occurrence (default false).",
         "type": "boolean"
       }
     },
@@ -3365,7 +3177,7 @@ WebSearch
   }
 }
 
-=== T44 (c7f8e27126fa)
+=== T40 (c7f8e27126fa)
 {
   "description": "Apply several replacements to one file in a single call. Edits apply in order, each to the result of the previous one, and follow Edit's matching rules (exact text first, one match unless replace_all is true). As with Edit, the file must have been read in this session and be unchanged since. If any edit fails to match, nothing is written and the error names the edit and shows where the file differs.",
   "name": "MultiEdit",
@@ -3409,7 +3221,7 @@ WebSearch
   }
 }
 
-=== T45 (779bf4755a54)
+=== T41 (779bf4755a54)
 {
   "description": "Find files by glob, e.g. **/*.ts or src/**/test_*.py. Returns a limited list of paths, newest first by default. Includes hidden files but skips .git and ignored paths by default. Narrow the pattern or path if truncated. Use instead of find or ls in Bash.",
   "name": "Glob",
@@ -3436,7 +3248,7 @@ WebSearch
   }
 }
 
-=== T46 (b8281e22f102)
+=== T42 (b8281e22f102)
 {
   "description": "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
   "name": "Grep",
@@ -3490,9 +3302,9 @@ WebSearch
   }
 }
 
-=== T47 (de2c39bbf000)
+=== T43 (ff059635cd37)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.\nExit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\nFresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root.\nA command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). Allow time for long jobs.\nEach stream keeps ~30000 bytes from both ends. For cuts, grep or tail the full output file named in the result.\nNo terminal or input. Use noninteractive flags and avoid pagers and editors.\nFor servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash.",
   "name": "Bash",
   "parameters": {
     "properties": {
@@ -3509,7 +3321,7 @@ WebSearch
         "type": "number"
       },
       "run_in_background": {
-        "description": "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+        "description": "Start in the background and return a job id.",
         "type": "boolean"
       },
       "timeout": {
@@ -3524,142 +3336,7 @@ WebSearch
   }
 }
 
-=== T48 (90f7cf9b9e0d)
-{
-  "description": "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
-  "name": "MemoryWrite",
-  "parameters": {
-    "properties": {
-      "content": {
-        "description": "Complete Markdown body without frontmatter.",
-        "type": "string"
-      },
-      "description": {
-        "description": "One-line hook used in MEMORY.md.",
-        "type": "string"
-      },
-      "file_name": {
-        "description": "Optional .md file name without directories. Omit for automatic naming.",
-        "type": "string"
-      },
-      "name": {
-        "description": "Short memory title.",
-        "type": "string"
-      },
-      "type": {
-        "description": "Memory type.",
-        "enum": [
-          "user",
-          "feedback",
-          "project",
-          "reference"
-        ],
-        "type": "string"
-      }
-    },
-    "required": [
-      "name",
-      "description",
-      "type",
-      "content"
-    ],
-    "type": "object"
-  }
-}
-
-=== T49 (ae842f6f9966)
-{
-  "description": "Create a structured task for the current session's persistent task graph. Tasks survive restarts and /clear, and support dependencies via blocks/blockedBy. Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, then mark progress with TaskUpdate. A single simple change needs no tasks.",
-  "name": "TaskCreate",
-  "parameters": {
-    "properties": {
-      "activeForm": {
-        "description": "Present-continuous form shown in the spinner when the task is in_progress, e.g. 'Fixing login bug'. If omitted, the subject is used.",
-        "type": "string"
-      },
-      "description": {
-        "description": "What needs to be done. One or two paragraphs is fine.",
-        "minLength": 1,
-        "type": "string"
-      },
-      "metadata": {
-        "description": "Free-form metadata attached to the task.",
-        "type": "object"
-      },
-      "subject": {
-        "description": "Imperative one-line title, e.g. 'Fix login bug'.",
-        "minLength": 1,
-        "type": "string"
-      }
-    },
-    "required": [
-      "subject",
-      "description"
-    ],
-    "type": "object"
-  }
-}
-
-=== T50 (03b8d60c5b5c)
-{
-  "description": "Update a task in the persistent task graph. Use this to mark progress (pending → in_progress → completed), edit fields, add dependencies, or delete tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
-  "name": "TaskUpdate",
-  "parameters": {
-    "properties": {
-      "activeForm": {
-        "description": "Present-continuous form shown in the spinner while the task is in_progress.",
-        "type": "string"
-      },
-      "addBlockedBy": {
-        "description": "Task ids that block this task (upstream dependencies).",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "addBlocks": {
-        "description": "Task ids that this task blocks (downstream dependencies).",
-        "items": {
-          "type": "string"
-        },
-        "type": "array"
-      },
-      "description": {
-        "description": "New description.",
-        "type": "string"
-      },
-      "metadata": {
-        "description": "Metadata keys to merge. Set a key to null to delete it.",
-        "type": "object"
-      },
-      "status": {
-        "description": "New status. 'deleted' removes the task and cleans up references.",
-        "enum": [
-          "pending",
-          "in_progress",
-          "completed",
-          "deleted"
-        ],
-        "type": "string"
-      },
-      "subject": {
-        "description": "New subject (imperative form).",
-        "type": "string"
-      },
-      "taskId": {
-        "description": "The id of the task to update.",
-        "minLength": 1,
-        "type": "string"
-      }
-    },
-    "required": [
-      "taskId"
-    ],
-    "type": "object"
-  }
-}
-
-=== T51 (e7a08afc8893)
+=== T44 (e7a08afc8893)
 {
   "description": "Execute a named skill within the current conversation. Pass the skill's `name` (as listed in the system-reminder block of available skills) and optional `args` string. The skill's instructions are returned as text — read them and continue the conversation following those instructions. Use a skill instead of improvising when one matches the user's request.",
   "name": "Skill",
@@ -3681,58 +3358,7 @@ WebSearch
   }
 }
 
-=== T52 (540b29a0f9cf)
-{
-  "description": "Delegate a focused subtask to a specialized sub-agent. The sub-agent runs in its own context window with its own tool set, completes the task, and returns a concise summary. Use this when the subtask requires multiple tool calls (search, read many files, etc.) and you want to keep the main conversation context clean. Choose `subagent_type` based on the available sub-agent definitions listed in the system prompt's <system-reminder> block. Defaults to 'general-purpose' if omitted. The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. To run independent sub-agents at the same time, call Agent several times in one response.",
-  "name": "Agent",
-  "parameters": {
-    "properties": {
-      "description": {
-        "description": "A short (3-5 word) name for the task, shown in the UI.",
-        "type": "string"
-      },
-      "isolation": {
-        "description": "Filesystem isolation level. 'worktree' runs the sub-agent inside a fresh `git worktree` so its file edits don't touch the main working copy until you review them. When omitted, falls back to the agent definition's `isolation` field, then to 'none'. Setting this explicitly OVERRIDES the agent definition — pass 'none' only when you have a strong reason to bypass an agent that was defined with worktree isolation. Worktree isolation requires the working directory to be inside a git repository; otherwise the sub-agent runs without isolation and a warning is returned alongside the result.",
-        "enum": [
-          "none",
-          "worktree"
-        ],
-        "type": "string"
-      },
-      "model": {
-        "description": "Optional model override for this sub-agent. If omitted, the agent definition's `model` is used; if that is also omitted, the parent's model is used.",
-        "type": "string"
-      },
-      "name": {
-        "description": "Agent Teams only — register this sub-agent as a named teammate under the active team. The name becomes the address other members use in `SendMessage({ to: \"<name>\", ... })`. Must be a short alphanumeric handle (e.g. \"backend\", \"reviewer\"). Requires `team_name` to also be set and forces `run_in_background: true` (a named teammate that runs in the foreground would never be reachable by a message). Available only when the Agent Teams feature flag is on; omit otherwise.",
-        "type": "string"
-      },
-      "prompt": {
-        "description": "Self-contained task description for the sub-agent. The sub-agent has no access to the main conversation, so include all the context it needs.",
-        "type": "string"
-      },
-      "run_in_background": {
-        "description": "If true, the sub-agent runs in the background. The tool call returns immediately with `{ status: 'async_launched', agent_id, output_file }`. You will be automatically notified via a `<task-notification>` user message when the sub-agent finishes — do NOT sleep, poll, or proactively check on its progress. Use foreground (default) when you need the agent's results before you can proceed; use background only when you have independent work to do in parallel.",
-        "type": "boolean"
-      },
-      "subagent_type": {
-        "description": "Which sub-agent definition to use (e.g. 'general-purpose', 'Explore', or a custom name from .easy-agent/agents/). Defaults to 'general-purpose'.",
-        "type": "string"
-      },
-      "team_name": {
-        "description": "Agent Teams only — the team to which this named teammate belongs. Must match the currently active team (the one returned by your previous `TeamCreate` call). Required when `name` is set; ignored otherwise.",
-        "type": "string"
-      }
-    },
-    "required": [
-      "prompt",
-      "description"
-    ],
-    "type": "object"
-  }
-}
-
-=== T53 (62c96dea527a)
+=== T45 (62c96dea527a)
 {
   "description": "Fetches full schema definitions for deferred tools so they can be called.\n\nDeferred tools appear by name in <available-deferred-tools> messages. Until fetched, only the name is known — there is no parameter schema, so the tool cannot be invoked. This tool takes a query, matches it against the deferred tool list, and returns the matched tools' complete JSONSchema definitions inside a <functions> block. Once a tool's schema appears in that result, it is callable exactly like any tool defined at the top of the prompt.\n\nResult format: each matched tool appears as one <function>{\"description\": \"...\", \"name\": \"...\", \"parameters\": {...}}</function> line inside the <functions> block — the same encoding as the tool list at the top of this prompt.\n\nQuery forms:\n- \"select:Read,Edit,Grep\" — fetch these exact tools by name\n- \"notebook jupyter\" — keyword search, up to max_results best matches\n- \"+slack send\" — require \"slack\" in the name, rank by remaining terms",
   "name": "ToolSearch",
@@ -3754,14 +3380,14 @@ WebSearch
   }
 }
 
-=== S11 (b59d551dfbe6)
+=== S12 (c95132334848)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
 
 Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
 
-Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.
+Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Use Read before editing or overwriting an existing file. Keep changes in place and within scope. Preserve existing behavior unless the user asks for a change.
 
 Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.
 
@@ -3769,7 +3395,7 @@ For Easy Agent model settings, answer directly (Settings → Models, /model for 
 
 Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.
 
-For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.
+For complex work that needs tracking, use TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress and update it as work proceeds. A single simple change needs no plan.
 
 Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.
 
@@ -3777,17 +3403,17 @@ Check each requirement against the actual result, including boundary cases and h
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
 
-When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.
+On failure, inspect the error and change your approach.
 
 Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished. Ground reasons and figures in the original inputs and latest corrections. Verify the final artifact independently of your proposed answer. Claim only what the checks actually establish.
 
 </SYSTEM_STATIC_CONTEXT>
 
-=== S12 (69186f3fdf54)
+=== S13 (69186f3fdf54)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Environment:
@@ -3843,7 +3469,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== S13 (4b1b5d690624)
+=== S14 (4b1b5d690624)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Respond to the user in French, unless they explicitly ask for another language. Keep code, file paths, and identifiers unchanged.

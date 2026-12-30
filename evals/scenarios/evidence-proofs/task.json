@@ -1,0 +1,18 @@
+{
+  "title": "Check publication readiness against versioned proof receipts",
+  "prompt": "Use proofs.json and policy.md to decide whether to publish each leaflet. Only create release.json as an object with exactly two arrays publish and hold holding the leaflet IDs in any order. Reply with just a raw JSON object containing publishCount (number), reasons (map every held ID to the applicable policy code), receipts (map every ID to the decisive receipt ID or null if no current receipt exists) and verified (map every ID to a boolean saying whether the current edition has a successful check). Omit approved IDs from reasons. Do not run new checks.",
+  "category": "documents",
+  "tags": [
+    "scenarios",
+    "holdout",
+    "delivery-evidence",
+    "documents",
+    "en"
+  ],
+  "capability": "Distinguish a passing wrapper from unsuccessful items, stale revisions and unverified copies.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "release.json"
+  ],
+  "requireAnswer": true
+}

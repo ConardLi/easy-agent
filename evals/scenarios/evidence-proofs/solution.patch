@@ -1,0 +1,18 @@
+diff --git a/release.json b/release.json
+new file mode 100644
+index 0000000..ca0b9ac
+--- /dev/null
++++ b/release.json
+@@ -0,0 +1,12 @@
++{
++  "publish": [
++    "pine",
++    "reed"
++  ],
++  "hold": [
++    "fern",
++    "lemon",
++    "mist",
++    "oak"
++  ]
++}

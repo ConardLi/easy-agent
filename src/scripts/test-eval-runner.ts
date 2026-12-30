@@ -412,6 +412,87 @@ test("answer delivery grades only the successful final reply and fingerprints th
   }
 });
 
+test("a constrained workspace can require an independently checked final reply", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-joint-"));
+  try {
+    const dir = path.join(root, "joint");
+    const spec = { language: undefined, category: "documents", allowedChanges: ["greet.mjs"], requireAnswer: true };
+    await writeTask(root, "joint", spec);
+    const [task] = await loadTasks(root);
+    assert.ok(task);
+    assert.match((await validateTask(task)).problems.join(), /solution.txt is missing/);
+    const reference = path.join(dir, "solution.txt");
+    const checker = path.join(dir, "hidden", "check.mjs");
+    const correct = '{"word":"Hello"}';
+    await writeFile(reference, correct);
+    const reply = 'import fs from "node:fs"; const reply = fs.readFileSync(0,"utf8");';
+    const file = 'import { greet } from "./greet.mjs"; const file = greet("Ada") === "Hello, Ada!";';
+    const checks = async (condition: string) =>
+      writeFile(
+        checker,
+        [reply, file, 'console.log("artifact", file);', `process.exitCode = ${condition} ? 0 : 1;`].join("\n"),
+      );
+    await checks("file");
+    assert.match((await validateTask(task)).problems.join(), /without the required answer/);
+    await checks("reply");
+    assert.match((await validateTask(task)).problems.join(), /without the required files/);
+    await checks(`file && reply === ${JSON.stringify(correct)}`);
+    assert.deepEqual((await validateTask(task)).problems, []);
+    const model = await modelSetup(
+      { models: { local: { model: "local", protocol: "openai-chat", authentication: { type: "none" } } } },
+      "local",
+      {},
+    );
+    const fingerprint = async () => (await runConditions([task], model, 1, false)).suite;
+    const base = await fingerprint();
+    await writeFile(reference, "wrong");
+    assert.notEqual(await fingerprint(), base);
+    await writeFile(reference, correct);
+    await writeFile(path.join(dir, "solution.patch"), PATCH + "\n");
+    assert.notEqual(await fingerprint(), base);
+
+    const fake = path.join(root, "fake.mjs");
+    const run = async (trial: number, result: string, code: number) => {
+      await writeFile(
+        fake,
+        [
+          'import fs from "node:fs";',
+          `fs.writeFileSync("greet.mjs", ${JSON.stringify(FIXED)});`,
+          `console.log(JSON.stringify({type:"result",subtype:"success",result:${JSON.stringify(result)}}));`,
+          `process.exitCode = ${code};`,
+        ].join("\n"),
+      );
+      return (
+        await runTrial({
+          task,
+          model,
+          trial,
+          agent: { executable: process.execPath, args: [fake] },
+          outDir: path.join(root, String(trial)),
+          milestones: true,
+        })
+      ).result;
+    };
+    assert.equal((await run(1, correct, 0)).passed, true);
+    assert.equal(await readFile(path.join(root, "1", "answer.txt"), "utf8"), correct);
+    const timing = JSON.parse(await readFile(path.join(root, "1", "milestones.json"), "utf8"));
+    assert.match(timing.skipped, /without a final reply/);
+    assert.equal((await run(2, "wrong", 0)).passed, false);
+    assert.equal((await run(3, correct, 1)).passed, false);
+    const log = await readFile(path.join(root, "3", "check.log"), "utf8");
+    assert.match(log, /missing final answer/);
+    assert.match(log, /artifact true/);
+    assert.equal((await run(4, '{"word":"bye","word":"Hello"}', 0)).passed, false);
+    assert.match(await readFile(path.join(root, "4", "check.log"), "utf8"), /duplicate JSON key/);
+    await writeTask(root, "invalid", { requireAnswer: true });
+    await assert.rejects(loadTasks(root), /requires workspace delivery with allowedChanges/);
+    await writeTask(root, "invalid", { requireAnswer: true, delivery: "answer" });
+    await assert.rejects(loadTasks(root), /requires workspace delivery with allowedChanges/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("the final tree protects original files and catches extra or redirected outputs before checks run", {
   skip: process.platform === "win32",
 }, async () => {

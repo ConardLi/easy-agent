@@ -1,0 +1,13 @@
+diff --git a/loan.json b/loan.json
+index f4312ce..85dde61 100644
+--- a/loan.json
++++ b/loan.json
+@@ -1,6 +1,6 @@
+ {
+-  "hall": "东厅",
+-  "days": 12,
++  "hall": "西厅",
++  "days": 16,
+   "copies": 30,
+   "owner": "馆藏组"
+ }

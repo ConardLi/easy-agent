@@ -177,7 +177,7 @@ export async function runEvalCommand(
     if (flags.list) {
       for (const task of tasks)
         io.out(
-          `${task.id}  [${task.language ?? task.category + " / " + task.delivery}; ${task.tags.join(", ")}]  ${task.title}\n`,
+          `${task.id}  [${task.language ?? task.category + " / " + task.delivery}${task.requireAnswer ? " + answer" : ""}; ${task.tags.join(", ")}]  ${task.title}\n`,
         );
       return 0;
     }

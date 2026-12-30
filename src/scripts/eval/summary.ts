@@ -45,6 +45,7 @@ export interface TaskResult {
   /** Runs written before general tasks used only language and tags. */
   category?: string;
   delivery?: "answer" | "workspace";
+  requireAnswer?: true;
   tags: string[];
   issues: number[];
   trials: TrialResult[];

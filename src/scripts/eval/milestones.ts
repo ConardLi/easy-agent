@@ -104,9 +104,9 @@ async function checkSnapshot(
 export function observeMilestones(task: EvalTask, workspace: string, started: number) {
   const snapshots: Snapshot[] = [];
   let skipped =
-    task.delivery === "workspace" && task.allowedChanges?.length
+    task.delivery === "workspace" && !task.requireAnswer && task.allowedChanges?.length
       ? undefined
-      : "requires constrained workspace delivery";
+      : "requires constrained workspace delivery without a final reply";
   let dropped = 0;
   let last = "";
   let active: Promise<void> | undefined;

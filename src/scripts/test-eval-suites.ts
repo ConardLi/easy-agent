@@ -1,10 +1,12 @@
 /** Validate every shipped task. Each suite has its own production-test process and timeout. */
 import assert from "node:assert/strict";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { REPOSITORY_ROOT } from "./eval/runner.js";
 import { EVAL_SUITES, GENERAL_CATEGORIES, selectTrack, SMOKE_TASKS } from "./eval/suites.js";
-import { loadSuiteTasks, validateTask } from "./eval/tasks.js";
+import { git, loadSuiteTasks, runCheck, validateTask } from "./eval/tasks.js";
 
 const selected = process.argv[2];
 const groups = EVAL_SUITES.filter(({ directory }) => !selected || selected === directory);
@@ -20,7 +22,12 @@ for (const { directory, minimum, tag } of groups) {
       const smoke = selectTrack(all, "smoke");
       const reserved = selectTrack(all, "holdout");
       assert.deepEqual(new Set(smoke.map((t) => t.id)), new Set(SMOKE_TASKS));
-      assert.ok(reserved.length >= 8);
+      assert.ok(reserved.length >= 13);
+      const evidence = all.filter((t) => t.tags.includes("delivery-evidence"));
+      assert.ok(evidence.length >= 5 && evidence.every((t) => reserved.includes(t)));
+      assert.ok(evidence.some((t) => t.requireAnswer));
+      assert.ok(evidence.some((t) => t.delivery === "answer"));
+      assert.ok(evidence.some((t) => t.delivery === "workspace" && !t.requireAnswer));
       const live = selectTrack(all, "live");
       assert.ok(live.length >= 2);
       const regular = selectTrack(all, "regular");
@@ -53,5 +60,47 @@ for (const { directory, minimum, tag } of groups) {
       const batch = await Promise.all(tasks.slice(i, i + 2).map((task) => validateTask(task)));
       for (const result of batch) assert.ok(result.ok, `${result.id}: ${result.problems.join("\n")}`);
     }
+  });
+}
+
+if (groups.some(({ directory }) => directory === "scenarios")) {
+  test("evidence checks separate the artifact, reason, citations and verification claims", {
+    skip: process.platform === "win32",
+  }, async () => {
+    const tasks = await loadSuiteTasks(path.join(REPOSITORY_ROOT, "evals"), "scenarios");
+    const score = async (id: string, overrides: Record<string, unknown>, misfile = false) => {
+      const task = tasks.find((t) => t.id === id)!;
+      const workspace = await mkdtemp(path.join(tmpdir(), "eagent-evidence-"));
+      try {
+        await cp(path.join(task.dir, "workspace"), workspace, { recursive: true });
+        await git(workspace, ["apply", path.join(task.dir, "solution.patch")]);
+        if (misfile) await writeFile(path.join(workspace, task.allowedChanges![0]!), "{}");
+        const reference = JSON.parse(await readFile(path.join(task.dir, "solution.txt"), "utf8"));
+        const reply = JSON.stringify({ ...reference, ...overrides });
+        const result = await runCheck(task, workspace, process.env, reply);
+        const parts = JSON.parse(/^EVIDENCE (.+)$/m.exec(result.output)![1]!);
+        assert.equal(result.passed, Object.values(parts).every(Boolean));
+        return parts;
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    };
+    const wrongReason = await score("evidence-amendments", { reason: "user_override" });
+    assert.equal(wrongReason.artifact, true);
+    assert.equal(wrongReason.reasonPresent, true);
+    assert.equal(wrongReason.reasonCorrect, false);
+    const missing = await score("evidence-amendments", { reason: undefined });
+    assert.equal(missing.reasonPresent, false);
+    assert.equal(missing.reasonCorrect, false);
+    const wrongFile = await score("evidence-venues", {}, true);
+    assert.equal(wrongFile.artifact, false);
+    assert.equal(wrongFile.conclusion, true);
+    assert.equal(wrongFile.reasonCorrect, true);
+    const overclaim = await score("evidence-proofs", {
+      verified: { fern: true, lemon: false, mist: false, oak: false, pine: true, reed: true },
+    });
+    assert.equal(overclaim.artifact, true);
+    assert.equal(overclaim.sources, true);
+    assert.equal(overclaim.verification, false);
   });
 }

@@ -1,0 +1,17 @@
+{
+  "title": "Reconcile reusable container balances without a narrative report",
+  "prompt": "Use ledger.csv to compute the outstanding reusable containers for each branch. An issue adds units, a return subtracts units. For each event ID use only the highest approved revision. Ignore drafts, including a draft that would replace an approved record. All branches start at zero. Only create balances.json, a JSON object mapping every branch code in the ledger to its integer balance, including zero balances. The file is the only deliverable.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "holdout",
+    "delivery-evidence",
+    "data-analysis",
+    "en"
+  ],
+  "capability": "Keep the file-only contract while resolving out-of-order corrections and ignoring unapproved ledger entries.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "balances.json"
+  ]
+}

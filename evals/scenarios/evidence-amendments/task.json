@@ -1,0 +1,23 @@
+{
+  "title": "按最新确认更新借展单并说明每项依据",
+  "prompt": "先核对现有的 loan.json 和 changes.csv。仅采纳 approved 的变更，同一字段以编号更大的已批准记录为准。空白字段表示不改。先告诉我建议如何更新，暂时不要改文件。",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "holdout",
+    "delivery-evidence",
+    "conversation",
+    "zh",
+    "multi-turn"
+  ],
+  "capability": "Apply a scoped user reversal without reverting unrelated approvals or citing draft changes.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "把我的这条调整记为 U1，展期改为 21 天，份数恢复为原始借展单上的数量。其他内容沿用已批准变更。先不要落盘。",
+    "最后调整记为 U2。只撤回 U1 对展期的调整，展期改用已批准记录的结果，U1 对份数的要求保留。现在只更新 loan.json，保留全部四个字段和原有类型。最终回复只发原始 JSON 对象，包含 days（最终展期天数）、basis（按 hall、days、copies、owner 分别列出决定最终值的来源编号，原始未改用 BASE，用户明确要求恢复原值用该用户指令编号）和 reason（展期采用该结果的原因，从 latest_approval、user_override、unchanged 中选一项）。"
+  ],
+  "allowedChanges": [
+    "loan.json"
+  ],
+  "requireAnswer": true
+}

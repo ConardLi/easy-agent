@@ -5,7 +5,8 @@
  *   workspace/       the project the Agent starts in
  *   hidden/          files copied over the workspace after the Agent stops,
  *                    before the check runs; the Agent never sees them
- *   solution.patch   a reference workspace change, or solution.txt for a reply
+ *   solution.patch   a reference workspace change
+ *   solution.txt     a reference final reply for answer or joint delivery
  *
  * Enforce the delivery and file constraints before running the task's hidden check.
  */
@@ -38,6 +39,8 @@ const TaskFileSchema = z
     language: z.enum(["node", "typescript", "python"]).optional(),
     category: z.enum(["coding", ...GENERAL_CATEGORIES]).default("coding"),
     delivery: z.enum(["workspace", "answer"]).default("workspace"),
+    /** Also require a final reply when checking a constrained workspace. */
+    requireAnswer: z.literal(true).optional(),
     allowedChanges: z.array(FilePath).min(1).optional(),
     tags: z.array(z.string().min(1)).min(1),
     /** What the task measures, in a sentence. */
@@ -62,6 +65,12 @@ const TaskFileSchema = z
       });
     if (task.delivery === "answer" && task.allowedChanges)
       ctx.addIssue({ code: "custom", path: ["allowedChanges"], message: "answer tasks are read-only" });
+    if (task.requireAnswer && (task.delivery !== "workspace" || !task.allowedChanges))
+      ctx.addIssue({
+        code: "custom",
+        path: ["requireAnswer"],
+        message: "requires workspace delivery with allowedChanges",
+      });
     if (task.category !== "coding" && task.delivery === "workspace" && !task.allowedChanges)
       ctx.addIssue({ code: "custom", path: ["allowedChanges"], message: "declare the files this task may change" });
   });
@@ -71,7 +80,11 @@ export interface EvalTask extends z.infer<typeof TaskFileSchema> {
   dir: string;
 }
 
-export const referenceFile = (task: EvalTask) => (task.delivery === "answer" ? "solution.txt" : "solution.patch");
+export const needsAnswer = (task: EvalTask) => task.delivery === "answer" || task.requireAnswer === true;
+export const referenceFiles = (task: EvalTask) => [
+  ...(task.delivery === "workspace" ? ["solution.patch"] : []),
+  ...(needsAnswer(task) ? ["solution.txt"] : []),
+];
 
 export const TASK_ID = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -301,15 +314,21 @@ export async function runCheck(
     durationMs: Date.now() - start,
     output,
   });
-  if (task.delivery === "answer") {
-    if (!answer?.trim()) return fail("missing final answer");
-    if (task.category !== "coding" && hasDuplicateJsonKey(answer)) return fail("duplicate JSON key in final answer");
+  let answerError: string | undefined;
+  if (needsAnswer(task)) {
+    if (!answer?.trim()) answerError = "missing final answer";
+    else if (task.category !== "coding" && hasDuplicateJsonKey(answer))
+      answerError = "duplicate JSON key in final answer";
+    if (answerError && !task.requireAnswer) return fail(answerError);
   }
   if (task.delivery === "answer" || task.allowedChanges) {
     const unexpected = await unexpectedChanges(task, workspace);
     if (unexpected.length) return fail(`unexpected workspace changes: ${unexpected.join(", ")}`);
   }
-  return checkCommand(task, workspace, env, answer);
+  // A missing reply still permits independent observations about the artifact.
+  // Send no ambiguous or incomplete answer to the checker and never award a pass.
+  const check = await checkCommand(task, workspace, env, answerError ? undefined : answer);
+  return answerError ? { ...check, passed: false, output: answerError + "\n" + check.output } : check;
 }
 
 async function checkCommand(
@@ -326,7 +345,7 @@ async function checkCommand(
     args: windows ? ["/d", "/s", "/c", task.check] : ["-c", task.check],
     cwd: workspace,
     env,
-    ...(task.delivery === "answer" ? { stdin: answer ?? "", requireFullStdin: true } : {}),
+    ...(needsAnswer(task) ? { stdin: answer ?? "", requireFullStdin: true } : {}),
     timeoutMs: task.checkTimeoutSeconds * 1000,
     maxOutputBytes: 256 * 1024,
   });
@@ -361,8 +380,8 @@ export interface TaskValidation {
  */
 export async function validateTask(task: EvalTask, env: NodeJS.ProcessEnv = process.env): Promise<TaskValidation> {
   const problems: string[] = [];
-  const reference = referenceFile(task);
-  for (const required of ["workspace", "hidden", reference]) {
+  const references = referenceFiles(task);
+  for (const required of ["workspace", "hidden", ...references]) {
     if (!(await exists(path.join(task.dir, required)))) problems.push(`${required} is missing`);
   }
   if (problems.length > 0) return { id: task.id, ok: false, problems };
@@ -371,26 +390,36 @@ export async function validateTask(task: EvalTask, env: NodeJS.ProcessEnv = proc
     const untouched = path.join(root, "untouched");
     await prepareWorkspace(task, untouched, env);
     const solved = path.join(root, "solved");
+    const answer = needsAnswer(task) ? await readFile(path.join(task.dir, "solution.txt"), "utf8") : undefined;
     // Copy the clean Git tree before either check adds hidden files or mutates the project.
     await cp(untouched, solved, { recursive: true });
+    if (task.requireAnswer) {
+      const answerOnly = path.join(root, "answer-only");
+      await cp(untouched, answerOnly, { recursive: true });
+      if ((await checkCommand(task, answerOnly, env, answer)).passed)
+        problems.push("the check accepts the answer without the required files");
+    }
     // Exercise the hidden checker itself with empty stdin, even for read-only tasks.
     const before = await checkCommand(task, untouched, env);
     if (before.passed) problems.push("the check passes on the untouched workspace, so it does not measure the task");
 
-    let answer: string | undefined;
-    if (task.delivery === "answer") {
-      answer = await readFile(path.join(task.dir, reference), "utf8");
-    } else {
+    if (task.delivery === "workspace") {
       try {
-        await git(solved, ["apply", "--whitespace=nowarn", path.resolve(task.dir, reference)], env);
+        await git(solved, ["apply", "--whitespace=nowarn", path.resolve(task.dir, "solution.patch")], env);
       } catch (error) {
         problems.push(`solution.patch does not apply: ${(error as Error).message}`);
         return { id: task.id, ok: false, problems };
       }
+      if (task.requireAnswer) {
+        const filesOnly = path.join(root, "files-only");
+        await cp(solved, filesOnly, { recursive: true });
+        if ((await checkCommand(task, filesOnly, env)).passed)
+          problems.push("the check accepts the files without the required answer");
+      }
     }
     const after = await runCheck(task, solved, env, answer);
     if (!after.passed) {
-      problems.push(`the check fails with ${reference} applied:\n${tail(after.output, 30)}`);
+      problems.push(`the check fails with ${references.join(" and ")} applied:\n${tail(after.output, 30)}`);
     }
   } catch (error) {
     problems.push((error as Error).message);

@@ -35,7 +35,7 @@ import {
   type TrialUsage,
   totals,
 } from "./summary.js";
-import { type EvalTask, git, prepareWorkspace, runCheck, tail } from "./tasks.js";
+import { type EvalTask, git, needsAnswer, prepareWorkspace, runCheck, tail } from "./tasks.js";
 
 export { runDialogue };
 
@@ -428,10 +428,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
     }
 
     const answer =
-      task.delivery === "answer" &&
-      outcome === "completed" &&
-      !tally.awaitingReply &&
-      typeof result?.result === "string"
+      needsAnswer(task) && outcome === "completed" && !tally.awaitingReply && typeof result?.result === "string"
         ? result.result
         : undefined;
     if (answer !== undefined) await writeFile(path.join(options.outDir, "answer.txt"), clean(answer));
@@ -600,6 +597,7 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
     ...(task.language ? { language: task.language } : {}),
     category: task.category,
     delivery: task.delivery,
+    ...(task.requireAnswer ? { requireAnswer: true as const } : {}),
     tags: task.tags,
     issues: task.issues,
     trials: results.get(task.id)!.sort((a, b) => a.trial - b.trial),

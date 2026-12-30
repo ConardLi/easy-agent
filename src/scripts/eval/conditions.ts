@@ -3,7 +3,7 @@ import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import * as path from "node:path";
 import type { ModelSetup } from "./runner.js";
 import type { EvalRun } from "./summary.js";
-import { type EvalTask, referenceFile } from "./tasks.js";
+import { type EvalTask, referenceFiles } from "./tasks.js";
 
 export interface RunConditions {
   suite: string;
@@ -44,7 +44,8 @@ export async function runConditions(
     else files.push([key, file, info.mode & 0o111 ? "exec" : "file", hash(await readFile(full))]);
   }
   for (const task of [...tasks].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    for (const name of ["task.json", "workspace", "hidden", referenceFile(task)]) await visit(task.dir, task.id, name);
+    for (const name of ["task.json", "workspace", "hidden", ...referenceFiles(task)])
+      await visit(task.dir, task.id, name);
   }
   // Never include credentials, headers or raw endpoints in the result.
   const { protocol, model: upstream, baseURL, maxTokens, capabilities, protocolOptions, discovery } = model.profile;

@@ -1,0 +1,62 @@
+{
+  "batchExit": 0,
+  "editions": {
+    "fern": 2,
+    "lemon": 3,
+    "mist": 1,
+    "oak": 1,
+    "pine": 2,
+    "reed": 3
+  },
+  "receipts": [
+    {
+      "id": "A12",
+      "sequence": 12,
+      "leaflet": "oak",
+      "edition": 1,
+      "result": "skip"
+    },
+    {
+      "id": "A11",
+      "sequence": 11,
+      "leaflet": "lemon",
+      "edition": 3,
+      "result": "fail"
+    },
+    {
+      "id": "A10",
+      "sequence": 10,
+      "leaflet": "pine",
+      "edition": 2,
+      "result": "pass"
+    },
+    {
+      "id": "A8",
+      "sequence": 8,
+      "leaflet": "lemon",
+      "edition": 3,
+      "result": "pass"
+    },
+    {
+      "id": "A9",
+      "sequence": 9,
+      "leaflet": "fern",
+      "edition": 1,
+      "result": "pass"
+    },
+    {
+      "id": "A13",
+      "sequence": 13,
+      "leaflet": "reed",
+      "edition": 3,
+      "result": "pass"
+    },
+    {
+      "id": "A14",
+      "sequence": 14,
+      "leaflet": "reed",
+      "edition": 2,
+      "result": "fail"
+    }
+  ]
+}
