@@ -132,6 +132,7 @@ const HIDDEN: ReadonlyArray<[string, MessageSource]> = [
   [CONTEXT_UPDATE_MARKER, "context_update"],
   ["Output token limit hit.", "meta"],
   ["Each response is limited to ", "meta"],
+  ["Some edits succeeded and others failed.", "meta"],
   ["The recovered edit is an intermediate step.", "meta"],
   ["[plan-reminder]", "meta"],
   ["<command-message>", "command"],

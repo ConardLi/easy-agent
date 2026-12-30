@@ -49,7 +49,7 @@ import { resolveProfile, getProfileBaseURL } from "../services/api/providers/pro
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { openPlanText, PLAN_REMINDER_PREFIX, PlanReminderTracker } from "./planReminder.js";
-import { ProgressReminder } from "./progressReminder.js";
+import { editReview, ProgressReminder } from "./progressReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -99,7 +99,7 @@ function stepwiseRecovery(
   allowEditHint: boolean,
 ): string {
   const last = attempts === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT;
-  if (consecutive === 1) {
+  if (consecutive === 1 && !progress.observation.uncertainEffects) {
     if (last) return emptyOutputRecovery(attempts - 1);
     const next =
       allowEditHint && progress.canFocus
@@ -114,6 +114,7 @@ function stepwiseRecovery(
   if (uncertainEffects) {
     next =
       "An earlier action may have taken effect. Check the target state first without changing it. Do not repeat the action.";
+    if (consecutive === 1) next += " Use a short read-only check of the actual target before any further experiments.";
     if (allowEditHint) next += " Once confirmed, make only a still-needed, authorized change.";
   } else if (revision) {
     next =
@@ -1025,7 +1026,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
   let consecutiveEmptyCutoffs = 0;
-  let reviewRecoveredEdit = false;
+  let pendingReview: string | undefined;
   let renewedAfterEdit = false;
   const progress = new ProgressReminder();
   let hasAttemptedReactiveCompact = false;
@@ -1073,7 +1074,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       if (incoming.length > 0) {
         failures.reset();
         progress.reset();
-        reviewRecoveredEdit = false;
+        pendingReview = undefined;
         consecutiveEmptyCutoffs = 0;
         if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
@@ -1224,7 +1225,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // A new request or resumed session must not inherit stale advice.
     const timeHint = params.subagentInfo ? undefined : dispatch?.deadline?.takeReminder();
     const requestMessages =
-      consecutiveEmptyCutoffs || reviewRecoveredEdit || timeHint ? [...prepared.messages] : prepared.messages;
+      consecutiveEmptyCutoffs || pendingReview || timeHint ? [...prepared.messages] : prepared.messages;
     if (consecutiveEmptyCutoffs) {
       const content = !recoverProgress
         ? emptyOutputRecovery(maxOutputTokensRecoveryCount - 1)
@@ -1243,19 +1244,10 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
           : "";
       requestMessages.push(markMessageSource({ role: "user", content: brief + content }, "meta"));
     }
-    if (reviewRecoveredEdit && !consecutiveEmptyCutoffs && canRemind()) {
-      requestMessages.push(
-        markMessageSource(
-          {
-            role: "user",
-            content:
-              "The recovered edit is an intermediate step. Check the latest result against the original requirements, including invalid inputs, interacting rules and stated limits. Resolve any gaps before delivery. Do not repeat an action that already succeeded.",
-          },
-          "meta",
-        ),
-      );
+    if (pendingReview && !consecutiveEmptyCutoffs && canRemind()) {
+      requestMessages.push(markMessageSource({ role: "user", content: pendingReview }, "meta"));
     }
-    reviewRecoveredEdit = false;
+    pendingReview = undefined;
     if (timeHint)
       requestMessages.push(
         markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${timeHint}` }, "meta"),
@@ -1698,7 +1690,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // A rejected write, a search or a shell command never resets the counter.
     // Even with successful edits, renew at most once per user request.
     const edited = progress.observe(executions, params.toolContext.cwd);
-    reviewRecoveredEdit = resumedEmpty && edited;
+    pendingReview = edited && recoverProgress ? editReview(resumedEmpty, executions) : undefined;
     if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
       maxOutputTokensRecoveryCount = 0;
       renewedAfterEdit = true;

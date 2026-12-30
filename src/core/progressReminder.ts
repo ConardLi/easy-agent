@@ -27,6 +27,20 @@ const REVIEW_REVISIONS =
   "Commands have run across several edits. Separate changes to the requested work from changes to the checks. " +
   "Identify which requirements still need evidence for the latest version. Keep required tests and avoid expanding optional experiments.";
 
+/** Only a batch with a confirmed edit can trigger this one-request review.
+ * Keep the guidance independent of filenames and untrusted tool output. */
+export function editReview(recovered: boolean, batch: readonly ToolExecutionResult[]): string | undefined {
+  const partial = batch.some((e) => FILE_HISTORY_TOOLS.has(e.toolName) && e.result.isError);
+  if (!partial && !recovered) return;
+  const reason = partial
+    ? "Some edits succeeded and others failed. Check the actual state of each target and locate the original implementation before continuing. Respect denials."
+    : "The recovered edit is an intermediate step. Check it against the original requirements, including interacting rules and stated limits.";
+  return (
+    reason +
+    " Verify through the original entry point with the caller's exact inputs. If using a reference, preserve the same data representation and preconditions on both sides. Resolve gaps before delivery. Do not repeat an action that already succeeded."
+  );
+}
+
 /** One tracker per query. Count model rounds, including distinct checks run by the shell.
  * A reminder never decides that verification passed or stops the model from repairing a failure. */
 export class ProgressReminder {

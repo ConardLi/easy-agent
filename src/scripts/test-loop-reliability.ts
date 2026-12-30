@@ -314,6 +314,26 @@ try {
   assert.equal(once.result.reason, "model_error");
   await writeFile(join(cwd, "target.txt"), "sample");
   const inspect = (id: string) => message([call(id, "Read", { file_path: "target.txt" })], "tool_use");
+  const mixedWrites = (id: string) =>
+    message(
+      [
+        call("new-" + id, "Write", { file_path: id, content: "new" }),
+        call("blocked-" + id, "Write", { file_path: "target.txt", content: "invalid" }),
+      ],
+      "tool_use",
+    );
+  const mixed = await replay([mixedWrites("partial-write"), inspect("inspect-existing"), done], {}, 8000, false, true);
+  assert.equal(await readFile(join(cwd, "target.txt"), "utf8"), "sample");
+  assert.equal(await readFile(join(cwd, "partial-write"), "utf8"), "new");
+  assert.match(
+    JSON.stringify(mixed.bodies[1]!.messages),
+    /Some edits succeeded.*Respect denials.*original entry point/,
+  );
+  assert.doesNotMatch(JSON.stringify(mixed.bodies[2]!.messages), /Some edits succeeded/);
+  const disabledReview = await replay([mixedWrites("no-review"), done], { progressRecovery: false }, 8000, false, true);
+  assert.doesNotMatch(JSON.stringify(disabledReview.bodies[1]!.messages), /Some edits succeeded/);
+  const normal = await replay([create("clean-edit"), done], {}, 8000, false, true);
+  assert.doesNotMatch(JSON.stringify(normal.bodies[1]!.messages), /original entry point/);
   const afterRead = await replay(
     [inspect("inspect"), noAnswer, noAnswer, noAnswer, create("recovered"), inspect("recheck"), done],
     {},
@@ -327,6 +347,7 @@ try {
   assert.match(beforeWrite, /sample/);
   assert.match(JSON.stringify(afterRead.bodies[2]!.messages), /8000 output tokens.*512 tokens/);
   assert.match(JSON.stringify(afterRead.bodies[5]!.messages), /intermediate step.*original requirements/);
+  assert.match(JSON.stringify(afterRead.bodies[5]!.messages), /exact inputs.*representation and preconditions/);
   assert.doesNotMatch(JSON.stringify(afterRead.bodies[6]!.messages), /intermediate step|512 tokens/);
   assert.match(beforeWrite, /last continuation/);
   assert.match(beforeWrite, /one small edit/);
@@ -506,6 +527,10 @@ try {
       assert.equal(applied - before, 1);
       assert.equal(server.exchanges.length, 4);
       assert.ok(server.exchanges.every(({ request }) => request.body.max_tokens === 8192));
+      assert.match(
+        JSON.stringify(server.exchanges[2]!.request.body.messages),
+        /Check the target state first.*Do not repeat.*short read-only check/,
+      );
       const history = JSON.stringify(server.exchanges.at(-1)!.request.body.messages);
       assert.match(history, /Check the change.*receipt lost/);
       assert.equal(history.match(/Output token limit hit\./g)?.length, 1);
