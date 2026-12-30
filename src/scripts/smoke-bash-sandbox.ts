@@ -8,6 +8,8 @@ import { bashTool } from "../tools/bashTool.js";
 import { toolResultText } from "../tools/Tool.js";
 import { isSandboxRuntimeReady, resetSandboxRuntime } from "../sandbox/index.js";
 import { getProjectEasyAgentDir } from "../utils/paths.js";
+import { installConfigurationEnvironment, startRuntimeEnvironment } from "../config/environment.js";
+import { createRuntimeScope, disposeRuntimeScope, runInRuntimeScope } from "../state/runtimeScope.js";
 import { trustProjectForSession } from "../config/globalState.js";
 
 if (!isSandboxRuntimeReady()) {
@@ -31,8 +33,67 @@ function expect(label: string, condition: unknown, evidence?: string): void {
   }
 }
 
+async function checkZshHereDocuments(): Promise<void> {
+  const scope = createRuntimeScope();
+  try {
+    await runInRuntimeScope(scope, async () => {
+      await trustProjectForSession(work);
+      startRuntimeEnvironment();
+      const env = { ...process.env, SHELL: "/bin/zsh", TMPPREFIX: undefined };
+      installConfigurationEnvironment(env);
+      const target = path.join(work, "target.txt");
+      fs.writeFileSync(target, "original\n");
+      const command = [
+        '[[ -n "$ZSH_VERSION" ]] || exit 1',
+        'print -r -- "$TMPPREFIX"',
+        "cat > target.txt <<'EOF'",
+        "$HOME",
+        "EOF",
+        "cat <<'EOF' | tr a-z A-Z",
+        "piped",
+        "EOF",
+      ].join("\n");
+      const result = await bashTool.call({ command }, { cwd: work, preventSandboxFallback: true });
+      const text = toolResultText(result.content);
+      expect("zsh ran under Seatbelt", !result.isError && text.includes("Sandbox: enabled (seatbelt)"), text);
+      expect("quoted here-document replaces the file intact", fs.readFileSync(target, "utf8") === "$HOME\n", text);
+      expect(
+        "temporary prefix uses the profile's host directory",
+        text.includes("STDOUT:\n" + path.join(os.tmpdir(), "zsh") + "\n"),
+        text,
+      );
+      expect("piped here-document reaches its consumer", text.includes("\nPIPED"), text);
+
+      const protectedFile = path.join(easyDir, "settings.json");
+      const before = fs.readFileSync(protectedFile, "utf8");
+      const denied = await bashTool.call(
+        { command: "cat > .easy-agent/settings.json <<'EOF'\nchanged\nEOF" },
+        { cwd: work, preventSandboxFallback: true },
+      );
+      expect(
+        "protected file remains intact",
+        denied.isError &&
+          toolResultText(denied.content).includes("Sandbox: enabled (seatbelt)") &&
+          fs.readFileSync(protectedFile, "utf8") === before,
+      );
+
+      const custom = path.join(work, "custom-zsh");
+      installConfigurationEnvironment({ ...env, TMPPREFIX: custom });
+      const explicit = await bashTool.call(
+        { command: 'print -r -- "$TMPPREFIX"' },
+        { cwd: work, preventSandboxFallback: true },
+      );
+      expect("explicit TMPPREFIX wins", toolResultText(explicit.content).includes("STDOUT:\n" + custom));
+    });
+  } finally {
+    await disposeRuntimeScope(scope);
+  }
+}
+
 async function main(): Promise<void> {
   await trustProjectForSession(work);
+
+  if (process.platform === "darwin") await checkZshHereDocuments();
 
   console.log(`\n[1] BashTool runs an allowed command (sandbox engaged)`);
   const ok = await bashTool.call({ command: "echo hello-from-sandbox" }, { cwd: work });

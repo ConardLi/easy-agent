@@ -1,4 +1,5 @@
 import type { MessageParam, ToolUseBlockParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { harnessSetting } from "../../harness/active.js";
 import { copyMessageSource } from "../../core/messageSources.js";
 
 /** Remove only the built-in shell header's exact echo. A hook may have changed
@@ -58,5 +59,6 @@ function projectShellResults(message: MessageParam, previous: MessageParam | und
 /** Preserve message positions for token estimates, summary requests and
  * the SDK's context preview. Pair before filtering any provider-only blocks. */
 export function shellRequestView(messages: readonly MessageParam[]): MessageParam[] {
+  if (!harnessSetting<boolean>("tools.compactShellResults")) return [...messages];
   return messages.map((message, index) => projectShellResults(message, messages[index - 1]));
 }

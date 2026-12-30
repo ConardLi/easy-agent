@@ -243,6 +243,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   },
   {
     ...specOnly(
+      "tools.compactShellResults",
+      "tools",
+      "Omit long commands echoed in matching shell results sent to the model. Keep the full session history.",
+      false,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
       "tools.readBeforeEdit",
       "tools",
       "Edit, MultiEdit, and Write change an existing file only after Read, and only while it is unchanged since.",

@@ -121,6 +121,7 @@ export const HarnessSpecSchema = z.strictObject({
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
       compactDescriptions: z.boolean().optional(),
+      compactShellResults: z.boolean().optional(),
       readBeforeEdit: z.boolean().optional(),
       editDiagnostics: z.boolean().optional(),
       diagnosticTimeoutMs: PositiveInteger.max(5000).optional(),
