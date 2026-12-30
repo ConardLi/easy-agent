@@ -28,9 +28,10 @@ An explicit `--track` selects across all suites unless you also specify a suite 
 | Track | Selection across the shipped suites |
 | --- | --- |
 | `smoke` | Six regular tasks covering coding, data, conversation, local tools, recovery and writing. |
-| `regular` | 92 tasks suitable for repeated use. This is the default partition for model runs. |
+| `regular` | 88 tasks suitable for repeated use. This is the default partition for model runs. |
+| `objective` | 83 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
 | `holdout` | Eight tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
-| `all` | A model run includes the 100 offline fixtures, including holdouts. Listing and validation include all 102 tasks. |
+| `all` | A model run includes the 96 offline fixtures, including holdouts. Listing and validation include all 98 tasks. |
 | `live` | Two read-only public lookups. Listing and reference validation still work offline. |
 
 Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`. A comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
@@ -64,10 +65,13 @@ Keep general results separate from the three established coding baselines while 
 
 ### Evaluate multi-step scenarios
 
-The [scenarios suite](../evals/scenarios/) includes 40 regular tasks, eight holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [updating a spreadsheet](../evals/scenarios/office-reprice-sheet/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/). A writing task can include a rubric in `hidden/rubric.md` for separate qualitative review. The runner scores the deterministic checks only.
+The [scenarios suite](../evals/scenarios/) includes 37 regular tasks, eight holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
+
+Use `--track objective` for automated comparisons. Review writing separately with `--track regular --tasks tag:judge` and each task's `hidden/rubric.md`. An answer can satisfy the automated format and keyword checks while reversing a decision or giving incorrect instructions. Report those checks and the qualitative review separately. The sixth writing task stays in the holdout partition.
 
 ```sh
 npm run -s eval -- --list --track smoke
+npm run -s eval -- --list --track objective
 npm run -s eval -- --validate --suite scenarios
 npm run -s eval -- --model my-profile --suite scenarios --tasks dialogue-gallery --trials 1
 npm run -s eval -- --model my-profile --track regular --tasks boundary-guest-list --trials 1 --milestones
@@ -82,7 +86,7 @@ With `--milestones`, the runner samples constrained workspace tasks during execu
 
 ## Gate a change to the default Agent
 
-Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, process coordination, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. Do not pick a subset after seeing its scores.
+Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. Do not pick a subset after seeing its scores.
 
 ```sh
 # On the unchanged Agent, then again on the candidate with the same profile.

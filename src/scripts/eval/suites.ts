@@ -1,10 +1,10 @@
 /** The same catalog drives the CLI and independent per-suite production checks. */
 export const EVAL_SUITES = [
   { directory: "tasks", test: "eval-tasks", minimum: 24, tag: undefined },
-  { directory: "challenges", test: "eval-challenges", minimum: 6, tag: "challenge" },
+  { directory: "challenges", test: "eval-challenges", minimum: 5, tag: "challenge" },
   { directory: "repository-tasks", test: "eval-repository", minimum: 4, tag: "repository" },
   { directory: "general", test: "eval-general", minimum: 18, tag: "general" },
-  { directory: "scenarios", test: "eval-scenarios", minimum: 50, tag: "scenarios" },
+  { directory: "scenarios", test: "eval-scenarios", minimum: 47, tag: "scenarios" },
 ] as const;
 
 export const GENERAL_CATEGORIES = [
@@ -35,7 +35,7 @@ export function selectTrack<T extends { id: string; tags: string[] }>(
   inventory = false,
 ): T[] {
   const smoke = new Set<string>(SMOKE_TASKS);
-  if (!["all", "smoke", "regular", "holdout", "live"].includes(track))
+  if (!["all", "smoke", "regular", "objective", "holdout", "live"].includes(track))
     throw new Error("unknown evaluation track: " + track);
   return tasks.filter((task) => {
     const live = task.tags.includes("live-source");
@@ -44,6 +44,7 @@ export function selectTrack<T extends { id: string; tags: string[] }>(
     if (track === "all") return true;
     const reserved = task.tags.includes("holdout");
     if (track === "holdout") return reserved;
+    if (track === "objective") return !reserved && !task.tags.includes("judge");
     return !reserved && (track !== "smoke" || smoke.has(task.id));
   });
 }

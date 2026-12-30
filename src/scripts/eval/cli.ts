@@ -20,7 +20,8 @@ Options:
                           Default: tasks for runs, all for --list and --validate
   --tasks <patterns>      Comma-separated task IDs, prefixes ending in *, tag:<name> or category:<name>
   --tasks-dir <dir>       Custom task directory instead of a shipped suite
-  --track <name>          smoke, regular, holdout, all (offline fixtures) or live (public lookups)
+  --track <name>          smoke, regular, objective (regular without rubric review), holdout,
+                          all (offline fixtures) or live (public lookups)
                           Explicit tracks default to all suites. Runs default to regular.
   --milestones            Sample constrained workspace checks on copies for diagnostic runs
   --model <profile>       Model profile ID (default: "model" of the settings)

@@ -313,7 +313,10 @@ test("the catalog supports combined, per-category and custom runs without silent
   const general = await loadSuiteTasks(root, "general");
   assert.ok(general.length >= 18);
   assert.deepEqual(selectTasks(all, ["tag:general"]), general);
-  assert.ok(selectTasks(all, ["category:coding"]).length >= 34);
+  assert.deepEqual(
+    selectTasks(all, ["category:coding"]),
+    all.filter((task) => ["tasks", "challenges", "repository-tasks"].includes(task.suite)),
+  );
   assert.deepEqual(
     selectTasks(all, ["category:research", "tag:research"]),
     all.filter((t) => t.category === "research" || t.tags.includes("research")),
@@ -331,6 +334,11 @@ test("the catalog supports combined, per-category and custom runs without silent
   assert.equal(await runEvalCommand(["--list", "--suite", "general", "--tasks", "category:conversation"], io), 0);
   assert.match(out, /conversation-clarify .*conversation \/ answer/);
   assert.doesNotMatch(out, /node-fix-pagination|research-group-visit/);
+  out = "";
+  assert.equal(await runEvalCommand(["--list", "--track", "objective"], io), 0);
+  assert.match(out, /node-fix-pagination/);
+  assert.match(out, /office-ledger-rollup/);
+  assert.doesNotMatch(out, /writing-|dialogue-proof|live-seismic-timeline/);
   assert.equal(await runEvalCommand(["--gate", "--baseline", "other", "--milestones"], io), 2);
   assert.equal(await runEvalCommand(["--gate", "--baseline", "other", "--track", "live"], io), 2);
   assert.equal(await runEvalCommand(["--list", "--suite", "general", "--tasks-dir", "tasks"], io), 2);

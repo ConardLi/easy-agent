@@ -23,7 +23,15 @@ for (const { directory, minimum, tag } of groups) {
       assert.ok(reserved.length >= 8);
       const live = selectTrack(all, "live");
       assert.ok(live.length >= 2);
-      assert.equal(selectTrack(all, "regular").length + reserved.length + live.length, all.length);
+      const regular = selectTrack(all, "regular");
+      assert.equal(regular.length + reserved.length + live.length, all.length);
+      const objective = selectTrack(all, "objective");
+      assert.deepEqual(
+        objective,
+        regular.filter((task) => !task.tags.includes("judge")),
+      );
+      assert.ok(objective.length < regular.length);
+      assert.ok(objective.every((task) => !reserved.includes(task) && !live.includes(task)));
       assert.equal(selectTrack(all, "all", true).length, all.length);
       assert.ok(live.every((t) => !selectTrack(all, "all").includes(t)));
       assert.ok(smoke.every((t) => !reserved.includes(t)));
