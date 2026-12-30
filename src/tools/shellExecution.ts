@@ -1,4 +1,4 @@
-import type { Tool, ToolContext, ToolResult } from "./Tool.js";
+import { SHELL_OUTCOME, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
 import {
   annotateSandboxFailure,
   summarizeSandboxEvents,
@@ -291,6 +291,7 @@ export async function managedShellCall(
         )
       : run.stderr;
     return formatShellRun({
+      readOnly: readOnlyAnalysis.isReadOnly,
       header: [
         `Command: ${input.command}`,
         `Read-only: ${readOnlyAnalysis.isReadOnly}`,
@@ -383,6 +384,7 @@ export function shellDiagnostics(
 
 /** A shell tool's result: header lines, the exit or how the command was stopped, notes, and the output. */
 export function formatShellRun(params: {
+  readOnly?: boolean;
   header: string[];
   notes: (string | undefined)[];
   run: ControlledProcessResult;
@@ -423,7 +425,17 @@ export function formatShellRun(params: {
   ]
     .filter(Boolean)
     .join("\n");
-  return { content: output, isError: stopped !== undefined || (run.exitCode ?? 1) !== 0 };
+  return {
+    content: output,
+    isError: stopped !== undefined || (run.exitCode ?? 1) !== 0,
+    [SHELL_OUTCOME]: {
+      readOnly: params.readOnly === true,
+      exitCode: run.exitCode,
+      stopped: stopped !== undefined,
+      stderr: Boolean(run.stderr),
+      truncated: run.stdoutTruncated || run.stderrTruncated,
+    },
+  };
 }
 
 export function usesManagedShell(tool: Tool): boolean {

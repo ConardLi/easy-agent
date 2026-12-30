@@ -265,6 +265,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "tools.include": undefined,
     "tools.config": undefined,
     "tools.exclude": undefined,
+    "tools.defer": ["Agent", "TaskCreate", "TaskUpdate", "MemoryWrite"],
     "mcpServers.include": undefined,
     "mcpServers.exclude": undefined,
     // Nor replaced the identity or the coding instructions, changed a prompt section, or turned off a context source.

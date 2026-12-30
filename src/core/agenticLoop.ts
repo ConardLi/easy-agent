@@ -38,6 +38,7 @@ import { findToolByName, toolOffByAgent } from "../tools/index.js";
 import { hasValidToolInputSchema, validateToolInput } from "../tools/inputValidation.js";
 import {
   toolInvocationError,
+  SHELL_OUTCOME,
   truncateToolResult,
   type Tool,
   type ToolContext,
@@ -48,7 +49,7 @@ import { resolveProfile, getProfileBaseURL } from "../services/api/providers/pro
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { openPlanText, PLAN_REMINDER_PREFIX, PlanReminderTracker } from "./planReminder.js";
-import { NEXT_STEP, ProgressReminder } from "./progressReminder.js";
+import { ProgressReminder } from "./progressReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -78,27 +79,44 @@ const MAX_OUTPUT_TOKENS_RECOVERY_PROMPT =
   "Output token limit hit. Resume directly — no apology, no recap of what you were doing. " +
   "Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.";
 
-/** An empty cutoff has no public draft to continue. Give the next call a
- * bounded objective without changing the model limits or requiring a tool. */
-function stepwiseRecovery(attempt: number, focus: boolean): string {
-  if (attempt === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT - 1) return emptyOutputRecovery(attempt, focus);
-  const next = focus
-    ? "For an authorized change, implement one small part you understand, then check it. For a read-only task, check just the missing fact."
-    : "Resolve one uncertainty with a short, permitted check if needed. Keep read-only work read-only.";
-  const goal =
-    attempt === 0
-      ? "No visible answer or action arrived. The limit applies to each response separately."
-      : "A full solution still did not fit. Start with a single example.";
-  return `Output token limit hit. ${goal} Do not restart the full analysis. ${next} Keep this step brief. You can continue after the result. If ready, give the requested answer directly.`;
+/** Only consecutive empty replies warrant a different strategy. The retry
+ * budget spans the whole turn, including cutoffs with a usable draft. */
+function stepwiseRecovery(
+  attempts: number,
+  consecutive: number,
+  progress: ProgressReminder,
+  allowEditHint: boolean,
+): string {
+  const last = attempts === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT;
+  if (consecutive === 1) {
+    if (last) return emptyOutputRecovery(attempts - 1);
+    const next =
+      allowEditHint && progress.canFocus
+        ? "For an authorized change, implement one small part you understand, then check it. For a read-only task, check just the missing fact."
+        : "Resolve one uncertainty with a short, permitted check if needed. Keep read-only work read-only.";
+    return `Output token limit hit. No visible answer or action arrived. The limit applies to each response separately. Do not restart the full analysis. ${next} Keep this step brief. You can continue after the result. If ready, give the requested answer directly.`;
+  }
+
+  const { revision, uncertainEffects } = progress.observation;
+  const goal = last ? "This is the last continuation." : "Act on a single example or fact now.";
+  let next = "Answer from the evidence or check just one missing fact.";
+  if (uncertainEffects) {
+    next =
+      "An earlier action may have taken effect. Check the target state first without changing it. Do not repeat the action.";
+    if (allowEditHint) next += " Once confirmed, make only a still-needed, authorized change.";
+  } else if (revision) {
+    next =
+      "An edit already succeeded. Check one outstanding requirement against the latest version. Do not repeat the edit.";
+  } else if (allowEditHint && progress.canFocus) {
+    next =
+      "Use the existing read results. If the user requested a change and the target is clear, make one small edit within the permitted scope now. Otherwise answer from the evidence.";
+  }
+  return `Output token limit hit. ${goal} ${next} Keep read-only work read-only. If blocked, state the specific gap briefly.`;
 }
 
-/** Nothing visible to resume. Give each remaining attempt a smaller goal. */
-function emptyOutputRecovery(attempt: number, focus: boolean): string {
+function emptyOutputRecovery(attempt: number): string {
   if (attempt === MAX_OUTPUT_TOKENS_RECOVERY_LIMIT - 1)
     return "Output token limit hit. This is the last continuation. Give a brief answer based on verified progress and identify any unfinished work.";
-  if (focus && attempt > 0)
-    return "Output token limit hit. Narrow the scope to one concrete result. If an edit is requested and permitted, implement just the first part now. Otherwise state what you can verify and what remains unknown.";
-  if (focus) return "Output token limit hit. No visible answer or tool call arrived. " + NEXT_STEP;
   if (attempt > 0)
     return "Output token limit hit. Work through a single example now. Use a short tool call to check it if needed, then proceed incrementally.";
   return "Output token limit hit. No visible answer or tool call arrived. Skip the recap. Choose one small next step and call the tool directly, or give a concise answer if no tool is needed.";
@@ -793,6 +811,10 @@ async function executeToolBlock(
       ),
     };
 
+    if (rawResult[SHELL_OUTCOME] && result.content !== rawResult.content) {
+      result[SHELL_OUTCOME] = { ...rawResult[SHELL_OUTCOME], truncated: true };
+    }
+
     // A failed call to a deferred tool whose schema was never loaded is
     // almost always a parameter guess. Tell the model to ToolSearch first
     // instead of letting it retry blind.
@@ -990,6 +1012,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
   //   long → compact" would loop forever burning API calls.
   let maxOutputTokensOverride: number | undefined;
   let maxOutputTokensRecoveryCount = 0;
+  let consecutiveEmptyCutoffs = 0;
   let renewedAfterEdit = false;
   const progress = new ProgressReminder();
   let hasAttemptedReactiveCompact = false;
@@ -1037,6 +1060,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       if (incoming.length > 0) {
         failures.reset();
         progress.reset();
+        consecutiveEmptyCutoffs = 0;
         if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
         for (const message of incoming) yield { type: "tool_result_message", message };
@@ -1162,8 +1186,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       : [];
     const recoverProgress = harnessSetting<boolean>("features.progressRecovery");
     const canRemind = () => recoverProgress && !planReminder.planUpdated && restorePermissions().mode !== "plan";
-    const canFocus = () =>
-      progress.canFocus &&
+    const canSuggestEdit = () =>
       canRemind() &&
       !params.subagentInfo?.readOnlyShell &&
       currentTools.some((tool) => FILE_HISTORY_TOOLS.has(tool.name) && tool.capabilities?.writes === "workspace");
@@ -1182,15 +1205,26 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     });
     while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
     if (cancelled()) continue;
-    // A relative time hint belongs to this request only. Do not replay an
-    // obsolete countdown when the user resumes or starts another turn.
+    // Empty cutoffs have no draft or call to pair with a continuation.
+    // Apply one hint to this request only, using the current permissions.
+    // A new request or resumed session must not inherit stale advice.
     const timeHint = params.subagentInfo ? undefined : dispatch?.deadline?.takeReminder();
-    const requestMessages = timeHint
-      ? [
-          ...prepared.messages,
-          markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${timeHint}` }, "meta"),
-        ]
-      : prepared.messages;
+    const requestMessages = consecutiveEmptyCutoffs || timeHint ? [...prepared.messages] : prepared.messages;
+    if (consecutiveEmptyCutoffs) {
+      const content = !recoverProgress
+        ? emptyOutputRecovery(maxOutputTokensRecoveryCount - 1)
+        : progress.verifying &&
+            canRemind() &&
+            (consecutiveEmptyCutoffs === 1 || !progress.observation.uncertainEffects) &&
+            maxOutputTokensRecoveryCount < MAX_OUTPUT_TOKENS_RECOVERY_LIMIT
+          ? progress.verificationRecovery(maxOutputTokensRecoveryCount - 1)
+          : stepwiseRecovery(maxOutputTokensRecoveryCount, consecutiveEmptyCutoffs, progress, canSuggestEdit());
+      requestMessages.push(markMessageSource({ role: "user", content }, "meta"));
+    }
+    if (timeHint)
+      requestMessages.push(
+        markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${timeHint}` }, "meta"),
+      );
     lastRequestId = randomUUID();
     const stream = streamMessage({
       messages: requestMessages,
@@ -1479,7 +1513,13 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         yield { type: "turn_complete", reason: "model_error", turnCount: state.turnCount };
         return { state, usage: totalUsage, lastCallUsage, reason: "model_error" };
       }
-      const retryTool = assistantContent.some((block) => block.type === "tool_use");
+      const retryTool = startedTool || assistantContent.some((block) => block.type === "tool_use");
+      if (recoverProgress && !retryTool && !committed.length) {
+        consecutiveEmptyCutoffs++;
+        maxOutputTokensRecoveryCount++;
+        continue;
+      }
+      consecutiveEmptyCutoffs = 0;
       const recoveryMessage: MessageParam = markMessageSource(
         {
           role: "user",
@@ -1487,11 +1527,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
             ? "Output token limit hit. No tool ran in that response. Take one small concrete step now. Split large tool inputs into smaller calls."
             : committed.length
               ? MAX_OUTPUT_TOKENS_RECOVERY_PROMPT
-              : progress.verifying && canRemind()
-                ? progress.verificationRecovery(maxOutputTokensRecoveryCount)
-                : recoverProgress
-                  ? stepwiseRecovery(maxOutputTokensRecoveryCount, canFocus())
-                  : emptyOutputRecovery(maxOutputTokensRecoveryCount, false),
+              : emptyOutputRecovery(maxOutputTokensRecoveryCount),
         },
         "meta",
       );
@@ -1501,6 +1537,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       continue;
     }
 
+    consecutiveEmptyCutoffs = 0;
     if (stopReason !== "tool_use") {
       while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
       if (cancelled()) continue;
@@ -1624,7 +1661,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
 
     // A rejected write, a search or a shell command never resets the counter.
     // Even with successful edits, renew at most once per user request.
-    const edited = progress.observe(executions);
+    const edited = progress.observe(executions, params.toolContext.cwd);
     if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
       maxOutputTokensRecoveryCount = 0;
       renewedAfterEdit = true;
@@ -1634,7 +1671,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       currentTools,
     );
     if (!reminder && canRemind() && harnessSetting<boolean>("features.planReminder")) {
-      const hint = failures.diagnosticHint ?? progress.next(canFocus());
+      const hint = failures.diagnosticHint ?? progress.next(progress.canFocus && canSuggestEdit());
       if (hint && !(await planItemsNow().catch(() => undefined)))
         reminder = markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${hint}` }, "meta");
     }

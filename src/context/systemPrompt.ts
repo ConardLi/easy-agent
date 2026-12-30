@@ -88,6 +88,8 @@ export type PromptSectionName =
 export interface PromptSection {
   name: string;
   text: string;
+  /** Fixed built-in guidance at the start of text, before any workspace data. */
+  stablePrefix?: string;
   /** Component id of a section an SDK caller defined; `prompt_section:<name>` otherwise. */
   component?: string;
 }
@@ -133,18 +135,18 @@ const IDENTITY_SECTIONS = [
 // opt-out custom styles strip.
 const CODING_INSTRUCTION_SECTIONS = [
   "Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.",
-  "Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you edit it, change the existing file instead of writing a new copy, and keep changes to what the task needs. Preserve existing behavior unless the user asks for a change.",
+  "Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Use Read before editing or overwriting an existing file. Keep changes in place and within scope. Preserve existing behavior unless the user asks for a change.",
   "Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep or rg, Glob instead of find. Use Bash to build, test, run programs, use git, and for anything else that needs a shell.",
   "For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requested connection. Never explore source, use shell, or edit settings for this. Check only the selected model, report the verified result, and stop on refusal.",
   "Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate relevant lines and Read with offset and limit to inspect them. Read gives the total line count. Narrow broad searches by path, pattern or file type.",
-  "For a task with several steps, write a short plan with the planning tool you have (TodoWrite, or TaskCreate and TaskUpdate) before you start. Keep one item in progress, mark each item completed as soon as it is done, and add items you discover. A single simple change needs no plan.",
+  "For complex work that needs tracking, use TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress and update it as work proceeds. A single simple change needs no plan.",
   "Work in small, testable steps. When implementing a change, once you understand the target and its contract, make the first working change promptly. Split complex work across edits. Save optional experiments for after the first edit.",
   "Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.",
   "Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.",
-  "When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.",
+  "On failure, inspect the error and change your approach.",
   "Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.",
   "Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.",
-  "Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.",
+  "Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished. Ground reasons and figures in the original inputs and latest corrections. Verify the final artifact independently of your proposed answer. Claim only what the checks actually establish.",
 ];
 
 /** The built-in identity text, as one block; the prompt sends its paragraphs as separate parts. */
@@ -312,12 +314,30 @@ export function buildStaticSystemParts(harness?: ResolvedHarness): string[] {
   ];
 }
 
+/** Keep project data in its original order. Only move fixed built-in text
+ * ahead of the first variable byte. Rendering and tracing use the same split. */
+function dynamicBlocks(sections: readonly PromptSection[]): PromptPart[][] {
+  const leading: PromptPart[][] = [];
+  const body: PromptPart[][] = [];
+  for (const section of sections) {
+    if (!section.text) continue;
+    const parts = partsOfSection(section).map((part) => ({ ...part }));
+    const prefix = section.stablePrefix;
+    if (prefix && parts[0]!.text.startsWith(prefix + "\n\n")) {
+      leading.push([{ component: parts[0]!.component, text: prefix }]);
+      parts[0]!.text = parts[0]!.text.slice(prefix.length + 2);
+    }
+    body.push(parts);
+  }
+  return [...leading, ...body];
+}
+
 /** Join the static block and the non-empty dynamic sections into prompt parts. */
 export function assembleSystemPrompt(staticParts: string[], sections: readonly PromptSection[]): string[] {
   return [
     ...staticParts,
     SYSTEM_PROMPT_DYNAMIC_START,
-    ...sections.map((section) => section.text).filter(Boolean),
+    ...dynamicBlocks(sections).map(joinParts),
     SYSTEM_PROMPT_DYNAMIC_END,
   ];
 }
@@ -347,9 +367,7 @@ export function systemPromptLayout(staticParts: readonly string[], sections: rea
   const blocks: PromptPart[][] = [
     ...staticParts.map((text) => [{ component: staticComponent(text), text }]),
     [{ component: "prompt:marker", text: SYSTEM_PROMPT_DYNAMIC_START }],
-    ...sections
-      .filter((section) => section.text)
-      .map((section) => partsOfSection(section).map((part) => ({ ...part }))),
+    ...dynamicBlocks(sections),
     [{ component: "prompt:marker", text: SYSTEM_PROMPT_DYNAMIC_END }],
   ];
   blocks.forEach((block, index) => {
@@ -436,18 +454,24 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
   const language = harness ? harnessValue<string | undefined>(harness, "prompt.language") : undefined;
   const activeStyle = getActiveOutputStyleConfig();
 
-  const memorySections = withMemory
+  const guidance = withMemory
     ? [
-        ...formatMemorySystemLocation(memoryDir),
         ...buildMemoryPromptInstructions(),
         ...buildMemoryTypeGuidance(),
         ...buildMemoryExclusionGuidance(),
         ...buildMemoryAccessGuidance(),
         ...buildMemoryValidationGuidance(),
         ...buildMemoryPersistenceBoundaryGuidance(),
-        ignoreMemory ? "Memory is disabled for this turn because the user asked not to use it." : "",
-      ].filter(Boolean)
-    : [];
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+    : "";
+  // Custom section placement is authoritative, including SDK insertions.
+  const split = guidance && !codeSections().length && (!harness || !Object.keys(promptSectionSettings(harness)).length);
+  const location = withMemory ? formatMemorySystemLocation(memoryDir) : [];
+  const memorySections = (split ? [guidance, ...location] : [...location, guidance]).filter(Boolean);
+  if (withMemory && ignoreMemory)
+    memorySections.push("Memory is disabled for this turn because the user asked not to use it.");
   const memoryParts: PromptPart[] = memorySections.length
     ? [{ component: "prompt_section:memory", text: memorySections.join("\n\n") }]
     : [];
@@ -517,7 +541,7 @@ export async function collectDynamicSections(options: CollectDynamicSectionsOpti
     { name: "language", text: languageSection },
     { name: "environment", text: formatEnvironmentContext(options.environment, harness) },
     { name: "agent_md", text: withParts(agentMdParts) },
-    { name: "memory", text: withParts(memoryParts) },
+    { name: "memory", text: withParts(memoryParts), ...(split ? { stablePrefix: guidance } : {}) },
     {
       name: "session_instructions",
       text: options.additionalInstructions ? "Session instructions:\n" + options.additionalInstructions : "",

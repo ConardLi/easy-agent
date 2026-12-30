@@ -15,8 +15,8 @@
  * a plan update while items are open, the next request carries a hidden
  * `[plan-reminder]` message that lists them, for TodoWrite and for the task
  * tools; a plan update resets the count, a finished plan needs no reminder,
- * and `features.planReminder: false` turns it off. TodoWrite, TaskCreate,
- * and TaskUpdate are sent with the first request instead of being deferred.
+ * and `features.planReminder: false` turns it off. On this proxy fixture
+ * without ToolSearch, TodoWrite, TaskCreate and TaskUpdate are sent directly.
  *
  * Run: node --import tsx src/scripts/test-default-agent-context.ts
  */

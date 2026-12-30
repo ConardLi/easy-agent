@@ -56,6 +56,7 @@ const { arrangePromptSections, promptSectionProblems, promptSectionOffReason } =
 const { listBuiltInComponents } = await import("../harness/components.js");
 const { formatHarness } = await import("../harness/format.js");
 const {
+  assembleSystemPrompt,
   buildStaticSystemParts,
   collectDynamicSections,
   getRuntimeEnvironmentContext,
@@ -278,6 +279,39 @@ await check("without an Agent, and with an empty one, the prompt is the built-in
   ]) {
     assert.ok(builtIn.text.includes(text), text);
   }
+});
+
+await check("only fixed memory guidance precedes workspace data in the built-in layout", async () => {
+  const get = async (spec: Record<string, unknown>, directory: string, ignoreMemory = false) => {
+    const harness = resolveSpec(spec);
+    const staticParts = buildStaticSystemParts(harness);
+    const sections = await collectDynamicSections({
+      cwd,
+      environment: { ...environment, cwd: directory },
+      harness,
+      ignoreMemory,
+    });
+    const text = renderSystemPrompt(assembleSystemPrompt(staticParts, sections));
+    const layout = systemPromptLayout(staticParts, sections);
+    assert.equal(layout.map((p) => p.text).join(""), text);
+    return text;
+  };
+  const original = await get({}, "/workspace-one");
+  const changed = await get({}, "/workspace-two");
+  const marker = "## Types of memory";
+  assert.ok(original.includes(marker));
+  assert.equal(original.split(marker).length, 2);
+  assert.ok(original.indexOf(marker) < original.indexOf("/workspace-one"));
+  assert.equal(original.replace("/workspace-one", "/workspace-two"), changed);
+  assert.ok(original.indexOf("Keep it small.") < original.indexOf("zebra-index-entry"));
+  assert.doesNotMatch(await get({}, cwd, true), /zebra-index-entry/);
+  for (const memory of [false, { text: "Replaced" }]) {
+    const text = await get({ prompt: { sections: { memory } } }, cwd);
+    assert.ok(!text.includes(marker));
+    assert.doesNotMatch(text, /zebra-index-entry/);
+  }
+  const custom = await get({ prompt: { sections: { memory: { after: "environment" } } } }, cwd);
+  assert.ok(custom.indexOf(marker) > custom.indexOf("Current working directory"));
 });
 
 await check("the identity replaces the built-in identity and an empty one leaves it out", async () => {

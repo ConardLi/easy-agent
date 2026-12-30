@@ -34,7 +34,7 @@ export const fileWriteTool: Tool = {
       "Create a file, or replace a file's whole content; missing parent directories are created. " +
       "To change part of an existing file, use Edit instead. " +
       (readBeforeEditActive()
-        ? "Overwriting an existing file fails unless you have read it in this session and it is unchanged since, so nothing you need is lost. "
+        ? "Overwriting an existing file fails unless you have read it with the Read tool this session and it is unchanged. Shell output does not count. "
         : "Before you overwrite an existing file, Read it so that nothing you need is lost. ") +
       "An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks."
     );

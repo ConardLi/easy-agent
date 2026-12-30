@@ -277,6 +277,15 @@ try {
   assert.doesNotMatch(JSON.stringify(noReminder.bodies), /each response separately/);
   assert.match(prompts[1]!, /single example/);
   assert.match(prompts[2]!, /last continuation/);
+  for (const { messages } of recovered.bodies.slice(1)) {
+    assert.equal(JSON.stringify(messages).match(/Output token limit hit\./g)?.length, 1, "one live recovery hint");
+    assert.match(JSON.stringify(messages), /Please inspect this project/);
+  }
+  assert.doesNotMatch(
+    JSON.stringify(recovered.events.filter((event) => event.type === "messages_changed")),
+    /Output token limit hit/,
+    "an empty repetition must not become a permanent user instruction",
+  );
   assert.doesNotMatch(JSON.stringify(recovered.bodies), /private draft/);
   const emptyExhausted = await replay([noAnswer, noAnswer, noAnswer, noAnswer, done], {}, 8000);
   assert.equal(emptyExhausted.bodies.length, 4);
@@ -305,6 +314,34 @@ try {
   assert.equal(once.result.reason, "model_error");
   await writeFile(join(cwd, "target.txt"), "sample");
   const inspect = (id: string) => message([call(id, "Read", { file_path: "target.txt" })], "tool_use");
+  const afterRead = await replay(
+    [inspect("inspect"), noAnswer, noAnswer, noAnswer, create("recovered"), done],
+    {},
+    8000,
+    false,
+    true,
+  );
+  assert.equal(afterRead.result.reason, "completed");
+  assert.equal(await readFile(join(cwd, "recovered"), "utf8"), "draft");
+  const beforeWrite = JSON.stringify(afterRead.bodies[4]!.messages);
+  assert.match(beforeWrite, /sample/);
+  assert.match(beforeWrite, /last continuation/);
+  assert.match(beforeWrite, /one small edit/);
+  assert.match(beforeWrite, /read-only/);
+  assert.doesNotMatch(JSON.stringify(afterRead.bodies[5]!.messages), /Output token limit hit/);
+  const planRetry = await replay([inspect("inspect"), noAnswer, noAnswer, done], {}, 8000, false, false, "plan");
+  assert.doesNotMatch(JSON.stringify(planRetry.bodies), /one small edit|authorized change/);
+  const interruptedRun = await replay([noAnswer, inspect("inspect"), noAnswer, done], {}, 8000);
+  assert.doesNotMatch(JSON.stringify(interruptedRun.bodies[2]!.messages), /Output token limit hit/);
+  assert.match(JSON.stringify(interruptedRun.bodies[3]!.messages), /No visible answer/);
+  const partial = await replay([noAnswer, message([say("begin here")], "max_tokens"), noAnswer, done], {}, 8000);
+  assert.match(JSON.stringify(partial.bodies[2]!.messages), /begin here.*Resume directly/);
+  assert.match(JSON.stringify(partial.bodies[3]!.messages), /begin here.*Resume directly.*last continuation/);
+  const split = await replay([noAnswer, cutoff, done], {}, 8000);
+  assert.match(JSON.stringify(split.bodies[2]!.messages), /No tool ran/);
+  assert.doesNotMatch(JSON.stringify(split.bodies[2]!.messages), /No visible answer|"cut"|"never"/);
+  const postEdit = await replay([create("first-draft"), noAnswer, noAnswer, done], {}, 8000, false, true);
+  assert.match(JSON.stringify(postEdit.bodies[3]!.messages), /latest version.*Do not repeat the edit/);
   const research = [inspect("r1"), inspect("r2"), inspect("r3"), inspect("r4"), noAnswer, done];
   const focused = await replay(research, {}, 8000);
   const finalRequest = JSON.stringify(focused.bodies.at(-1)!.messages);
@@ -436,6 +473,49 @@ try {
       };
     },
   };
+  // A lost receipt is neither a verified edit nor permission to replay it.
+  // A new user instruction supersedes any pending retry advice, even if the
+  // user and the recovery hint happen to use the same prefix.
+  for (const interrupt of [false, true]) {
+    const action = message([call("apply", "Bash", { command: "apply" })], "tool_use");
+    const server = createReplayServer([action, noAnswer, noAnswer, done].map((response) => ({ response })));
+    await server.start();
+    try {
+      const profile = { ...replayProfile(server.baseURL), maxTokens: 8192 };
+      await writeFile(join(settings, "settings.json"), JSON.stringify({ models: { main: profile } }));
+      const before: number = applied;
+      const correction = "Output token limit hit. Only report the status.";
+      const loop = query({
+        model: "main",
+        tools: [
+          { ...mockShell, call: submit.call, isReadOnly: () => false },
+          { ...submit, name: "Write", capabilities: { writes: "workspace" } },
+        ],
+        messages: [{ role: "user", content: "Check the change." }],
+        toolContext: { cwd },
+        onPermissionRequest: async () => "allow_once",
+        beforeModelCall: async () =>
+          interrupt && server.exchanges.length === 3 ? [{ role: "user", content: correction }] : [],
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      assert.equal(applied - before, 1);
+      assert.equal(server.exchanges.length, 4);
+      assert.ok(server.exchanges.every(({ request }) => request.body.max_tokens === 8192));
+      const history = JSON.stringify(server.exchanges.at(-1)!.request.body.messages);
+      assert.match(history, /Check the change.*receipt lost/);
+      assert.equal(history.match(/Output token limit hit\./g)?.length, 1);
+      if (interrupt) {
+        assert.ok(history.includes(correction));
+        assert.doesNotMatch(history, /single example|authorized change/);
+      } else {
+        assert.match(history, /Check the target state first.*Do not repeat.*authorized change/);
+      }
+    } finally {
+      await server.close();
+    }
+  }
   for (const permissionMode of ["default", "plan"] as const) {
     const calls = [1, 2, 3, 4].map((n) => message([call(`b${n}`, "Bash", { command: `check\n# ${n}` })], "tool_use"));
     const server = createReplayServer([...calls, done].map((response) => ({ response })));

@@ -226,6 +226,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   ...selection("tools", "tools", true),
   {
     ...specOnly(
+      "tools.defer",
+      "tools",
+      "Additional exact tool names to load on demand when ToolSearch is available. An empty list preserves only the tools' own loading rules.",
+      Object.freeze(["Agent", "TaskCreate", "TaskUpdate", "MemoryWrite"]),
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
       "tools.config",
       "tools",
       "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",

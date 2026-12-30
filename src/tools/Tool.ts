@@ -161,8 +161,22 @@ export interface ToolContext {
 
 // ─── Tool Result ───────────────────────────────────────────────────
 
+/** Local process evidence survives content truncation and hook annotations.
+ * The symbol keeps it out of JSON transcripts and provider payloads. */
+export const SHELL_OUTCOME = Symbol("shellOutcome");
+
+export const EFFECT_UNCERTAIN = Symbol("effectUncertain");
+
 /** The return value of a tool's `call()` method. */
 export interface ToolResult {
+  [EFFECT_UNCERTAIN]?: true;
+  [SHELL_OUTCOME]?: {
+    readOnly: boolean;
+    exitCode: number | null;
+    stopped: boolean;
+    stderr: boolean;
+    truncated: boolean;
+  };
   /**
    * Output sent back to the model. Usually a plain string, but tools that
    * produce multimodal output (e.g. `Read` on an image, MCP image results)
@@ -180,6 +194,7 @@ export interface ToolResult {
 /** A lost receipt does not establish whether a mutating call committed. */
 export function toolInvocationError(message: string, effectUncertain: boolean): ToolResult {
   return {
+    ...(effectUncertain ? { [EFFECT_UNCERTAIN]: true as const } : {}),
     content: effectUncertain
       ? `Error: The action may have taken effect. Check its state before retrying. If you cannot confirm the outcome, report the uncertainty instead of repeating the action.\n${message}`
       : `Error: ${message}`,
@@ -265,7 +280,7 @@ export interface Tool {
   // <available-deferred-tools> list) and must call ToolSearch to load a
   // schema before invoking the tool. `isDeferredTool()` in
   // utils/toolSearch.ts combines the flags below in a fixed order:
-  //   alwaysLoad → isMcp → (ToolSearch itself) → shouldDefer
+  //   alwaysLoad / ToolSearch itself → isMcp / shouldDefer / tools.defer
 
   /**
    * When true, this tool is deferred (sent with `defer_loading: true`) and

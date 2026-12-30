@@ -18,18 +18,17 @@ const shellGuidance =
 /** What the model is told about Bash, with the limits of the Agent it runs in. */
 export function bashDescription(limits: ShellToolLimits): string {
   return [
-    "Run a shell command and return its exit code, stdout, and stderr.",
-    "",
-    "- " + shellGuidance,
+    "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.",
+    shellGuidance,
     limits.persistCwd
-      ? "- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root."
-      : "- Each call starts a new shell in the project root. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
-    `- A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\` (at most ${limits.maxTimeoutMs} ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.`,
-    `- Each of stdout and stderr keeps about ${limits.maxOutputBytes} bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.`,
+      ? "Fresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root."
+      : "Each call starts a new shell in the project root. Use absolute paths or chain cd with your command.",
+    `A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\` (at most ${limits.maxTimeoutMs} ms). Allow time for long jobs.`,
+    `Each stream keeps ~${limits.maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result.`,
+    "No terminal or input. Use noninteractive flags and avoid pagers and editors.",
     limits.background
-      ? "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it."
-      : "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.",
-    "- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+      ? "For servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash."
+      : "Do not start servers or watchers that never exit.",
   ].join("\n");
 }
 
@@ -77,8 +76,7 @@ export const bashTool: Tool = {
           ? {
               run_in_background: {
                 type: "boolean",
-                description:
-                  "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+                description: "Start in the background and return a job id.",
               },
             }
           : {}),

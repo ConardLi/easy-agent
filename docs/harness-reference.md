@@ -47,6 +47,7 @@ Columns:
 |---|---|---|---|---|---|---|
 | `tools.include` | `string[]` | unset |  | last wins | yes | Only these tools. |
 | `tools.exclude` | `string[]` | unset |  | last wins | yes | Leave out these tools. |
+| `tools.defer` | `string[]` | `["Agent","TaskCreate","TaskUpdate","MemoryWrite"]` |  | last wins | yes | Additional exact tool names to load on demand when ToolSearch is available. An empty list preserves only the tools' own loading rules. |
 | `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars?, rejectBinary?, readNotebooks?, resizeImages?, maxImageBytes?, maxNotebookBytes?, maxResults?, excludeGit?, maxFallbackBytes?, sortByMtime?, maxTimeoutMs?, persistCwd?, background? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime. |
 | `tools.respectGitignore` | `boolean` | `true` | `respectGitignore` (project and local need trust) | last wins | yes | Glob and Grep skip files ignored by git. |
 | `tools.compactDescriptions` | `boolean` | `false` |  | last wins | yes | Use concise descriptions for built-in tools that provide them. Keeps the same parameters, tool selection and search index. |

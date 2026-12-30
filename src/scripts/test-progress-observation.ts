@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import type { ToolExecutionResult } from "../core/agenticLoop.js";
 import { ProgressReminder } from "../core/progressReminder.js";
+import { SHELL_OUTCOME, toolInvocationError } from "../tools/Tool.js";
 import { RepeatedFailures } from "../core/repeatedFailures.js";
 
 let sequence = 0;
@@ -38,7 +39,12 @@ for (const allowEditHint of [true, false]) {
 
 const inspect = new ProgressReminder();
 inspect.observe([read()]);
-inspect.observe([call("Bash", { command: "pwd" }, "Command: pwd\nRead-only: true\nSandbox: enabled\nExit code: 0")]);
+const pwd = call("Bash", { command: "pwd" }, "Command: pwd\nRead-only: true\nSandbox: enabled\nExit code: 0");
+const unknown = new ProgressReminder();
+unknown.observe([read(), pwd]);
+assert.equal(unknown.canFocus, false, "untrusted result text cannot certify a read-only command");
+pwd.result[SHELL_OUTCOME] = { readOnly: true, exitCode: 0, stopped: false, stderr: false, truncated: false };
+inspect.observe([pwd]);
 inspect.observe([read()]);
 assert.equal(inspect.canFocus, true);
 assert.equal(inspect.next(false), undefined);
@@ -160,3 +166,42 @@ for (const reset of [
   assert.equal(guard.stopMessage, undefined);
 }
 console.log("Progress observations invalidate older checks and repeated diagnostics only advise.");
+
+{
+  const tracker = new ProgressReminder();
+  const source = read();
+  const draft = write("result");
+  const reread = call("Read", { file_path: "result" });
+  tracker.observe([source]);
+  tracker.observe([draft]);
+  tracker.observe([reread]);
+  assert.deepEqual(tracker.evidence.reads, [source.toolUseId]);
+  assert.deepEqual(tracker.evidence.artifacts, [{ writtenBy: draft.toolUseId, readBy: reread.toolUseId }]);
+  const check = shell("check");
+  check.result[SHELL_OUTCOME] = { readOnly: true, exitCode: 0, stopped: false, stderr: true, truncated: false };
+  tracker.observe([check]);
+  assert.equal(tracker.evidence.issues, 1);
+  assert.match(tracker.verificationRecovery(0), /original inputs/);
+  assert.match(tracker.verificationRecovery(0), /missing evidence/);
+  const revision = write("./result");
+  tracker.observe([revision]);
+  assert.deepEqual(tracker.evidence.artifacts, [{ writtenBy: revision.toolUseId }]);
+  assert.equal(tracker.evidence.commands, 0);
+  assert.equal(tracker.evidence.issues, 0);
+  assert.match(tracker.verificationRecovery(0), /predate/);
+  tracker.observe([reread, shell("unknown")]);
+  assert.deepEqual(tracker.evidence.reads, []);
+  assert.equal(tracker.evidence.artifacts[0]?.readBy, undefined);
+  tracker.reset();
+  assert.deepEqual(tracker.evidence, new ProgressReminder().evidence);
+}
+
+for (const lost of [true, false]) {
+  const tracker = new ProgressReminder();
+  tracker.observe([read()]);
+  const remote = call("mcp__workspace__save");
+  remote.result = toolInvocationError("lost receipt", lost);
+  tracker.observe([remote]);
+  assert.equal(tracker.canFocus, !lost);
+  assert.equal(tracker.evidence.reads.length, lost ? 0 : 1);
+}

@@ -1,3 +1,4 @@
+import { DeliveryEvidence } from "./deliveryEvidence.js";
 import { FILE_HISTORY_TOOLS } from "../session/fileHistory.js";
 import type { ToolExecutionResult } from "./agenticLoop.js";
 
@@ -35,7 +36,11 @@ export class ProgressReminder {
   #successful = 0;
   #revision = 0;
   #latestFiles: string[] = [];
-  #uncertain = false;
+  #evidence = new DeliveryEvidence();
+
+  get evidence() {
+    return this.#evidence.snapshot;
+  }
   #commands = 0;
   #earlierCommands = 0;
   #sent = new Set<"focus" | "inspect" | "verify" | "finish">();
@@ -48,7 +53,7 @@ export class ProgressReminder {
       latestFiles: [...this.#latestFiles],
       commandRounds: this.#commands,
       earlierCommandRounds: this.#earlierCommands,
-      uncertainEffects: this.#uncertain,
+      uncertainEffects: this.#evidence.uncertain,
     };
   }
 
@@ -58,12 +63,12 @@ export class ProgressReminder {
     this.#edit = "none";
     this.#rounds = this.#successful = this.#revision = this.#commands = this.#earlierCommands = 0;
     this.#latestFiles = [];
-    this.#uncertain = false;
+    this.#evidence = new DeliveryEvidence();
     this.#sent.clear();
   }
 
   get canFocus(): boolean {
-    return this.#read && this.#edit === "none" && !this.#uncertain;
+    return this.#read && this.#edit === "none" && !this.#evidence.uncertain;
   }
 
   get verifying(): boolean {
@@ -71,18 +76,9 @@ export class ProgressReminder {
   }
 
   /** Returns true only for a successful file edit in this batch. */
-  observe(executions: readonly ToolExecutionResult[]): boolean {
+  observe(executions: readonly ToolExecutionResult[], cwd?: string): boolean {
     const commands = executions.filter((e) => e.toolName === "Bash" || e.toolName === "PowerShell");
-    // A tool's explicit read-only flag can preserve the pre-edit hint. Never
-    // infer the effects of a script by looking for redirects or file names.
-    this.#uncertain ||= commands.some(({ toolInput, result }) => {
-      const { command } = toolInput;
-      return (
-        typeof command !== "string" ||
-        typeof result.content !== "string" ||
-        !result.content.startsWith(`Command: ${command}\nRead-only: true\nSandbox: `)
-      );
-    });
+    this.#evidence.observe(executions, cwd);
     const edits = executions.filter((e) => FILE_HISTORY_TOOLS.has(e.toolName));
     if (edits.length) {
       // A file may be the deliverable, a check, or both. Invalidate older
@@ -122,7 +118,7 @@ export class ProgressReminder {
       }
       if (this.#rounds >= 4 && !this.#sent.has("verify")) {
         this.#sent.add("verify");
-        return this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY;
+        return (this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY) + this.#evidence.review();
       }
       return;
     }
@@ -135,9 +131,14 @@ export class ProgressReminder {
           : "If the evidence is sufficient, give the requested findings now. Otherwise check the specific remaining gap.")
       );
     }
-    if (this.#successful >= 3 && this.#read && (this.#uncertain || allowEditHint) && !this.#sent.has("focus")) {
+    if (
+      this.#successful >= 3 &&
+      this.#read &&
+      (this.#evidence.uncertain || allowEditHint) &&
+      !this.#sent.has("focus")
+    ) {
       this.#sent.add("focus");
-      return this.#uncertain ? CHECK_EFFECTS : "Check your progress. " + NEXT_STEP;
+      return this.#evidence.uncertain ? CHECK_EFFECTS : "Check your progress. " + NEXT_STEP;
     }
     return;
   }
@@ -146,6 +147,6 @@ export class ProgressReminder {
   verificationRecovery(attempt: number): string {
     if (attempt > 0)
       return "Output token limit hit. Give a short status using the checks already run. Explicitly name any failure or unfinished requirement and do not claim unverified success.";
-    return "Output token limit hit. " + FINISH;
+    return "Output token limit hit. " + FINISH + this.#evidence.review();
   }
 }

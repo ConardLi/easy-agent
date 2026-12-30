@@ -118,6 +118,10 @@ export const HarnessSpecSchema = z.strictObject({
   tools: z
     .strictObject({
       ...Selection,
+      /** Additional exact tool names to discover through ToolSearch when supported. */
+      defer: Names.refine((names) => names.every((name) => name !== "ToolSearch" && !name.includes("*")), {
+        message: "use exact tool names other than ToolSearch",
+      }).optional(),
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
       compactDescriptions: z.boolean().optional(),
