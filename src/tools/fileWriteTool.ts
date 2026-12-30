@@ -68,17 +68,20 @@ export const fileWriteTool: Tool = {
     const ledger = context.fileReads && (await readBeforeEditEnabled(context.cwd)) ? context.fileReads : undefined;
     try {
       const feedback = new EditFeedback(context);
+      let wasEmpty = false;
       const result = await writeWorkspaceFileFrom(input.file_path, context.cwd, async (existing, resolvedPath) => {
-        // An empty file has nothing to lose.
-        if (ledger && existing && existing.length > 0) {
+        wasEmpty = existing?.length === 0;
+        // Only a first encounter with an empty file can skip Read. A known file may have been truncated.
+        if (ledger && existing && (!wasEmpty || ledger.readAt(resolvedPath) !== undefined)) {
           requireRead(ledger, resolvedPath, input.file_path, existing, "overwrite");
         }
         return feedback.prepare(resolvedPath, existing, bytesFor(input.content, existing));
       });
       context.fileReads?.record(result.resolvedPath, result.data);
 
+      const prior = wasEmpty && result.data.length > 0 ? " (previously empty)" : "";
       return {
-        content: `${result.existed ? "Updated" : "Created"} file: ${result.requestedPath} (${input.content.length} chars)${await feedback.finish()}`,
+        content: `${result.existed ? "Updated" : "Created"} file: ${result.requestedPath} (${input.content.length} chars)${prior}${await feedback.finish()}`,
       };
     } catch (error: unknown) {
       if (error instanceof FileNotReadError || error instanceof ConcurrentFileModificationError) {

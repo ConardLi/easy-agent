@@ -10,8 +10,8 @@
  *   match must be unique; no match shows the closest lines and several
  *   matches give their lines.
  * - Reads: with a ledger, changing an unread file or one changed since its
- *   Read fails, a tool's own writes count as reads, new and empty files need
- *   none, `tools.readBeforeEdit: false` turns the check off, and a session's
+ *   Read fails, a tool's own writes count as reads, new and initially empty
+ *   files need none, `tools.readBeforeEdit: false` turns the check off, and a session's
  *   `/clear` forgets the reads.
  *
  * Run: node --import tsx src/scripts/test-edit-tools.ts
@@ -320,12 +320,35 @@ await check("a tool's own change counts as read; a change from elsewhere needs a
   await ok(fileEditTool, { file_path: name, old_string: "four", new_string: "4" }, ledger);
 });
 
-await check("new files and empty files need no Read, and a new file can then be edited", async () => {
+await check("an external truncation or empty replacement invalidates a previous Read", async () => {
+  for (const replace of [false, true]) {
+    const ledger = new FileReadLedger();
+    const file_path = await file(replace ? "replaced.txt" : "truncated.txt", "original\n");
+    await ok(fileReadTool, { file_path }, ledger);
+    if (replace) await rm(path.join(cwd, file_path));
+    await file(file_path, "");
+    const input = { file_path, content: "new contents\n" };
+    assert.match(await fails(fileWriteTool, input, ledger), /has changed since you last read it/);
+    assert.equal((await bytes(file_path)).length, 0);
+    await ok(fileReadTool, { file_path }, ledger);
+    await ok(fileWriteTool, input, ledger);
+    assert.equal((await bytes(file_path)).toString(), input.content);
+  }
+});
+
+await check("Write distinguishes a new file from filling an empty one, scoped to the session", async () => {
   const ledger = new FileReadLedger();
-  await ok(fileWriteTool as typeof fileEditTool, { file_path: "made/new.txt", content: "draft\n" }, ledger);
+  const created = await ok(fileWriteTool, { file_path: "made/new.txt", content: "draft\n" }, ledger);
+  assert.doesNotMatch(created, /previously empty/);
   await ok(fileEditTool, { file_path: "made/new.txt", old_string: "draft", new_string: "final" }, ledger);
   const empty = await file("empty.txt", "");
-  await ok(fileWriteTool as typeof fileEditTool, { file_path: empty, content: "filled\n" }, ledger);
+  const input = { file_path: empty, content: "filled\n" };
+  assert.match(await ok(fileWriteTool, input, ledger), /Updated file: .*previously empty/);
+  assert.doesNotMatch(await ok(fileWriteTool, { ...input, content: "again\n" }, ledger), /previously empty/);
+  await file(empty, "");
+  assert.match(await fails(fileWriteTool, input, ledger), /has changed since you last read it/);
+  await ok(fileWriteTool, input, new FileReadLedger());
+  assert.match(await fails(fileWriteTool, input, ledger), /has changed since you last read it/);
 });
 
 await check("tools.readBeforeEdit: false turns the check off, and the descriptions follow it", async () => {
@@ -345,6 +368,9 @@ await check("tools.readBeforeEdit: false turns the check off, and the descriptio
     unchecked,
   );
   assert.equal(write.isError, undefined, text(write));
+  await file(name, "");
+  const overwrite = await call(fileWriteTool, { file_path: name, content: "y\n" }, ledger, unchecked);
+  assert.equal(overwrite.isError, undefined, text(overwrite));
   assert.match(
     editDescription(true),
     /an edit to a file you have not read in this session, or that changed after you read it, fails/,
