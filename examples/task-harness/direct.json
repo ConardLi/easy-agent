@@ -1,0 +1,5 @@
+{
+  "extends": "default",
+  "description": "Small, bounded actions with concise tool definitions and shorter shell receipts.",
+  "tools": { "compactDescriptions": true, "compactShellResults": true }
+}

@@ -1,0 +1,14 @@
+{
+  "extends": "default",
+  "description": "Focused maintenance of existing software and its public behavior.",
+  "tools": { "compactDescriptions": true, "compactShellResults": true },
+  "features": { "verificationReminderRounds": 2 },
+  "prompt": {
+    "sections": {
+      "change_review": {
+        "after": "agent_md",
+        "text": "For software changes, find the entry point that callers actually use. Trace one failing or representative input through it. Edit the existing implementation in place when possible. Verify through that same entry point, grouping related checks in a single run. Inspect the final diff for unintended edits. Once the relevant checks and user requirements are satisfied, finish."
+      }
+    }
+  }
+}

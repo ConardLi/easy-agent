@@ -1079,6 +1079,7 @@ try {
       "prompt-context.mjs",
       "rpc-client.mjs",
       "support-desk/agent.mjs",
+      "task-harness/run.mjs",
     ];
     const examplesRoot = path.join(PROJECT_ROOT, "examples");
     const exampleFiles = (await fs.readdir(examplesRoot, { recursive: true }))
@@ -1354,6 +1355,46 @@ try {
           pluginRun.stderr.includes("[tool] README.md: 5 words"),
         "examples/plugin-extensions loads in the installed package and the model calls its tool",
         `${pluginRun.stderr}${pluginRun.stdout}`.slice(-2_000),
+      );
+
+      // Use the installed SDK with independent, data-only specs. Preview must not create a session.
+      const recipes = path.join(examplesCheck, "task-harness");
+      const routeExample = path.join(recipes, "run.mjs");
+      for (const name of ["direct", "evidence", "maintenance"]) {
+        await fs.copyFile(path.join(examplesRoot, "task-harness", name + ".json"), path.join(recipes, name + ".json"));
+      }
+      const routeOptions = { cwd: exampleProject, env: isolatedCliEnv(exampleHome), timeoutMs: 60_000 };
+      modelFixture.requests.length = 0;
+      for (const [name, ...args] of [
+        ["direct", "Rename a folder"],
+        ["maintenance", "重构函数"],
+        ["evidence", "核对原始资料"],
+        ["default", "Hello"],
+        ["direct", "--profile", "direct", "Review the implementation"],
+      ] as const) {
+        const pick = await runAsync(process.execPath, [routeExample, ...args], routeOptions);
+        assert(
+          pick.status === 0 && pick.stdout.trim() === name && !modelFixture.requests.length,
+          "task-harness previews " + name + " without asking the model",
+          pick.stderr,
+        );
+      }
+      const invalidChoice = await runAsync(
+        process.execPath,
+        [routeExample, "--profile", "../other", "Hi"],
+        routeOptions,
+      );
+      assert(invalidChoice.status !== 0 && !modelFixture.requests.length, "task-harness rejects unlisted recipes");
+      modelFixture.script([{ kind: "text", text: "The sources agree." }]);
+      const routed = await runAsync(process.execPath, [routeExample, "--run", "Compare the reports."], routeOptions);
+      assert(
+        routed.status === 0 &&
+          routed.stdout.includes("The sources agree.") &&
+          routed.stderr.includes("[profile] evidence ") &&
+          modelFixture.requests.length === 1 &&
+          JSON.stringify(modelFixture.requests[0]?.body.system).includes("Preserve source identifiers"),
+        "task-harness runs the selected recipe on the first request through the installed SDK",
+        routed.stderr,
       );
 
       // The smallest Agent: minimal and one prompt section; confirmations approved only with --yes.

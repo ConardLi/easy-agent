@@ -1,0 +1,13 @@
+{
+  "extends": "default",
+  "description": "Decisions and reports grounded in authorized source material.",
+  "tools": { "compactDescriptions": true, "compactShellResults": true },
+  "prompt": {
+    "sections": {
+      "source_review": {
+        "after": "agent_md",
+        "text": "For decisions based on records, connect each condition to an authorized source. Follow references needed to establish eligibility, exceptions and corrections before comparing options. If a needed fact is outside the allowed scope, report the gap. Preserve source identifiers, units and uncertainty. Check the requested fields against the original records silently. Respect the requested output format."
+      }
+    }
+  }
+}
