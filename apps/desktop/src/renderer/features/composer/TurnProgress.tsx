@@ -1,6 +1,6 @@
 import { ChevronDown, ListChecks, Pause, Play, Square } from "lucide-react";
 import type { SessionProgress } from "../../../shared/agent";
-import { t } from "../../../shared/i18n";
+import { shown, t } from "../../../shared/i18n";
 import { agent, describeError } from "../../agent/client";
 import { waitingLabel, type SessionView } from "../../agent/projector/session";
 import { cancelTask } from "../../state/queue";
@@ -29,7 +29,7 @@ function stateLabel(state: Step["state"]): string {
   }
 }
 
-function current(p: SessionProgress): string {
+function current(p: SessionProgress, retrying: SessionView["retrying"]): string {
   if (p.state === "cancelled") return t("任务已取消");
   if (p.state === "cancelling") return t("正在取消任务");
   if (p.state === "failed") return t("任务未完成");
@@ -41,7 +41,7 @@ function current(p: SessionProgress): string {
   if (tools.length > 1) return t("正在并行执行 {count} 个工具", { count: tools.length });
   if (tools[0]) return t("正在执行 {name}", { name: tools[0].name });
   if (p.steps.some((s) => s.state === "checking")) return t("正在检查权限");
-  if (p.models) return t("等待模型完成响应");
+  if (p.models) return retrying ? shown(retrying) : t("等待模型完成响应");
   if (p.background) return t("后台任务执行中");
   return t("准备下一步");
 }
@@ -79,7 +79,7 @@ export function TurnProgress({ view, open, toggle }: { view: SessionView; open: 
         >
           <ListChecks className="size-3.5 shrink-0 text-fg-3" />
           <span className="truncate" role="status">
-            {current(p)}
+            {current(p, view.retrying)}
           </span>
           {p.completed > 0 && <span className="shrink-0 text-fg-3 tabular-nums">{t("已完成 {count} 步", { count: p.completed })}</span>}
           <ChevronDown className={open ? "size-3 shrink-0 rotate-180" : "size-3 shrink-0"} />

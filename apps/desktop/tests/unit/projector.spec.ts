@@ -3,7 +3,7 @@ import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
 import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
-import { setLocale } from "../../src/shared/i18n";
+import { setLocale, shown } from "../../src/shared/i18n";
 
 const SESSION = "s1";
 
@@ -285,7 +285,7 @@ test("notices and the archived conversation are worded in the language they are 
     { type: "api_retry", message: "429 rate limit", attempt: 1, maxRetries: 3 },
   ]);
   const words = () => blocksOf(view).map((b) => (b.kind === "notice" ? [b.text, b.detail] : b.kind === "tool" ? [b.tool.name, b.tool.summary] : [b.kind]));
-  const chinese = [["user"], ["Read", "2 行"], ["已切换到计划模式"], ["上下文已清空"], ["请求被限流，正在重试（第 1/3 次）", "429 rate limit"]];
+  const chinese = [["user"], ["Read", "2 行"], ["已切换到计划模式"], ["上下文已清空"], ["限流重试（第 1/3 次）", "429 rate limit"]];
   expect(words()).toEqual(chinese);
   setLocale("en");
   try {
@@ -294,7 +294,7 @@ test("notices and the archived conversation are worded in the language they are 
       ["Read", "2 lines"],
       ["Switched to Plan mode"],
       ["Context cleared"],
-      ["Rate limited; retrying (1/3)", "429 rate limit"],
+      ["Retry after rate limiting (1/3)", "429 rate limit"],
     ]);
   } finally {
     setLocale("zh-CN");
@@ -576,11 +576,13 @@ test("retries update one notice and say when the provider throttles", () => {
   ]);
   let notices = blocksOf(view).filter((b) => b.kind === "notice");
   expect(notices).toHaveLength(1);
-  expect(notices[0]).toMatchObject({ tone: "warning", text: "请求被限流，正在重试（第 2/3 次）" });
+  expect(shown(view.retrying!)).toBe("请求被限流，正在重试（第 2/3 次）");
+  expect(notices[0]).toMatchObject({ tone: "warning", text: "限流重试（第 2/3 次）" });
   view = run(view, [{ type: "api_retry", attempt: 3, maxRetries: 3, delayMs: 2000, message: "API Error: The server returned an error (5xx)." }]);
   notices = blocksOf(view).filter((b) => b.kind === "notice");
   expect(notices).toHaveLength(1);
-  expect(notices[0]).toMatchObject({ text: "请求失败，正在重试（第 3/3 次）" });
+  expect(shown(view.retrying!)).toBe("请求失败，正在重试（第 3/3 次）");
+  expect(notices[0]).toMatchObject({ text: "请求失败重试（第 3/3 次）" });
   view = run(view, [
     { type: "error", message: "API Error: The server returned an error (5xx)." },
     { type: "turn_completed", turnId: "t1", handled: true, reason: "model_error" },
@@ -590,6 +592,31 @@ test("retries update one notice and say when the provider throttles", () => {
       .filter((b) => b.kind === "notice")
       .at(-1),
   ).toMatchObject({ tone: "danger", text: "模型请求失败" });
+});
+
+test("retry status clears on first response, interruption, exit or snapshot without rewriting history", () => {
+  const retry = { type: "api_retry", attempt: 1, maxRetries: 2, delayMs: 500, message: "529 overload" };
+  const live = run(viewFromState("w1", state({ busy: true }), 0), [retry]);
+  expect(shown(live.retrying!)).toBe("服务繁忙，正在重试（第 1/2 次）");
+  expect(run(live, [{ type: "progress_changed", progress: { models: 1, steps: [] } }]).retrying).toEqual(live.retrying);
+  for (const done of [
+    run(live, [{ type: "text_delta", text: "ok" }]),
+    run(live, [{ type: "thinking_started" }]),
+    run(live, [{ type: "tool_started", toolUseId: "read", name: "Read" }]),
+    run(live, [{ type: "error", message: "API Error: 500" }]),
+    run(live, [{ type: "turn_completed", reason: "aborted" }]),
+    run(live, [{ type: "turn_failed", error: { message: "failed" } }]),
+    run(live, [{ type: "progress_changed", progress: { models: 0, steps: [] } }]),
+    endedByExit(live),
+    viewFromState("w1", state(), 3, live),
+  ]) {
+    expect(done.retrying).toBeUndefined();
+    expect(blocksOf(done)[0]).toMatchObject({ kind: "notice", text: "服务繁忙重试（第 1/2 次）", detail: "529 overload" });
+  }
+  const later = run(live, [{ type: "text_delta", text: "partial" }, { type: "stream_restart", reason: "stream_retry" }, retry]);
+  expect(later.extras).toHaveLength(2);
+  expect(live.extras).toHaveLength(1);
+  expect(live.retrying).toBeDefined();
 });
 
 test("a full context stops the turn with one notice that offers compaction", () => {

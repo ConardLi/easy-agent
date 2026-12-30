@@ -76,6 +76,8 @@ export interface SessionView {
   thinkingMs: Record<string, number>;
   /** The running turn's input and whether it runs the model. */
   turn: { input: string; runsModel: boolean } | null;
+  /** A live retry can arrive after a reconnect without a matching turn_started. */
+  retrying?: LaterText;
   pendingRequests: InteractionRequest[];
   todos: TodoItem[];
   tasks: Task[];
@@ -207,11 +209,29 @@ function modelFailure(error: { reason?: string; message: string }): { text: Late
 }
 const CONTEXT_LIMIT = /^Context window limit reached \((\d+) tokens estimated, blocking limit (\d+), window (\d+)\)/;
 
-/** What a retry is about, from the Agent's message (rate limits and overloads say so). */
-function retryText(message: string, attempt: number, max: number): LaterText {
-  if (/\b429\b|rate limit/i.test(message)) return tLater("请求被限流，正在重试（第 {attempt}/{max} 次）", { attempt, max });
-  if (/\b529\b|overload/i.test(message)) return tLater("服务繁忙，正在重试（第 {attempt}/{max} 次）", { attempt, max });
-  return tLater("请求失败，正在重试（第 {attempt}/{max} 次）", { attempt, max });
+// First response or an end to the request clears the live status, including a
+// retry that delivered some output before another attempt was needed.
+const RETRY_END = new Set<SessionEvent["type"]>([
+  "text_delta",
+  "thinking_started",
+  "thinking_delta",
+  "tool_started",
+  "messages_changed",
+  "error",
+  "turn_started",
+  "turn_failed",
+  "turn_completed",
+]);
+
+/** Only the active turn can say "retrying". The transcript keeps a factual
+ * record even if the next response fails or the user cancels during backoff. */
+function retryText(message: string, attempt: number, max: number) {
+  const vars = { attempt, max };
+  if (/\b429\b|rate limit/i.test(message))
+    return { status: tLater("请求被限流，正在重试（第 {attempt}/{max} 次）", vars), record: tLater("限流重试（第 {attempt}/{max} 次）", vars) };
+  if (/\b529\b|overload/i.test(message))
+    return { status: tLater("服务繁忙，正在重试（第 {attempt}/{max} 次）", vars), record: tLater("服务繁忙重试（第 {attempt}/{max} 次）", vars) };
+  return { status: tLater("请求失败，正在重试（第 {attempt}/{max} 次）", vars), record: tLater("请求失败重试（第 {attempt}/{max} 次）", vars) };
 }
 
 const hasActions = (block: Extra["block"] | undefined) => block?.kind === "notice" && !!block.actions?.length;
@@ -427,6 +447,7 @@ export function endedByExit(view: SessionView): SessionView {
     busy: false,
     turn: null,
     progress: undefined,
+    retrying: undefined,
     pendingRequests: [],
     extras: closeMissingRequests(view.extras, []),
   });
@@ -438,6 +459,7 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
   // Events are numbered per session; anything not newer than the view is already in it.
   if (event.seq <= view.seq) return view;
   const next: SessionView = { ...view, seq: event.seq };
+  if (next.retrying && (RETRY_END.has(event.type) || (event.type === "progress_changed" && event.progress.models === 0))) delete next.retrying;
 
   switch (event.type) {
     case "messages_changed": {
@@ -568,10 +590,11 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
         ),
       };
     case "api_retry": {
-      const text = retryText(event.message, event.attempt, event.maxRetries);
+      const { status, record } = retryText(event.message, event.attempt, event.maxRetries);
       // Consecutive retries update one notice instead of stacking.
-      const base = lastNotice(next)?.retry ? { ...next, extras: next.extras.slice(0, -1) } : next;
-      return notice(base, "warning", "error", text, event.message, { retry: true });
+      if (next.retrying && lastNotice(next)?.retry) next.extras = next.extras.slice(0, -1);
+      next.retrying = status;
+      return notice(next, "warning", "error", record, event.message, { retry: true });
     }
     case "compacted":
       if (event.trigger === "micro") return next;

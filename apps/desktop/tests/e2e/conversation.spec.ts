@@ -62,6 +62,16 @@ test("a collapsed 200-line command lets three real wheel events reach the conver
     await expect(toggle).toBeFocused();
     await expect(details).toHaveCount(0);
     await expect.poll(() => bottom(page)).toBeLessThan(4);
+    // Collapsing the output reached the bottom without a downward scroll event.
+    // Another downward wheel gesture here explicitly resumes following.
+    await scroller(page).hover();
+    await page.mouse.wheel(0, 280);
+    world.fixture.script([{ kind: "text", text: `${"新内容。\n\n".repeat(20)}最后一行。` }]);
+    await send(page, "接着输出");
+    await expect(page.getByText("最后一行。")).toBeAttached();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await expect(page.getByText("最后一行。")).toBeInViewport();
+    await expect(latest(page)).toHaveCount(0);
   } finally {
     await app.close();
   }
@@ -494,5 +504,26 @@ test("a timeline decision opens a collapsed group at its exact child", async () 
     await expect(child).toContainText("fixture contents of second.md");
   } finally {
     await app.close();
+  }
+});
+
+test("pressing End at the live tail keeps following the next lines", async () => {
+  const stream = await streamFixture();
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "分段输出");
+    await expect(page.getByText("第一段末尾。")).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await scroller(page).press("End");
+    await expect(scroller(page)).toBeFocused();
+    stream.append(`${"继续跟随。\n\n".repeat(18)}第二段末尾。\n\n`);
+    await expect(page.getByText("第二段末尾。")).toBeAttached();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await expect(latest(page)).toHaveCount(0);
+    await expect(page.getByText("第二段末尾。")).toBeInViewport();
+    stream.finish();
+  } finally {
+    await app.close();
+    stream.close();
   }
 });

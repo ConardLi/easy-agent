@@ -101,21 +101,31 @@ export function useConversationScroll(scroller: RefObject<HTMLDivElement | null>
     const observer = new ResizeObserver(() => update());
     observer.observe(el);
     observer.observe(content.current!);
+    // At the bottom a downward gesture produces no native scroll event.
+    // Treat it as a request to follow, even after a collapsed detail or a jump.
+    const navigate = (target: Element, down: boolean) => {
+      if (down && mode.current === "following") return;
+      const details = target.closest<HTMLElement>("[data-tool-output]");
+      if (details && (down ? remaining(details) > 1 : details.scrollTop > 0)) return;
+      if (down && remaining(el) <= 2) {
+        stop();
+        mode.current = "following";
+        lastTop.current = el.scrollTop;
+        setAway(false);
+      } else if (mode.current !== "following" || el.scrollTop > 0) read();
+    };
     const wheel = (event: WheelEvent) => {
-      const details = (event.target as Element).closest<HTMLElement>("[data-tool-output]");
-      if (details && (event.deltaY < 0 ? details.scrollTop > 0 : remaining(details) > 1)) return;
-      if (event.deltaY && (mode.current !== "following" || (event.deltaY < 0 && el.scrollTop > 0))) read();
+      if (event.deltaY) navigate(event.target as Element, event.deltaY > 0);
     };
     const pointer = (event: PointerEvent) => {
       const target = event.target as Element;
       if (mode.current === "returning" || target === el || target.closest("button[aria-expanded],summary")) read();
     };
     const key = (event: KeyboardEvent) => {
-      if (
-        ["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(event.key) ||
-        (["Enter", " "].includes(event.key) && (event.target as Element).closest("button[aria-expanded],summary"))
-      )
-        read();
+      const target = event.target as Element;
+      if (["PageDown", "End", "ArrowDown"].includes(event.key)) navigate(target, true);
+      else if (["PageUp", "Home", "ArrowUp"].includes(event.key)) navigate(target, false);
+      else if (["Enter", " "].includes(event.key) && target.closest("button[aria-expanded],summary")) read();
     };
     el.addEventListener("wheel", wheel, { passive: true });
     el.addEventListener("pointerdown", pointer);
