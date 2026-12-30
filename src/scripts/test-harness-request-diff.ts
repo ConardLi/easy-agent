@@ -244,6 +244,7 @@ function normalize(text: string): string {
 /** The part totals hold the environment section, so only their difference is kept. */
 function normalizeText(text: string): string {
   return normalize(text)
+    .replace(/^( +[+-]) +$/gm, "$1")
     .replace(/^( {2}(?:system prompt|tools|messages|total))( +[\d,]+)( +[\d,]+)/gm, (_all, label, a, b) => {
       return `${label}${"<n>".padStart(a.length)}${"<n>".padStart(b.length)}`;
     })

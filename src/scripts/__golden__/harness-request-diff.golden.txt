@@ -18,9 +18,9 @@ First request for "Review the change in src/app.ts": default → reviewer
   model: claude-sonnet-4-20250514 (anthropic)
   tokens            default  reviewer    change
   system prompt         <n>       <n>      -128
-  tools                 <n>       <n>    -1,865
+  tools                 <n>       <n>    -1,693
   messages              <n>       <n>         0
-  total                 <n>       <n>    -1,993
+  total                 <n>       <n>    -1,821
   Token figures are estimated from sizes; nothing was sent.
 
 Prompt sections
@@ -28,7 +28,20 @@ Prompt sections
       - You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
       + You are a code reviewer. You read the change and report problems; you do not edit files.
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
-      - 
+      -
+  ~ prompt_section:memory  1,162 → 1,162 tokens (0)
+      + You have a persistent, file-based project memory system at `<root>/home/.easy-…
+      +
+      + The memory index file is `<root>/home/.easy-agent/projects/project-207927c6407…
+      +
+      + The index points to topic memory files stored under `<root>/home/.easy-agent/p…
+      +
+      - You have a persistent, file-based project memory system at `<root>/home/.easy-…
+      -
+      - The memory index file is `<root>/home/.easy-agent/projects/project-207927c6407…
+      -
+      - The index points to topic memory files stored under `<root>/home/.easy-agent/p…
+      -
   - prompt_section:skills  58 tokens, only in default
   + prompt_section:review-rules  16 tokens, only in reviewer
 
@@ -36,22 +49,22 @@ Context sources
   - skill:user:release-notes  16 tokens, only in default
 
 Tools
-  - tool:Write  308 tokens, only in default
-  - tool:Edit  795 tokens, only in default
+  - tool:Write  313 tokens, only in default
+  - tool:Edit  618 tokens, only in default
   - tool:MultiEdit  501 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
 
-8 components differ; 29 are the same.
+9 components differ; 28 are the same.
 
 ### json
 {
   "a": {
     "name": "default",
-    "hash": "13789c9385f18221"
+    "hash": "78468ebcc0e6e657"
   },
   "b": {
     "name": "reviewer",
-    "hash": "e025f4754379c543"
+    "hash": "38c19a292207f564"
   },
   "differences": [
     {
@@ -119,7 +132,7 @@ Tools
     "a": {
       "harness": {
         "name": "default",
-        "hash": "13789c9385f18221"
+        "hash": "78468ebcc0e6e657"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",
@@ -148,7 +161,7 @@ Tools
     "b": {
       "harness": {
         "name": "reviewer",
-        "hash": "e025f4754379c543"
+        "hash": "38c19a292207f564"
       },
       "protocol": "anthropic",
       "model": "claude-sonnet-4-20250514",
@@ -211,6 +224,72 @@ Tools
         ]
       },
       {
+        "id": "prompt_section:memory",
+        "kind": "prompt_section",
+        "change": "changed",
+        "a": {
+          "bytes": 4648,
+          "tokens": 1162,
+          "hash": "23d644bea388ecd8"
+        },
+        "b": {
+          "bytes": 4648,
+          "tokens": 1162,
+          "hash": "95ba5c45a368b831"
+        },
+        "tokens": 0,
+        "lines": [
+          {
+            "op": "+",
+            "text": "You have a persistent, file-based project memory system at `<root>/home/.easy-agent/projects/project-207927c64076f871/memory`."
+          },
+          {
+            "op": "+",
+            "text": ""
+          },
+          {
+            "op": "+",
+            "text": "The memory index file is `<root>/home/.easy-agent/projects/project-207927c64076f871/memory/MEMORY.md`."
+          },
+          {
+            "op": "+",
+            "text": ""
+          },
+          {
+            "op": "+",
+            "text": "The index points to topic memory files stored under `<root>/home/.easy-agent/projects/project-207927c64076f871/memory` (including subdirectories)."
+          },
+          {
+            "op": "+",
+            "text": ""
+          },
+          {
+            "op": "-",
+            "text": "You have a persistent, file-based project memory system at `<root>/home/.easy-agent/projects/project-207927c64076f871/memory`."
+          },
+          {
+            "op": "-",
+            "text": ""
+          },
+          {
+            "op": "-",
+            "text": "The memory index file is `<root>/home/.easy-agent/projects/project-207927c64076f871/memory/MEMORY.md`."
+          },
+          {
+            "op": "-",
+            "text": ""
+          },
+          {
+            "op": "-",
+            "text": "The index points to topic memory files stored under `<root>/home/.easy-agent/projects/project-207927c64076f871/memory` (including subdirectories)."
+          },
+          {
+            "op": "-",
+            "text": ""
+          }
+        ]
+      },
+      {
         "id": "prompt_section:skills",
         "kind": "prompt_section",
         "change": "removed",
@@ -248,22 +327,22 @@ Tools
         "kind": "tool",
         "change": "removed",
         "a": {
-          "bytes": 615,
-          "tokens": 308,
-          "hash": "121fd73c263a2b02"
+          "bytes": 625,
+          "tokens": 313,
+          "hash": "819642c60f2b4171"
         },
-        "tokens": -308
+        "tokens": -313
       },
       {
         "id": "tool:Edit",
         "kind": "tool",
         "change": "removed",
         "a": {
-          "bytes": 1590,
-          "tokens": 795,
-          "hash": "805297dfc34998c5"
+          "bytes": 1236,
+          "tokens": 618,
+          "hash": "fc8cf8dc74d442ec"
         },
-        "tokens": -795
+        "tokens": -618
       },
       {
         "id": "tool:MultiEdit",
@@ -288,6 +367,6 @@ Tools
         "tokens": -261
       }
     ],
-    "unchanged": 29
+    "unchanged": 28
   }
 }
