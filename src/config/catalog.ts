@@ -493,6 +493,14 @@ export const ENVIRONMENT_VARIABLES: readonly EnvironmentVariableEntry[] = [
     "platform shell",
     true,
   ),
+  environmentEntry(
+    "TMPPREFIX",
+    "string",
+    "system",
+    "shell",
+    "Temporary file prefix for zsh here-documents. The macOS sandbox sets a default for the child shell when unset.",
+    "host temporary directory followed by /zsh for sandboxed zsh on macOS",
+  ),
   environmentEntry("HOME", "string", "system", "paths", "User home directory."),
   environmentEntry(
     "PATH",
