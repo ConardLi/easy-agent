@@ -30,7 +30,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -127,7 +127,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -237,7 +237,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -312,7 +312,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -391,7 +391,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -466,7 +466,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -545,7 +545,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -605,7 +605,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -681,7 +681,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -784,7 +784,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -837,7 +837,7 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11872 chars 8906b2a2027e>>",
+      "content": "<<S9 12197 chars d9c37376b0fb>>",
       "role": "system"
     },
     {
@@ -889,7 +889,7 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11872 chars 8906b2a2027e>>"
+        "text": "<<S9 12197 chars d9c37376b0fb>>"
       }
     ]
   },
@@ -942,7 +942,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S12 3490 chars c95132334848>>",
+      "text": "<<S12 3815 chars 3b7ab9898058>>",
       "type": "text"
     },
     {
@@ -1017,7 +1017,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
@@ -1092,14 +1092,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3771 chars 81c53f27e3e4>>",
+      "text": "<<S1 4096 chars 5ca1bfdbe593>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S14 8402 chars 4b1b5d690624>>",
+      "text": "<<S14 8402 chars 9de547c465e3>>",
       "type": "text"
     }
   ],
@@ -1137,7 +1137,7 @@ body: {
 
 ## Content
 
-=== S1 (81c53f27e3e4)
+=== S1 (5ca1bfdbe593)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -1161,6 +1161,8 @@ Work in small, testable steps. When implementing a change, once you understand t
 Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
+
+For derived results, compute from the source records with a tool when practical. Apply all constraints before comparing alternatives, including tie-breaks. Verify totals and critical cases independently against the inputs. Use assertions or compare actual and expected values directly. Printing output alone is not a check.
 
 On failure, inspect the error and change your approach.
 
@@ -2562,7 +2564,7 @@ This session is being continued from a previous conversation that ran out of con
 
 The user said hello and the assistant greeted them.
 
-=== S9 (8906b2a2027e)
+=== S9 (d9c37376b0fb)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -2586,6 +2588,8 @@ Work in small, testable steps. When implementing a change, once you understand t
 Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
+
+For derived results, compute from the source records with a tool when practical. Apply all constraints before comparing alternatives, including tie-breaks. Verify totals and critical cases independently against the inputs. Use assertions or compare actual and expected values directly. Printing output alone is not a check.
 
 On failure, inspect the error and change your approach.
 
@@ -3380,7 +3384,7 @@ WebSearch
   }
 }
 
-=== S12 (c95132334848)
+=== S12 (3b7ab9898058)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
@@ -3402,6 +3406,8 @@ Work in small, testable steps. When implementing a change, once you understand t
 Check each requirement against the actual result, including boundary cases and how the rules interact. When one rule applies in several places, share the logic and test each place it applies. For complex behavior, compare small cases with a simple independent check and exercise the stated size limits. Batch related checks together. Once the requirements are verified, stop unless a failure or a concrete risk needs investigation.
 
 Run relevant project tests, type checks or builds. Add a focused check for new behavior when existing tests miss it. Fix failures without weakening tests, skipping checks or hard-coding expected output. Report any failing or unverified checks before claiming completion.
+
+For derived results, compute from the source records with a tool when practical. Apply all constraints before comparing alternatives, including tie-breaks. Verify totals and critical cases independently against the inputs. Use assertions or compare actual and expected values directly. Printing output alone is not a check.
 
 On failure, inspect the error and change your approach.
 
@@ -3469,31 +3475,8 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== S14 (4b1b5d690624)
+=== S14 (9de547c465e3)
 <SYSTEM_DYNAMIC_CONTEXT>
-
-Respond to the user in French, unless they explicitly ask for another language. Keep code, file paths, and identifiers unchanged.
-
-Environment:
-- Current working directory: <CWD>
-- Today's date: <DATE>
-- Operating system: <OS>
-
-Project memory (AGENT.md):
-# Source: <CWD>/AGENTS.md
-# Project rules
-
-Run `npm test` before every commit.
-
-Review rules:
-- Flag missing tests.
-- Flag changed public APIs.
-
-You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
-
-The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
-
-The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
@@ -3576,6 +3559,29 @@ If the user is about to act on a remembered fact, verify it first. If memory con
 Use memory for information that should help in future conversations, not just this one.
 
 If information is only about the current task plan or in-progress execution state, keep it in the conversation or task tracking instead of memory.
+
+Respond to the user in French, unless they explicitly ask for another language. Keep code, file paths, and identifiers unchanged.
+
+Environment:
+- Current working directory: <CWD>
+- Today's date: <DATE>
+- Operating system: <OS>
+
+Project memory (AGENT.md):
+# Source: <CWD>/AGENTS.md
+# Project rules
+
+Run `npm test` before every commit.
+
+Review rules:
+- Flag missing tests.
+- Flag changed public APIs.
+
+You have a persistent, file-based project memory system at `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory`.
+
+The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMORY.md`.
+
+The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
 Memory index:
 # Project Memory

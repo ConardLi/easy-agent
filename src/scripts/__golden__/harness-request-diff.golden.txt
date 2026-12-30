@@ -29,19 +29,6 @@ Prompt sections
       + You are a code reviewer. You read the change and report problems; you do not edit files.
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
       -
-  ~ prompt_section:memory  1,162 → 1,162 tokens (0)
-      + You have a persistent, file-based project memory system at `<root>/home/.easy-…
-      +
-      + The memory index file is `<root>/home/.easy-agent/projects/project-207927c6407…
-      +
-      + The index points to topic memory files stored under `<root>/home/.easy-agent/p…
-      +
-      - You have a persistent, file-based project memory system at `<root>/home/.easy-…
-      -
-      - The memory index file is `<root>/home/.easy-agent/projects/project-207927c6407…
-      -
-      - The index points to topic memory files stored under `<root>/home/.easy-agent/p…
-      -
   - prompt_section:skills  58 tokens, only in default
   + prompt_section:review-rules  16 tokens, only in reviewer
 
@@ -54,7 +41,7 @@ Tools
   - tool:MultiEdit  501 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
 
-9 components differ; 28 are the same.
+8 components differ; 29 are the same.
 
 ### json
 {
@@ -224,72 +211,6 @@ Tools
         ]
       },
       {
-        "id": "prompt_section:memory",
-        "kind": "prompt_section",
-        "change": "changed",
-        "a": {
-          "bytes": 4648,
-          "tokens": 1162,
-          "hash": "23d644bea388ecd8"
-        },
-        "b": {
-          "bytes": 4648,
-          "tokens": 1162,
-          "hash": "95ba5c45a368b831"
-        },
-        "tokens": 0,
-        "lines": [
-          {
-            "op": "+",
-            "text": "You have a persistent, file-based project memory system at `<root>/home/.easy-agent/projects/project-207927c64076f871/memory`."
-          },
-          {
-            "op": "+",
-            "text": ""
-          },
-          {
-            "op": "+",
-            "text": "The memory index file is `<root>/home/.easy-agent/projects/project-207927c64076f871/memory/MEMORY.md`."
-          },
-          {
-            "op": "+",
-            "text": ""
-          },
-          {
-            "op": "+",
-            "text": "The index points to topic memory files stored under `<root>/home/.easy-agent/projects/project-207927c64076f871/memory` (including subdirectories)."
-          },
-          {
-            "op": "+",
-            "text": ""
-          },
-          {
-            "op": "-",
-            "text": "You have a persistent, file-based project memory system at `<root>/home/.easy-agent/projects/project-207927c64076f871/memory`."
-          },
-          {
-            "op": "-",
-            "text": ""
-          },
-          {
-            "op": "-",
-            "text": "The memory index file is `<root>/home/.easy-agent/projects/project-207927c64076f871/memory/MEMORY.md`."
-          },
-          {
-            "op": "-",
-            "text": ""
-          },
-          {
-            "op": "-",
-            "text": "The index points to topic memory files stored under `<root>/home/.easy-agent/projects/project-207927c64076f871/memory` (including subdirectories)."
-          },
-          {
-            "op": "-",
-            "text": ""
-          }
-        ]
-      },
-      {
         "id": "prompt_section:skills",
         "kind": "prompt_section",
         "change": "removed",
@@ -367,6 +288,6 @@ Tools
         "tokens": -261
       }
     ],
-    "unchanged": 28
+    "unchanged": 29
   }
 }
