@@ -399,6 +399,19 @@ try {
   assert.match(historyAt(15), /unfinished requirement/);
   assert.doesNotMatch(historyAt(14), /smallest testable change|Work through a single example/);
   assert.equal(verified.result.reason, "completed");
+  const early = await replay(
+    [create("early-check"), ...checkRounds, done],
+    { verificationReminderRounds: 2 },
+    8000,
+    false,
+    true,
+  );
+  const earlyHistory = (n: number) => JSON.stringify(early.bodies[n]!.messages);
+  assert.doesNotMatch(earlyHistory(2), /Review the verification/);
+  assert.match(earlyHistory(3), /Review the verification/);
+  assert.doesNotMatch(earlyHistory(10), /Stop expanding/);
+  assert.match(earlyHistory(11), /Stop expanding/);
+  assert.equal(earlyHistory(13).match(/Review the verification/g)?.length, 1);
   // A large parallel batch is one round. Different temporary checks, even those
   // returning errors, do not constitute edits or replenish the reminders.
   const checks = new ProgressReminder();

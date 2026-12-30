@@ -158,6 +158,7 @@ try {
       "retryInterruptedStreams",
       "repeatedFailureLimit",
       "progressRecovery",
+      "verificationReminderRounds",
       "planReminder",
       "coerceToolInput",
       "pairTruncatedCalls",

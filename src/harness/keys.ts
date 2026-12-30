@@ -21,6 +21,8 @@ import { ENVIRONMENT_PROFILE_ID } from "../config/modelSchema.js";
 
 /** Retries for a failed model request when nothing sets `features.maxRetries`. */
 export const DEFAULT_MAX_RETRIES = 10;
+/** Inspection rounds after a confirmed edit before prompting a verification review. */
+export const DEFAULT_VERIFICATION_REMINDER_ROUNDS = 4;
 /** Characters for the skill listing when nothing sets `skills.listingBudgetChars`. */
 export const DEFAULT_BUDGET_CHARS = 8000;
 /** Recent messages compaction keeps as they are when nothing sets `compaction.keepRecentMessages`. */
@@ -711,6 +713,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "features",
       "Refocus extended inspection and verification. Renew the continuation budget once after a successful file edit.",
       true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.verificationReminderRounds",
+      "features",
+      "Inspection rounds after an edit before the first verification reminder. Requires progressRecovery and planReminder. Does not limit checks.",
+      DEFAULT_VERIFICATION_REMINDER_ROUNDS,
     ),
     applied: true,
   },

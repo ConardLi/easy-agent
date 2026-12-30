@@ -227,6 +227,8 @@ export const HarnessSpecSchema = z.strictObject({
       retryInterruptedStreams: z.boolean().optional(),
       repeatedFailureLimit: z.union([z.literal(0), z.number().int().min(3)]).optional(),
       progressRecovery: z.boolean().optional(),
+      /** Keep the first review before the separate reminder at ten rounds. */
+      verificationReminderRounds: z.number().int().min(1).max(9).optional(),
       coerceToolInput: z.boolean().optional(),
       pairTruncatedCalls: z.boolean().optional(),
       subagentMaxTurns: z.number().int().positive().optional(),

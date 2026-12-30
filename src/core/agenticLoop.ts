@@ -20,6 +20,7 @@ import { streamMessage } from "../services/api/streaming.js";
 import { featureSettingsOf } from "../config/features.js";
 import { getFlagSettings } from "../config/sources.js";
 import { activeHarness, harnessFor, harnessSetting, refreshHarness } from "../harness/active.js";
+import { harnessValue } from "../harness/resolve.js";
 import { effectiveModelMetadata } from "../config/modelMetadata.js";
 import { toolConfigOf } from "../harness/selection.js";
 import { DEFAULT_MAX_TOKENS, ESCALATED_MAX_TOKENS, MAX_OUTPUT_TOKENS_RECOVERY_LIMIT } from "../services/api/client.js";
@@ -1179,7 +1180,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // in the history has loaded them; the rest are announced by name in an
     // <available-deferred-tools> block prepended to the API copy of the
     // history. `state.messages` itself is never mutated by this step.
-    const featureSettings = featureSettingsOf(await harnessFor(params.toolContext.cwd));
+    const requestHarness = await harnessFor(params.toolContext.cwd);
+    const featureSettings = featureSettingsOf(requestHarness);
     // Explicit per-invocation model selection remains authoritative for child
     // agents. Main requests can route thinking or oversized context by role.
     const { buildDefaultThinkingConfig } = await import("../utils/thinking.js");
@@ -1700,7 +1702,8 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       currentTools,
     );
     if (!reminder && canRemind() && harnessSetting<boolean>("features.planReminder")) {
-      const hint = failures.diagnosticHint ?? progress.next(progress.canFocus && canSuggestEdit());
+      const verificationRounds = harnessValue<number>(requestHarness, "features.verificationReminderRounds");
+      const hint = failures.diagnosticHint ?? progress.next(progress.canFocus && canSuggestEdit(), verificationRounds);
       if (hint && !(await planItemsNow().catch(() => undefined)))
         reminder = markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${hint}` }, "meta");
     }

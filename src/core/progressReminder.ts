@@ -1,4 +1,5 @@
 import { DeliveryEvidence } from "./deliveryEvidence.js";
+import { DEFAULT_VERIFICATION_REMINDER_ROUNDS } from "../harness/keys.js";
 import { FILE_HISTORY_TOOLS } from "../session/fileHistory.js";
 import type { ToolExecutionResult } from "./agenticLoop.js";
 
@@ -123,14 +124,14 @@ export class ProgressReminder {
   }
 
   /** A new edit restarts the observation window, but never replenishes spent reminders. */
-  next(allowEditHint: boolean): string | undefined {
+  next(allowEditHint: boolean, verificationRounds = DEFAULT_VERIFICATION_REMINDER_ROUNDS): string | undefined {
     if (this.#edit === "failed") return;
     if (this.#edit === "written") {
       if (this.#rounds >= 10 && !this.#sent.has("finish")) {
         this.#sent.add("finish");
         return FINISH;
       }
-      if (this.#rounds >= 4 && !this.#sent.has("verify")) {
+      if (this.#rounds >= verificationRounds && !this.#sent.has("verify")) {
         this.#sent.add("verify");
         return (this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY) + this.#evidence.review();
       }
