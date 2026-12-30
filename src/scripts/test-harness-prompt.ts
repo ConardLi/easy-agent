@@ -321,6 +321,16 @@ await check("the instructions replace the coding instructions and an empty one l
   assert.match(renderSystemPrompt(buildStaticSystemParts(filed)), /Answer from the order list\./);
 });
 
+await check("explicit output constraints take precedence over a default completion report", async () => {
+  const standard = await promptOf({});
+  assert.match(standard.static, /requested response format and disclosure limits/);
+  assert.match(standard.static, /without extra commentary or code fences unless requested/);
+  assert.match(standard.static, /Otherwise briefly report what changed/);
+  const custom = await promptOf({ prompt: { instructions: "Use fenced Markdown." } });
+  assert.match(custom.static, /Use fenced Markdown/);
+  assert.doesNotMatch(custom.static, /without extra commentary|Otherwise briefly report/);
+});
+
 await check("the request layout marks the Agent's instructions as the instructions section", async () => {
   const harness = resolveSpec({ prompt: { identity: "Who.", instructions: "How." } });
   const layout = systemPromptLayout(buildStaticSystemParts(harness), []);

@@ -405,9 +405,14 @@ export function formatShellRun(params: {
     !stopped && run.signal ? `Signal: ${run.signal}` : "",
     stopped
       ? "Execution interrupted. Check partial changes before retrying."
-      : run.exitCode === 0
-        ? "Goal unverified. Check the response or artifact before reporting success."
-        : "Execution failed. Check earlier steps and any partial changes.",
+      : run.exitCode !== 0
+        ? "Execution failed. Check earlier steps and any partial changes."
+        : run.stderr
+          ? "Review stderr for earlier steps that may have failed despite exit 0."
+          : "",
+    (run.stdoutTruncated || run.stderrTruncated) && !params.outputFile
+      ? "Output truncated. Check any missing evidence before relying on this result."
+      : "",
     ...params.notes,
     run.stdout ? `\nSTDOUT:\n${run.stdout}` : "",
     run.stderr ? `\nSTDERR:\n${run.stderr}` : "",

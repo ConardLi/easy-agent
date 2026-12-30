@@ -11,11 +11,16 @@ export {
   type ParsedBashCommand,
 } from "./bashReadOnlyAnalysis.js";
 
+const shellGuidance =
+  "Exit 0 can mask earlier failures. Check the requested outcome. " +
+  "Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.";
+
 /** What the model is told about Bash, with the limits of the Agent it runs in. */
 export function bashDescription(limits: ShellToolLimits): string {
   return [
     "Run a shell command and return its exit code, stdout, and stderr.",
     "",
+    "- " + shellGuidance,
     limits.persistCwd
       ? "- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root."
       : "- Each call starts a new shell in the project root. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
@@ -53,7 +58,7 @@ export const bashTool: Tool = {
       ? "For servers or watchers use run_in_background. Use the returned ID with BashOutput or KillBash."
       : "Avoid commands that never exit.";
     return {
-      description: `Run builds, tests, git or commands. Prefer Read/Edit/Write/Grep/Glob for source files. Fresh shell, no input or terminal. Use noninteractive flags, avoid editors and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
+      description: `Run builds, tests, git or commands. Prefer Read/Edit/Write/Grep/Glob for source files. Fresh shell, no input or terminal. Use noninteractive flags, avoid editors and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). ${shellGuidance} Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
       parameters: {
         command: null,
         idleTimeout: "Silent ms before stopping (default timeout)",

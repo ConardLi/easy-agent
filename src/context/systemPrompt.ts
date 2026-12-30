@@ -144,7 +144,7 @@ const CODING_INSTRUCTION_SECTIONS = [
   "When a command or edit fails, read the error and change your approach. Do not repeat a failing call unchanged.",
   "Do not commit, push, create or switch branches, or rewrite history (reset --hard, rebase, amend, force push) unless the user asks. Never discard changes you did not make.",
   "Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.",
-  "When you finish, say briefly what you changed, how you verified it, and what is left undone.",
+  "Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.",
 ];
 
 /** The built-in identity text, as one block; the prompt sends its paragraphs as separate parts. */

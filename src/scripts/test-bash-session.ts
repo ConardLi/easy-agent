@@ -96,7 +96,15 @@ function alive(pid: number): boolean {
   }
 }
 
-await check("the process exit never certifies an HTTP response or a previous command", async () => {
+await check("both tool descriptions explain exit status and respect limits on temporary files", () => {
+  for (const description of [bashTool.description, bashTool.compactHelp!.description]) {
+    assert.match(description, /Exit 0 can mask earlier failures/);
+    assert.match(description, /Only if the user allows temporary files, use mktemp -d under \$TMPDIR/);
+    assert.match(description, /Otherwise work in memory/);
+  }
+});
+
+await check("a clean exit reports only process status and output without certifying each step", async () => {
   for (const command of [
     "false; echo success",
     "printf 'HTTP 403 Forbidden\\n'; true",
@@ -104,18 +112,32 @@ await check("the process exit never certifies an HTTP response or a previous com
     "printf 'first OK\\nsecond failed\\n' | cat",
   ]) {
     const output = await ok({ command });
-    assert.match(output, /Exit code: 0\nGoal unverified/);
-    assert.match(output, /STDOUT:/);
+    assert.match(output, /Exit code: 0\n\nSTDOUT:/);
+    assert.doesNotMatch(output, /Goal unverified|Review stderr|Execution failed/);
+  }
+});
+
+await check("stderr on exit zero calls for review without inferring failure from command output", async () => {
+  for (const diagnostic of ["progress: 100%", "permission denied", "warning: 0 errors"]) {
+    const output = await ok({ command: "echo '" + diagnostic + "' >&2; echo last-step" });
+    assert.match(output, /Exit code: 0\nReview stderr for earlier steps/);
+    assert.match(output, /STDOUT:\nlast-step\n/);
+    assert.ok(output.endsWith("STDERR:\n" + diagnostic + "\n"));
+    assert.doesNotMatch(output, /Execution failed/);
   }
   const denied = await run({ command: "echo 'Permission denied' >&2; exit 13" });
   assert.equal(denied.isError, true);
   assert.match(text(denied), /Exit code: 13\nExecution failed/);
+  assert.doesNotMatch(text(denied), /despite exit 0/);
   assert.match(text(denied), /STDERR:\nPermission denied/);
 });
 await check("only a denied write to the shared temp directory suggests a sandbox scratch location", async () => {
   const { summarizeSandboxEvents } = await import("../sandbox/violations.js");
-  assert.match(summarizeSandboxEvents("deny(1) file-write-create /private/tmp/output"), /TMPDIR/);
-  assert.match(summarizeSandboxEvents("deny file-write-data /tmp/output"), /TMPDIR/);
+  for (const event of ["deny(1) file-write-create /private/tmp/output", "deny file-write-data /tmp/output"]) {
+    const summary = summarizeSandboxEvents(event);
+    assert.match(summary, /Only if the user allows temporary files, use mktemp -d under \$TMPDIR/);
+    assert.doesNotMatch(summary, /writable workspace/);
+  }
   assert.doesNotMatch(summarizeSandboxEvents("deny file-read-data /tmp/report"), /TMPDIR/);
   assert.doesNotMatch(summarizeSandboxEvents("deny file-write-create /tmp-elsewhere/report"), /TMPDIR/);
 });
@@ -332,10 +354,40 @@ await check("a timeout returns the output printed until then", async () => {
   const result = await run({ command: "echo started; sleep 5", timeout: 400 });
   assert.equal(result.isError, true);
   assert.match(text(result), /Timed out after 400 ms; the command was stopped\. Output up to then is below\./);
+  assert.match(text(result), /Execution interrupted\. Check partial changes before retrying/);
   assert.match(text(result), /STDOUT:\nstarted\n/);
   const idle = await run({ command: "echo once; sleep 5", timeout: 10_000, idleTimeout: 400 });
   assert.match(text(idle), /No output for 400 ms; the command was stopped/);
+  assert.match(text(idle), /Execution interrupted\. Check partial changes before retrying/);
   assert.match(text(idle), /STDOUT:\nonce\n/);
+});
+
+await check("a truncated result without a saved output file still flags missing evidence", async () => {
+  const { formatShellRun } = await import("../tools/shellExecution.js");
+  const result = formatShellRun({
+    header: [],
+    notes: [],
+    run: {
+      reason: "completed",
+      exitCode: 0,
+      signal: null,
+      durationMs: 1,
+      stdout: "first ... last",
+      stdoutBytes: 512,
+      stdoutTruncated: true,
+      stdoutOmittedBytes: 502,
+      stderr: "",
+      stderrBytes: 0,
+      stderrTruncated: false,
+      stderrOmittedBytes: 0,
+    },
+    timeoutMs: 100,
+    idleTimeoutMs: 100,
+    outputFile: undefined,
+  });
+  assert.equal(result.isError, false);
+  assert.match(text(result), /Output truncated\. Check any missing evidence/);
+  assert.doesNotMatch(text(result), /The whole output is in|Review stderr/);
 });
 
 await check("long output keeps its beginning and end and names a file with the whole output", async () => {

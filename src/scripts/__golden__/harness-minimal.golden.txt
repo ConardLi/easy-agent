@@ -97,7 +97,7 @@
     },
     {
       "name": "Bash",
-      "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+      "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -149,7 +149,7 @@ First request for "List the files in src.": default → minimal
   model: fixture-model (anthropic)
   tokens            default   minimal    change
   system prompt         <n>       <n>       <n>
-  tools                 <n>       <n>    -8,443
+  tools                 <n>       <n>    -8,487
   messages              <n>       <n>         0
   total                 <n>       <n>       <n>
   Token figures are estimated from sizes; nothing was sent.
@@ -160,7 +160,7 @@ Prompt sections
       + You are Easy Agent, an AI agent working in the user's workspace with the tools you are given. Read before you change anything, keep changes to what the task ne…
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
       - 
-  ~ prompt_section:instructions  793 → 206 tokens (-587)
+  ~ prompt_section:instructions  835 → 206 tokens (-629)
       - Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
       + Operate directly, be concise, and prefer taking concrete actions with tools when useful.
       - Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Read a file before you…
@@ -192,7 +192,7 @@ Tools
   - tool:WebSearch  289 tokens, only in default
   - tool:ListMcpResources  167 tokens, only in default
   - tool:ReadMcpResource  177 tokens, only in default
-  - tool:MemoryWrite  351 tokens, only in default
+  - tool:MemoryWrite  395 tokens, only in default
   - tool:TaskCreate  515 tokens, only in default
   - tool:TaskUpdate  711 tokens, only in default
   - tool:TaskGet  165 tokens, only in default

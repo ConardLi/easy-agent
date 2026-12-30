@@ -30,14 +30,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -127,14 +127,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -237,14 +237,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -312,14 +312,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S3 8498 chars 8279af78ae2c>>",
+      "text": "<<S3 8342 chars 590e089a8243>>",
       "type": "text"
     }
   ],
@@ -391,14 +391,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -466,14 +466,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S5 8589 chars 54fd12dbee29>>",
+      "text": "<<S5 8433 chars 13c5c16e7a73>>",
       "type": "text"
     }
   ],
@@ -545,14 +545,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -609,14 +609,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -685,14 +685,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -788,14 +788,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -841,7 +841,7 @@ body: {
   "max_tokens": 8000,
   "messages": [
     {
-      "content": "<<S9 11850 chars d13697b4ccb2>>",
+      "content": "<<S9 11863 chars fe8202932880>>",
       "role": "system"
     },
     {
@@ -897,7 +897,7 @@ body: {
   "systemInstruction": {
     "parts": [
       {
-        "text": "<<S9 11850 chars d13697b4ccb2>>"
+        "text": "<<S9 11863 chars fe8202932880>>"
       }
     ]
   },
@@ -954,14 +954,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S11 3312 chars 73d840395628>>",
+      "text": "<<S11 3481 chars b59d551dfbe6>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S2 8255 chars db44355df895>>",
+      "text": "<<S2 8099 chars f1056482a044>>",
       "type": "text"
     }
   ],
@@ -1029,7 +1029,7 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
@@ -1104,14 +1104,14 @@ body: {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S1 3593 chars 28a64981a203>>",
+      "text": "<<S1 3762 chars 4e308d7d3d77>>",
       "type": "text"
     },
     {
       "cache_control": {
         "type": "ephemeral"
       },
-      "text": "<<S13 8558 chars bc574873dd18>>",
+      "text": "<<S13 8402 chars 4b1b5d690624>>",
       "type": "text"
     }
   ],
@@ -1149,7 +1149,7 @@ body: {
 
 ## Content
 
-=== S1 (28a64981a203)
+=== S1 (4e308d7d3d77)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -1180,11 +1180,11 @@ Do not commit, push, create or switch branches, or rewrite history (reset --hard
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-When you finish, say briefly what you changed, how you verified it, and what is left undone.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
 
 </SYSTEM_STATIC_CONTEXT>
 
-=== S2 (db44355df895)
+=== S2 (f1056482a044)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Environment:
@@ -1198,21 +1198,15 @@ The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMOR
 
 The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
-Before creating a new memory, inspect existing topic files and update the best match when possible.
-
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
 Supported memory types: user, feedback, project, reference.
 
-When saving a memory, write one markdown file with frontmatter: name, description, type.
+Only persist information within the user's scope. A correction limited to this task stays in the conversation.
 
-After writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.
+To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.
 
-MEMORY.md is an index, not a place to store full memory content.
-
-Keep MEMORY.md under 200 lines and 25000 bytes.
-
-Before creating a new memory, inspect existing topic memory files and update the best match when possible.
+Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.
 
 ## Types of memory
 
@@ -1226,7 +1220,7 @@ You can store four kinds of durable project memory:
 
 - feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.
 
-  - Save when: the user corrects your approach or confirms a non-obvious approach was right.
+  - Save when: the user gives lasting guidance for future work, within the scope they allow.
 
   - Use when: choosing how to execute similar work in future conversations.
 
@@ -1262,9 +1256,9 @@ You can store four kinds of durable project memory:
 
 - Access memory when it seems relevant or the user references prior work or prior conversations.
 
-- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.
+- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.
 
-- You MUST access memory when the user explicitly asks you to check, recall, or remember.
+- Distinguish a request to recall existing information from a request to save a new memory.
 
 - If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.
 
@@ -1543,9 +1537,9 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "Grep"
 }
 
-=== T7 (c2c42aa7f37d)
+=== T7 (714d45ef130e)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "input_schema": {
     "properties": {
       "command": {
@@ -1706,14 +1700,14 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ReadMcpResource"
 }
 
-=== T14 (7edea6f17030)
+=== T14 (32994cf7c1c7)
 {
-  "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
+  "description": "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
       "content": {
-        "description": "Full markdown memory content.",
+        "description": "Complete Markdown body without frontmatter.",
         "type": "string"
       },
       "description": {
@@ -1721,7 +1715,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
         "type": "string"
       },
       "file_name": {
-        "description": "Optional target file name.",
+        "description": "Optional .md file name without directories. Omit for automatic naming.",
         "type": "string"
       },
       "name": {
@@ -2097,7 +2091,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
   "name": "ConnectModel"
 }
 
-=== S3 (8279af78ae2c)
+=== S3 (590e089a8243)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Environment:
@@ -2122,21 +2116,15 @@ The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMOR
 
 The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
-Before creating a new memory, inspect existing topic files and update the best match when possible.
-
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
 Supported memory types: user, feedback, project, reference.
 
-When saving a memory, write one markdown file with frontmatter: name, description, type.
+Only persist information within the user's scope. A correction limited to this task stays in the conversation.
 
-After writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.
+To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.
 
-MEMORY.md is an index, not a place to store full memory content.
-
-Keep MEMORY.md under 200 lines and 25000 bytes.
-
-Before creating a new memory, inspect existing topic memory files and update the best match when possible.
+Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.
 
 ## Types of memory
 
@@ -2150,7 +2138,7 @@ You can store four kinds of durable project memory:
 
 - feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.
 
-  - Save when: the user corrects your approach or confirms a non-obvious approach was right.
+  - Save when: the user gives lasting guidance for future work, within the scope they allow.
 
   - Use when: choosing how to execute similar work in future conversations.
 
@@ -2186,9 +2174,9 @@ You can store four kinds of durable project memory:
 
 - Access memory when it seems relevant or the user references prior work or prior conversations.
 
-- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.
+- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.
 
-- You MUST access memory when the user explicitly asks you to check, recall, or remember.
+- Distinguish a request to recall existing information from a request to save a new memory.
 
 - If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.
 
@@ -2341,7 +2329,7 @@ Rules:
 
 Plan file: <HOME>/.easy-agent/plans/<SLUG>.md
 
-=== S5 (54fd12dbee29)
+=== S5 (13c5c16e7a73)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Environment:
@@ -2355,21 +2343,15 @@ The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMOR
 
 The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
-Before creating a new memory, inspect existing topic files and update the best match when possible.
-
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
 Supported memory types: user, feedback, project, reference.
 
-When saving a memory, write one markdown file with frontmatter: name, description, type.
+Only persist information within the user's scope. A correction limited to this task stays in the conversation.
 
-After writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.
+To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.
 
-MEMORY.md is an index, not a place to store full memory content.
-
-Keep MEMORY.md under 200 lines and 25000 bytes.
-
-Before creating a new memory, inspect existing topic memory files and update the best match when possible.
+Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.
 
 ## Types of memory
 
@@ -2383,7 +2365,7 @@ You can store four kinds of durable project memory:
 
 - feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.
 
-  - Save when: the user corrects your approach or confirms a non-obvious approach was right.
+  - Save when: the user gives lasting guidance for future work, within the scope they allow.
 
   - Use when: choosing how to execute similar work in future conversations.
 
@@ -2419,9 +2401,9 @@ You can store four kinds of durable project memory:
 
 - Access memory when it seems relevant or the user references prior work or prior conversations.
 
-- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.
+- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.
 
-- You MUST access memory when the user explicitly asks you to check, recall, or remember.
+- Distinguish a request to recall existing information from a request to save a new memory.
 
 - If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.
 
@@ -2588,7 +2570,7 @@ This session is being continued from a previous conversation that ran out of con
 
 The user said hello and the assistant greeted them.
 
-=== S9 (d13697b4ccb2)
+=== S9 (fe8202932880)
 <SYSTEM_STATIC_CONTEXT>
 
 You are Easy Agent, a terminal-native local coding assistant running inside the user's workspace.
@@ -2619,7 +2601,7 @@ Do not commit, push, create or switch branches, or rewrite history (reset --hard
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-When you finish, say briefly what you changed, how you verified it, and what is left undone.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
 
 </SYSTEM_STATIC_CONTEXT>
 
@@ -2636,21 +2618,15 @@ The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMOR
 
 The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
-Before creating a new memory, inspect existing topic files and update the best match when possible.
-
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
 Supported memory types: user, feedback, project, reference.
 
-When saving a memory, write one markdown file with frontmatter: name, description, type.
+Only persist information within the user's scope. A correction limited to this task stays in the conversation.
 
-After writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.
+To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.
 
-MEMORY.md is an index, not a place to store full memory content.
-
-Keep MEMORY.md under 200 lines and 25000 bytes.
-
-Before creating a new memory, inspect existing topic memory files and update the best match when possible.
+Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.
 
 ## Types of memory
 
@@ -2664,7 +2640,7 @@ You can store four kinds of durable project memory:
 
 - feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.
 
-  - Save when: the user corrects your approach or confirms a non-obvious approach was right.
+  - Save when: the user gives lasting guidance for future work, within the scope they allow.
 
   - Use when: choosing how to execute similar work in future conversations.
 
@@ -2700,9 +2676,9 @@ You can store four kinds of durable project memory:
 
 - Access memory when it seems relevant or the user references prior work or prior conversations.
 
-- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.
+- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.
 
-- You MUST access memory when the user explicitly asks you to check, recall, or remember.
+- Distinguish a request to recall existing information from a request to save a new memory.
 
 - If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.
 
@@ -3015,10 +2991,10 @@ WebSearch
   "type": "function"
 }
 
-=== T34 (4be8de01374d)
+=== T34 (71310ac69869)
 {
   "function": {
-    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+    "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
     "name": "Bash",
     "parameters": {
       "properties": {
@@ -3052,16 +3028,16 @@ WebSearch
   "type": "function"
 }
 
-=== T35 (5f8056fedebc)
+=== T35 (0db556c55f6a)
 {
   "function": {
-    "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
+    "description": "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
     "name": "MemoryWrite",
     "parameters": {
       "additionalProperties": false,
       "properties": {
         "content": {
-          "description": "Full markdown memory content.",
+          "description": "Complete Markdown body without frontmatter.",
           "type": "string"
         },
         "description": {
@@ -3069,7 +3045,7 @@ WebSearch
           "type": "string"
         },
         "file_name": {
-          "description": "Optional target file name.",
+          "description": "Optional .md file name without directories. Omit for automatic naming.",
           "type": "string"
         },
         "name": {
@@ -3514,9 +3490,9 @@ WebSearch
   }
 }
 
-=== T47 (a5131d33a8e8)
+=== T47 (de2c39bbf000)
 {
-  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+  "description": "Run a shell command and return its exit code, stdout, and stderr.\n\n- Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\n- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root.\n- A command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.\n- Each of stdout and stderr keeps about 30000 bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.\n- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it.\n- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
   "name": "Bash",
   "parameters": {
     "properties": {
@@ -3548,14 +3524,14 @@ WebSearch
   }
 }
 
-=== T48 (337c354c547f)
+=== T48 (90f7cf9b9e0d)
 {
-  "description": "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
+  "description": "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
   "name": "MemoryWrite",
   "parameters": {
     "properties": {
       "content": {
-        "description": "Full markdown memory content.",
+        "description": "Complete Markdown body without frontmatter.",
         "type": "string"
       },
       "description": {
@@ -3563,7 +3539,7 @@ WebSearch
         "type": "string"
       },
       "file_name": {
-        "description": "Optional target file name.",
+        "description": "Optional .md file name without directories. Omit for automatic naming.",
         "type": "string"
       },
       "name": {
@@ -3778,7 +3754,7 @@ WebSearch
   }
 }
 
-=== S11 (73d840395628)
+=== S11 (b59d551dfbe6)
 <SYSTEM_STATIC_CONTEXT>
 
 You are a code reviewer. Read the change, then list concrete problems with file and line.
@@ -3807,7 +3783,7 @@ Do not commit, push, create or switch branches, or rewrite history (reset --hard
 
 Ask the user only when the request is ambiguous in a way that changes the result, when the next step is destructive or reaches outside the workspace, or when you are blocked. Otherwise make a reasonable choice, state it, and continue.
 
-When you finish, say briefly what you changed, how you verified it, and what is left undone.
+Follow the user's requested response format and disclosure limits. If they ask for only the result, return it directly without extra commentary or code fences unless requested. Otherwise briefly report what changed, how you verified it, and anything unfinished.
 
 </SYSTEM_STATIC_CONTEXT>
 
@@ -3867,7 +3843,7 @@ general-purpose / Explore prompts you can read at src/agents/builtIn/.>
 
 </SYSTEM_DYNAMIC_CONTEXT>
 
-=== S13 (bc574873dd18)
+=== S13 (4b1b5d690624)
 <SYSTEM_DYNAMIC_CONTEXT>
 
 Respond to the user in French, unless they explicitly ask for another language. Keep code, file paths, and identifiers unchanged.
@@ -3893,21 +3869,15 @@ The memory index file is `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory/MEMOR
 
 The index points to topic memory files stored under `<HOME>/.easy-agent/projects/<PROJECT_KEY>/memory` (including subdirectories).
 
-Before creating a new memory, inspect existing topic files and update the best match when possible.
-
 Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.
 
 Supported memory types: user, feedback, project, reference.
 
-When saving a memory, write one markdown file with frontmatter: name, description, type.
+Only persist information within the user's scope. A correction limited to this task stays in the conversation.
 
-After writing or updating a memory file, update MEMORY.md with a one-line pointer in the form: - [Title](file.md) — one-line hook.
+To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.
 
-MEMORY.md is an index, not a place to store full memory content.
-
-Keep MEMORY.md under 200 lines and 25000 bytes.
-
-Before creating a new memory, inspect existing topic memory files and update the best match when possible.
+Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.
 
 ## Types of memory
 
@@ -3921,7 +3891,7 @@ You can store four kinds of durable project memory:
 
 - feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.
 
-  - Save when: the user corrects your approach or confirms a non-obvious approach was right.
+  - Save when: the user gives lasting guidance for future work, within the scope they allow.
 
   - Use when: choosing how to execute similar work in future conversations.
 
@@ -3957,9 +3927,9 @@ You can store four kinds of durable project memory:
 
 - Access memory when it seems relevant or the user references prior work or prior conversations.
 
-- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.
+- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.
 
-- You MUST access memory when the user explicitly asks you to check, recall, or remember.
+- Distinguish a request to recall existing information from a request to save a new memory.
 
 - If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.
 

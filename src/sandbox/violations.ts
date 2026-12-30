@@ -81,7 +81,7 @@ export function summarizeSandboxEvents(events: string): string {
     "): " +
     details.join(" · ") +
     (sharedTempWrite
-      ? "\nFor scratch files, use mktemp under the shell's $TMPDIR or a writable workspace directory."
+      ? "\nOnly if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory."
       : ranked[0]?.[1].priority === 0
         ? "\nCheck the target path or host against sandbox policy before retrying."
         : "")
