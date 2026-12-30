@@ -3,6 +3,7 @@
  * comparison of two runs, and the Markdown report.
  */
 
+import { budgetLabel, budgetProblems } from "./budget.js";
 import type { RunConditions } from "./conditions.js";
 
 export const EVAL_RESULTS_VERSION = 1;
@@ -18,6 +19,8 @@ export interface TrialUsage {
 }
 
 export interface TrialResult {
+  /** In request trace order. Absent for old records. Null entries mean missing evidence. */
+  output_limits?: (number | null)[];
   task: string;
   trial: number;
   passed: boolean;
@@ -241,12 +244,23 @@ function categoryReport(tasks: TaskResult[]): string[] {
 }
 
 export function renderReport(run: EvalRun, comparison?: EvalComparison): string {
+  const limits = run.tasks.flatMap((task) => task.trials.flatMap((trial) => trial.output_limits ?? []));
+  const budgetIssues = budgetProblems(run);
   const lines = [
     "# Evaluation results",
     "",
     `- Model: \`${run.model.id}\` (${run.model.protocol}, ${run.model.model})`,
     `- Agent: ${run.agent.harness ? `\`${run.agent.harness.name}\` (${run.agent.harness.hash})` : "unknown"}, eagent ${run.agent.version}${run.agent.commit ? `, commit ${run.agent.commit}` : ""}`,
     `- Started ${run.started_at}, ${run.trials_per_task} run(s) per task`,
+    ...(run.conditions?.maxOutputTokens
+      ? [
+          `- Evaluation budget: ${budgetLabel(run.conditions)}`,
+          `- Main request trace: ${limits.length} requests, observed limits: ${[...new Set(limits.map((n) => n ?? "unknown"))].join(", ") || "none"}`,
+        ]
+      : []),
+    ...(budgetIssues.length
+      ? [`- **Output budget unverified.** ${budgetIssues[0]}. Exclude this run from comparisons.`]
+      : []),
     ...(run.conditions
       ? [
           `- Task set: \`${run.conditions.suite}\`; concurrency ${run.conditions.concurrency}, sandbox ${run.conditions.sandbox ? "on" : "off"}, ${run.conditions.platform}, Node ${run.conditions.node}`,

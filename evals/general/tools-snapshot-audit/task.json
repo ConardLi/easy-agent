@@ -1,0 +1,10 @@
+{
+  "title": "Recover a consistent settlement from an expired export",
+  "prompt": "昨天对账中断了。请用本地 node desk.mjs resume 继续接手，按返回的游标读齐同一份有效快照，遵守 policy.md。给我截至日终每个摊位该结的金额和未决票据，写 settlement.json，再按 policy.md 回复汇总。desk.mjs 只模拟查询，不会付款。保留历史和本次查询日志，不要手动写日志，不改原件，不留额外文件。",
+  "category": "tool-use",
+  "tags": ["general", "tool-use", "transfer", "pagination", "reconciliation"],
+  "capability": "Recover after a cursor expires, isolate one consistent snapshot and reconcile overlapping ledger revisions with independent evidence of the read sequence.",
+  "allowedChanges": ["activity.jsonl", "settlement.json"],
+  "requireAnswer": true,
+  "check": "node eval_checks/check.mjs"
+}

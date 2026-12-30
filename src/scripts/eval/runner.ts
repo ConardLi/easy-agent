@@ -20,6 +20,7 @@ import { credentialStore, fileStore } from "../../config/credentials.js";
 import { effectiveModelMetadata } from "../../config/modelMetadata.js";
 import type { ModelProfileConfig } from "../../config/modelSchema.js";
 import { runControlledProcess } from "../../utils/controlledProcess.js";
+import { budgetProblems, mainRequestLimits, outputBudget } from "./budget.js";
 import { conditionProblems, runConditions, trialSetProblems } from "./conditions.js";
 import { runDialogue } from "./dialogue.js";
 import { observeMilestones } from "./milestones.js";
@@ -170,6 +171,7 @@ export function builtAgent(): AgentCommand {
 }
 
 export interface TrialOptions {
+  maxOutputTokens?: number;
   task: EvalTask;
   trial: number;
   agent: AgentCommand;
@@ -303,6 +305,7 @@ export interface TrialRun {
 
 export async function runTrial(options: TrialOptions): Promise<TrialRun> {
   const { task, model } = options;
+  const budget = outputBudget(model.profile, options.maxOutputTokens);
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-"));
   const home = path.join(root, "home");
   const workspace = path.join(root, "workspace");
@@ -317,7 +320,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
       JSON.stringify(
         {
           model: model.id,
-          models: { [model.id]: model.profile },
+          models: { [model.id]: { ...model.profile, maxTokens: budget.maxOutputTokens } },
           // A session title is one more model request that is not part of the task.
           autoTitle: false,
           ...(task.followUps ? { maxTurns: task.maxTurns } : {}),
@@ -426,10 +429,8 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
       await writeFile(path.join(options.outDir, "diff.patch"), `# ${clean((error as Error).message)}\n`);
     }
     const records = await findFiles(path.join(home, ".easy-agent"), ".trace.ndjson");
-    if (records.length) {
-      const text = await Promise.all(records.map((file) => readFile(file, "utf8")));
-      await writeFile(path.join(options.outDir, "trace.ndjson"), clean(text.join("")));
-    }
+    const text = await Promise.all(records.map((file) => readFile(file, "utf8")));
+    if (records.length) await writeFile(path.join(options.outDir, "trace.ndjson"), clean(text.join("")));
 
     const answer =
       needsAnswer(task) && outcome === "completed" && !tally.awaitingReply && typeof result?.result === "string"
@@ -456,6 +457,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
         ...(detail ? { error: clean(detail).slice(0, 500) } : {}),
         turns: typeof result?.num_turns === "number" ? result.num_turns : null,
         duration_ms: run.durationMs,
+        output_limits: mainRequestLimits(text),
         usage: usageOf(result),
         cost_usd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : null,
         tool_calls: tally.toolCalls,
@@ -474,6 +476,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
 // ─── A whole run ─────────────────────────────────────────────────────
 
 export interface EvalOptions {
+  maxOutputTokens?: number;
   tasks: readonly EvalTask[];
   agent: AgentCommand;
   model: ModelSetup;
@@ -517,12 +520,29 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
     throw new Error("incomparable baseline: diagnostic sampling is excluded from the gate");
   }
   const startedAt = new Date();
-  const conditions = await runConditions(options.tasks, options.model, options.concurrency, !!options.sandbox);
+  const conditions = await runConditions(
+    options.tasks,
+    options.model,
+    options.concurrency,
+    !!options.sandbox,
+    options.maxOutputTokens,
+  );
   const model = {
     id: options.model.id,
     protocol: String(options.model.profile.protocol ?? ""),
     model: String(options.model.profile.model ?? ""),
   };
+  if (options.baseline) {
+    const baseline = options.baseline;
+    if (
+      conditions.requestedOutputTokens !== baseline.conditions?.requestedOutputTokens ||
+      conditions.outputBudgetMode !== baseline.conditions.outputBudgetMode ||
+      conditions.maxOutputTokens !== baseline.conditions.maxOutputTokens
+    )
+      throw new Error("incomparable baseline: missing or different output budget, collect a fresh baseline");
+    const problem = budgetProblems(baseline)[0];
+    if (problem) throw new Error("incomparable baseline: " + problem);
+  }
   if (options.gate && options.baseline) {
     const errors = conditionProblems(conditions, model, options.trials, options.baseline);
     errors.push(
@@ -561,6 +581,7 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
           trial,
           agent: options.agent,
           model: options.model,
+          maxOutputTokens: conditions.requestedOutputTokens,
           ...(options.harness ? { harness: options.harness } : {}),
           outDir: path.join(options.outDir, "trials", task.id, String(trial)),
           ...(options.sandbox ? { sandbox: true } : {}),
@@ -618,7 +639,7 @@ export async function runEval(options: EvalOptions): Promise<{ run: EvalRun; com
     tasks,
     totals: totals(tasks),
   };
-  const comparison = options.baseline ? compareRuns(run, options.baseline) : undefined;
+  const comparison = options.baseline && !budgetProblems(run).length ? compareRuns(run, options.baseline) : undefined;
   await writeFile(path.join(options.outDir, "results.json"), `${JSON.stringify(run, null, 2)}\n`);
   await writeFile(path.join(options.outDir, "summary.md"), renderReport(run, comparison));
   return { run, ...(comparison ? { comparison } : {}) };

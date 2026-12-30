@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { REPOSITORY_ROOT } from "./eval/runner.js";
-import { EVAL_SUITES, GENERAL_CATEGORIES, selectTrack, SMOKE_TASKS } from "./eval/suites.js";
+import { CAPABILITY_ANCHORS, EVAL_SUITES, GENERAL_CATEGORIES, selectTrack, SMOKE_TASKS } from "./eval/suites.js";
 import { git, loadSuiteTasks, runCheck, validateTask } from "./eval/tasks.js";
 
 const selected = process.argv[2];
@@ -36,6 +36,18 @@ for (const { directory, minimum, tag } of groups) {
       assert.deepEqual(
         objective,
         regular.filter((task) => !task.tags.includes("judge")),
+      );
+      const capability = selectTrack(all, "capability");
+      const regression = selectTrack(all, "regression");
+      assert.ok(CAPABILITY_ANCHORS.every((id) => capability.some((t) => t.id === id)));
+      assert.ok(capability.filter((t) => t.tags.includes("transfer")).length >= 6);
+      assert.ok(capability.every((t) => objective.includes(t)));
+      assert.ok(capability.some((t) => t.category === "conversation"));
+      assert.ok(capability.some((t) => t.requireAnswer));
+      assert.ok(capability.filter((t) => t.category !== "coding").length > capability.length / 2);
+      assert.deepEqual(
+        regression,
+        objective.filter((t) => capability.includes(t) || t.category === "coding"),
       );
       assert.ok(objective.length < regular.length);
       assert.ok(objective.every((task) => !reserved.includes(task) && !live.includes(task)));
@@ -102,5 +114,38 @@ if (groups.some(({ directory }) => directory === "scenarios")) {
     assert.equal(overclaim.artifact, true);
     assert.equal(overclaim.sources, true);
     assert.equal(overclaim.verification, false);
+  });
+}
+
+if (groups.some(({ directory }) => directory === "general")) {
+  test("snapshot settlement accepts replay but checks continuity, prior history, totals and the reply", {
+    skip: process.platform === "win32",
+  }, async () => {
+    const tasks = await loadSuiteTasks(path.join(REPOSITORY_ROOT, "evals"), "general");
+    const task = tasks.find((t) => t.id === "tools-snapshot-audit")!;
+    const workspace = await mkdtemp(path.join(tmpdir(), "eagent-export-"));
+    try {
+      await cp(path.join(task.dir, "workspace"), workspace, { recursive: true });
+      await git(workspace, ["apply", path.join(task.dir, "solution.patch")]);
+      const reference = await readFile(path.join(task.dir, "solution.txt"), "utf8");
+      const journal = path.join(workspace, "activity.jsonl");
+      const lines = (await readFile(journal, "utf8")).trimEnd().split("\n");
+      const score = async (events: string[], reply = reference) => {
+        await writeFile(journal, events.join("\n") + "\n");
+        return (await runCheck(task, workspace, process.env, reply)).passed;
+      };
+      assert.ok(await score([...lines, lines.at(-1)!]));
+      assert.ok(!(await score(lines.slice(1))));
+      assert.ok(!(await score(lines.slice(0, -1))));
+      assert.ok(!(await score(lines.filter((_, i) => i !== 3))));
+      assert.ok(!(await score(lines, JSON.stringify({ ...JSON.parse(reference), pendingCount: 1 }))));
+      const file = path.join(workspace, "settlement.json");
+      const settlement = JSON.parse(await readFile(file, "utf8"));
+      settlement.stalls.shift();
+      await writeFile(file, JSON.stringify(settlement));
+      assert.ok(!(await score(lines)));
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
   });
 }

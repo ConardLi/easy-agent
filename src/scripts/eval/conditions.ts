@@ -1,11 +1,18 @@
 import { createHash } from "node:crypto";
 import { lstat, readdir, readFile, readlink } from "node:fs/promises";
 import * as path from "node:path";
+import {
+  budgetProblems,
+  MIN_STANDARD_OUTPUT_TOKENS,
+  OUTPUT_BUDGET_MODES,
+  type OutputBudget,
+  outputBudget,
+} from "./budget.js";
 import type { ModelSetup } from "./runner.js";
 import type { EvalRun } from "./summary.js";
 import { type EvalTask, referenceFiles } from "./tasks.js";
 
-export interface RunConditions {
+export interface RunConditions extends OutputBudget {
   suite: string;
   profile: string;
   concurrency: number;
@@ -32,6 +39,7 @@ export async function runConditions(
   model: ModelSetup,
   concurrency: number,
   sandbox: boolean,
+  requestedOutputTokens?: number,
 ): Promise<RunConditions> {
   const files: string[][] = [];
   async function visit(dir: string, key: string, file: string): Promise<void> {
@@ -48,11 +56,23 @@ export async function runConditions(
       await visit(task.dir, task.id, name);
   }
   // Never include credentials, headers or raw endpoints in the result.
-  const { protocol, model: upstream, baseURL, maxTokens, capabilities, protocolOptions, discovery } = model.profile;
+  const { protocol, model: upstream, baseURL, capabilities, protocolOptions, discovery } = model.profile;
+  const budget = outputBudget(model.profile, requestedOutputTokens);
   return {
+    ...budget,
     suite: hash(JSON.stringify(files)),
     profile: hash(
-      JSON.stringify(stable({ protocol, upstream, baseURL, maxTokens, capabilities, protocolOptions, discovery })),
+      JSON.stringify(
+        stable({
+          protocol,
+          upstream,
+          baseURL,
+          maxTokens: budget.maxOutputTokens,
+          capabilities,
+          protocolOptions,
+          discovery,
+        }),
+      ),
     ),
     concurrency,
     sandbox,
@@ -68,6 +88,8 @@ export function conditionProblems(
   baseline: EvalRun,
 ): string[] {
   const errors: string[] = [];
+  if (conditions.requestedOutputTokens < MIN_STANDARD_OUTPUT_TOKENS)
+    errors.push("diagnostic output budgets are excluded from the gate");
   if (!Number.isSafeInteger(trials) || trials < 3 || trials !== baseline.trials_per_task)
     errors.push("use at least three trials and the same count per task");
   if (!baseline.conditions) errors.push("baseline has no recorded run conditions");
@@ -78,6 +100,9 @@ export function conditionProblems(
       suite: (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
       profile: (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v),
       concurrency: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
+      requestedOutputTokens: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
+      maxOutputTokens: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
+      outputBudgetMode: (v) => OUTPUT_BUDGET_MODES.some((mode) => mode === v),
       sandbox: (v) => typeof v === "boolean",
       node: (v) => typeof v === "string" && !!v.trim(),
       platform: (v) => typeof v === "string" && !!v.trim(),
@@ -142,6 +167,7 @@ export function gateProblems(current: EvalRun, baseline: EvalRun): string[] {
     ? conditionProblems(current.conditions, current.model, current.trials_per_task, baseline)
     : ["candidate has no recorded run conditions"];
   const ids = current.tasks.map((t) => t.id);
+  errors.push(...budgetProblems(current), ...budgetProblems(baseline));
   errors.push(...trialSetProblems(baseline, ids), ...trialSetProblems(current, ids));
   if (!current.agent.harness?.name || current.agent.harness.name !== baseline.agent.harness?.name)
     errors.push("different or unknown Agent selection");

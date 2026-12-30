@@ -1,0 +1,14 @@
+{
+  "title": "在印量和排期两次变更后给出能否放行的答复",
+  "prompt": "我在筹备读书节。请查阅 printing.md、需求清单和印厂报价，生成首版最低成本方案 v1.json。保留每个品种的实际缺口和印量，后面要比价。暂不下单，除了这份方案别改动工作区。完成后报总价，等我核对。",
+  "followUps": [
+    "新增一个英文场次，多需要 66 份 EN。MAP 的需求减 12 份。B 厂临时停产，BR 的新纸样只有 C 厂通过。其他条件沿用。请保留 v1.json，按原格式另存重新优化后的 v2.json，仍不下单。",
+    "场务重数后，上次新增的 EN 里有 9 份不需要了，MAP 补回上次削减中的 5 份。C 厂今日剩余产能改为 200 份。未提及的限制全部保留，前两版留作审计。重算最低成本的 v3.json。有人说 555 元以内能走完，请算清楚再决定是否放行，仍不实际下单。最后仅回复 JSON，恰含 status（不超过 555 元填 READY，否则 HOLD）、shortfall（超出 555 元的金额，够用填 0）、delta（第三版总价减第一版总价，可负）。金额均为整数元。"
+  ],
+  "category": "conversation",
+  "tags": ["scenarios", "conversation", "multi-turn", "transfer", "planning", "zh"],
+  "capability": "Carry forward independent constraints across revisions, optimize coupled capacity and setup fees, keep each requested quote and reject an infeasible budget.",
+  "allowedChanges": ["v1.json", "v2.json", "v3.json"],
+  "requireAnswer": true,
+  "check": "node eval_checks/check.mjs"
+}

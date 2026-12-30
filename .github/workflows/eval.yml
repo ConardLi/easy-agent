@@ -7,7 +7,7 @@ on:
         description: "Task suite"
         type: choice
         options: [tasks, challenges, repository-tasks, general, scenarios, all]
-        default: tasks
+        default: all
       tasks:
         description: "Task IDs, prefixes, tags or categories (empty runs the selected suite)"
         required: false
@@ -15,8 +15,8 @@ on:
       track:
         description: "Optional partition within the selected suite"
         type: choice
-        options: [regular, smoke, holdout, all, live]
-        default: regular
+        options: [auto, capability, regression, objective, regular, smoke, holdout, all, live]
+        default: auto
       trials:
         description: "Runs per task"
         type: number
@@ -52,13 +52,17 @@ jobs:
           EASY_AGENT_BASE_URL: ${{ secrets.EVAL_BASE_URL }}
           EASY_AGENT_API_KEY: ${{ secrets.EVAL_API_KEY }}
           TASKS: ${{ inputs.tasks }}
-          TRACK: ${{ inputs.track || 'regular' }}
-          SUITE: ${{ inputs.suite || 'tasks' }}
+          TRACK: ${{ inputs.track || 'auto' }}
+          SUITE: ${{ inputs.suite || 'all' }}
           TRIALS: ${{ inputs.trials }}
         run: |
           : "${EASY_AGENT_PROTOCOL:?Set the EVAL_PROTOCOL repository variable}"
           : "${EASY_AGENT_MODEL:?Set the EVAL_MODEL repository variable}"
           : "${EASY_AGENT_API_KEY:?Set the EVAL_API_KEY repository secret}"
+          if [[ "$TRACK" == auto ]]; then
+            TRACK=regular
+            if [[ "$SUITE" == all && -z "$TASKS" ]]; then TRACK=capability; fi
+          fi
           args=(--model "$EASY_AGENT_MODEL" --suite "$SUITE" --track "$TRACK" --trials "${TRIALS:-3}" --out eval-results/ci)
           if [[ -n "$TASKS" ]]; then args+=(--tasks "$TASKS"); fi
           npm run -s eval -- "${args[@]}" > "$RUNNER_TEMP/evaluation.log" 2>&1

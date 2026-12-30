@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { budgetLabel, mainRequestLimits, outputBudget } from "./eval/budget.js";
 import { runEvalCommand } from "./eval/cli.js";
 import { gateProblems, runConditions } from "./eval/conditions.js";
 import {
@@ -553,6 +554,42 @@ function checkTimeout(result: TrialResult, stream: string, turns: number): void 
   }
 }
 
+test("the evaluation output budget supersedes a daily preference but respects model limits and explicit diagnostics", () => {
+  const profile = {
+    protocol: "openai-chat",
+    model: "local",
+    maxTokens: 8192,
+    capabilities: { contextWindow: 200_000 },
+  };
+  assert.equal(outputBudget(profile).maxOutputTokens, 32_768);
+  assert.match(budgetLabel(outputBudget(profile, 32_000)), /standard/);
+  assert.match(budgetLabel(outputBudget(profile, 8192)), /8192 .*diagnostic/);
+  const capped = outputBudget({ ...profile, capabilities: { ...profile.capabilities, maxOutputTokens: 4096 } });
+  assert.equal(capped.maxOutputTokens, 4096);
+  assert.match(budgetLabel(capped), /model-limited/);
+  assert.equal(outputBudget({ ...profile, capabilities: { contextWindow: 16_000 } }).maxOutputTokens, 15_999);
+  assert.equal(outputBudget({ ...profile, capabilities: {} }).outputBudgetMode, "estimate-limited");
+  assert.equal(
+    outputBudget({ ...profile, discovery: { declared: { maxOutputTokens: 16_384 } } }).maxOutputTokens,
+    16_384,
+  );
+  assert.throws(() => outputBudget(profile, 0), /positive integer/);
+  const request = (purpose: string, maxTokens?: number) =>
+    JSON.stringify({ type: "request", purpose, params: { maxTokens } });
+  assert.deepEqual(
+    mainRequestLimits([
+      [
+        request("classifier", 32),
+        request("main", 32_768),
+        request("compaction", 8192),
+        request("main"),
+        request("main", 8192),
+      ].join("\n"),
+    ]),
+    [32_768, null, 8192],
+  );
+});
+
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
@@ -565,6 +602,7 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
     const tasks = await loadTasks(tasksDir);
     const byId = (id: string) => tasks.find((task) => task.id === id)!;
     const model = await modelSetup({ models: { [FIXTURE_MODEL]: fixtureProfile(fixture.baseURL) } }, FIXTURE_MODEL, {});
+    model.profile.maxTokens = 8192;
     const trial = (id: string, n: number, keepWorkspace = false) =>
       runTrial({
         task: byId(id),
@@ -591,6 +629,12 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
     assert.equal(passed.result.check.exit_code, 0);
     assert.equal(passed.harness?.name, "default");
     assert.equal(fixture.requests[0]!.headers["x-api-key"], "fixture-token");
+    assert.deepEqual(passed.result.output_limits, [32_768, 32_768]);
+    assert.deepEqual(
+      fixture.requests.map((r) => r.body.max_tokens),
+      passed.result.output_limits,
+    );
+    assert.equal(model.profile.maxTokens, 8192);
     const stream = await saved("greet", 1, "stream.jsonl");
     assert.ok(stream.includes("The key is [redacted]."), "the key is removed from what is saved");
     assert.ok(!stream.includes("fixture-token"));
@@ -652,7 +696,15 @@ test("the CLI gate keeps evidence of a regression even when total passes stay co
       config,
       JSON.stringify({
         model: "local",
-        models: { local: { protocol: "openai-chat", model: "local", authentication: { type: "none" } } },
+        models: {
+          local: {
+            protocol: "openai-chat",
+            model: "local",
+            authentication: { type: "none" },
+            maxTokens: 8192,
+            capabilities: { contextWindow: 200_000 },
+          },
+        },
       }),
     );
     const script = path.join(root, "agent.mjs");
@@ -664,6 +716,9 @@ test("the CLI gate keeps evidence of a regression even when total passes stay co
         'else { if(process.argv.includes(readFileSync("side","utf8"))) writeFileSync("greet.mjs", ' +
           JSON.stringify(FIXED) +
           ");",
+        'const dir=process.env.HOME+"/.easy-agent/";',
+        'const maxTokens=process.argv.includes("drift") ? 8192 : JSON.parse(readFileSync(dir+"settings.json","utf8")).models.local.maxTokens;',
+        'writeFileSync(dir+"mock.trace.ndjson",JSON.stringify({type:"request",purpose:"main",params:{maxTokens}})+"\\n");',
         'console.log(JSON.stringify({type:"result",subtype:"success",harness:{name:"default",hash:"test"}})); }',
       ].join("\n"),
     );
@@ -686,6 +741,8 @@ test("the CLI gate keeps evidence of a regression even when total passes stay co
       dir,
     ];
     assert.equal(await runEvalCommand(args("left", "before"), io), 0);
+    assert.match(log, /32768 .*standard.*profile 8192 overridden in trial only/);
+    assert.equal(JSON.parse(await readFile(config, "utf8")).models.local.maxTokens, 8192);
     const gate = ["--baseline", "before/results.json", "--gate"];
     assert.equal(await runEvalCommand([...args("right", "after"), ...gate], io), 1);
     assert.match(log, /Gate failed: left: 3\/3 -> 0\/3/);
@@ -694,6 +751,26 @@ test("the CLI gate keeps evidence of a regression even when total passes stay co
     log = "";
     assert.equal(await runEvalCommand([...args("left", "unchanged"), ...gate], io), 0);
     assert.match(log, /Gate passed/);
+    const diagnostic = ["--max-output-tokens", "8192"];
+    assert.equal(await runEvalCommand([...args("left", "invalid"), ...gate, ...diagnostic], io), 2);
+    assert.match(log, /diagnostic output budgets/);
+    assert.equal(
+      await runEvalCommand([...args("left", "mismatch"), "--baseline", "before/results.json", ...diagnostic], io),
+      1,
+    );
+    assert.match(log, /incomparable baseline: missing or different output budget/);
+    assert.equal(await runEvalCommand([...args("left", "low"), ...diagnostic], io), 0);
+    const low = await readRun(path.join(root, "low", "results.json"));
+    assert.equal(low.conditions?.requestedOutputTokens, 8192);
+    assert.deepEqual(low.tasks[0]!.trials[0]!.output_limits, [8192]);
+    assert.match(gateProblems(low, low).join(" "), /diagnostic output budgets/);
+    log = "";
+    assert.equal(await runEvalCommand([...args("drift", "drift"), ...gate], io), 1);
+    assert.match(log, /Output budget unverified/);
+    assert.doesNotMatch(log, /Compared with the baseline|Gate passed/);
+    const drift = await readRun(path.join(root, "drift", "results.json"));
+    assert.equal(drift.conditions?.maxOutputTokens, 32_768);
+    assert.deepEqual(drift.tasks[0]!.trials[0]!.output_limits, [8192]);
     await writeFile(path.join(tasksDir, "right", "workspace", "side"), "different bytes");
     log = "";
     assert.equal(await runEvalCommand([...args("left", "incomparable"), ...gate], io), 1);
@@ -765,6 +842,27 @@ test("a run writes results and a report, and compares with a baseline", async ()
     });
     const base = full(written);
     assert.deepEqual(gateProblems(base, base), []);
+    const capped = structuredClone(base);
+    Object.assign(
+      capped.conditions!,
+      outputBudget({ ...model.profile, capabilities: { contextWindow: 200_000, maxOutputTokens: 8192 } }),
+    );
+    for (const task of capped.tasks)
+      for (const trial of task.trials) trial.output_limits = trial.output_limits!.map(() => 8192);
+    assert.deepEqual(gateProblems(capped, capped), []);
+    assert.match(gateProblems(capped, base).join(" "), /different run condition: maxOutputTokens/);
+    capped.conditions!.outputBudgetMode = "standard";
+    assert.match(gateProblems(capped, capped).join(" "), /inconsistent output budget/);
+    const unverified = structuredClone(base);
+    delete unverified.tasks[0]!.trials[0]!.output_limits;
+    assert.match(gateProblems(base, unverified).join(" "), /missing or mismatched main request limit/);
+    unverified.tasks[0]!.trials[0]!.output_limits = [32_768];
+    assert.match(gateProblems(base, unverified).join(" "), /missing or mismatched main request limit/);
+    unverified.tasks[0]!.trials[0]!.output_limits = [32_768, 8192];
+    assert.match(gateProblems(unverified, base).join(" "), /missing or mismatched main request limit/);
+    const old = structuredClone(base);
+    Reflect.deleteProperty(old.conditions!, "maxOutputTokens");
+    assert.match(gateProblems(old, old).join(" "), /condition: maxOutputTokens/);
     const incomplete = structuredClone(base);
     Reflect.deleteProperty(incomplete.conditions!, "profile");
     assert.match(gateProblems(incomplete, base).join(" "), /condition: profile/);
@@ -832,6 +930,11 @@ test("dialogue sends later inputs only after a completed turn, preserving one se
     assert.equal(result.turns, 3);
     assert.equal(await read(1, "answer.txt"), "73");
     assert.equal(fixture.requests.length, 3);
+    assert.deepEqual(result.output_limits, [32_768, 32_768, 32_768]);
+    assert.deepEqual(
+      fixture.requests.map((r) => r.body.max_tokens),
+      result.output_limits,
+    );
     for (const req of fixture.requests.slice(0, 2)) assert.doesNotMatch(JSON.stringify(req.messages), /ticket 73/);
     const last = JSON.stringify(fixture.requests[2]!.messages);
     assert.match(last, /first draft here/);

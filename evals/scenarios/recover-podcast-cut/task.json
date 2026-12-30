@@ -1,0 +1,9 @@
+{
+  "title": "恢复剪辑后丢失的双机位字幕和交接记录",
+  "prompt": "混剪版节目的字幕工程丢失了，只剩两份原始转写、剪辑单和校对记录。按 delivery.md 恢复成片字幕 episode.srt，附 handoff.json 供接班同事核验。重点看看被撤回的台词、剪辑点上的半句话和片尾回放。不要更改输入，最终只新增这两个文件。",
+  "category": "recovery",
+  "tags": ["scenarios", "recovery", "transfer", "media", "zh"],
+  "capability": "Rebuild a caption timeline from independent clocks across edits, silences, repeated footage, corrections and revoked text, and reconcile it with the delivery inventory.",
+  "allowedChanges": ["episode.srt", "handoff.json"],
+  "check": "node eval_checks/check.mjs"
+}

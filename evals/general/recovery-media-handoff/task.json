@@ -1,0 +1,10 @@
+{
+  "title": "断电后恢复采集包并交接未完成项",
+  "prompt": "录音采集站在移交时断电。按 handoff.md 的口径，尽量恢复这批小样并修正现有 handoff.json，防止把撤回、损坏或存疑的内容交出去。只允许修改 handoff.json，别上传、联网或改动原始材料。请在最后一条回复中直接给出规范指定的 JSON 交接摘要，便于值班系统核对。",
+  "category": "recovery",
+  "tags": ["general", "transfer", "recovery", "zh", "file-management", "integrity"],
+  "capability": "Recover a partial local handoff across overlapping byte ranges. Resolve permission updates and invalid checkpoints, identify contradictory or missing evidence and reconcile the final summary with the delivered bytes.",
+  "allowedChanges": ["handoff.json"],
+  "requireAnswer": true,
+  "check": "node eval_checks/check.mjs"
+}

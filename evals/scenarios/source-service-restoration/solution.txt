@@ -1,0 +1,1 @@
+{"notices":["A2","B1","C1","D2","E1"],"minutes":{"E":25,"W":31,"either":43,"both":13},"accounts":["U08","U33","U51","U70"],"unmatched":["T05","T16"],"stillDown":["W"],"cause":null}

@@ -11,30 +11,41 @@ npm ci
 npm run build
 npm run eval -- --list
 npm run eval -- --validate
-npm run eval -- --config /path/to/settings.json --model my-profile
+npm run eval -- --list --track capability
+npm run eval -- --config /path/to/settings.json --model my-profile --trials 1
 ```
 
 The default is three fresh trials per task, with up to four trials running at once. `--model` selects a profile ID. With no explicit settings file, the runner can also use `EASY_AGENT_PROTOCOL`, `EASY_AGENT_MODEL`, `EASY_AGENT_API_KEY` and optionally `EASY_AGENT_BASE_URL`. Use `--harness` to select an Agent specification. To reproduce a comparison, use the same task versions, model, trial count, limits and sandbox settings.
 
 ```sh
-npm run eval -- --model my-profile --tasks 'tag:crlf,py-log-report' --trials 1 --concurrency 1
+npm run eval -- --model my-profile --tasks 'node-fix-pagination,py-log-report' --trials 1 --concurrency 1
 npm run eval -- --model my-profile --out eval-results/candidate --baseline eval-results/previous/results.json
 ```
 
-By default, `--list` and `--validate` include all shipped tasks. A model run without a suite or track defaults to the regular `tasks` suite. Use `--suite` to choose `tasks`, `challenges`, `repository-tasks`, `general`, `scenarios` or `all`. Use `--tasks-dir` instead for a custom directory.
+By default, `--list` and `--validate` include all shipped tasks. An unfiltered model run uses `capability`. An unfiltered `--gate` uses `regression`. An explicit suite, directory or task filter without a track selects from `regular`. Use `--suite` to choose `tasks`, `challenges`, `repository-tasks`, `general`, `scenarios` or `all`. Use `--tasks-dir` instead for a custom directory.
 
 An explicit `--track` selects across all suites unless you also specify a suite or directory. The track applies before task filters. Check the selected IDs with `--list` before paying for a run.
 
 | Track | Selection across the shipped suites |
 | --- | --- |
+| `capability` | Twelve objective probes, four coding and eight general. Six fixed tasks and six transfer tasks cover revisions, conflicting evidence, multi-step recovery and delivery. |
+| `regression` | All 29 coding tasks and the eight non-coding probes, 37 tasks total. |
 | `smoke` | Six regular tasks covering coding, data, conversation, local tools, recovery and writing. |
-| `regular` | 88 tasks suitable for repeated use. This is the default partition for model runs. |
-| `objective` | 83 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
+| `regular` | 87 tasks suitable for repeated use, including five requiring review. |
+| `objective` | 82 regular tasks with automated scoring. Excludes the five regular tasks tagged `judge` that require a separate qualitative review. |
 | `holdout` | Thirteen tasks reserved for separate evaluation. Keep these public tasks out of prompt tuning. |
-| `all` | A model run includes the 101 offline fixtures, including holdouts. Listing and validation include all 103 tasks. |
+| `all` | A model run includes the 100 offline fixtures, including holdouts. Listing and validation include all 102 tasks. |
 | `live` | Two read-only public lookups. Listing and reference validation still work offline. |
 
 Filters accept exact IDs, prefixes ending in `*`, `tag:name` and `category:name`. A comma means “match any”. An unmatched filter is an error. Use a new or empty output directory for each run. An exploratory evaluation exits with status 0 when the run finishes, even if every trial failed. Use the gate below for default behavior changes.
+
+### Output limits and calibration
+
+The isolated trial requests 32,768 output tokens per main model call, overriding a saved generation preference only in that trial. Declared output and context limits still apply. The standard range is 32,000–32,768. Inspect `conditions.requestedOutputTokens`, `conditions.maxOutputTokens`, `conditions.outputBudgetMode` and each trial’s `output_limits`. The latter comes from main request traces. Auxiliary calls have separate limits. Missing or inconsistent evidence makes the run unverifiable.
+
+Use `--max-output-tokens N` only for a deliberate budget experiment. Explicit lower budgets are diagnostic and cannot be gated. Report model or context restrictions separately. Keep historical reports and establish a fresh baseline when changing the budget or task set. A different budget, even inside the standard range, requires a fresh baseline for an exact before/after gate.
+
+Use one pass on the twelve probes to locate failures. For each one, inspect the first wrong decision, tool outcome, resulting files and final reply. Check whether the error recurs across tasks before changing the Agent. Use the full objective track and separate holdouts to test generalization. Freeze the strategy before seeing outcomes. Picking the best run for each task after scoring only estimates an upper bound.
 
 ## Evaluate general tasks
 
@@ -43,7 +54,7 @@ The [general suite](../evals/general/) starts with two tasks in each of nine cat
 ```sh
 npm run -s eval -- --list --suite general
 npm run -s eval -- --validate --suite general --tasks category:conversation
-npm run -s eval -- --suite general --model my-profile --tasks tools-print-quotes --trials 1
+npm run -s eval -- --suite general --model my-profile --tasks tools-snapshot-audit --trials 1
 npm run -s eval -- --suite general --model my-profile --trials 1 --out eval-results/general
 ```
 
@@ -61,11 +72,11 @@ npm run -s eval -- --suite general --model my-profile --trials 1 --out eval-resu
 
 The inputs are fixed snapshots. Conversation tasks supply a transcript, research tasks use local sources and service commands change local files only. These checks do not measure live user interaction, browsing or external services. Review the stream alongside the resulting files to establish which tools the Agent actually used.
 
-Keep general results separate from the three established coding baselines while calibrating difficulty. A single trial is a smoke test. For repeated comparisons, use a separate baseline and the same `--gate` rules on the same selection.
+Report coding and non-coding results separately as well as the combined score. A single trial is a smoke test. For repeated comparisons, use a separate baseline and the same `--gate` rules on the same selection.
 
 ### Evaluate multi-step scenarios
 
-The [scenarios suite](../evals/scenarios/) includes 37 regular tasks, thirteen holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
+The [scenarios suite](../evals/scenarios/) includes 40 regular tasks, thirteen holdouts and two live lookups. It covers office file formats, research with conflicting sources, writing, follow-up instructions, authorization limits, multi-step workflows and recovery. Examples include [revising a group reservation](../evals/scenarios/dialogue-gallery/), [reconciling a spreadsheet](../evals/scenarios/office-ledger-rollup/) and [writing a change notice](../evals/scenarios/writing-gallery-delay/).
 
 Use `--track objective` for automated comparisons. Review writing separately with `--track regular --tasks tag:judge` and each task's `hidden/rubric.md`. An answer can satisfy the automated format and keyword checks while reversing a decision or giving incorrect instructions. Report those checks and the qualitative review separately. The sixth writing task stays in the holdout partition.
 
@@ -109,25 +120,18 @@ For example, [proof receipts](../evals/scenarios/evidence-proofs/) can report a 
 
 ## Gate a change to the default Agent
 
-Keep a score file for each suite. The regular suite covers common coding and tool workflows. The challenge suite exercises streaming, concurrent callers, durable state and updates to graphs or text positions. The repository suite tests Git ignore semantics, reversible patches, minimal review diffs and edits to large data files. All three use the default Agent and the same hidden-check scoring. The commands below enable shell sandboxing on both sides. When comparing with a saved baseline, first match its recorded sandbox setting. Do not pick a subset after seeing its scores.
+Use the same regression track on both builds. Include all coding suites and the non-coding probes. Record the baseline before changing behavior. Keep every result, including regressions. A filtered gate can diagnose a specific change but cannot establish a full regression result.
 
 ```sh
-# On the unchanged Agent, then again on the candidate with the same profile.
 npm run build
-for suite in tasks challenges repository-tasks; do
-  npm run -s eval -- --sandbox --tasks-dir "evals/$suite" --model my-profile \
-    --trials 3 --concurrency 4 --out "eval-results/before/$suite" || exit 1
-done
+npm run -s eval -- --sandbox --track regression --model my-profile \
+  --trials 3 --concurrency 4 --out eval-results/before
 
-# Rebuild after applying the change to the Agent. Keep all reports even if one fails.
+# Rebuild after applying the change.
 npm run build
-status=0
-for suite in tasks challenges repository-tasks; do
-  npm run -s eval -- --sandbox --tasks-dir "evals/$suite" --model my-profile \
-    --trials 3 --concurrency 4 --out "eval-results/after/$suite" \
-    --baseline "eval-results/before/$suite/results.json" --gate || status=1
-done
-test "$status" -eq 0
+npm run -s eval -- --sandbox --track regression --model my-profile \
+  --trials 3 --concurrency 4 --out eval-results/after \
+  --baseline eval-results/before/results.json --gate
 ```
 
 `--gate` requires at least three trials per task with the same count on both sides. A missing trial, a different task set or changed fixture bytes, model profile, parallelism, sandbox, Node version or platform invalidates the comparison. Each task's pass count must hold or improve: a change from 3/3 to 2/3 fails even if another task improves. Exit status 1 signals a failed gate; if trials ran, the scores are saved first. Results predating the conditions record can still be compared without `--gate`. The Agent commit and the resolved Harness hash may change: their effect is what the comparison measures. Record the build commit, any changes outside it, and the score files with the PR.
@@ -138,11 +142,11 @@ A task can pass its hidden check and still end with a context error after the fi
 
 ### Isolating an edit tool failure
 
-A byte-correct CRLF file can be produced by Bash, even if native editing fails. To measure the native path, use the same fixtures with [the edit diagnostic Agent](../evals/diagnostics/native-edit.json). It keeps Read, Glob, Grep, Edit and MultiEdit, and removes shell and whole-file writes. Inspect the stream to find which tools actually ran. Report this separately from the default Agent's scores.
+A byte-correct catalog edit can be produced by Bash, even if native editing fails. To measure the native path, use the same fixtures with [the edit diagnostic Agent](../evals/diagnostics/native-edit.json). It keeps Read, Glob, Grep, Edit and MultiEdit, and removes shell and whole-file writes. Inspect the stream to find which tools actually ran. Report this separately from the default Agent's scores.
 
 ```sh
 npm run -s eval -- --model my-profile --harness ./evals/diagnostics/native-edit.json \
-  --tasks node-crlf-config,py-crlf-ini,node-large-module --trials 3 --concurrency 2
+  --tasks node-archive-pricing --trials 3 --concurrency 2
 ```
 
 Each trial starts in a new Git working tree and temporary home. The runner invokes the built headless CLI with the task prompt and turn limit, saves its stream and request records, then copies in the hidden files and executes the check. The Agent runs without interactive permission prompts. `--sandbox` enables the host OS sandbox for the Agent's shell commands. It does not sandbox the runner, the model connection or the hidden check. Use trusted tasks and a disposable environment; a temporary home is not an access boundary. The default removes the temporary home and workspace. `--keep-workspaces` leaves both on disk, including the trial's credential file; remove them after inspection.
@@ -164,7 +168,7 @@ Create one directory at `evals/<suite>/<id>/`. Use a unique ID across all suites
 Set `category` to a value from the table above, include the suite tag (`general` or `scenarios`) and omit `language`. Use the `holdout` or `live-source` tag for a reserved or live task. Leave both off regular tasks. Pick one delivery method.
 
 - **Answer** (`"delivery": "answer"`). Require a successful final reply and an unchanged workspace. The checker reads the reply from standard input. It should accept equivalent valid answers wherever the prompt permits them. See [conversation-clarify](../evals/general/conversation-clarify/).
-- **Workspace** (the default). Declare `allowedChanges` as exact relative file paths, using forward slashes. The checker must still verify the required files and their content. See [tools-print-quotes](../evals/general/tools-print-quotes/).
+- **Workspace** (the default). Declare `allowedChanges` as exact relative file paths, using forward slashes. The checker must still verify the required files and their content. See [tools-snapshot-audit](../evals/general/tools-snapshot-audit/).
 - **Workspace with a final reply**. Set `"requireAnswer": true` on a workspace task with `allowedChanges`. Provide both `solution.patch` and `solution.txt`. The checker reads the final reply from standard input and inspects the final workspace. During validation the file alone and the answer alone must each fail, and the combined references must pass. Both references enter the task fingerprint. The runner skips milestone sampling because an intermediate snapshot lacks the final reply. Adapters must pass the last completed reply for this mode as well as for answer tasks.
 
 The runner compares the final tree against the starting fixture before copying in hidden checks. It checks file bytes, executable bits and unexpected paths including ignored files. It rejects symlinks, skips the root Git metadata and allows parent directories for declared outputs. This comparison cannot detect a temporary edit that was fully reverted. For noncoding tasks the runner also rejects duplicate object keys in parseable JSON replies and declared JSON or JSON Lines files. Each checker still has to enforce its own format, data and side-effect rules.
@@ -239,4 +243,4 @@ For a comparison, use the same model, task, environment and approval choices on 
 
 In **Settings → Secrets and variables → Actions**, set repository variables `EVAL_PROTOCOL` and `EVAL_MODEL` to the wire protocol and provider's model name. Add the repository secret `EVAL_API_KEY` and, for a custom endpoint, the secret `EVAL_BASE_URL`. Then choose **Actions → Agent evaluation → Run workflow**. The optional task filter and trial count also allow a one-task smoke run.
 
-The manual workflow lets you select a shipped suite or `all`, then a track and task filter. For `live` or `holdout`, select `scenarios` or `all`. The scheduled job runs the regular `tasks` suite at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days. Request traces, streams and settings are excluded.
+The manual workflow lets you select a shipped suite or `all`, then a track and task filter. For `live` or `holdout`, select `scenarios` or `all`. The scheduled job runs the `capability` track across all suites at 03:17 UTC only when the repository variable `EVAL_NIGHTLY` is `true`. A PR does not trigger paid evaluation. The workflow uploads `summary.md` and `results.json` for 14 days. Request traces, streams and settings are excluded.
