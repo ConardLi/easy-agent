@@ -503,6 +503,7 @@ async function executeToolBlock(
     };
   }
 
+  let effectUncertain = false;
   try {
     while (dispatch?.paused && !stopped()) await dispatch.wait(context.abortSignal);
     if (stopped()) return cancelled();
@@ -673,6 +674,11 @@ async function executeToolBlock(
           throw error;
         }
       }
+      // Callbacks can be supplied by untyped hosts. An absent or malformed
+      // answer is never consent, nor is a plan-specific answer for a tool.
+      const planApproval =
+        block.name === "ExitPlanMode" && (decision === "allow_clear_context" || decision === "allow_accept_edits");
+      if (decision !== "allow_once" && decision !== "allow_always" && !planApproval) decision = "deny";
       approvedPlanExit = block.name === "ExitPlanMode" && decision !== "deny" && context.abortSignal?.aborted === true;
       if (stopped() && decision !== "deny") decision = "deny";
       if (decision === "allow_always" && !surfacedRequest.sessionGrant) decision = "deny";
@@ -754,6 +760,7 @@ async function executeToolBlock(
     if (permission.behavior === "allow") recordPermission("allow");
     // Invoke before notifying listeners. Synchronous pause from an event
     // handler must never let another pending call cross this boundary.
+    effectUncertain = !tool.isReadOnly();
     const invocation = tool.call(toolInput, callContext);
     setToolStatus(block.id, "running");
     dispatch?.step(block, "running");
@@ -834,7 +841,9 @@ async function executeToolBlock(
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? (error.stack ?? error.message) : String(error);
     const result: ToolResult = {
-      content: `Error: ${errorMessage}`,
+      content: effectUncertain
+        ? `Error: The action may have taken effect. Check its state before retrying. If you cannot confirm the outcome, report the uncertainty instead of repeating the action.\n${errorMessage}`
+        : `Error: ${errorMessage}`,
       isError: true,
     };
     return {
@@ -844,15 +853,8 @@ async function executeToolBlock(
 }
 
 /**
- * Run an array of concurrency-safe blocks in parallel, capped at
- * `MAX_TOOL_USE_CONCURRENCY` simultaneous invocations. Promise.all
- * preserves input order in the resolved array, so the caller can
- * re-thread the results into the global `executions` order without
- * extra bookkeeping.
- *
- * For batches smaller than the cap we just `Promise.all`; only the
- * (rare) overflow case spins through chunks. This avoids a surprise
- * dependency on `p-limit` for the common path.
+ * A free slot may take another block only from this concurrency-safe batch.
+ * Index the results by request order, even when later calls finish first.
  */
 async function runBlocksConcurrently(
   blocks: ToolUseBlock[],
@@ -862,12 +864,22 @@ async function runBlocksConcurrently(
   if (blocks.length <= MAX_TOOL_USE_CONCURRENCY) {
     return Promise.all(blocks.map((b) => runOneToolBlock(b, context, options)));
   }
-  const out: RunOneToolReturn[] = [];
-  for (let i = 0; i < blocks.length; i += MAX_TOOL_USE_CONCURRENCY) {
-    const chunk = blocks.slice(i, i + MAX_TOOL_USE_CONCURRENCY);
-    const settled = await Promise.all(chunk.map((b) => runOneToolBlock(b, context, options)));
-    out.push(...settled);
+  const out = new Array<RunOneToolReturn>(blocks.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    try {
+      while (next < blocks.length) {
+        const index = next++;
+        out[index] = await runOneToolBlock(blocks[index], context, options);
+      }
+    } catch (error) {
+      // Tool errors normally return a result. If dispatch itself rejects,
+      // don't let the other workers start queued calls after this batch fails.
+      next = blocks.length;
+      throw error;
+    }
   }
+  await Promise.all(Array.from({ length: MAX_TOOL_USE_CONCURRENCY }, worker));
   return out;
 }
 
@@ -1009,6 +1021,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       const incoming = await params.beforeModelCall();
       if (incoming.length > 0) {
         failures.reset();
+        progress.reset();
         if (dispatch) dispatch.modelSetupAttempted = false;
         state = { ...state, messages: [...state.messages, ...incoming] };
         for (const message of incoming) yield { type: "tool_result_message", message };
@@ -1154,9 +1167,18 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     });
     while (dispatch?.paused && !cancelled()) await dispatch.wait(params.abortSignal);
     if (cancelled()) continue;
+    // A relative time hint belongs to this request only. Do not replay an
+    // obsolete countdown when the user resumes or starts another turn.
+    const timeHint = params.subagentInfo ? undefined : dispatch?.deadline?.takeReminder();
+    const requestMessages = timeHint
+      ? [
+          ...prepared.messages,
+          markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${timeHint}` }, "meta"),
+        ]
+      : prepared.messages;
     lastRequestId = randomUUID();
     const stream = streamMessage({
-      messages: prepared.messages,
+      messages: requestMessages,
       model: requestModel,
       profile,
       system: params.systemPrompt,
@@ -1252,6 +1274,21 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       }
     } finally {
       dispatch?.model(-1);
+    }
+
+    // Tool receipts must map to exactly one call within this response.
+    // Reject ambiguous batches before committing history or dispatching
+    // any sibling. A later response may legitimately reuse an earlier id.
+    if (!streamError && stopReason !== "max_tokens") {
+      const ids = new Set<string>();
+      for (const block of assistantContent) {
+        if (block.type !== "tool_use") continue;
+        if (!block.id || ids.has(block.id)) {
+          streamError = { error: new Error("Missing or duplicate tool call ID. No tools ran for this response.") };
+          break;
+        }
+        ids.add(block.id);
+      }
     }
 
     // ─── Stream error handling (reactive compact) ────────────────────
@@ -1454,6 +1491,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
         const incoming = await params.beforeModelCall();
         if (incoming.length > 0) {
           failures.reset();
+          progress.reset();
           if (dispatch) dispatch.modelSetupAttempted = false;
           state = { ...state, messages: [...state.messages, ...incoming] };
           for (const message of incoming) yield { type: "tool_result_message", message };
@@ -1579,7 +1617,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
       currentTools,
     );
     if (!reminder && canRemind() && harnessSetting<boolean>("features.planReminder")) {
-      const hint = progress.next(canFocus());
+      const hint = failures.diagnosticHint ?? progress.next(canFocus());
       if (hint && !(await planItemsNow().catch(() => undefined)))
         reminder = markMessageSource({ role: "user", content: `${PLAN_REMINDER_PREFIX}\n${hint}` }, "meta");
     }

@@ -46,6 +46,7 @@ export interface RunHeadlessOptions {
    * `ask` step, not the security boundary.
    */
   bypassPermissions?: boolean;
+  timeoutMs?: number;
   /** `--output-format` (defaults to `text`). */
   outputFormat?: OutputFormat;
   /**
@@ -287,8 +288,12 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
 
   try {
     session.subscribe(onEvent);
-    const result = await session.send(input);
+    let result = await session.send(input, { timeoutMs: options.timeoutMs });
+    while (result.followUps.length) result = result.followUps[result.followUps.length - 1]!;
     reason = result.reason;
+    if (reason === "aborted" && result.stopMessage) {
+      finalText = [finalText, result.stopMessage].filter(Boolean).join("\n");
+    }
     if (reason === "max_turns") {
       const help = options.saveSession
         ? `Resume the saved session with --resume ${sessionId}, or raise --max-turns.`

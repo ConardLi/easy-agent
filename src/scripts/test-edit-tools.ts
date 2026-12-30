@@ -284,7 +284,7 @@ await check("an unread file cannot be edited, multi-edited, or overwritten; afte
   const name = await file("guarded.txt", "keep\n");
   assert.match(
     await fails(fileEditTool, { file_path: name, old_string: "keep", new_string: "kept" }, ledger),
-    /guarded\.txt has not been read in this session\. Read it before you edit it/,
+    /guarded\.txt has not been read in this session\. Read it before you edit it\. Use the Read tool.*Shell output/,
   );
   assert.match(
     await fails(multiEditTool, { file_path: name, edits: [{ old_string: "keep", new_string: "kept" }] }, ledger),

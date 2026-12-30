@@ -18,6 +18,14 @@ const FINISH =
   "Continue only for a concrete unmet requirement, a real failure or a required check. " +
   "Otherwise report the verified result now, including any limitations.";
 
+const CHECK_EFFECTS =
+  "Check your progress. A command may have changed the result. Check what already happened before repeating work. " +
+  "If the request is satisfied, report the evidence. Otherwise take the smallest concrete step within scope toward the remaining requirement.";
+
+const REVIEW_REVISIONS =
+  "Commands have run across several edits. Separate changes to the requested work from changes to the checks. " +
+  "Identify which requirements still need evidence for the latest version. Keep required tests and avoid expanding optional experiments.";
+
 /** One tracker per query. Count model rounds, including distinct checks run by the shell.
  * A reminder never decides that verification passed or stops the model from repairing a failure. */
 export class ProgressReminder {
@@ -25,10 +33,37 @@ export class ProgressReminder {
   #edit: "none" | "failed" | "written" = "none";
   #rounds = 0;
   #successful = 0;
+  #revision = 0;
+  #latestFiles: string[] = [];
+  #uncertain = false;
+  #commands = 0;
+  #earlierCommands = 0;
   #sent = new Set<"focus" | "inspect" | "verify" | "finish">();
 
+  /** A revision is a round with a confirmed native edit. A command is
+   * evidence of activity only. It proves neither a write nor a passing check. */
+  get observation() {
+    return {
+      revision: this.#revision,
+      latestFiles: [...this.#latestFiles],
+      commandRounds: this.#commands,
+      earlierCommandRounds: this.#earlierCommands,
+      uncertainEffects: this.#uncertain,
+    };
+  }
+
+  /** New input can change what counts as progress. */
+  reset(): void {
+    this.#read = false;
+    this.#edit = "none";
+    this.#rounds = this.#successful = this.#revision = this.#commands = this.#earlierCommands = 0;
+    this.#latestFiles = [];
+    this.#uncertain = false;
+    this.#sent.clear();
+  }
+
   get canFocus(): boolean {
-    return this.#read && this.#edit === "none";
+    return this.#read && this.#edit === "none" && !this.#uncertain;
   }
 
   get verifying(): boolean {
@@ -37,17 +72,41 @@ export class ProgressReminder {
 
   /** Returns true only for a successful file edit in this batch. */
   observe(executions: readonly ToolExecutionResult[]): boolean {
+    const commands = executions.filter((e) => e.toolName === "Bash" || e.toolName === "PowerShell");
+    // A tool's explicit read-only flag can preserve the pre-edit hint. Never
+    // infer the effects of a script by looking for redirects or file names.
+    this.#uncertain ||= commands.some(({ toolInput, result }) => {
+      const { command } = toolInput;
+      return (
+        typeof command !== "string" ||
+        typeof result.content !== "string" ||
+        !result.content.startsWith(`Command: ${command}\nRead-only: true\nSandbox: `)
+      );
+    });
     const edits = executions.filter((e) => FILE_HISTORY_TOOLS.has(e.toolName));
     if (edits.length) {
+      // A file may be the deliverable, a check, or both. Invalidate older
+      // observations for verification, retaining only their count for pacing.
+      this.#earlierCommands = this.#edit === "written" ? this.#earlierCommands + this.#commands : 0;
+      this.#commands = 0;
       this.#rounds = this.#successful = 0;
-      this.#edit = edits.some((e) => !e.result.isError) ? "written" : "failed";
+      const written = edits.filter((e) => !e.result.isError);
+      this.#edit = written.length ? "written" : "failed";
+      if (written.length) {
+        this.#revision++;
+        this.#latestFiles = written
+          .slice(0, 8)
+          .map((e) => e.toolInput.file_path)
+          .filter((path): path is string => typeof path === "string" && path.length <= 512);
+      }
       return this.#edit === "written";
     }
     if (executions.some((e) => e.toolName === "Read" && !e.result.isError)) this.#read = true;
     if (!executions.length || !executions.every((e) => INSPECTION_TOOLS.has(e.toolName))) {
-      this.#rounds = this.#successful = 0;
+      this.#rounds = this.#successful = this.#commands = this.#earlierCommands = 0;
       return false;
     }
+    if (commands.length) this.#commands++;
     this.#rounds++;
     this.#successful = executions.some((e) => e.result.isError) ? 0 : this.#successful + 1;
     return false;
@@ -63,7 +122,7 @@ export class ProgressReminder {
       }
       if (this.#rounds >= 4 && !this.#sent.has("verify")) {
         this.#sent.add("verify");
-        return VERIFY;
+        return this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY;
       }
       return;
     }
@@ -76,9 +135,9 @@ export class ProgressReminder {
           : "If the evidence is sufficient, give the requested findings now. Otherwise check the specific remaining gap.")
       );
     }
-    if (this.#successful >= 3 && this.canFocus && allowEditHint && !this.#sent.has("focus")) {
+    if (this.#successful >= 3 && this.#read && (this.#uncertain || allowEditHint) && !this.#sent.has("focus")) {
       this.#sent.add("focus");
-      return "Check your progress. " + NEXT_STEP;
+      return this.#uncertain ? CHECK_EFFECTS : "Check your progress. " + NEXT_STEP;
     }
     return;
   }

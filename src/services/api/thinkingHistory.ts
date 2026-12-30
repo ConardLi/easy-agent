@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { ModelProfile } from "./providers/profile.js";
+import { shellRequestView } from "./shellResultHistory.js";
 
 // An assistant response can outlive the runtime and can be replayed alongside
 // responses from other models. Keep provenance off the wire and out of SDK
@@ -49,7 +50,7 @@ export function historyForRequest(
   { origin, replayed, gemini }: { origin?: string; replayed?: Set<object>; gemini?: boolean } = {},
 ): MessageParam[] {
   // Remove orphan responses first so trimming sees the actual final message.
-  const history = messages.filter(
+  const history = shellRequestView(messages).filter(
     (m) => m.role !== "assistant" || !Array.isArray(m.content) || !m.content.every(isThinking),
   );
   return history.map((message, index) => {

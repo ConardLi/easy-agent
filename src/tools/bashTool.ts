@@ -44,6 +44,23 @@ export const bashTool: Tool = {
   get description() {
     return bashDescription(shellToolLimits("Bash"));
   },
+  get compactHelp() {
+    const { persistCwd, background, maxOutputBytes } = shellToolLimits("Bash");
+    const cwd = persistCwd
+      ? "Only cd persists. Output notes non-root working directories. File tools resolve from project root."
+      : "Starts at project root each call. Chain cd with the command.";
+    const jobs = background
+      ? "For servers or watchers use run_in_background. Use the returned ID with BashOutput or KillBash."
+      : "Avoid commands that never exit.";
+    return {
+      description: `Run builds, tests, git or commands. Prefer Read/Edit/Write/Grep/Glob for source files. Fresh shell, no input or terminal. Use noninteractive flags, avoid editors and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
+      parameters: {
+        command: null,
+        idleTimeout: "Silent ms before stopping (default timeout)",
+        run_in_background: null,
+      },
+    };
+  },
   get inputSchema() {
     const limits = shellToolLimits("Bash");
     return {

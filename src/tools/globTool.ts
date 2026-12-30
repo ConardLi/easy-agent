@@ -31,6 +31,15 @@ export const globTool: Tool = {
   description:
     "Find files by glob, e.g. **/*.ts or src/**/test_*.py. Returns a limited list of paths, newest first by default. " +
     "Includes hidden files but skips .git and ignored paths by default. Narrow the pattern or path if truncated. Use instead of find or ls in Bash.",
+  compactHelp: {
+    description:
+      "Find files by glob instead of shell find/ls. Includes hidden files. Defaults to newest first, skipping .git and ignored paths. Narrow path or pattern if truncated.",
+    parameters: {
+      pattern: "Glob such as **/*.ts",
+      path: "Root (default cwd)",
+      limit: "File cap within configured limit",
+    },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

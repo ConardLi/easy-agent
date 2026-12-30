@@ -61,6 +61,7 @@ const TESTS: TestDefinition[] = [
   { id: "harness-package", group: "core", file: "src/scripts/test-harness-package.ts" },
   { id: "harness-minimal", group: "core", file: "src/scripts/test-harness-minimal.ts" },
   { id: "harness-composition", group: "core", file: "src/scripts/test-harness-composition.ts" },
+  { id: "shell-result-history", group: "core", file: "src/scripts/test-shell-result-history.ts" },
   { id: "request-trace", group: "core", file: "src/scripts/test-request-trace.ts" },
   { id: "trace-full", group: "core", file: "src/scripts/test-trace-full.ts" },
   { id: "trace-decisions", group: "core", file: "src/scripts/test-trace-decisions.ts" },

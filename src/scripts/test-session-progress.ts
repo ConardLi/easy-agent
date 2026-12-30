@@ -35,6 +35,7 @@ const read = defineTool<{ id: string }>({
     started.push(id);
     await new Promise<void>((resolve) => pending.set(id, resolve));
     pending.delete(id);
+    if (id === "failed-read") throw new Error("controlled read failure");
     return id;
   },
 });
@@ -275,6 +276,66 @@ test("a verified connection answers status and stop without automatically probin
   }
 });
 
+test("safe calls refill a free slot, honor pause and cancellation, and stay behind write barriers", async () => {
+  for (const cancel of [true, false]) {
+    const session = await open();
+    const ids = Array.from({ length: 11 }, (_, i) => `batch-${cancel}-${i}`);
+    if (!cancel) ids[9] = "failed-read";
+    const writeId = `commit-${cancel}`;
+    const after = `observe-${cancel}`;
+    const n = fixture.requests.length;
+    const calls = [...ids.map(phase), record(writeId), phase(after)];
+    fixture.script([{ kind: "tools", calls }, ...(cancel ? [] : [{ kind: "text" as const, text: "Done" }])]);
+    const turn = session.send("Read, commit and observe.");
+    try {
+      // Hold the first ten calls. Free exactly one slot while the session is paused.
+      await until(() => ids.slice(0, 10).every((id) => pending.has(id)));
+      assert.equal(pending.size, 10);
+      session.pause();
+      pending.get(ids[9])!();
+      await until(() => session.getProgress().steps.some((step) => step.state === (cancel ? "completed" : "failed")));
+      assert.ok(!started.includes(ids[10]));
+      if (cancel) {
+        session.cancel();
+        for (const release of pending.values()) release();
+        assert.equal((await turn).reason, "aborted");
+        assert.ok([ids[10], writeId, after].every((id) => !started.includes(id)));
+        continue;
+      }
+      session.resume();
+      // The nine siblings cannot settle until explicitly released below.
+      await until(() => pending.has(ids[10]));
+      assert.equal(pending.size, 10);
+      pending.get(ids[10])!();
+      await until(() => session.getProgress().completed === 1);
+      assert.ok(!started.includes(writeId));
+      assert.ok(!started.includes(after));
+      for (const release of pending.values()) release();
+      await until(() => pending.has(after));
+      assert.equal(started.filter((id) => id === writeId).length, 1);
+      assert.ok((await readFile(join(cwd, "journal"), "utf8")).endsWith(writeId + "\n"));
+      pending.get(after)!();
+      assert.equal((await turn).reason, "completed");
+      const messages = fixture.requests[n + 1]!.messages as {
+        content: { type: string; id?: string; tool_use_id?: string }[];
+      }[];
+      const blocks = messages.flatMap((m) => (Array.isArray(m.content) ? m.content : []));
+      const uses = blocks.filter((b) => b.type === "tool_use");
+      const results = blocks.filter((b) => b.type === "tool_result");
+      assert.equal(uses.length, calls.length);
+      assert.deepEqual(
+        results.map((r) => r.tool_use_id),
+        uses.map((u) => u.id),
+      );
+    } finally {
+      if (session.getState().busy) session.cancel();
+      for (const release of pending.values()) release();
+      await turn;
+      await session.close();
+    }
+  }
+});
+
 test("cancel settles outstanding SDK approval handlers and late answers cannot run the tool", async () => {
   let answer: (() => void) | undefined;
   const session = await runtime.createSession({
@@ -304,4 +365,204 @@ test("cancel settles outstanding SDK approval handlers and late answers cannot r
     answer?.();
     await session.close();
   }
+});
+
+test("a submission uses one monotonic budget, including child work, with one advisory", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { currentDispatch, SessionControl } = await import("../core/sessionControl.js");
+  let now = 100;
+  const deadline = new TurnDeadline(1000, () => now);
+  const control = new SessionControl(() => {});
+  const child = control.run("first", () => currentDispatch()!, deadline);
+  assert.equal(deadline.takeReminder(), undefined);
+  now += 750;
+  assert.match(deadline.takeReminder()!, /required checks/);
+  assert.equal(deadline.takeReminder(), undefined);
+  const next = control.run("next", () => currentDispatch()!);
+  now += 250;
+  assert.equal(child.cancelled, true);
+  assert.equal(next.cancelled, false);
+  assert.equal(deadline.remainingMs, 0);
+  assert.equal(deadline.takeReminder(), undefined);
+});
+
+test("expired notifications wait for explicit input, without borrowing an unrelated wake-up", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const { peekPendingNotifications } = await import("../state/notificationStore.js");
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([
+    { kind: "text", text: "Seen" },
+    { kind: "text", text: "Ready" },
+  ]);
+  const owner = new SessionControl(() => {});
+  let now = 0;
+  const deadline = new TurnDeadline(1000, () => now);
+  const notify = (text: string) => enqueuePendingNotification({ mode: "task-notification", text });
+  runInScopeOf(session, () => {
+    owner.run("parent", () => notify("finished-before-timeout"), deadline);
+    now = 1000;
+    owner.run("parent", () => notify("late-report"), deadline);
+  });
+  await sleep(40);
+  assert.equal(fixture.requests.length, n);
+  assert.equal((await session.send("")).turnId, null);
+  runInScopeOf(session, () => notify("unrelated-job"));
+  await until(() => fixture.requests.length === n + 1);
+  await session.waitForIdle();
+  const automatic = JSON.stringify(fixture.requests[n]?.messages);
+  assert.match(automatic, /unrelated-job/);
+  assert.doesNotMatch(automatic, /finished-before-timeout|late-report/);
+  assert.deepEqual(
+    runInScopeOf(session, () => peekPendingNotifications().map((item) => item.text)),
+    ["finished-before-timeout", "late-report"],
+  );
+  await session.send("Review the reports.");
+  assert.match(JSON.stringify(fixture.requests[n + 1]?.messages), /finished-before-timeout.*late-report/);
+  await session.close();
+});
+
+test("automatic wake-up inherits its parent's remaining time", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([{ kind: "tool", ...record("expired-wake"), delayMs: 250 }]);
+  let now = 0;
+  const deadline = new TurnDeadline(5000, () => now);
+  const owner = new SessionControl(() => {});
+  runInScopeOf(session, () =>
+    owner.run("parent", () => enqueuePendingNotification({ mode: "task-notification", text: "finished" }), deadline),
+  );
+  await until(() => fixture.requests.length === n + 1);
+  now = 5000;
+  await session.waitForIdle();
+  assert.equal(session.getProgress().state, "cancelled");
+  assert.equal(started.includes("expired-wake"), false);
+  assert.equal(fixture.requests.length, n + 1);
+  await session.close();
+});
+
+test("invalid deadlines reject before creating a turn or running a control", async () => {
+  const session = await open();
+  for (const timeoutMs of [0, -1, NaN, Infinity, 1.2, 2147483648]) {
+    await assert.rejects(session.send("status?", { timeoutMs }), { code: "invalid_argument" });
+  }
+  await session.close();
+});
+
+test("an expired paused command leaves a separate insertion free to run", async () => {
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([{ kind: "text", text: "Done" }]);
+  const command = session.send("/help", { timeoutMs: 350 });
+  session.pause();
+  const insertion = session.insert("Next input.");
+  assert.equal((await command).reason, "aborted");
+  const next = await insertion;
+  assert.equal(next.outcome, "queued");
+  assert.equal(next.result?.reason, "completed");
+  assert.equal(fixture.requests.length, n + 1);
+  await session.close();
+});
+
+test("only the queued submission expires, without interrupting the current or next turn", async () => {
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([
+    { kind: "tool", ...phase("queue-owner") },
+    { kind: "text", text: "Opened" },
+    { kind: "text", text: "Next" },
+  ]);
+  const current = session.send("Hold one read.");
+  await until(() => pending.has("queue-owner"));
+  const { addPastedImage, consumePastedImage } = await import("../core/pastedImages.js");
+  const image = { data: "aW1hZ2U=", mimeType: "image/png" as const };
+  const marker = addPastedImage({
+    block: { type: "image", source: { type: "base64", media_type: image.mimeType, data: image.data } },
+    filename: "marker",
+    mediaType: image.mimeType,
+    bytes: 5,
+  });
+  consumePastedImage(marker);
+  const queued = session.send("Drop this input.", { queue: true, timeoutMs: 25, images: [image] });
+  assert.equal(consumePastedImage(marker + 1), undefined);
+  const expired = await queued;
+  assert.equal(expired.turnId, null);
+  assert.equal(expired.handled, false);
+  assert.equal(expired.reason, "aborted");
+  assert.match(expired.stopMessage!, /Time limit/);
+  assert.equal(fixture.requests.length, n + 1);
+  const next = session.send("Read again.", { queue: true });
+  pending.get("queue-owner")!();
+  assert.equal((await current).reason, "completed");
+  assert.equal((await next).reason, "completed");
+  assert.equal(fixture.requests.length, n + 3);
+  await session.close();
+});
+
+test("expiry dismisses paused approval and cannot authorize a stale write", async () => {
+  const session = await runtime.createSession({ persist: false });
+  fixture.script([
+    { kind: "tool", ...record("expired-approval") },
+    { kind: "text", text: "Next" },
+  ]);
+  const completed: string[] = [];
+  session.subscribe((event) => {
+    if (event.type === "turn_completed" && event.stopMessage) completed.push(event.stopMessage);
+  });
+  const turn = session.send("Request a write.", { timeoutMs: 1000 });
+  await until(() => session.getProgress().waiting.includes("permission"));
+  const request = session.getState().pendingRequests[0]!;
+  session.pause();
+  const next = session.send("Next turn.", { queue: true });
+  const result = await turn;
+  assert.equal(result.reason, "aborted");
+  assert.match(result.stopMessage!, /Time limit/);
+  assert.deepEqual(completed, [result.stopMessage]);
+  assert.equal(session.respond(request.id, { decision: "allow_once" }), "stale");
+  assert.equal(started.includes("expired-approval"), false);
+  assert.equal((await next).reason, "completed");
+  await session.close();
+});
+
+test("a delayed tool response cannot trigger a write after the deadline", async () => {
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([
+    { kind: "tool", ...record("expired-tool"), delayMs: 900 },
+    { kind: "text", text: "Ready" },
+  ]);
+  const result = await session.send("Wait for a delayed write.", { timeoutMs: 400 });
+  assert.equal(fixture.requests.length, n + 1);
+  assert.equal(result.reason, "aborted");
+  assert.match(result.stopMessage!, /Time limit/);
+  assert.equal((await session.send("Ready yet?")).reason, "completed");
+  assert.equal(started.includes("expired-tool"), false);
+  await session.close();
+});
+
+test("the remaining time reminder only appears on the eligible model request", async () => {
+  const { TurnDeadline } = await import("../core/turnDeadline.js");
+  const { SessionControl } = await import("../core/sessionControl.js");
+  const session = await open();
+  const n = fixture.requests.length;
+  fixture.script([
+    { kind: "text", text: "Report" },
+    { kind: "text", text: "Thanks" },
+  ]);
+  let now = 0;
+  const deadline = new TurnDeadline(60000, () => now);
+  now = 50000;
+  const owner = new SessionControl(() => {});
+  runInScopeOf(session, () =>
+    owner.run("parent", () => enqueuePendingNotification({ mode: "task-notification", text: "finished" }), deadline),
+  );
+  await until(() => fixture.requests.length === n + 1);
+  await session.waitForIdle();
+  assert.match(JSON.stringify(fixture.requests[n]?.messages), /remain in this turn/);
+  await session.send("Review the result.");
+  assert.doesNotMatch(JSON.stringify(fixture.requests[n + 1]?.messages), /remain in this turn/);
+  await session.close();
 });

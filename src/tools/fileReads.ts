@@ -96,12 +96,12 @@ export function requireRead(
   const state = ledger.state(resolvedPath, data);
   if (state === "unread") {
     throw new FileNotReadError(
-      `${requestedPath} has not been read in this session. Read it before you ${action} it, so the change is based on its current content.`,
+      `${requestedPath} has not been read in this session. Read it before you ${action} it. Use the Read tool on this file. Shell output and search results do not count as a Read.`,
     );
   }
   if (state === "changed") {
     throw new FileNotReadError(
-      `${requestedPath} has changed since you last read it (by the user, a command, or another tool). Read it again before you ${action} it.`,
+      `${requestedPath} has changed since you last read it (by the user, a command, or another tool). Read it again before you ${action} it. Use the Read tool and base the change on the current content.`,
     );
   }
 }

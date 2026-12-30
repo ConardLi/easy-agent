@@ -73,6 +73,10 @@ export const skillTool: Tool = {
     "string. The skill's instructions are returned as text — read them and continue " +
     "the conversation following those instructions. Use a skill instead of improvising " +
     "when one matches the user's request.",
+  compactHelp: {
+    description: "Use a matching listed skill and follow its returned instructions in this conversation.",
+    parameters: { skill: "Exact registered name", args: "Substitutes $ARGUMENTS" },
+  },
   inputSchema: {
     type: "object",
     properties: {

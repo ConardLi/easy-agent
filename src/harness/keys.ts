@@ -37,7 +37,7 @@ export const DEFAULT_MAX_SUMMARY_TRIMS = 3;
 export const DEFAULT_RESTORE_FILE_BYTES = 1_000_000;
 /** Recently read files a summary brings back when nothing sets `compaction.restoreFiles`. */
 export const DEFAULT_RESTORE_FILES = 5;
-/** Tokens of restored files and plan after a summary when nothing sets `compaction.restoreTokens`. */
+/** Tokens of restored requests, files and plan after a summary when nothing sets `compaction.restoreTokens`. */
 export const DEFAULT_RESTORE_TOKENS = 20_000;
 /** Characters of AGENTS.md and AGENT.md content in the prompt when nothing sets `context.agentMdMaxChars`. */
 export const DEFAULT_AGENT_MD_MAX_CHARS = 50_000;
@@ -229,6 +229,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "tools.config",
       "tools",
       "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "tools.compactDescriptions",
+      "tools",
+      "Use concise descriptions for built-in tools that provide them. Keeps the same parameters, tool selection and search index.",
+      false,
     ),
     applied: true,
   },
@@ -446,7 +455,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "compaction.restorePlan",
       "compaction",
-      "Follow a summary with the unfinished plan items and the approved plan file.",
+      "Follow a summary with the unfinished plan items and the session's plan file.",
       true,
     ),
     applied: true,
@@ -455,7 +464,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "compaction.restoreTokens",
       "compaction",
-      "Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold.",
+      "Tokens of restored requests, files and plan after a summary; at most a quarter of the auto-compaction threshold.",
       DEFAULT_RESTORE_TOKENS,
     ),
     applied: true,

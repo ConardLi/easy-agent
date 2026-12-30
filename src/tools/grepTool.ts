@@ -211,6 +211,19 @@ export const grepTool: Tool = {
   description:
     "Search files by regular expression (ripgrep, or JavaScript if unavailable). Use instead of grep or rg in Bash. " +
     "Returns numbered matching lines by default. Hidden files are searched, skipping .git and ignored paths by default. Narrow large results with path (file or directory) or include.",
+  compactHelp: {
+    description:
+      "Search with regex (ripgrep or JS) instead of shell grep/rg. Default numbered lines. Includes hidden files, skips .git and ignored paths by default. Narrow with path or include.",
+    parameters: {
+      pattern: null,
+      path: "File or directory (default cwd)",
+      include: "Glob filter",
+      output_mode: null,
+      ignore_case: null,
+      context: "Surrounding lines in content mode",
+      limit: "Row cap within configured limit",
+    },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

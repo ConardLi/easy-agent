@@ -39,6 +39,15 @@ export const fileWriteTool: Tool = {
       "An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks."
     );
   },
+  get compactHelp() {
+    const guard = readBeforeEditActive()
+      ? "Overwrites require prior Read this session and an unchanged file."
+      : "Read before overwriting.";
+    return {
+      description: `Create or replace an entire file and create missing parents. ${guard} Preserve encoding, BOM and CRLF. Use Edit for partial changes.`,
+      parameters: { file_path: null, content: null },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

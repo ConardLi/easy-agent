@@ -290,6 +290,11 @@ export const toolSearchTool: Tool = {
   capabilities: { planModeAllowed: false },
   render: { kind: "search", summaryKey: "query" },
   description: PROMPT,
+  compactHelp: {
+    description:
+      "Load schemas before calling tools in <available-deferred-tools>. Use select:Name,Other for exact names, keywords to search, or +slack send to require slack in the name. Returned functions are callable.",
+    parameters: { query: null, max_results: "Default 5" },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

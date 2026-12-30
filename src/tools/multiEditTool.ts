@@ -55,6 +55,13 @@ export const multiEditTool: Tool = {
       "If any edit fails to match, nothing is written and the error names the edit and shows where the file differs."
     );
   },
+  get compactHelp() {
+    const guard = readBeforeEditActive() ? "Requires prior Read this session and unchanged file. " : "";
+    return {
+      description: `Apply ordered edits to one file atomically. ${guard}Each matches the previous result exactly first, uniquely unless replace_all. A mismatch shows the failed edit and differences, and writes nothing.`,
+      parameters: { file_path: null, edits: null },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

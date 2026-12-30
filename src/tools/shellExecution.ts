@@ -11,6 +11,7 @@ import {
   type ResolvedSandboxSettings,
   type SandboxedCommand,
 } from "../sandbox/index.js";
+import { currentDispatch } from "../core/sessionControl.js";
 import { appendBashProgress, completeBashProgress, startBashProgress } from "../state/bashProgressStore.js";
 import { readMergedEnv } from "../utils/settings.js";
 import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
@@ -80,7 +81,7 @@ export async function managedShellCall(
   const limits = shellToolLimits(this.name);
   const timeout = resolveTimeouts(input, limits);
   if (typeof timeout === "string") return { content: `Error: ${timeout}`, isError: true };
-  const { timeoutMs, idleTimeoutMs } = timeout;
+
   const background = input.run_in_background === true;
   const session = context.shell;
   if (background && !limits.background) {
@@ -196,7 +197,9 @@ export async function managedShellCall(
     sandboxLabel = `disabled (${sandboxDecision.reason})`;
   }
 
-  if (context.abortSignal?.aborted) {
+  const dispatch = currentDispatch();
+  const deadline = dispatch?.deadline;
+  if (dispatch?.cancelled || context.abortSignal?.aborted) {
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
     if (cwdFile) readEndDirectory(cwdFile);
     return { content: "Command aborted", isError: true };
@@ -211,6 +214,12 @@ export async function managedShellCall(
         cwd: start.cwd,
         env: spawnEnv,
       });
+      if (deadline) {
+        const release = deadline.onExpiry(() => {
+          void session.background.kill(started.id).catch(() => {});
+        });
+        void started.exited.then(release);
+      }
       return {
         content: [
           `Command: ${input.command}`,
@@ -234,6 +243,8 @@ export async function managedShellCall(
 
   // Publish output only after command preparation succeeds. This prevents a
   // failed fail-closed setup from leaving a stale running indicator.
+  const timeoutMs = Math.min(timeout.timeoutMs, Math.max(1, deadline?.remainingMs ?? Infinity));
+  const idleTimeoutMs = Math.min(timeout.idleTimeoutMs, timeoutMs);
   const progressId = context.toolUseId;
   if (progressId) startBashProgress(progressId, timeoutMs);
   const spool = new OutputSpool(limits.maxOutputBytes);

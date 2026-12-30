@@ -120,6 +120,7 @@ export const HarnessSpecSchema = z.strictObject({
       ...Selection,
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
+      compactDescriptions: z.boolean().optional(),
       readBeforeEdit: z.boolean().optional(),
       editDiagnostics: z.boolean().optional(),
       diagnosticTimeoutMs: PositiveInteger.max(5000).optional(),
@@ -177,9 +178,9 @@ export const HarnessSpecSchema = z.strictObject({
       restoreFileBytes: z.number().int().positive().max(10_000_000).optional(),
       /** Recently read or changed files whose content follows a summary; 0 turns it off. */
       restoreFiles: z.number().int().nonnegative().optional(),
-      /** Follow a summary with the unfinished plan items and the approved plan file. */
+      /** Follow a summary with the unfinished plan items and the session's plan file. */
       restorePlan: z.boolean().optional(),
-      /** Tokens of the restored files and plan. */
+      /** Tokens of restored requests, files and plan. */
       restoreTokens: z.number().int().positive().optional(),
       /** Recent messages compaction keeps as they are. */
       keepRecentMessages: z.number().int().positive().optional(),

@@ -26,6 +26,8 @@
  *   launched it even when several sessions share the process.
  */
 
+import { currentDispatch } from "../core/sessionControl.js";
+import type { TurnDeadline } from "../core/turnDeadline.js";
 import { defineSessionState } from "./sessionScope.js";
 
 export interface PendingNotification {
@@ -35,6 +37,21 @@ export interface PendingNotification {
   text: string;
   /** Enqueue timestamp in ms — kept for debug logs / future ordering tweaks. */
   enqueuedAt: number;
+}
+
+// Do not serialize the budget or retain it after the queue entry is gone.
+const deadlines = new WeakMap<PendingNotification, TurnDeadline>();
+export interface NotificationBatch {
+  deadline?: TurnDeadline;
+}
+
+/** Auto-wake can process only live notifications sharing one budget. */
+export function nextNotificationBatch(): NotificationBatch | undefined {
+  for (const entry of notificationState().queue) {
+    const deadline = deadlines.get(entry);
+    if (!deadline?.expired) return { deadline };
+  }
+  return undefined;
 }
 
 type Listener = () => void;
@@ -68,7 +85,10 @@ export function subscribePendingNotifications(listener: Listener): () => void {
 
 /** Add one notification to the back of the queue. */
 export function enqueuePendingNotification(notification: Omit<PendingNotification, "enqueuedAt">): void {
-  notificationState().queue.push({ ...notification, enqueuedAt: Date.now() });
+  const entry = { ...notification, enqueuedAt: Date.now() };
+  const deadline = currentDispatch()?.deadline;
+  if (deadline) deadlines.set(entry, deadline);
+  notificationState().queue.push(entry);
   notifyListeners();
 }
 
@@ -82,13 +102,20 @@ export function peekPendingNotifications(): readonly PendingNotification[] {
 }
 
 /**
- * Atomically take all queued notifications and clear the queue. The
- * caller MUST inject every returned entry into the conversation — there
- * is no way to put them back.
+ * Explicit submissions take all notifications, including late reports.
+ * Automatic turns leave other submissions' reports in the queue.
  */
-export function drainPendingNotifications(): PendingNotification[] {
+export function drainPendingNotifications(batch?: NotificationBatch): PendingNotification[] {
   const { queue } = notificationState();
-  const out = queue.splice(0, queue.length);
+  if (!batch) return queue.splice(0);
+  if (batch.deadline?.expired) return [];
+  const out: PendingNotification[] = [];
+  let kept = 0;
+  for (const entry of queue) {
+    if (deadlines.get(entry) === batch.deadline) out.push(entry);
+    else queue[kept++] = entry;
+  }
+  queue.length = kept;
   return out;
 }
 

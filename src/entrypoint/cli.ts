@@ -60,6 +60,7 @@ Options:
   --login                     Save a model profile as the default, with its API Key
                               in the credential store (see eagent credentials)
   --tool-search <mode>         ToolSearch mode: off | auto | on
+  --timeout-ms <n>            Time limit in ms for the turn in -p mode (default: none)
   --max-turns <n>             Maximum tool turns per request (default: 200 in
                               the REPL, 50 with -p). Overrides the maxTurns setting.
   --resume [session-id]       Resume the latest or a specific session, with the
@@ -278,6 +279,16 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
     }
     flagSettings.toolSearch = mode;
   }
+  const timeIndex = process.argv.indexOf("--timeout-ms");
+  let timeoutMs: number | undefined;
+  if (timeIndex !== -1) {
+    const raw = process.argv[timeIndex + 1] ?? "";
+    timeoutMs = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    if (!isPrintMode || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
+      console.error("[easy-agent] --timeout-ms requires -p and an integer from 1 to 2147483647.");
+      process.exit(1);
+    }
+  }
   const maxTurnsIndex = process.argv.indexOf("--max-turns");
   if (maxTurnsIndex !== -1) {
     const raw = process.argv[maxTurnsIndex + 1] ?? "";
@@ -437,6 +448,7 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
     await runHeadless({
       runtime,
       promptArg: printPrompt,
+      timeoutMs,
       permissionMode,
       bypassPermissions,
       saveSession: process.argv.includes("--save-session"),

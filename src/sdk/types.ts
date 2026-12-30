@@ -911,6 +911,9 @@ export interface ImageInput {
 }
 
 export interface SendOptions {
+  /** Time limit for send(), in integer milliseconds. Includes queueing and plan follow-ups.
+   * Omit for no time limit. Does not roll back side effects. */
+  timeoutMs?: number;
   /** Wait for this session to become idle before sending ordinary input. */
   queue?: boolean;
   /** Images the model sees with the input, after the text. */
@@ -928,13 +931,13 @@ export type TurnContinuation = "plan_followup" | "feedback_followup";
 export interface TurnResult {
   /** Standalone control handled locally without sending a model message. */
   control?: import("./session/controlInput.js").ControlReply;
-  /** Null when the input was empty and nothing ran. */
+  /** Null when nothing ran, including a timeout in the queue. */
   turnId: string | null;
   /** False when there was nothing to do. */
   handled: boolean;
   /** How the agentic loop stopped; absent for local commands. */
   reason?: LoopTerminationReason;
-  /** Explanation and next step when the turn or repeated failure limit was reached. */
+  /** Explanation and next step when a time, turn or repeated failure limit was reached. */
   stopMessage?: string;
   /** Tool turns the agentic loop ran. */
   toolTurns?: number;

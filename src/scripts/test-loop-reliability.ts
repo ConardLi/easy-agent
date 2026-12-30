@@ -26,7 +26,8 @@ process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.chdir(cwd);
 const { createAgentRuntime } = await import("../sdk/index.js");
 const { validateToolInput } = await import("../tools/inputValidation.js");
-const { runTools } = await import("../core/agenticLoop.js");
+const { runTools, query } = await import("../core/agenticLoop.js");
+const { markedMessageSource } = await import("../core/messageSources.js");
 const { ProgressReminder } = await import("../core/progressReminder.js");
 const { streamMessage } = await import("../services/api/streaming.js");
 
@@ -181,6 +182,64 @@ try {
   assert.equal(exhausted.bodies.length, 2);
   assert.equal(exhausted.result.reason, "model_error");
   console.log("Interrupted streams retry only before tool calls, and respect the retry budget.");
+
+  // A repeated id in the same completion cannot be paired with a unique
+  // receipt. Reject the whole batch before a newly approved write can start.
+  const duplicate = (file: string) => call("duplicate", "Write", { file_path: join(cwd, file), content: "changed" });
+  const ambiguous = await replay(
+    [message([duplicate("one.txt"), duplicate("two.txt")], "tool_use"), done],
+    {},
+    12000,
+    false,
+    true,
+  );
+  for (const file of ["one.txt", "two.txt"]) await assert.rejects(readFile(join(cwd, file)), { code: "ENOENT" });
+  assert.equal(ambiguous.result.reason, "model_error");
+  assert.equal(ambiguous.bodies.length, 1);
+  assert.ok(!ambiguous.events.some((event) => event.type === "assistant_message"));
+  const repeated = message([call("same-id", "Read", { file_path: "notes.txt" })], "tool_use");
+  const separate = await replay([repeated, repeated, done]);
+  assert.equal(separate.result.reason, "completed", "ids are scoped to the response");
+
+  // Simulate a remote write whose reply is lost after the commit. The
+  // caller must learn that the effect is unknown before considering a retry.
+  let applied = 0;
+  const submit: Tool = {
+    name: "Submit",
+    description: "Fixture with an external effect",
+    inputSchema: { type: "object", properties: {} },
+    isReadOnly: () => false,
+    isEnabled: () => true,
+    async call() {
+      applied++;
+      throw new Error("receipt lost");
+    },
+  };
+  for (const invalid of [undefined, { decision: "allow_once" }, "allow_accept_edits"]) {
+    let asked = false;
+    const refused = await runTools(
+      [{ type: "tool_use", id: "refused", name: submit.name, input: {} }],
+      { cwd },
+      {
+        availableTools: [submit],
+        onPermissionRequest: async () => {
+          asked = true;
+          return invalid as never;
+        },
+      },
+    );
+    assert.equal(asked, true);
+    assert.equal(applied, 0);
+    assert.equal(refused.executions[0]?.result.isError, true);
+  }
+  const sent = await runTools(
+    [{ type: "tool_use", id: "submit", name: submit.name, input: {} }],
+    { cwd },
+    { availableTools: [submit], onPermissionRequest: async () => "allow_once" as const },
+  );
+  assert.equal(applied, 1);
+  assert.equal(sent.executions[0]?.result.isError, true);
+  assert.match(String(sent.executions[0]?.result.content), /may have taken effect.*receipt lost/s);
 
   const cutoff = message(
     [call("closed", "Read", { file_path: "notes.txt" }), call("cut", "Write", { file_path: "no", content: "never" })],
@@ -356,6 +415,54 @@ try {
     limited.result.stopMessage,
   );
   console.log("Identical tool failures warn before stopping and changed arguments reset the count.");
+  await import("./test-progress-observation.js");
+
+  // No shell process. Verify the model receives the suggestion separately from
+  // tool results, and only after two failures since the latest user input.
+  const mockShell: Tool = {
+    name: "Bash",
+    description: "fixture",
+    inputSchema: { type: "object", properties: { command: { type: "string" } } },
+    isReadOnly: () => true,
+    isEnabled: () => true,
+    async call({ command }) {
+      return {
+        content: `Command: ${command}\nRead-only: true\nSandbox: enabled\nExit code: 1\n\nSTDERR:\nValueError: malformed record\n`,
+        isError: true,
+      };
+    },
+  };
+  for (const permissionMode of ["default", "plan"] as const) {
+    const calls = [1, 2, 3, 4].map((n) => message([call(`b${n}`, "Bash", { command: `check\n# ${n}` })], "tool_use"));
+    const server = createReplayServer([...calls, done].map((response) => ({ response })));
+    await server.start();
+    try {
+      await writeFile(
+        join(settings, "settings.json"),
+        JSON.stringify({ models: { main: replayProfile(server.baseURL) } }),
+      );
+      const loop = query({
+        model: "main",
+        tools: [mockShell],
+        messages: [{ role: "user", content: "check" }],
+        toolContext: { cwd },
+        permissionMode,
+        beforeModelCall: async () => (server.exchanges.length === 1 ? [{ role: "user", content: "change scope" }] : []),
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      const hints = next.value.state.messages.filter((m) => JSON.stringify(m.content).includes("same diagnostic"));
+      assert.equal(hints.length, permissionMode === "plan" ? 0 : 1);
+      if (hints.length) assert.equal(markedMessageSource(hints[0]!), "meta");
+      const counts = server.exchanges.map(
+        ({ request }) => JSON.stringify(request.body.messages).match(/same diagnostic/g)?.length ?? 0,
+      );
+      assert.deepEqual(counts, permissionMode === "plan" ? [0, 0, 0, 0, 0] : [0, 0, 0, 1, 1]);
+    } finally {
+      await server.close();
+    }
+  }
 
   const launch = message(
     [call("agent", "Agent", { prompt: "Find notes.", description: "Search this workspace", subagent_type: "Explore" })],

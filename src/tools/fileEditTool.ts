@@ -48,6 +48,18 @@ export const fileEditTool: Tool = {
   get description() {
     return editDescription(readBeforeEditActive());
   },
+  get compactHelp() {
+    const guard = readBeforeEditActive() ? "Requires prior Read this session and unchanged file." : "Read first.";
+    return {
+      description: `Replace text. ${guard} Copy old_string exactly including indentation, excluding Read's line-number and tab prefix. Include context for a unique match unless replace_all. Unique fallbacks handle quotes, trailing spaces and uniform indentation shifts. Errors locate near or multiple matches. Each fallback reports which was used. Preserve encoding, BOM and line endings. Batch with MultiEdit if available.`,
+      parameters: {
+        file_path: null,
+        old_string: null,
+        new_string: "Match indentation",
+        replace_all: "All occurrences (default false)",
+      },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

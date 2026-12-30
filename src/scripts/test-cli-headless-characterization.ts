@@ -214,6 +214,7 @@ async function buildRecording(): Promise<string> {
         headers: request.headers,
         body: raw ? (JSON.parse(raw) as Record<string, unknown>) : {},
       });
+      if (JSON.stringify(requests.at(-1)?.body.messages).includes("fixture delayed reply")) return;
       if (requests.at(-1)?.body.model === "fixture-failure") {
         response.writeHead(401, { "content-type": "application/json" });
         response.end(
@@ -276,6 +277,25 @@ async function buildRecording(): Promise<string> {
     const missingInput = await runCli(cwd, home, baseURL, ["--print", "--output-format", "json"]);
     assert.equal(missingInput.code, 1);
     sections.push(`### missing-input\nstderr: ${missingInput.stderr.trim()}`);
+
+    assert.match(help.stdout, /--timeout-ms/);
+    const invalidDeadline = await runCli(cwd, home, baseURL, ["-p", "test", "--timeout-ms", "0"]);
+    assert.equal(invalidDeadline.code, 1);
+    assert.match(invalidDeadline.stderr, /--timeout-ms/);
+    const timeout = await runCli(cwd, home, baseURL, [
+      "-p",
+      "fixture delayed reply",
+      "--model",
+      FIXTURE_MODEL,
+      "--timeout-ms",
+      "500",
+      "--output-format",
+      "json",
+    ]);
+    assert.equal(timeout.code, 1, timeout.stderr);
+    const stopped = JSON.parse(timeout.stdout);
+    assert.equal(stopped.is_error, true);
+    assert.match(stopped.result, /Time limit of 500 ms/);
 
     const beforeText = requests.length;
     const textResult = await runCli(

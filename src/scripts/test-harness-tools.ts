@@ -153,6 +153,112 @@ await check("unmatched entries are the ones that name nothing", () => {
   assert.deepEqual(unmatchedSelectionEntries(resolved, "tools", ["Read", "Write"]), ["Wirte", "mcp__x__*"]);
 });
 
+await check("compact tool help changes only API descriptions, preserving discovery and the active limits", async () => {
+  const { withHarness } = await import("../harness/active.js");
+  const { HarnessSpecSchema } = await import("../harness/spec.js");
+  const { toolToApiParam } = await import("../tools/Tool.js");
+  const { getToolsForMode } = await import("../tools/index.js");
+  const { prepareToolSearchRequest, COMPACT_DISCOVERED_TOOLS_KEY } = await import("../utils/toolSearch.js");
+  type Message = import("@anthropic-ai/sdk/resources/messages.js").MessageParam;
+  const outside: import("../tools/Tool.js").Tool = {
+    name: "mcp__tasks__list",
+    description: "Show all tasks",
+    inputSchema: { type: "object", properties: { description: { type: "string", description: "filter" } } },
+    isMcp: true,
+    isReadOnly: () => true,
+    isEnabled: () => true,
+    call: async () => ({ content: "" }),
+  };
+  const full = resolveSpec({ review: {} }, "review");
+  const compact = resolveSpec({ review: { tools: { compactDescriptions: true } } }, "review");
+  assert.equal(HarnessSpecSchema.safeParse({ tools: { compactDescriptions: "yes" } }).success, false);
+  const shape = (messages: Message[]) =>
+    prepareToolSearchRequest({
+      tools: [...getToolsForMode(), outside],
+      messages,
+      model: "claude-sonnet-4-20250514",
+      env: { protocol: "anthropic" },
+    });
+  // Keep schema fields literally named "description", including required fields.
+  const constraints = (tools: ReturnType<typeof shape>["tools"]) =>
+    tools.map(({ name, input_schema, defer_loading }) => {
+      const properties = Object.entries(input_schema.properties ?? {}).map(([key, field]) => {
+        const { description: _description, ...rest } = field as Record<string, unknown>;
+        return [key, rest];
+      });
+      return { name, defer_loading, input_schema: { ...input_schema, properties } };
+    });
+  const first: Message[] = [{ role: "user", content: "List tasks" }];
+  const discovered: Message[] = [
+    ...first,
+    {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "lookup",
+          content: [{ type: "tool_reference", tool_name: outside.name }] as never,
+        },
+      ],
+    },
+  ];
+  const restored: Message[] = [
+    { role: "assistant", content: `[CompactBoundary] type=auto ${COMPACT_DISCOVERED_TOOLS_KEY}=${outside.name}` },
+  ];
+  for (const messages of [first, discovered, restored]) {
+    const base = withHarness(full, () => shape(messages));
+    const candidate = withHarness(compact, () => shape(messages));
+    assert.equal(candidate.enabled, true);
+    assert.deepEqual(candidate.deferredToolNames, base.deferredToolNames);
+    assert.deepEqual(candidate.discoveredToolNames, base.discoveredToolNames);
+    assert.deepEqual(candidate.messages, base.messages);
+    assert.deepEqual(candidate.betaHeaders, base.betaHeaders);
+    assert.deepEqual(constraints(candidate.tools), constraints(base.tools));
+    assert.ok(JSON.stringify(candidate.tools).length < JSON.stringify(base.tools).length);
+    const mcp = candidate.tools.find((t) => t.name === outside.name);
+    assert.equal(!!mcp, messages !== first);
+    assert.deepEqual(
+      mcp,
+      base.tools.find((t) => t.name === outside.name),
+    );
+    const bash = candidate.tools.find((t) => t.name === "Bash")!;
+    const rawBash = base.tools.find((t) => t.name === "Bash")!;
+    const field = (t: typeof bash) => (t.input_schema.properties as Record<string, unknown>).dangerouslyDisableSandbox;
+    assert.deepEqual(field(bash), field(rawBash));
+    assert.match(bash.description!, /full output file/);
+    assert.match(candidate.tools.find((t) => t.name === "Edit")!.description!, /prior Read/);
+    assert.deepEqual(
+      withHarness(full, () => shape(messages)),
+      base,
+      "switching back restores the original request",
+    );
+  }
+  const limits = resolveSpec(
+    {
+      review: {
+        tools: {
+          compactDescriptions: true,
+          config: {
+            Bash: { background: false, persistCwd: false, maxOutputBytes: 1501, timeoutMs: 4200 },
+            Read: { maxLines: 321, maxLineChars: 177, maxResultChars: 8000 },
+          },
+        },
+      },
+    },
+    "review",
+  );
+  withHarness(limits, () => {
+    const bash = toolToApiParam(bashTool);
+    assert.doesNotMatch(JSON.stringify(bash), /run_in_background|BashOutput|KillBash/);
+    assert.match(bash.description!, /project root each call/);
+    assert.match(bash.description!, /1501 bytes/);
+    assert.match(JSON.stringify(bash.input_schema), /4200/);
+    const read = toolToApiParam(findToolByName("Read")!);
+    assert.match(read.description!, /321 lines.*8000 chars.*177 chars/);
+    assert.equal(toolToApiParam(powerShellTool).description, powerShellTool.description);
+  });
+});
+
 await check("tools.config gives one tool's settings and reports names and keys that do not fit", () => {
   const resolved = resolveSpec(
     {

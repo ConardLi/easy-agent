@@ -35,6 +35,7 @@ import { renderSystemPrompt, type PromptSection, type PromptSectionName } from "
 import { codeSection } from "../../context/codeSections.js";
 import { getActivePlugins } from "../../plugins/runtime.js";
 import { resolveProfileConfiguration, getProfileBaseURL } from "../../services/api/providers/profile.js";
+import { shellRequestView } from "../../services/api/shellResultHistory.js";
 import { getMcpRegistry, hasPendingMcpServers } from "../../services/mcp/registry.js";
 import { findSkill } from "../../services/skills/registry.js";
 import { getToolsForMode, isSdkTool } from "../../tools/index.js";
@@ -475,20 +476,18 @@ function systemPlacer(pluginNames: Map<string, string>): (component: string) => 
 }
 
 /**
- * Messages the conversation gained since the request, or null when the
- * conversation no longer starts with the request's. While a turn runs the
+ * Whether the conversation still starts with the request's. While a turn runs the
  * session's messages can lag behind the turn's requests.
  */
-function messagesSince(
+function matchesConversation(
   conversation: readonly MessageParam[],
   current: readonly MessageParam[],
   busy: boolean,
-): readonly MessageParam[] | null {
-  if (current.length === 0) return null;
+): boolean {
+  if (current.length === 0) return false;
   const shared = Math.min(conversation.length, current.length);
-  for (let index = 0; index < shared; index++) if (conversation[index] !== current[index]) return null;
-  if (current.length >= conversation.length) return current.slice(conversation.length);
-  return busy ? [] : null;
+  for (let index = 0; index < shared; index++) if (conversation[index] !== current[index]) return false;
+  return current.length >= conversation.length || busy;
 }
 
 interface RequestComponents {
@@ -688,7 +687,8 @@ function fromRequest(
 // ─── Entry ──────────────────────────────────────────────────────────────
 
 export async function computeContextBreakdown(input: ContextBreakdownInput): Promise<ContextBreakdown> {
-  const { cwd, model, messages } = input;
+  const { cwd, model } = input;
+  const messages = shellRequestView(input.messages);
   const systemPrompt = renderSystemPrompt(input.systemPrompt.systemParts);
   // Mirror the real request: with tool search on, deferred tools that
   // haven't been loaded cost nothing — only the shaped `tools[]` counts.
@@ -715,10 +715,10 @@ export async function computeContextBreakdown(input: ContextBreakdownInput): Pro
     autoCompactThreshold: snapshot.autoCompactThreshold,
   };
   const last = input.lastRequest;
-  const unsent = last && messagesSince(last.conversation, messages, input.busy === true);
-  if (last && unsent) {
+  // Compare original identities. Only the estimate of unsent text needs the request view.
+  if (last && matchesConversation(last.conversation, input.messages, input.busy === true)) {
     await settleTokenCount(last.record, TOKEN_COUNT_WAIT_MS);
-    return fromRequest(base, last.record, unsent, shaped);
+    return fromRequest(base, last.record, messages.slice(last.conversation.length), shaped);
   }
 
   // Rule files and the memory index count only when the pinned prompt carries

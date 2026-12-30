@@ -78,6 +78,13 @@ export const fileReadTool: Tool = {
   get description() {
     return readDescription(readLimits());
   },
+  get compactHelp() {
+    const { maxLines, maxChars, maxLineChars } = readLimits();
+    return {
+      description: `Read workspace files, directories, images or notebook cells. Omit the line-number and tab prefix when editing. Default ${maxLines} lines, ~${maxChars} chars, lines cut at ${maxLineChars} chars. Continue by offset or Grep then read a range. Batch independent reads.`,
+      parameters: { file_path: "Absolute or relative path", offset: "First line (default 1)", limit: "Line count" },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

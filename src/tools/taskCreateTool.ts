@@ -31,6 +31,16 @@ export const taskCreateTool: Tool = {
     "Use it to plan work with three or more steps, or when the user asks for several things: create one task per step before you start, " +
     "then mark progress with TaskUpdate. A single simple change needs no tasks.",
 
+  compactHelp: {
+    description:
+      "For 3+ steps or multiple requests, create a persistent task per step before starting. Track via TaskUpdate. Survives restart and /clear. Skip for a simple change.",
+    parameters: {
+      subject: "One-line imperative",
+      description: "Work to do",
+      activeForm: "Spinner text in present continuous (default subject)",
+      metadata: null,
+    },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

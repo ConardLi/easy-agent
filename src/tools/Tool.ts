@@ -14,6 +14,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ContentBlock } from "../types/message.js";
+import { harnessSetting } from "../harness/active.js";
 import { areExperimentalBetasDisabled } from "../utils/experimentalBetas.js";
 import type { ToolCapabilities, ToolRenderMetadata } from "./capabilities.js";
 import type { FileReadLedger } from "./fileReads.js";
@@ -192,6 +193,13 @@ export interface Tool {
 
   /** Human-readable description shown to the model. */
   readonly description: string;
+
+  /** Optional concise API help. Search and validation always use the full definition.
+   * A null field removes only its redundant description, never the parameter. */
+  readonly compactHelp?: {
+    description: string;
+    parameters?: Readonly<Record<string, string | null>>;
+  };
   /** Preview a single action that needs an explicit decision even in automatic modes. */
   permissionPreview?(
     input: Record<string, unknown>,
@@ -325,12 +333,30 @@ export function toolResultText(content: string | ContentBlock[]): string {
  */
 export type ApiToolParam = Anthropic.Tool & { defer_loading?: boolean };
 
+/** Replace only direct parameter descriptions in an outgoing schema copy. */
+function compactSchema(
+  schema: Tool["inputSchema"],
+  parameters: NonNullable<Tool["compactHelp"]>["parameters"],
+): Tool["inputSchema"] {
+  if (!schema.properties || !parameters) return schema;
+  const properties: Record<string, unknown> = { ...schema.properties };
+  for (const [key, text] of Object.entries(parameters)) {
+    const field = properties[key];
+    if (!field || typeof field !== "object" || !("description" in field)) continue;
+    const { description: _description, ...constraints } = field;
+    properties[key] = text === null ? constraints : { ...constraints, description: text };
+  }
+  return { ...schema, properties };
+}
+
 /** Convert a Tool to the Anthropic API `tools` parameter format. */
 export function toolToApiParam(tool: Tool, options: { deferLoading?: boolean } = {}): ApiToolParam {
+  const help =
+    "compactHelp" in tool && harnessSetting<boolean>("tools.compactDescriptions") ? tool.compactHelp : undefined;
   return {
     name: tool.name,
-    description: tool.description,
-    input_schema: tool.inputSchema,
+    description: help?.description ?? tool.description,
+    input_schema: help ? compactSchema(tool.inputSchema, help.parameters) : tool.inputSchema,
     ...(options.deferLoading && !areExperimentalBetasDisabled() ? { defer_loading: true } : {}),
   };
 }

@@ -881,7 +881,8 @@ export class QueryEngine {
     // messages tagged `[task-notification]` so it can react ("oh the
     // background reviewer finished — let me look at its output") before
     // tackling the actual user prompt.
-    const activeTeam = getActiveTeam();
+    const batch = currentDispatch()?.notificationBatch;
+    const activeTeam = batch?.deadline ? undefined : getActiveTeam();
     if (activeTeam) {
       const teamMessages = await drainUnreadMessages(TEAM_LEAD_NAME, activeTeam.teamName);
       if (teamMessages.length > 0) {
@@ -892,7 +893,7 @@ export class QueryEngine {
         yield { type: "messages_updated", messages: [...this.messages] };
       }
     }
-    const pendingNotifs = drainPendingNotifications();
+    const pendingNotifs = drainPendingNotifications(batch);
     for (const notif of pendingNotifs) {
       const notifMessage: MessageParam = markMessageSource(
         { role: "user", content: `[task-notification]\n${notif.text}` },
