@@ -143,7 +143,7 @@ First request for "List the files in src.": default → minimal
   model: fixture-model (anthropic)
   tokens            default   minimal    change
   system prompt         <n>       <n>       <n>
-  tools                 <n>       <n>    -6,402
+  tools                 <n>       <n>    -6,361
   messages              <n>       <n>         0
   total                 <n>       <n>       <n>
   Token figures are estimated from sizes; nothing was sent.
@@ -187,10 +187,10 @@ Tools
   - tool:ListMcpResources  167 tokens, only in default
   - tool:ReadMcpResource  177 tokens, only in default
   - tool:MemoryWrite  395 tokens, only in default
-  - tool:TaskCreate  311 tokens, only in default
-  - tool:TaskUpdate  463 tokens, only in default
-  - tool:TaskGet  165 tokens, only in default
-  - tool:TaskList  170 tokens, only in default
+  - tool:TaskCreate  312 tokens, only in default
+  - tool:TaskUpdate  467 tokens, only in default
+  - tool:TaskGet  172 tokens, only in default
+  - tool:TaskList  117 tokens, only in default
   - tool:EnterPlanMode  282 tokens, only in default
   - tool:Skill  173 tokens, only in default
   - tool:AskUserQuestion  740 tokens, only in default
