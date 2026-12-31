@@ -6,9 +6,10 @@ import type { ToolExecutionResult } from "./agenticLoop.js";
 const INSPECTION_TOOLS = new Set(["Read", "Grep", "Glob", "Bash", "PowerShell"]);
 
 export const NEXT_STEP =
-  "For a read-only task, answer from the evidence so far or check the one missing fact. " +
+  "For a read-only task, cross-check each claim and source identifier against the original records. " +
+  "Use a permitted calculation for derived values, check totals independently and keep the exact reply format. " +
   "If the user requested a change and the target is clear, use an edit tool to make the smallest testable change within the permitted scope now. " +
-  "Implement the part you already understand before running more experiments. Verify related cases together.";
+  "Before writing assertions, derive expected results from the requirements. Verify related cases together.";
 
 const VERIFY = "Review the verification against the user's requirements.";
 

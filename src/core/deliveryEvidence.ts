@@ -126,7 +126,7 @@ export class DeliveryEvidence {
         clipping +
         (this.#cleanBatch
           ? "Check whether later clean exits cover the earlier nonzero result. Separate expected rejections, faulty checks and actual defects."
-          : "Check whether the nonzero exit was expected. Distinguish a faulty check from a real defect without weakening required tests.")
+          : "Check whether the nonzero exit was expected. Recompute the example from the requirements to distinguish a faulty check from a real defect. Keep required tests intact.")
       );
     if (this.#concerns.has("diagnostic"))
       return (

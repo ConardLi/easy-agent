@@ -397,6 +397,7 @@ async function runScenarioChild(
   const userDir = path.join(home, ".easy-agent");
   await Promise.all([mkdir(userDir, { recursive: true }), mkdir(cwd, { recursive: true })]);
   process.env.HOME = home;
+  process.env.SHELL = "bash";
   process.env.USERPROFILE = home;
   process.env.EASY_AGENT_DISABLE_HOOKS = "1";
   if (name === "retry-and-abort") {

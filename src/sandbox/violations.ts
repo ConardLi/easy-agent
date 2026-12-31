@@ -100,7 +100,7 @@ export function summarizeSandboxEvents(events: string): string {
     "): " +
     details.join(" · ") +
     (sharedTempWrite
-      ? "\nOnly if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory."
+      ? "\nOnly if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. A failed write can leave an old file in place. Do not run it. Chain creation and use with &&."
       : ranked[0]?.[1].priority === 0
         ? "\nCheck the target path or host against sandbox policy before retrying."
         : "")

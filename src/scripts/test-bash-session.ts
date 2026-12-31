@@ -139,6 +139,7 @@ await check("only a denied write to the shared temp directory suggests a sandbox
   for (const event of ["deny(1) file-write-create /private/tmp/output", "deny file-write-data /tmp/output"]) {
     const summary = summarizeSandboxEvents(event);
     assert.match(summary, /Only if the user allows temporary files, use mktemp -d under \$TMPDIR/);
+    assert.match(summary, /old file.*Do not run it.*&&/);
     assert.doesNotMatch(summary, /writable workspace/);
   }
   assert.doesNotMatch(summarizeSandboxEvents("deny file-read-data /tmp/report"), /TMPDIR/);
