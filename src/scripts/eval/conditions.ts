@@ -19,6 +19,8 @@ export interface RunConditions extends OutputBudget {
   profile: string;
   concurrency: number;
   sandbox: boolean;
+  /** Older sandboxed trials permitted an explicit per-command bypass. */
+  sandboxPolicy: "required" | "default";
   temporaryFiles: "private" | "private-deny-shared-tmp";
   node: string;
   platform: string;
@@ -87,6 +89,7 @@ export async function runConditions(
     ),
     concurrency,
     sandbox,
+    sandboxPolicy: sandbox ? "required" : "default",
     temporaryFiles: await trialTempPolicy(sandbox),
     node: process.version,
     platform: process.platform + "/" + process.arch,
@@ -124,6 +127,7 @@ export function conditionProblems(
       maxOutputTokens: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
       outputBudgetMode: (v) => OUTPUT_BUDGET_MODES.some((mode) => mode === v),
       sandbox: (v) => typeof v === "boolean",
+      sandboxPolicy: (v) => v === "required" || v === "default",
       temporaryFiles: (v) => v === "private" || v === "private-deny-shared-tmp",
       node: (v) => typeof v === "string" && !!v.trim(),
       platform: (v) => typeof v === "string" && !!v.trim(),
@@ -135,6 +139,8 @@ export function conditionProblems(
         errors.push("invalid run condition: " + k);
       else if (conditions[k] !== baseline.conditions[k]) errors.push("different run condition: " + k);
     }
+    if ([conditions, baseline.conditions].some((c) => c.sandbox !== (c.sandboxPolicy === "required")))
+      errors.push("inconsistent sandbox policy");
   }
   if (
     !model.id ||

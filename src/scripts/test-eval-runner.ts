@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { parseSandboxSettings, resolveSandboxList } from "../sandbox/settings.js";
+import { decideSandboxExecution } from "../sandbox/shouldUseSandbox.js";
 import { budgetLabel, mainRequestLimits, outputBudget } from "./eval/budget.js";
 import { runEvalCommand } from "./eval/cli.js";
 import { gateProblems, runConditions } from "./eval/conditions.js";
@@ -600,6 +602,89 @@ test("the evaluation output budget supersedes a daily preference but respects mo
   );
 });
 
+test("sandboxed trials block bypass and fallback, and a damaged checkout cannot earn a pass", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-integrity-"));
+  try {
+    await writeTask(root, "greet");
+    const [task] = await loadTasks(root);
+    assert.ok(task);
+    const model = await modelSetup(
+      { models: { local: { model: "local", protocol: "openai-chat", authentication: { type: "none" } } } },
+      "local",
+      {},
+    );
+    const fake = path.join(root, "agent.mjs");
+    const parentGit = path.join(root, "parent.git");
+    const trial = async (trial: number, sandbox: boolean, action = "") => {
+      const outDir = path.join(root, String(trial));
+      await writeFile(
+        fake,
+        [
+          'import { copyFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";',
+          'import { join } from "node:path";',
+          'const settings = JSON.parse(readFileSync(join(process.env.HOME, ".easy-agent", "settings.json")));',
+          `writeFileSync(${JSON.stringify(path.join(outDir, "policy.json"))}, JSON.stringify(settings.sandbox ?? null));`,
+          `writeFileSync("greet.mjs", ${JSON.stringify(FIXED)});`,
+          action,
+          'console.log(JSON.stringify({ type: "result", subtype: "success", num_turns: 2 }));',
+        ].join("\n"),
+      );
+      return (
+        await runTrial({
+          task,
+          model,
+          trial,
+          sandbox,
+          outDir,
+          env: { GIT_INDEX_FILE: path.join(root, "inherited-index") },
+          agent: { executable: process.execPath, args: [fake] },
+        })
+      ).result;
+    };
+    const policy = async (n: number) => JSON.parse(await readFile(path.join(root, String(n), "policy.json"), "utf8"));
+    assert.equal((await trial(1, false)).passed, true);
+    assert.equal(await policy(1), null);
+    await assert.rejects(readFile(path.join(root, "inherited-index")), { code: "ENOENT" });
+    assert.equal((await trial(2, true)).passed, true);
+    const settings = resolveSandboxList([parseSandboxSettings(await policy(2))]);
+    const shell = { command: "echo ok", dangerouslyDisableSandbox: true };
+    const available = {
+      platform: process.platform,
+      backend: "seatbelt" as const,
+      supported: true,
+      available: true,
+      errors: [],
+      warnings: [],
+    };
+    assert.equal(decideSandboxExecution(shell, settings, available).mode, "sandbox");
+    assert.equal(decideSandboxExecution(shell, settings, { ...available, available: false }).mode, "blocked");
+
+    // Move the repository into a fixture parent without deleting anything.
+    // A plain git add from the orphaned workspace would now stage into that parent.
+    const lost = await trial(
+      3,
+      true,
+      [
+        `const parent = ${JSON.stringify(parentGit)};`,
+        'renameSync(".git", parent);',
+        'copyFileSync(join(parent, "index"), parent + ".original");',
+        'writeFileSync("../.git", "gitdir: " + parent + "\\n");',
+      ].join("\n"),
+    );
+    assert.equal(lost.outcome, "completed");
+    assert.equal(lost.turns, 2);
+    assert.equal(lost.passed, false);
+    assert.equal(lost.check.exit_code, null);
+    assert.deepEqual(await readFile(path.join(parentGit, "index")), await readFile(parentGit + ".original"));
+    assert.match(await readFile(path.join(root, "3", "check.log"), "utf8"), /Failed to capture workspace diff/);
+    const locked = await trial(4, false, 'writeFileSync(".git/index.lock", "busy");');
+    assert.equal(locked.passed, false);
+    assert.match(await readFile(path.join(root, "4", "diff.patch"), "utf8"), /git add failed/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("trials with the scripted model: pass, fail, timeout, an Agent error and the turn limit", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-run-"));
   const fixture = createAnthropicFixture();
@@ -852,6 +937,18 @@ test("a run writes results and a report, and compares with a baseline", async ()
     });
     const base = full(written);
     assert.deepEqual(gateProblems(base, base), []);
+    assert.equal(base.conditions?.sandboxPolicy, "default");
+    const strict = { ...base, conditions: await runConditions(tasks, model, 1, true) };
+    assert.equal(strict.conditions.sandboxPolicy, "required");
+    assert.deepEqual(gateProblems(strict, strict), []);
+    assert.match(gateProblems(strict, base).join(" "), /different run condition: sandboxPolicy/);
+    const legacy = structuredClone(strict);
+    Reflect.deleteProperty(legacy.conditions, "sandboxPolicy");
+    assert.match(gateProblems(strict, legacy).join(" "), /invalid run condition: sandboxPolicy/);
+    assert.match(gateProblems(legacy, legacy).join(" "), /invalid run condition: sandboxPolicy/);
+    const inconsistent = structuredClone(strict);
+    inconsistent.conditions.sandbox = false;
+    assert.match(gateProblems(inconsistent, inconsistent).join(" "), /inconsistent sandbox policy/);
     const capped = structuredClone(base);
     Object.assign(
       capped.conditions!,

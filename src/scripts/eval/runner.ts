@@ -12,7 +12,7 @@
  */
 
 import { createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,6 +303,18 @@ export interface TrialRun {
   harness: { name: string; hash: string } | null;
 }
 
+/** Never let Git discover a parent repository if the Agent damaged the trial. */
+async function workspaceDiff(workspace: string, base: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const dir = path.join(workspace, ".git");
+  if (!(await lstat(workspace)).isDirectory() || !(await lstat(dir)).isDirectory())
+    throw new Error("Expected the trial workspace and its .git directory");
+  // Pin both paths even after the check. A valid trial may include new commits.
+  const local = { ...env, GIT_DIR: dir, GIT_WORK_TREE: workspace, GIT_COMMON_DIR: dir };
+  await git(workspace, ["merge-base", "--is-ancestor", base, "HEAD"], local);
+  await git(workspace, ["add", "--all"], local);
+  return git(workspace, ["diff", "--cached", "--binary", base], local);
+}
+
 export async function runTrial(options: TrialOptions): Promise<TrialRun> {
   const { task, model } = options;
   const budget = outputBudget(model.profile, options.maxOutputTokens);
@@ -312,7 +324,7 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
   const scratch = path.join(root, "tmp");
   // Keep temporary names local even when the parent or caller sets a shared
   // TMPDIR. The sandbox derives its writable temp root from the child's env.
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...trialEnvironment(home, options.env),
     TMPDIR: scratch,
     TEMP: scratch,
@@ -321,6 +333,11 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
     // The sandbox runtime sets TMPDIR again when it wraps a command.
     CLAUDE_CODE_TMPDIR: scratch,
   };
+  // A runner launched by a Git hook can inherit paths into the caller's checkout.
+  for (const key of Object.keys(env)) {
+    if (/^GIT_(DIR|COMMON_DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/i.test(key))
+      delete env[key];
+  }
   const clean = (text: string) => redact(text, model.secrets);
   await mkdir(options.outDir, { recursive: true });
   try {
@@ -339,7 +356,14 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
           ...(task.followUps ? { maxTurns: task.maxTurns } : {}),
           ...(model.harnesses ? { harnesses: model.harnesses } : {}),
           ...(options.sandbox
-            ? { sandbox: { enabled: true, ...(denyShared ? { filesystem: { denyRead: ["/tmp"] } } : {}) } }
+            ? {
+                sandbox: {
+                  enabled: true,
+                  failClosed: true,
+                  allowUnsandboxedCommands: false,
+                  ...(denyShared ? { filesystem: { denyRead: ["/tmp"] } } : {}),
+                },
+              }
             : {}),
         },
         null,
@@ -435,13 +459,14 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
             )
           : undefined;
 
-    // What the Agent changed, whether or not it committed.
+    // Preserve the trace and usage even when the workspace can no longer be graded.
+    let diffError: string | undefined;
     try {
-      await git(workspace, ["add", "--all"], env);
-      const diff = await git(workspace, ["diff", "--cached", "--binary", base], env);
+      const diff = await workspaceDiff(workspace, base, env);
       await writeFile(path.join(options.outDir, "diff.patch"), clean(diff));
     } catch (error) {
-      await writeFile(path.join(options.outDir, "diff.patch"), `# ${clean((error as Error).message)}\n`);
+      diffError = `Failed to capture workspace diff: ${clean((error as Error).message)}`;
+      await writeFile(path.join(options.outDir, "diff.patch"), `# ${diffError}\n`);
     }
     const records = await findFiles(path.join(home, ".easy-agent"), ".trace.ndjson");
     const text = await Promise.all(records.map((file) => readFile(file, "utf8")));
@@ -452,10 +477,14 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
         ? result.result
         : undefined;
     if (answer !== undefined) await writeFile(path.join(options.outDir, "answer.txt"), clean(answer));
-    const check = await runCheck(task, workspace, env, answer);
+    const check = diffError
+      ? { passed: false, exitCode: null, timedOut: false, durationMs: 0, output: diffError }
+      : await runCheck(task, workspace, env, answer);
     await writeFile(
       path.join(options.outDir, "check.log"),
-      clean(`$ ${task.check}\n${check.output}\nexit code: ${check.exitCode ?? "none"}\n`),
+      clean(
+        `${diffError ? "Check skipped" : "$ " + task.check}\n${check.output}\nexit code: ${check.exitCode ?? "none"}\n`,
+      ),
     );
     if (milestones) {
       const report = await milestones.report((home) => trialEnvironment(home, options.env));

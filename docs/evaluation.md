@@ -164,7 +164,9 @@ Each trial starts in a new Git working tree and temporary home. The runner invok
 
 Each trial has its own temporary directory outside the workspace. The runner passes it to the Agent and the sandbox wrapper, so concurrent commands in different trials can use the same temporary filename. On macOS, sandboxed trials also deny shell reads under `/tmp` when the trial tree is outside that directory. This prevents a failed write followed by a read from picking up another run's script. On other systems, absolute paths may still name shared files. Prefer inline checks and chain dependent commands with `&&`.
 
-The gate compares the `temporaryFiles` condition. Run both builds through the same runner when changing isolation. Results recorded without that field remain useful for diagnosis but cannot establish a matching baseline.
+With `--sandbox`, the trial requires a working sandbox for managed shell commands. The model cannot opt out for an individual command. The sandbox still allows writes inside the trial project. If the project loses its Git history or the runner cannot record a diff, the trial fails without running the hidden check. The runner retains its trace, usage and diagnostic.
+
+The gate compares the `temporaryFiles` and `sandboxPolicy` conditions. Run both builds through the same runner when changing isolation. Results recorded without either field remain useful for diagnosis but cannot establish a matching baseline.
 
 ## Add a task
 
