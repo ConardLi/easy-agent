@@ -41,7 +41,7 @@ export const fileWriteTool: Tool = {
   },
   get compactHelp() {
     const guard = readBeforeEditActive()
-      ? "Overwrites require prior Read this session and an unchanged file."
+      ? "Overwrites require a prior Read tool call this session and an unchanged file. Shell views do not count."
       : "Read before overwriting.";
     return {
       description: `Create or replace an entire file and create missing parents. ${guard} Preserve encoding, BOM and CRLF. Use Edit for partial changes.`,

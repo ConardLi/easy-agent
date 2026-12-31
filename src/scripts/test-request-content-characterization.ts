@@ -168,6 +168,8 @@ async function runScenario(name: ScenarioName): Promise<ScenarioOutput> {
   const projectDir = path.join(cwd, ".easy-agent");
   await Promise.all([mkdir(userDir, { recursive: true }), mkdir(projectDir, { recursive: true })]);
   process.env.HOME = home;
+  // The Bash tool describes the configured interpreter. Keep the fixture portable.
+  process.env.SHELL = "bash";
   process.env.USERPROFILE = home;
   process.env.EASY_AGENT_DISABLE_HOOKS = "1";
   process.chdir(cwd);

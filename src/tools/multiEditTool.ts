@@ -56,7 +56,9 @@ export const multiEditTool: Tool = {
     );
   },
   get compactHelp() {
-    const guard = readBeforeEditActive() ? "Requires prior Read this session and unchanged file. " : "";
+    const guard = readBeforeEditActive()
+      ? "Requires a prior Read tool call this session and unchanged file. Shell views do not count. "
+      : "";
     return {
       description: `Apply ordered edits to one file atomically. ${guard}Each matches the previous result exactly first, uniquely unless replace_all. A mismatch shows the failed edit and differences, and writes nothing.`,
       parameters: { file_path: null, edits: null },

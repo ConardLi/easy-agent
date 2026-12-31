@@ -20,7 +20,7 @@ const DELIVER =
 
 const CHECK_EFFECTS =
   "Check your progress. A command may have changed the result. Check what already happened before repeating work. " +
-  "If the request is satisfied, report the evidence. Otherwise take the smallest concrete step within scope toward the remaining requirement.";
+  "If satisfied, reply only in the requested format. Otherwise take the smallest concrete step within scope toward the remaining requirement.";
 
 const REVIEW_REVISIONS =
   "Review the latest version. Separate changes to the requested work from changes to the checks.";

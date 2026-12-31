@@ -1,3 +1,5 @@
+import { runtimeShell } from "../config/environment.js";
+import { readBeforeEditActive } from "./fileReads.js";
 import type { Tool } from "./Tool.js";
 import { managedShellCall } from "./shellExecution.js";
 import { type ShellToolLimits, shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
@@ -14,6 +16,14 @@ export {
 const shellGuidance =
   "Exit 0 can mask earlier failures. Check the requested outcome. " +
   "Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.";
+
+/** The Bash tool can run a different shell. Never interpolate an environment path into a tool description. */
+export function interpreterHint(executable: string): string {
+  const name = executable.split(/[/\\]/).at(-1);
+  if (name === "zsh") return "Runs zsh. Avoid unmatched globs and assigning to status.";
+  if (name && /^(?:bash|dash|sh|ksh|fish|ash)$/.test(name)) return `Runs ${name}.`;
+  return "Use portable shell syntax.";
+}
 
 /** What the model is told about Bash, with the limits of the Agent it runs in. */
 export function bashDescription(limits: ShellToolLimits): string {
@@ -50,6 +60,9 @@ export const bashTool: Tool = {
   },
   get compactHelp() {
     const { persistCwd, background, maxOutputBytes } = shellToolLimits("Bash");
+    const inspect = readBeforeEditActive()
+      ? "Use parallel Read calls for edit targets. Shell views cannot replace Read."
+      : "Prefer file tools for source files.";
     const cwd = persistCwd
       ? "Only cd persists. Output notes non-root working directories. File tools resolve from project root."
       : "Starts at project root each call. Chain cd with the command.";
@@ -57,7 +70,7 @@ export const bashTool: Tool = {
       ? "For servers or watchers use run_in_background. Use the returned ID with BashOutput or KillBash."
       : "Avoid commands that never exit.";
     return {
-      description: `Run builds, tests, git or commands. Prefer Read/Edit/Write/Grep/Glob for source files. Fresh shell, no input or terminal. Use noninteractive flags, avoid editors and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). ${shellGuidance} Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
+      description: `Run builds, tests, git or commands. ${inspect} ${interpreterHint(runtimeShell("bash"))} Fresh shell, no input or terminal. Avoid interactive programs and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). Prefer inline scripts. Do not assume /tmp is writable. ${shellGuidance} Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
       parameters: {
         command: null,
         idleTimeout: "Silent ms before stopping (default timeout)",

@@ -50,6 +50,7 @@ for (const key of Object.keys(process.env)) {
   if (/^(?:ANTHROPIC_|EASY_AGENT_|OPENAI_|GEMINI_)/.test(key)) delete process.env[key];
 }
 process.env.HOME = home;
+process.env.SHELL = "bash";
 process.env.USERPROFILE = home;
 process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.chdir(cwd);

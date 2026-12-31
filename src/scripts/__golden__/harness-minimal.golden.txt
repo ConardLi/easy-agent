@@ -22,21 +22,21 @@
   "tools": [
     {
       "name": "Read",
-      "description": "Read a file in the workspace. Each line comes back prefixed with its line number and a tab (cat -n style); the prefix is not part of the file, so leave it out of Edit's old_string. Without limit, up to 2000 lines (and about 100000 characters) are returned from offset; the result of a longer file says how many lines it has, so read on with offset, or find the lines you need with Grep and read that range with offset and limit. A line longer than 2000 characters is cut, and the result says so. Read several files in one response when you need them all. Directories return entries. Images and Jupyter notebook source cells are supported.",
+      "description": "Read workspace files, directories, images or notebook cells. Omit the line-number and tab prefix when editing. Default 2000 lines, ~100000 chars, lines cut at 2000 chars. Continue by offset or Grep then read a range. Batch independent reads.",
       "input_schema": {
         "type": "object",
         "properties": {
           "file_path": {
             "type": "string",
-            "description": "The absolute or relative path to the file to read"
+            "description": "Absolute or relative path"
           },
           "offset": {
             "type": "number",
-            "description": "The 1-indexed line number to start reading from (default: 1)"
+            "description": "First line (default 1)"
           },
           "limit": {
             "type": "number",
-            "description": "The number of lines to read (default: the line limit stated above)"
+            "description": "Line count"
           }
         },
         "required": [
@@ -46,17 +46,15 @@
     },
     {
       "name": "Write",
-      "description": "Create a file, or replace a file's whole content; missing parent directories are created. To change part of an existing file, use Edit instead. Overwriting an existing file fails unless you have read it with the Read tool this session and it is unchanged. Shell output does not count. An overwritten file keeps its encoding, byte-order mark, and CRLF line breaks.",
+      "description": "Create or replace an entire file and create missing parents. Overwrites require a prior Read tool call this session and an unchanged file. Shell views do not count. Preserve encoding, BOM and CRLF. Use Edit for partial changes.",
       "input_schema": {
         "type": "object",
         "properties": {
           "file_path": {
-            "type": "string",
-            "description": "File path to write"
+            "type": "string"
           },
           "content": {
-            "type": "string",
-            "description": "The complete new content of the file"
+            "type": "string"
           }
         },
         "required": [
@@ -67,25 +65,23 @@
     },
     {
       "name": "Edit",
-      "description": "Replace text in an existing file. Use the Read tool first. Shell output does not count, and an edit to a file you have not read in this session, or that changed after you read it, fails. Copy old_string exactly, excluding Read's line numbers and tab. Preserves line endings, encoding and BOM. Unique fallbacks try quote style, trailing spaces, then uniform indentation shifts (re-indenting new_string). The result identifies the fallback. old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each. For several changes to one file, MultiEdit (when you have it) applies them in one call.",
+      "description": "Replace text. Requires a prior Read tool call this session and unchanged file. Shell views do not count. Copy old_string exactly including indentation, excluding Read's line-number and tab prefix. Include context for a unique match unless replace_all. Unique fallbacks handle quotes, trailing spaces and uniform indentation shifts. Errors locate near or multiple matches. Each fallback reports which was used. Preserve encoding, BOM and line endings. Batch with MultiEdit if available.",
       "input_schema": {
         "type": "object",
         "properties": {
           "file_path": {
-            "type": "string",
-            "description": "File path to edit"
+            "type": "string"
           },
           "old_string": {
-            "type": "string",
-            "description": "Exact text including indentation"
+            "type": "string"
           },
           "new_string": {
             "type": "string",
-            "description": "Replacement text, with the indentation the file uses"
+            "description": "Match indentation"
           },
           "replace_all": {
             "type": "boolean",
-            "description": "Replace every occurrence (default false)."
+            "description": "All occurrences (default false)"
           }
         },
         "required": [
@@ -97,13 +93,12 @@
     },
     {
       "name": "Bash",
-      "description": "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.\nExit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.\nFresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root.\nA command is stopped after 120000 ms unless you set `timeout` (at most 600000 ms). Allow time for long jobs.\nEach stream keeps ~30000 bytes from both ends. For cuts, grep or tail the full output file named in the result.\nNo terminal or input. Use noninteractive flags and avoid pagers and editors.\nFor servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash.",
+      "description": "Run builds, tests, git or commands. Use parallel Read calls for edit targets. Shell views cannot replace Read. Runs bash. Fresh shell, no input or terminal. Avoid interactive programs and pagers. Only cd persists. Output notes non-root working directories. File tools resolve from project root. Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). Prefer inline scripts. Do not assume /tmp is writable. Exit 0 can mask earlier failures. Check the requested outcome. Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory. Each stream keeps ~30000 bytes from both ends. For cuts, grep or tail the full output file named in the result. For servers or watchers use run_in_background. Use the returned ID with BashOutput or KillBash.",
       "input_schema": {
         "type": "object",
         "properties": {
           "command": {
-            "type": "string",
-            "description": "Shell command to execute"
+            "type": "string"
           },
           "timeout": {
             "type": "number",
@@ -111,11 +106,10 @@
           },
           "idleTimeout": {
             "type": "number",
-            "description": "Stop after this many milliseconds without output (default: command timeout)"
+            "description": "Silent ms before stopping (default timeout)"
           },
           "run_in_background": {
-            "type": "boolean",
-            "description": "Start in the background and return a job id."
+            "type": "boolean"
           },
           "dangerouslyDisableSandbox": {
             "type": "boolean",
@@ -149,7 +143,7 @@ First request for "List the files in src.": default → minimal
   model: fixture-model (anthropic)
   tokens            default   minimal    change
   system prompt         <n>       <n>       <n>
-  tools                 <n>       <n>    -8,487
+  tools                 <n>       <n>    -6,402
   messages              <n>       <n>         0
   total                 <n>       <n>       <n>
   Token figures are estimated from sizes; nothing was sent.
@@ -160,22 +154,22 @@ Prompt sections
       + You are Easy Agent, an AI agent working in the user's workspace with the tools you are given. Read before you change anything, keep changes to what the task ne…
       - Treat the current working directory and explicitly configured additional directories as the file-tool boundary. Easy Agent exposes its plans directory when a p…
       - 
-  ~ prompt_section:instructions  919 → 206 tokens (-713)
-      - Do the work with tools rather than describing it. Be concise, and do not narrate between tool calls.
+  ~ prompt_section:instructions  728 → 206 tokens (-522)
+      - Do the work with tools when useful. Be concise. Skip narration between calls. Respect read-only requests, required approvals, scope and the exact output format.
       + Operate directly, be concise, and prefer taking concrete actions with tools when useful.
-      - Before changing code, read the files involved and learn how the project already does things: how it builds, tests, imports, and formats. Use Read before editin…
+      - Before changing code, read the files involved and follow local conventions. Read each existing target with the Read tool before Edit, MultiEdit or Write. Batch…
       + When solving coding tasks, first understand the relevant files, then make focused changes, then verify with the least expensive effective command.
-      - Use the dedicated tools for files: Read to read source files, Edit or MultiEdit instead of sed or awk, Write instead of echo or a heredoc, Grep instead of grep…
+      - For Easy Agent model settings, answer directly (Settings → Models, /model). Use ModelInfo for current settings and ConnectModel for a requested connection. Che…
       + Prefer specialized tools over shell when possible: use Read for reading files, Edit for precise changes, Write for full file creation or overwrite, Grep for co…
-      - For Easy Agent model settings, answer directly (Settings → Models, /model for this session). Use ModelInfo for current settings and ConnectModel for a requeste…
+      - Wait for dependencies. When the contract is clear, make the first working change directly. Start from the simplest design that meets the constraints. Test a co…
       + When editing code, preserve existing behavior unless the user explicitly asks for a behavior change.
-      - Put independent read-only calls in one response so they run in parallel. Wait for a result when the next call depends on it. For large files use Grep to locate…
+      - Track complex work with TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress. Skip planning for simple changes.
       + If a command or edit fails, explain the failure briefly and choose the next best action based on the observed result.
-      - For complex work that needs tracking, use TodoWrite or TaskCreate and TaskUpdate when available. Keep one item in progress and update it as work proceeds. A si…
+      - Check each requirement against the latest result. Include required tests, builds and scale. Check dependencies before relying on optional packages. Use small d…
       + Keep answers structured and practical. Summarize what you changed or found, and avoid unnecessary narration.
-      … 16 more changed lines (--json shows all)
+      … 8 more changed lines (--json shows all)
   - prompt_section:memory  <n> tokens, only in default
-  - prompt_section:agents  771 tokens, only in default
+  - prompt_section:agents  265 tokens, only in default
 
 Context sources
   - rule:memory  5 tokens, only in default
@@ -183,9 +177,9 @@ Context sources
   - agent:built-in:general-purpose  63 tokens, only in default
 
 Tools
-  - tool:MultiEdit  501 tokens, only in default
-  - tool:Glob  326 tokens, only in default
-  - tool:Grep  601 tokens, only in default
+  - tool:MultiEdit  394 tokens, only in default
+  - tool:Glob  240 tokens, only in default
+  - tool:Grep  417 tokens, only in default
   - tool:BashOutput  232 tokens, only in default
   - tool:KillBash  172 tokens, only in default
   - tool:WebFetch  261 tokens, only in default
@@ -193,14 +187,14 @@ Tools
   - tool:ListMcpResources  167 tokens, only in default
   - tool:ReadMcpResource  177 tokens, only in default
   - tool:MemoryWrite  395 tokens, only in default
-  - tool:TaskCreate  515 tokens, only in default
-  - tool:TaskUpdate  711 tokens, only in default
+  - tool:TaskCreate  311 tokens, only in default
+  - tool:TaskUpdate  463 tokens, only in default
   - tool:TaskGet  165 tokens, only in default
   - tool:TaskList  170 tokens, only in default
   - tool:EnterPlanMode  282 tokens, only in default
-  - tool:Skill  359 tokens, only in default
+  - tool:Skill  173 tokens, only in default
   - tool:AskUserQuestion  740 tokens, only in default
-  - tool:Agent  1,768 tokens, only in default
+  - tool:Agent  698 tokens, only in default
   - tool:ModelInfo  144 tokens, only in default
   - tool:ConnectModel  512 tokens, only in default
 

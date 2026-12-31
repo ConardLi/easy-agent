@@ -35,6 +35,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const GOLDEN_PATH = path.join(import.meta.dirname, "__golden__", "harness-request-diff.golden.txt");
+process.env.SHELL = "bash";
 const PROMPT = "Review the change in src/app.ts";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-request-diff-")));

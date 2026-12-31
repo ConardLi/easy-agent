@@ -458,6 +458,11 @@ await check("tools.readBeforeEdit: false turns the check off, and the descriptio
 
 await check("compact and full model requests agree about read evidence and edit semantics", async () => {
   const { toolToApiParam } = await import("../tools/Tool.js");
+  const { interpreterHint, bashTool } = await import("../tools/bashTool.js");
+  assert.match(interpreterHint("/usr/bin/zsh"), /zsh.*globs/);
+  assert.equal(interpreterHint("bash"), "Runs bash.");
+  assert.equal(interpreterHint("/private/unknown\ntext"), "Use portable shell syntax.");
+  assert.equal(interpreterHint("/private/bash"), "Runs bash.");
   for (const compactDescriptions of [true, false]) {
     for (const readBeforeEdit of [true, false]) {
       const harness = resolveSpec({ tools: { compactDescriptions, readBeforeEdit } });
@@ -468,6 +473,11 @@ await check("compact and full model requests agree about read evidence and edit 
       assert.match(edit, /replace_all/);
       assert.match(multi, /writes nothing|nothing is written/);
       assert.match(write, /CRLF/);
+      if (compactDescriptions) {
+        const bash = withHarness(harness, () => toolToApiParam(bashTool).description!);
+        assert.equal(bash.includes("parallel Read"), readBeforeEdit);
+        for (const tool of [edit, multi, write]) assert.equal(tool.includes("Shell views"), readBeforeEdit);
+      }
       for (const guard of [edit, multi, write]) {
         assert.equal(guard.includes("this session"), readBeforeEdit);
         assert.equal(/unchanged|changed after/.test(guard), readBeforeEdit);
