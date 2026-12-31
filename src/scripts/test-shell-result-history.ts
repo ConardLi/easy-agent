@@ -69,11 +69,20 @@ const spec = (tools: { compactDescriptions?: boolean; compactShellResults?: bool
     env: {},
     name: "review",
   });
+const original = [assistant, reply];
+const compacted = withHarness(spec({ compactShellResults: true }), () => historyForRequest(original, { origin }));
 for (const tools of [{}, { compactDescriptions: true }]) {
-  const unchanged = withHarness(spec(tools), () => historyForRequest([assistant, reply], { origin }));
-  assert.equal(unchanged[1], reply);
+  assert.deepEqual(
+    withHarness(spec(tools), () => historyForRequest(original, { origin })),
+    compacted,
+  );
+  const raw = withHarness(spec({ ...tools, compactShellResults: false }), () =>
+    historyForRequest(original, { origin }),
+  );
+  assert.equal(raw[0], assistant);
+  assert.equal(raw[1], reply);
 }
-await withHarness(spec({ compactShellResults: true }), async () => {
+await withHarness(spec({}), async () => {
   const replayed = new Set<object>();
   const messages = [assistant, reply];
   const snapshot = JSON.stringify(messages);
@@ -93,6 +102,7 @@ await withHarness(spec({ compactShellResults: true }), async () => {
     { type: "text", text: "note: follow-up" },
   ]);
   assert.deepEqual(historyForRequest(projected, { origin }), projected);
+  assert.deepEqual(historyForRequest([...messages, ...pair()], { origin }).slice(0, messages.length), projected);
   const resumed = historyForRequest(JSON.parse(snapshot));
   assert.deepEqual(resumed[1], projected[1]);
   assert.doesNotMatch(JSON.stringify(resumed), /private|signed/);
@@ -260,4 +270,4 @@ await withHarness(spec({ compactShellResults: true }), async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
-assert.equal(historyForRequest([assistant, reply], { origin })[1], reply);
+assert.deepEqual(historyForRequest(original, { origin }), compacted);

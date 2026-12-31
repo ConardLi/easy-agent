@@ -128,6 +128,7 @@ function BashResultBody({ result, verbose }: ToolRenderContext): React.ReactNode
   const max = verbose ? BASH_VERBOSE_MAX_LINES : BASH_DEFAULT_MAX_LINES;
   const hasStdout = parsed.stdout.length > 0;
   const hasStderr = parsed.stderr.length > 0;
+  const audit = verbose && parsed.sandboxAudit ? <Text color={theme.muted}>{parsed.sandboxAudit}</Text> : null;
 
   if (parsed.timeoutMessage) {
     return (
@@ -156,6 +157,7 @@ function BashResultBody({ result, verbose }: ToolRenderContext): React.ReactNode
     return (
       <ResultLine>
         <Text color={theme.muted}>{silent ? "Done" : "(No output)"}</Text>
+        {audit}
       </ResultLine>
     );
   }
@@ -164,6 +166,7 @@ function BashResultBody({ result, verbose }: ToolRenderContext): React.ReactNode
     <ResultLine>
       {hasStdout ? <CappedLines text={parsed.stdout} color={theme.muted} max={max} /> : null}
       {hasStderr ? <CappedLines text={parsed.stderr} color={theme.error} max={max} /> : null}
+      {audit}
     </ResultLine>
   );
 }

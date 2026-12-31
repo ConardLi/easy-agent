@@ -306,8 +306,8 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "features.autoModeClassifier": true,
     // The plan reminder came later and is on by default.
     "features.planReminder": true,
-    "tools.compactDescriptions": false,
-    "tools.compactShellResults": false,
+    "tools.compactDescriptions": true,
+    "tools.compactShellResults": true,
     "tools.readBeforeEdit": true,
     "tools.editDiagnostics": true,
     "tools.diagnosticTimeoutMs": 800,

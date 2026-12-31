@@ -346,6 +346,15 @@ export class ShellSession {
   /** Output files of cut foreground output, removed when the session closes. */
   readonly #outputFiles = new Set<string>();
 
+  #lastReadReminder?: string;
+
+  /** Keep the read guard reminder local to this shell and show it once per user turn. */
+  takeReadReminder(messageId = ""): boolean {
+    if (this.#lastReadReminder === messageId) return false;
+    this.#lastReadReminder = messageId;
+    return true;
+  }
+
   constructor(readonly background: BackgroundCommands = new BackgroundCommands()) {}
 
   /** A session for a sub-agent: the same background commands, its own directory. */
@@ -397,6 +406,7 @@ export class ShellSession {
   /** Start the next command in the project root, for a cleared or switched conversation. Background commands keep running. */
   forgetDirectory(): void {
     this.cwd = undefined;
+    this.#lastReadReminder = undefined;
   }
 
   keepOutputFile(file: string): void {

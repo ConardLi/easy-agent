@@ -83,7 +83,7 @@ export const fileEditTool: Tool = {
     try {
       const feedback = new EditFeedback(context);
       const result = await updateWorkspaceFileData(input.file_path, context.cwd, async (data, resolvedPath) => {
-        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit");
+        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit", context.cwd);
         const decoded = decodeText(data, { strict: true });
         const edit = applyEditToContent(decoded.text, {
           old_string: input.old_string,

@@ -510,6 +510,64 @@ try {
       };
     },
   };
+  // Controller receipts guide the existing reminder, even when the shell
+  // text claims the opposite. Do not add a model call to ask for verification.
+  {
+    const { SHELL_OUTCOME } = await import("../tools/Tool.js");
+    const commands = ["first", "second", "third", "last"].map((command) =>
+      message([call(command, "Bash", { command })], "tool_use"),
+    );
+    const script = [create("report"), ...commands, done];
+    const server = createReplayServer(script.map((response) => ({ response })));
+    await server.start();
+    try {
+      await writeFile(
+        join(settings, "settings.json"),
+        JSON.stringify({ models: { main: replayProfile(server.baseURL) } }),
+      );
+      const loop = query({
+        model: "main",
+        tools: [
+          {
+            ...mockShell,
+            async call({ command }) {
+              const exitCode = command === "first" ? 1 : 0;
+              return {
+                content: "Exit code: 0",
+                isError: exitCode !== 0,
+                [SHELL_OUTCOME]: { exitCode, stopped: false, readOnly: true, stderr: false, truncated: false },
+              };
+            },
+          },
+          {
+            ...submit,
+            name: "Write",
+            capabilities: { writes: "workspace" },
+            async call() {
+              return { content: "written" };
+            },
+          },
+        ],
+        messages: [{ role: "user", content: "Update a report." }],
+        toolContext: { cwd },
+        onPermissionRequest: async () => "allow_once",
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      assert.equal(server.exchanges.length, script.length);
+      const advice = /later clean exits cover/;
+      assert.deepEqual(
+        server.exchanges.map(({ request }) => advice.test(JSON.stringify(request.body.messages))),
+        [false, false, false, false, false, true],
+      );
+      const notes = next.value.state.messages.filter((m) => advice.test(String(m.content)));
+      assert.equal(notes.length, 1);
+      assert.equal(markedMessageSource(notes[0]!), "meta");
+    } finally {
+      await server.close();
+    }
+  }
   // A lost receipt is neither a verified edit nor permission to replay it.
   // A new user instruction supersedes any pending retry advice, even if the
   // user and the recovery hint happen to use the same prefix.

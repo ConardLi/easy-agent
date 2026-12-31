@@ -169,8 +169,8 @@ await check("compact tool help changes only API descriptions, preserving discove
     isEnabled: () => true,
     call: async () => ({ content: "" }),
   };
-  const full = resolveSpec({ review: {} }, "review");
-  const compact = resolveSpec({ review: { tools: { compactDescriptions: true } } }, "review");
+  const full = resolveSpec({ review: { tools: { compactDescriptions: false } } }, "review");
+  const compact = resolveSpec({ review: {} }, "review");
   assert.equal(HarnessSpecSchema.safeParse({ tools: { compactDescriptions: "yes" } }).success, false);
   const shape = (messages: Message[]) =>
     prepareToolSearchRequest({

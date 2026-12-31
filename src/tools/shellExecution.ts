@@ -1,6 +1,7 @@
 import { SHELL_OUTCOME, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
 import {
   annotateSandboxFailure,
+  sandboxProbeNote,
   summarizeSandboxEvents,
   annotateStderrWithSandboxFailures,
   buildSandboxProfile,
@@ -15,7 +16,9 @@ import { currentDispatch } from "../core/sessionControl.js";
 import { appendBashProgress, completeBashProgress, startBashProgress } from "../state/bashProgressStore.js";
 import { readMergedEnv } from "../utils/settings.js";
 import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
-import { analyzeBashCommand } from "./bashReadOnlyAnalysis.js";
+import { analyzeBashCommand, type BashReadOnlyAnalysis } from "./bashReadOnlyAnalysis.js";
+import { readBeforeEditActive } from "./fileReads.js";
+import { resolveSafePath } from "./pathUtils.js";
 import { type ControlledProcessResult, runControlledProcess } from "../utils/controlledProcess.js";
 import { type ShellToolLimits, shellToolLimits } from "./shellToolConfig.js";
 import { newOutputFile, OutputSpool, readEndDirectory, type ShellSession, withCwdTrap } from "./shellSession.js";
@@ -287,14 +290,9 @@ export async function managedShellCall(
     const cwdNote = run.reason === "completed" && session ? session.remember(endDirectory, context.cwd) : undefined;
 
     // Tag sandbox denials for the model while retaining bounded stderr.
-    const annotatedStderr = sandboxCommand
-      ? shellDiagnostics(
-          run.stderr,
-          run.exitCode,
-          annotateSandboxFailure(sandboxCommand.commandId, "", run.exitCode),
-          session,
-        )
-      : run.stderr;
+    const { stderr, audit } = sandboxCommand
+      ? shellDiagnostics(run, annotateSandboxFailure(sandboxCommand.commandId, "", run.exitCode), session)
+      : { stderr: run.stderr };
     return formatShellRun({
       readOnly: readOnlyAnalysis.isReadOnly,
       header: [
@@ -303,9 +301,23 @@ export async function managedShellCall(
         `Sandbox: ${sandboxLabel}`,
         start.cwd !== context.cwd ? `Working directory: ${start.cwd}` : "",
       ],
-      notes: [start.note, timeout.note, cwdNote],
+      notes: [
+        start.note,
+        timeout.note,
+        cwdNote,
+        audit,
+        run.reason === "completed" &&
+        run.exitCode === 0 &&
+        !run.signal &&
+        run.stdout &&
+        !stderr &&
+        !run.stdoutTruncated &&
+        !run.stderrTruncated
+          ? readReminder(context, start.cwd, input.command, readOnlyAnalysis)
+          : undefined,
+      ],
       deadlineLimited,
-      run: { ...run, stderr: annotatedStderr },
+      run: { ...run, stderr },
       timeoutMs,
       idleTimeoutMs,
       outputFile: keepOutputFile(spool, run, session),
@@ -320,6 +332,50 @@ export async function managedShellCall(
     if (progressId) completeBashProgress(progressId);
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
   }
+}
+
+/**
+ * A shell view does not satisfy the file tools' Read guard. Use parsed input
+ * only to decide when to offer guidance, never as evidence of a read.
+ */
+function readReminder(
+  context: ToolContext,
+  cwd: string,
+  command: string,
+  analysis: BashReadOnlyAnalysis,
+): string | undefined {
+  const { availableTools, fileReads, shell } = context;
+  if (!fileReads || !shell || !availableTools) return;
+  // A parsed command may have been skipped, or run in a different directory.
+  // Only handle simple chains whose exit status and starting cwd are useful.
+  const { commands, reason } = analysis;
+  if (
+    reason === "unsupported_syntax" ||
+    reason === "invalid_syntax" ||
+    command.includes("||") ||
+    (command.includes("&&") && /[;\n]/.test(command)) ||
+    commands.some(({ name }) => /^(cd|pushd|popd|exec|exit|if|while|until|for|case|return)$/.test(name))
+  )
+    return;
+  const viewed = commands.some(
+    ({ name, args }) =>
+      (name === "cat" || name === "head" || name === "tail") &&
+      args.some(
+        (arg, index) =>
+          arg &&
+          !arg.startsWith("-") &&
+          (name === "cat" || !/^(?:-n|-c|--lines|--bytes)$/.test(args[index - 1] ?? "")) &&
+          fileReads.readAt(resolveSafePath(arg, cwd)) === undefined,
+      ),
+  );
+  if (!viewed || !readBeforeEditActive() || context.getPermissionMode?.() === "plan") return;
+  if (
+    !availableTools.some((tool) => tool.name === "Read") ||
+    !availableTools.some((tool) => ["Write", "Edit", "MultiEdit"].includes(tool.name))
+  )
+    return;
+  if (shell.takeReadReminder(context.messageId))
+    return "Shell output does not count as Read. Before changing existing files, call Read on just those targets in parallel using project-relative paths.";
 }
 
 /**
@@ -390,25 +446,42 @@ export function keepOutputFile(
 
 /** Keep real stderr separate from runtime events, even for successful commands. */
 export function shellDiagnostics(
-  stderr: string,
-  exitCode: number | null,
+  run: Pick<
+    ControlledProcessResult,
+    "stderr" | "exitCode" | "reason" | "signal" | "stderrTruncated" | "stdoutTruncated"
+  >,
   events: string,
   session?: ShellSession,
-): string {
-  if (!events) return annotateStderrWithSandboxFailures(stderr, exitCode);
+): { stderr: string; audit?: string } {
+  const { stderr, exitCode } = run;
+  if (!events) return { stderr: annotateStderrWithSandboxFailures(stderr, exitCode) };
   const audit = new OutputSpool(0);
   audit.append(events);
   const file = audit.finish();
-  if (!file) return stderr + events;
+  if (!file) return { stderr: stderr + events };
   session?.keepOutputFile(file);
-  return [
-    stderr,
-    summarizeSandboxEvents(events),
-    "Full sandbox log: " + file,
-    "<sandbox_violations>See sandbox summary above.</sandbox_violations>",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const log = "Full sandbox log: " + file;
+  if (
+    run.reason === "completed" &&
+    exitCode === 0 &&
+    !run.signal &&
+    !stderr &&
+    !run.stdoutTruncated &&
+    !run.stderrTruncated
+  ) {
+    const probes = sandboxProbeNote(events);
+    if (probes) return { stderr, audit: probes + "\n" + log };
+  }
+  return {
+    stderr: [
+      stderr,
+      summarizeSandboxEvents(events),
+      log,
+      "<sandbox_violations>See sandbox summary above.</sandbox_violations>",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
 }
 
 /** A shell tool's result: header lines, the exit or how the command was stopped, notes, and the output. */

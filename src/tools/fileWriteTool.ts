@@ -73,7 +73,7 @@ export const fileWriteTool: Tool = {
         wasEmpty = existing?.length === 0;
         // Only a first encounter with an empty file can skip Read. A known file may have been truncated.
         if (ledger && existing && (!wasEmpty || ledger.readAt(resolvedPath) !== undefined)) {
-          requireRead(ledger, resolvedPath, input.file_path, existing, "overwrite");
+          requireRead(ledger, resolvedPath, input.file_path, existing, "overwrite", context.cwd);
         }
         return feedback.prepare(resolvedPath, existing, bytesFor(input.content, existing));
       });

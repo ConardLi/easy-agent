@@ -78,7 +78,8 @@ export interface ToolContext {
   /**
    * Id of the active user turn. File-history snapshots bind to
    * this id; the agentic loop uses it to back up files before Edit/Write.
-   * Set per-turn by the QueryEngine; tools themselves ignore it.
+   * Set per turn by the QueryEngine. Bash uses it to avoid repeated
+   * reminders about the Read guard during the same turn.
    */
   messageId?: string;
 

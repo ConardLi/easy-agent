@@ -10,23 +10,20 @@ export const NEXT_STEP =
   "If the user requested a change and the target is clear, use an edit tool to make the smallest testable change within the permitted scope now. " +
   "Implement the part you already understand before running more experiments. Verify related cases together.";
 
-const VERIFY =
-  "Review the verification so far against the user's requirements. Run any outstanding required checks. " +
-  "Inspect their results, including reported differences even if the command exited successfully. " +
-  "If they pass and the requested work is complete, answer now. Otherwise address the specific failure or missing requirement.";
+const VERIFY = "Review the verification against the user's requirements.";
 
-const FINISH =
-  "Stop expanding optional tests. Distinguish failures of a temporary experiment from a defect in the deliverable. " +
-  "Continue only for a concrete unmet requirement, a real failure or a required check. " +
-  "Otherwise report the verified result now, including any limitations.";
+const FINISH = "Stop expanding optional tests.";
+
+const DELIVER =
+  " If the work and required checks are covered, answer now in the requested format. " +
+  "Otherwise address only the specific gap within the user's limits or report what remains unverified.";
 
 const CHECK_EFFECTS =
   "Check your progress. A command may have changed the result. Check what already happened before repeating work. " +
   "If the request is satisfied, report the evidence. Otherwise take the smallest concrete step within scope toward the remaining requirement.";
 
 const REVIEW_REVISIONS =
-  "Commands have run across several edits. Separate changes to the requested work from changes to the checks. " +
-  "Identify which requirements still need evidence for the latest version. Keep required tests and avoid expanding optional experiments.";
+  "Review the latest version. Separate changes to the requested work from changes to the checks.";
 
 /** Only a batch with a confirmed edit can trigger this one-request review.
  * Keep the guidance independent of filenames and untrusted tool output. */
@@ -38,7 +35,7 @@ export function editReview(recovered: boolean, batch: readonly ToolExecutionResu
     : "The recovered edit is an intermediate step. Check it against the original requirements, including interacting rules and stated limits.";
   return (
     reason +
-    " Verify through the original entry point with the caller's exact inputs. If using a reference, preserve the same data representation and preconditions on both sides. Resolve gaps before delivery. Do not repeat an action that already succeeded."
+    " Where permitted, verify through the original entry point with the caller's exact inputs. Match the data representation and preconditions of any reference. Do not repeat a successful action."
   );
 }
 
@@ -129,16 +126,26 @@ export class ProgressReminder {
     if (this.#edit === "written") {
       if (this.#rounds >= 10 && !this.#sent.has("finish")) {
         this.#sent.add("finish");
-        return FINISH;
+        return FINISH + this.#evidence.review() + DELIVER;
       }
       if (this.#rounds >= verificationRounds && !this.#sent.has("verify")) {
         this.#sent.add("verify");
-        return (this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY) + this.#evidence.review();
+        return (
+          (this.#earlierCommands && this.#commands ? REVIEW_REVISIONS : VERIFY) + this.#evidence.review() + DELIVER
+        );
       }
       return;
     }
     if (this.#rounds >= 8 && !this.#sent.has("inspect")) {
       this.#sent.add("inspect");
+      if (this.#evidence.uncertain) {
+        return (
+          "Pause further experiments. Check what already happened before repeating work. " +
+          "Account for any requested artifacts as well as the reply. " +
+          this.#evidence.commandReview() +
+          DELIVER
+        );
+      }
       return (
         "Pause further experiments. Identify what the user still needs. " +
         (allowEditHint && this.canFocus
@@ -146,8 +153,11 @@ export class ProgressReminder {
           : "If the evidence is sufficient, give the requested findings now. Otherwise check the specific remaining gap.")
       );
     }
+    // A parallel read can gather multiple inputs in one inspection round.
+    // Move the same reminder forward at most once, never after uncertain effects.
+    const gathered = this.#successful === 2 && this.#evidence.parallelReads && this.canFocus;
     if (
-      this.#successful >= 3 &&
+      (this.#successful >= 3 || gathered) &&
       this.#read &&
       (this.#evidence.uncertain || allowEditHint) &&
       !this.#sent.has("focus")
@@ -162,6 +172,6 @@ export class ProgressReminder {
   verificationRecovery(attempt: number): string {
     if (attempt > 0)
       return "Output token limit hit. Give a short status using the checks already run. Explicitly name any failure or unfinished requirement and do not claim unverified success.";
-    return "Output token limit hit. " + FINISH + this.#evidence.review();
+    return "Output token limit hit. " + FINISH + this.#evidence.review() + DELIVER;
   }
 }

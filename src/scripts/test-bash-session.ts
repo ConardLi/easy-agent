@@ -145,6 +145,82 @@ await check("only a denied write to the shared temp directory suggests a sandbox
   assert.doesNotMatch(summarizeSandboxEvents("deny file-write-create /tmp-elsewhere/report"), /TMPDIR/);
 });
 
+const completed = {
+  reason: "completed" as const,
+  signal: null,
+  exitCode: 0,
+  stderr: "",
+  stderrTruncated: false,
+  stdoutTruncated: false,
+};
+await check("only trusted, probe-only audits on clean runs are separate from stderr", async () => {
+  const { shellDiagnostics, formatShellRun } = await import("../tools/shellExecution.js");
+  const events = [
+    "\n<sandbox_violations>",
+    "zsh(40) deny(1) sysctl-read kern.iossupportversion",
+    "zsh(40) deny(1) system-info vfs.disk-space",
+    "python3.12(41) deny(1) system-info vfs.disk-space",
+    "</sandbox_violations>",
+  ].join("\n");
+  const shell = new ShellSession();
+  const { stderr, audit } = shellDiagnostics(completed, events, shell);
+  assert.equal(stderr, "");
+  assert.ok(audit);
+  assert.match(
+    audit,
+    /Sandbox denied system probes: sysctl-read kern\.iossupportversion ×1, system-info vfs\.disk-space ×2/,
+  );
+  const file = /Full sandbox log: (.*)/.exec(audit)![1]!;
+  assert.equal(await readFile(file, "utf8"), events);
+  const result = formatShellRun({
+    header: ["Command: echo ok", "Read-only: true", "Sandbox: enabled"],
+    notes: [audit],
+    run: {
+      ...completed,
+      stderr,
+      stdout: "ok",
+      stdoutBytes: 2,
+      stderrBytes: 0,
+      stdoutOmittedBytes: 0,
+      stderrOmittedBytes: 0,
+      durationMs: 5,
+    },
+    timeoutMs: 500,
+    idleTimeoutMs: 500,
+    outputFile: undefined,
+  });
+  assert.equal(result[tool.SHELL_OUTCOME]?.stderr, false);
+  assert.doesNotMatch(text(result), /Review stderr|STDERR:|<sandbox_violations>/);
+  assert.ok(text(result).endsWith(audit + "\n\nSTDOUT:\nok"));
+  for (const run of [
+    { ...completed, stderr: events },
+    { ...completed, stderr: "error" },
+    { ...completed, exitCode: 1 },
+    { ...completed, reason: "timeout" as const },
+    { ...completed, signal: "SIGTERM" as const },
+    { ...completed, stdoutTruncated: true },
+    { ...completed, stderrTruncated: true },
+  ]) {
+    const warning = shellDiagnostics(run, events, shell);
+    assert.equal(warning.audit, undefined);
+    assert.ok(warning.stderr.startsWith(run.stderr));
+    assert.match(warning.stderr, /<sandbox_violations>/);
+  }
+  for (const other of [
+    "sysctl-read hw.ncpu",
+    "system-info vfs.disk-space.extra",
+    "file-write-data /tmp/file",
+    "network-outbound example.com",
+  ]) {
+    const warning = shellDiagnostics(completed, events.replace("system-info vfs.disk-space", other), shell);
+    assert.equal(warning.audit, undefined);
+    assert.match(warning.stderr, /<sandbox_violations>/);
+  }
+  assert.equal(shellDiagnostics({ ...completed, stderr: events }, "", shell).stderr, events);
+  await shell.close();
+  await assert.rejects(stat(file), { code: "ENOENT" });
+});
+
 await check("sandbox probes collapse while policy targets and original events remain available", async () => {
   const { shellDiagnostics } = await import("../tools/shellExecution.js");
   const events = [
@@ -156,7 +232,7 @@ await check("sandbox probes collapse while policy targets and original events re
   ].join("\n");
   const shell = new ShellSession();
   const stderr = "literal <sandbox_violations> in stderr";
-  const summary = shellDiagnostics(stderr, 0, events, shell);
+  const { stderr: summary } = shellDiagnostics({ ...completed, stderr }, events, shell);
   assert.ok(summary.startsWith(stderr));
   assert.match(summary, /sysctl-read ×200/);
   assert.match(summary, /\/blocked\/output/);

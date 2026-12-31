@@ -4,6 +4,15 @@ import { EFFECT_UNCERTAIN, SHELL_OUTCOME } from "../tools/Tool.js";
 import type { ToolExecutionResult } from "./agenticLoop.js";
 
 const LIMIT = 16;
+type Concern = "unconfirmed" | "nonzero" | "diagnostic";
+
+function commandConcern(result: ToolExecutionResult["result"]): Concern | undefined {
+  const outcome = result[SHELL_OUTCOME];
+  if (!outcome || outcome.stopped || outcome.exitCode === null) return "unconfirmed";
+  if (outcome.exitCode !== 0) return "nonzero";
+  if (outcome.stderr || result.isError) return "diagnostic";
+  return;
+}
 
 /** Observations for one user request. A read can be partial. A command exit
  * says nothing about which requirements the command actually checked.
@@ -13,11 +22,20 @@ export class DeliveryEvidence {
   readonly #artifacts = new Map<string, { writtenBy: string; readBy?: string }>();
   #commands = 0;
   #issues = 0;
+  readonly #concerns = new Set<Concern>();
+  #cleanBatch = false;
+  #clipped = false;
+  #parallelReads = false;
+  #lostReceipt = false;
   #superseded = false;
   #uncertain = false;
 
   get uncertain() {
     return this.#uncertain;
+  }
+
+  get parallelReads() {
+    return this.#parallelReads;
   }
 
   get snapshot() {
@@ -38,30 +56,45 @@ export class DeliveryEvidence {
   }
 
   observe(batch: readonly ToolExecutionResult[], cwd?: string): void {
+    // A clean sibling in the same response cannot be a correction. Track
+    // later observations separately, even if they also returned exit zero.
+    let clean = true;
+    let firstInput: string | undefined;
+    this.#parallelReads = false;
     for (const { toolName, toolInput, toolUseId, result } of batch) {
-      if (result[EFFECT_UNCERTAIN]) this.#invalidate();
+      if (result[EFFECT_UNCERTAIN]) {
+        this.#lostReceipt = true;
+        this.#invalidate();
+      }
       if (toolName === "Bash" || toolName === "PowerShell") {
-        const outcome = result[SHELL_OUTCOME];
+        const concern = commandConcern(result);
+        const clipped = result[SHELL_OUTCOME]?.truncated;
+        this.#clipped ||= !!clipped;
         this.#commands++;
-        if (
-          !outcome ||
-          outcome.exitCode !== 0 ||
-          outcome.stopped ||
-          outcome.stderr ||
-          outcome.truncated ||
-          result.isError
-        )
+        if (concern || clipped) {
           this.#issues++;
+          clean = false;
+          if (concern) this.#concerns.add(concern);
+        }
+        this.#cleanBatch = clean;
         // Even a failed command can have changed an earlier result.
-        if (!outcome?.readOnly) this.#invalidate();
+        if (!result[SHELL_OUTCOME]?.readOnly) this.#invalidate();
         continue;
+      }
+      const edit = FILE_HISTORY_TOOLS.has(toolName);
+      if (edit) {
+        // A change outside the bounded path ledger still invalidates old checks.
+        this.#superseded ||= this.#commands > 0;
+        this.#commands = this.#issues = 0;
+        this.#concerns.clear();
+        this.#clipped = false;
+        this.#cleanBatch = false;
+        clean = true;
       }
       const file = toolInput.file_path;
       if (typeof file !== "string" || !file || file.length > 4096) continue;
       const path = cwd ? resolve(cwd, file) : normalize(file);
-      if (FILE_HISTORY_TOOLS.has(toolName)) {
-        this.#superseded ||= this.#commands > 0;
-        this.#commands = this.#issues = 0;
+      if (edit) {
         this.#inputs.delete(path);
         this.#artifacts.delete(path);
         if (!result.isError) {
@@ -72,6 +105,8 @@ export class DeliveryEvidence {
         const item = this.#artifacts.get(path);
         if (item) item.readBy = toolUseId;
         else {
+          firstInput ??= path;
+          this.#parallelReads ||= firstInput !== path;
           this.#inputs.delete(path);
           if (this.#inputs.size >= LIMIT) this.#inputs.delete(this.#inputs.keys().next().value!);
           this.#inputs.set(path, toolUseId);
@@ -80,16 +115,37 @@ export class DeliveryEvidence {
     }
   }
 
+  /** Use process receipts, never text, to choose a single bounded suggestion.
+   * Even later clean exits may have exercised completely unrelated behavior. */
+  commandReview(): string {
+    if (this.#lostReceipt || this.#concerns.has("unconfirmed"))
+      return "Completion of an action is unconfirmed. Respect denials and establish its effects before any retry.";
+    const clipping = this.#clipped ? "Some output was clipped. " : "";
+    if (this.#concerns.has("nonzero"))
+      return (
+        clipping +
+        (this.#cleanBatch
+          ? "Check whether later clean exits cover the earlier nonzero result. Separate expected rejections, faulty checks and actual defects."
+          : "Check whether the nonzero exit was expected. Distinguish a faulty check from a real defect without weakening required tests.")
+      );
+    if (this.#concerns.has("diagnostic"))
+      return (
+        clipping + "Review diagnostics for failures or missing evidence. Warnings alone need not trigger another run."
+      );
+    if (this.#clipped) return clipping + "Recover only missing evidence if needed. Avoid repeating side effects.";
+    if (this.#commands)
+      return "Compare actual results with expected outcomes, including required rejection cases. Exit zero alone is inconclusive.";
+    return "";
+  }
+
   /** Add only bounded facts to an existing reminder. No extra turn. */
   review(): string {
-    if (!this.#artifacts.size) return "";
     const facts: string[] = [];
     if (this.#superseded) facts.push("Earlier commands predate the latest edit.");
-    if (this.#issues) facts.push("Some command results need review for failures or missing evidence.");
+    const commands = this.commandReview();
+    if (commands) facts.push(commands);
     if (this.#inputs.size && [...this.#artifacts.values()].some((item) => item.readBy))
-      facts.push(
-        "Compare the read-back with the original inputs. Reading the result alone cannot establish correctness.",
-      );
+      facts.push("Cross-check the read-back and any reported figures against the original inputs.");
     return facts.length ? " " + facts.join(" ") : "";
   }
 }

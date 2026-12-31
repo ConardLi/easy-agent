@@ -117,7 +117,7 @@ export const fileReadTool: Tool = {
       const config = toolConfigOf(await harnessFor(context.cwd), "Read");
       const limits = readLimits(config);
       const start = Math.max(1, Math.floor(offset));
-      const count = limit && limit > 0 ? Math.floor(limit) : limits.maxLines;
+      const count = limit && limit > 0 ? Math.max(1, Math.floor(limit)) : limits.maxLines;
       const requested = resolveSafePath(input.file_path, context.cwd);
       const entry = await withValidatedWorkspacePath(
         input.file_path,
@@ -156,8 +156,11 @@ export const fileReadTool: Tool = {
       );
       if (entry.result) return entry.result;
       const { numbered, end, total, cut, digest } = entry.page;
-      if (digest) context.fileReads?.recordDigest(entry.resolvedPath, digest, entry.mtimeMs);
-      if (start > total) return { content: `${requested} (${total} lines)\nOffset ${start} exceeds the file length.` };
+      // The digest covers the entire stream even when the requested page was
+      // empty. Only a returned page can establish or refresh edit evidence.
+      if (start > total)
+        return { content: `${input.file_path} (${total} lines)\nOffset ${start} exceeds the file length.` };
+      if (digest && end >= start) context.fileReads?.recordDigest(entry.resolvedPath, digest, entry.mtimeMs);
       const rangeInfo = start > 1 || end < total ? ` (lines ${start}-${end} of ${total})` : ` (${total} lines)`;
       const notes: string[] = [];
       if ((!limit || end - start + 1 < count) && end < total) {
@@ -173,7 +176,7 @@ export const fileReadTool: Tool = {
         );
       }
       const tail = notes.length > 0 ? `\n\n${notes.join("\n")}` : "";
-      return { content: `${requested}${rangeInfo}\n${numbered}${tail}` };
+      return { content: `${input.file_path}${rangeInfo}\n${numbered}${tail}` };
     } catch (error: unknown) {
       if (error instanceof WorkspacePathError) {
         return { content: `Error: ${error.message}`, isError: true };

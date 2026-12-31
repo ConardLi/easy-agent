@@ -299,6 +299,77 @@ await check("an unread file cannot be edited, multi-edited, or overwritten; afte
   await ok(fileEditTool, { file_path: name, old_string: "keep", new_string: "kept" }, ledger);
 });
 
+await check("a page beyond EOF neither establishes nor refreshes read evidence", async () => {
+  const ledger = new FileReadLedger();
+  const file_path = await file("range.txt", "a\nb\nc");
+  const past = { file_path, offset: 10 };
+  const write = { file_path: path.join(cwd, file_path), content: "overwrite" };
+  assert.match(await ok(fileReadTool, past, ledger), /exceeds the file length/);
+  assert.equal(ledger.size, 0);
+  assert.match(await fails(fileWriteTool, write, ledger), /^Error: range\.txt has not been read/);
+
+  // A narrow Read is enough for an exact edit. Neither an out-of-range
+  // follow-up nor another session's Read can mask an intervening update.
+  const range = { file_path, offset: 2, limit: 1 };
+  assert.match(await ok(fileReadTool, range, ledger), /^range\.txt \(lines 2-2 of 3\)\n2\tb$/);
+  await ok(fileEditTool, { file_path, old_string: "b", new_string: "B" }, ledger);
+  assert.equal((await bytes(file_path)).toString(), "a\nB\nc");
+  await file(file_path, "external\nB\nc");
+  await ok(fileReadTool, past, ledger);
+  await ok(fileReadTool, range, new FileReadLedger());
+  assert.match(await fails(fileWriteTool, write, ledger), /^Error: range\.txt has changed/);
+  assert.equal((await bytes(file_path)).toString(), "external\nB\nc");
+  await ok(fileReadTool, range, ledger);
+  await ok(fileEditTool, { file_path, old_string: "B", new_string: "BB" }, ledger);
+  assert.equal((await bytes(file_path)).toString(), "external\nBB\nc");
+});
+
+if (process.platform !== "win32") {
+  await check("shell views give one timely reminder, without granting the right to overwrite", async () => {
+    const { bashTool } = await import("../tools/bashTool.js");
+    const { ShellSession } = await import("../tools/shellSession.js");
+    const shell = new ShellSession();
+    const fileReads = new FileReadLedger();
+    const file_path = await file("view.txt", "first draft\n");
+    const context = { cwd, shell, fileReads, availableTools: [fileReadTool, fileWriteTool], messageId: "a" };
+    const show = async (command: string, changes = {}, harness = builtIn) => {
+      const result = await withHarness(harness, () => bashTool.call({ command }, { ...context, ...changes }));
+      assert.equal(result.isError, false, text(result));
+      return text(result);
+    };
+    const hint = /Shell output does not count as Read/;
+    try {
+      await file("2025", "numeric name\n");
+      await file("long-view.txt", "x".repeat(1024));
+      const small = resolveSpec({ tools: { config: { Bash: { maxOutputBytes: 200 } } } });
+      assert.doesNotMatch(await show("cat long-view.txt", {}, small), hint);
+      assert.doesNotMatch(await show("echo ok || cat missing.txt"), hint);
+      assert.doesNotMatch(await show("false && cat view.txt; echo done"), hint);
+      assert.doesNotMatch(await show("cd . && cat view.txt"), hint);
+      assert.doesNotMatch(await show("echo 'cat view.txt'"), hint);
+      assert.doesNotMatch(await show("cat missing.txt; echo trailer"), hint);
+      assert.doesNotMatch(await show("cat view.txt", { availableTools: [fileReadTool] }), hint);
+      assert.doesNotMatch(await show("cat view.txt", { availableTools: [fileWriteTool] }), hint);
+      assert.doesNotMatch(await show("cat view.txt", { getPermissionMode: () => "plan" }), hint);
+      assert.doesNotMatch(await show("cat view.txt", {}, unchecked), hint);
+      const output = await show("echo header; cat view.txt; echo trailer");
+      assert.match(output, hint);
+      assert.match(output, /first draft/);
+      assert.doesNotMatch(await show("cat view.txt"), hint);
+      assert.match(await show("head -n 1 view.txt", { messageId: "b" }), hint);
+      assert.match(await show("ls && cat 2025", { messageId: "numeric" }), hint);
+      assert.equal(fileReads.size, 0);
+      assert.match(await fails(fileWriteTool, { file_path, content: "lost" }, fileReads), /has not been read/);
+      await ok(fileReadTool, { file_path }, fileReads);
+      assert.doesNotMatch(await show("cat view.txt", { messageId: "c" }), hint);
+      assert.doesNotMatch(await show("head -n 1 view.txt", { messageId: "c" }), hint);
+      assert.equal((await bytes(file_path)).toString(), "first draft\n");
+    } finally {
+      await shell.close();
+    }
+  });
+}
+
 await check("a tool's own change counts as read; a change from elsewhere needs a new Read", async () => {
   const ledger = new FileReadLedger();
   const name = await file("moving.txt", "one\ntwo\n");
@@ -385,6 +456,26 @@ await check("tools.readBeforeEdit: false turns the check off, and the descriptio
   assert.doesNotMatch(described(unchecked), /fails unless|have not read in this session|must have been read/);
 });
 
+await check("compact and full model requests agree about read evidence and edit semantics", async () => {
+  const { toolToApiParam } = await import("../tools/Tool.js");
+  for (const compactDescriptions of [true, false]) {
+    for (const readBeforeEdit of [true, false]) {
+      const harness = resolveSpec({ tools: { compactDescriptions, readBeforeEdit } });
+      const [read, edit, multi, write] = withHarness(harness, () =>
+        [fileReadTool, fileEditTool, multiEditTool, fileWriteTool].map((tool) => toolToApiParam(tool).description!),
+      );
+      assert.match(read, /offset/);
+      assert.match(edit, /replace_all/);
+      assert.match(multi, /writes nothing|nothing is written/);
+      assert.match(write, /CRLF/);
+      for (const guard of [edit, multi, write]) {
+        assert.equal(guard.includes("this session"), readBeforeEdit);
+        assert.equal(/unchanged|changed after/.test(guard), readBeforeEdit);
+      }
+    }
+  }
+});
+
 await check("a copy of the ledger starts with its reads and keeps its own after", () => {
   const ledger = new FileReadLedger();
   ledger.record("/a", Buffer.from("a"));
@@ -457,6 +548,20 @@ await check("a session requires a Read before an Edit, and /clear forgets its re
     fixture.script([editTo("alpha!"), { kind: "text", text: "done" }]);
     await session.send("change it again");
     assert.match(toolResults().at(-1) ?? "", /has not been read in this session/);
+    if (process.platform !== "win32") {
+      fixture.script([
+        { kind: "tool", name: "Bash", input: { command: "cat session.txt; echo checked" } },
+        { kind: "tool", name: "Read", input: { file_path: "session.txt" } },
+        editTo("alpha!"),
+        { kind: "text", text: "done" },
+      ]);
+      await session.send("inspect then edit");
+      const [view, page, update] = toolResults().slice(-3);
+      assert.match(view, /Shell output does not count as Read/);
+      assert.match(page, /^session\.txt .*\n1\talpha!/);
+      assert.match(update, /^Updated file: /);
+      assert.equal(await readFile(path.join(cwd, "session.txt"), "utf8"), "alpha!!\n");
+    }
     assert.equal(fixture.remaining(), 0, "every scripted reply was used");
     await session.close();
   } finally {

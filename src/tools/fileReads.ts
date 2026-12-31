@@ -10,6 +10,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { isAbsolute, relative } from "node:path";
+import { resolveSafePath } from "./pathUtils.js";
 import { harnessSetting, harnessSettingFor } from "../harness/active.js";
 
 interface ReadRecord {
@@ -92,16 +94,27 @@ export function requireRead(
   requestedPath: string,
   data: Uint8Array,
   action: string,
+  cwd: string,
 ): void {
   const state = ledger.state(resolvedPath, data);
+  if (state === "read") return;
+
+  // Give the next Read a reusable path without copying a long workspace prefix.
+  // Keep the requested alias, including paths in additional allowed directories.
+  let target = requestedPath;
+  if (isAbsolute(requestedPath)) {
+    const local = relative(cwd, requestedPath);
+    if (local && !local.startsWith("..") && !isAbsolute(local) && resolveSafePath(local, cwd) === requestedPath)
+      target = local;
+  }
   if (state === "unread") {
     throw new FileNotReadError(
-      `${requestedPath} has not been read in this session. Read it before you ${action} it. Use the Read tool on this file. Shell output and search results do not count as a Read.`,
+      `${target} has not been read in this session. Read it before you ${action} it. Use the Read tool on this file. Shell output and search results do not count as a Read.`,
     );
   }
   if (state === "changed") {
     throw new FileNotReadError(
-      `${requestedPath} has changed since you last read it (by the user, a command, or another tool). Read it again before you ${action} it. Use the Read tool and base the change on the current content.`,
+      `${target} has changed since you last read it (by the user, a command, or another tool). Read it again before you ${action} it. Use the Read tool and base the change on the current content.`,
     );
   }
 }
