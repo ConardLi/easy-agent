@@ -146,6 +146,34 @@ await check("only a denied write to the shared temp directory suggests a sandbox
   assert.doesNotMatch(summarizeSandboxEvents("deny file-write-create /tmp-elsewhere/report"), /TMPDIR/);
 });
 
+await check("recursive directory cleanup is checked before starting foreground or background work", async () => {
+  const { unsafeDirectoryCleanup } = await import("../tools/shellCleanup.js");
+  for (const command of [
+    'cd "$(mktemp -d)" && pwd; cd /; rm -rf "$OLDPWD"',
+    'true && command /bin/rm -f -R -- "${PWD}/"',
+    "echo ok\nrm --recursive ${OLDPWD}/*",
+    'rm -r -- "$PWD" another',
+    'rm -fr "${OLDPWD}"/.',
+  ])
+    assert.equal(unsafeDirectoryCleanup(command), true, command);
+  for (const command of [
+    "rm -rf scratch",
+    'rm -rf "$PWD/build"',
+    "rm -rf '$OLDPWD'",
+    'rm -f "$OLDPWD"',
+    'rm -- -rf "$PWD"',
+    'echo "rm -rf $OLDPWD"',
+    'printf "ok" # rm -rf "$OLDPWD"',
+  ])
+    assert.equal(unsafeDirectoryCleanup(command), false, command);
+  // The cleanup is unreachable even if this check fails. Never run a removal.
+  for (const run_in_background of [false, true]) {
+    const result = await run({ command: 'exit 0; rm -rf "$OLDPWD"', run_in_background });
+    assert.equal(result.isError, true);
+    assert.match(text(result), /Command not executed.*OLDPWD/);
+  }
+});
+
 const completed = {
   reason: "completed" as const,
   signal: null,

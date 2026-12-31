@@ -17,6 +17,7 @@ import { appendBashProgress, completeBashProgress, startBashProgress } from "../
 import { readMergedEnv } from "../utils/settings.js";
 import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
 import { analyzeBashCommand, type BashReadOnlyAnalysis } from "./bashReadOnlyAnalysis.js";
+import { unsafeDirectoryCleanup, UNSAFE_DIRECTORY_CLEANUP } from "./shellCleanup.js";
 import { readBeforeEditActive } from "./fileReads.js";
 import { resolveSafePath } from "./pathUtils.js";
 import { type ControlledProcessResult, runControlledProcess } from "../utils/controlledProcess.js";
@@ -79,6 +80,7 @@ export async function managedShellCall(
   if (!input.command) {
     return { content: "Error: command is required", isError: true };
   }
+  if (unsafeDirectoryCleanup(input.command)) return { content: UNSAFE_DIRECTORY_CLEANUP, isError: true };
   const readOnlyAnalysis = analyzeBashCommand(input.command);
 
   const limits = shellToolLimits(this.name);
