@@ -373,6 +373,7 @@ test("answer delivery grades only the successful final reply and fingerprints th
       {},
     );
     const before = await runConditions([task], model, 1, false);
+    assert.equal(before.temporaryFiles, "private");
     const different = { ...model, profile: { ...model.profile, discovery: { verified: { tools: false } } } };
     assert.notEqual((await runConditions([task], different, 1, false)).profile, before.profile);
     await writeFile(reference, "43");
@@ -383,6 +384,14 @@ test("answer delivery grades only the successful final reply and fingerprints th
       await writeFile(
         fake,
         [
+          'import { realpathSync, writeFileSync } from "node:fs";',
+          'import { tmpdir } from "node:os";',
+          'import { join, dirname } from "node:path";',
+          'const scratch = join(dirname(process.cwd()), "tmp");',
+          'if (realpathSync(tmpdir()) !== realpathSync(scratch) || ["TEMP", "TMP", "TMPDIR"].some(k => process.env[k] !== tmpdir())) throw Error("shared temp");',
+          'if (dirname(process.env.TMPPREFIX) !== tmpdir()) throw Error("shared shell temp");',
+          'if (process.env.CLAUDE_CODE_TMPDIR !== tmpdir()) throw Error("shared sandbox temp");',
+          'writeFileSync(join(scratch, "reused-name"), "local", {flag:"wx"});',
           'console.log(JSON.stringify({type:"assistant",message:{content:[{type:"text",text:"42"}]}}));',
           ...events,
           `console.log(JSON.stringify({type:"result",subtype:"success",result:${JSON.stringify(text)}}));`,
@@ -394,6 +403,7 @@ test("answer delivery grades only the successful final reply and fingerprints th
           task,
           model,
           trial,
+          env: { TMPDIR: root, TMP: root, TEMP: root, TMPPREFIX: root },
           agent: { executable: process.execPath, args: [fake] },
           outDir: path.join(root, String(trial)),
         })
@@ -873,6 +883,9 @@ test("a run writes results and a report, and compares with a baseline", async ()
     assert.match(gateProblems(base, damaged).join(" "), /incomplete trial set/);
     assert.match(gateProblems(damaged, base).join(" "), /incomplete trial set/);
     const slipped = full(written);
+    const shared = { ...slipped, conditions: { ...slipped.conditions! } };
+    Reflect.deleteProperty(shared.conditions, "temporaryFiles");
+    assert.match(gateProblems(shared, base).join(" "), /invalid run condition: temporaryFiles/);
     slipped.tasks[0]!.trials[2] = { ...slipped.tasks[0]!.trials[2]!, passed: false };
     assert.ok(gateProblems(slipped, base).some((m) => m.includes("3/3 -> 2/3")));
     slipped.tasks[0]!.trials[2] = { ...base.tasks[0]!.trials[2]!, outcome: "error" };

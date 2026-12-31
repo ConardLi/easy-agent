@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile, readlink } from "node:fs/promises";
+import { lstat, readdir, readFile, readlink, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import {
   budgetProblems,
@@ -18,8 +19,17 @@ export interface RunConditions extends OutputBudget {
   profile: string;
   concurrency: number;
   sandbox: boolean;
+  temporaryFiles: "private" | "private-deny-shared-tmp";
   node: string;
   platform: string;
+}
+
+/** On macOS the system temp directory normally lives under /var/folders.
+ * Block stale scripts in /tmp only when doing so cannot hide the trial itself. */
+export async function trialTempPolicy(sandbox: boolean): Promise<RunConditions["temporaryFiles"]> {
+  if (!sandbox || process.platform !== "darwin") return "private";
+  const [shared, parent] = await Promise.all([realpath("/tmp"), realpath(tmpdir())]);
+  return parent === shared || parent.startsWith(shared + path.sep) ? "private" : "private-deny-shared-tmp";
 }
 
 const hash = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
@@ -77,6 +87,7 @@ export async function runConditions(
     ),
     concurrency,
     sandbox,
+    temporaryFiles: await trialTempPolicy(sandbox),
     node: process.version,
     platform: process.platform + "/" + process.arch,
   };
@@ -113,6 +124,7 @@ export function conditionProblems(
       maxOutputTokens: (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0,
       outputBudgetMode: (v) => OUTPUT_BUDGET_MODES.some((mode) => mode === v),
       sandbox: (v) => typeof v === "boolean",
+      temporaryFiles: (v) => v === "private" || v === "private-deny-shared-tmp",
       node: (v) => typeof v === "string" && !!v.trim(),
       platform: (v) => typeof v === "string" && !!v.trim(),
     };

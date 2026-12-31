@@ -21,7 +21,7 @@ import { effectiveModelMetadata } from "../../config/modelMetadata.js";
 import type { ModelProfileConfig } from "../../config/modelSchema.js";
 import { runControlledProcess } from "../../utils/controlledProcess.js";
 import { budgetProblems, mainRequestLimits, outputBudget } from "./budget.js";
-import { conditionProblems, runConditions, trialSetProblems } from "./conditions.js";
+import { conditionProblems, runConditions, trialSetProblems, trialTempPolicy } from "./conditions.js";
 import { runDialogue } from "./dialogue.js";
 import { observeMilestones } from "./milestones.js";
 import {
@@ -309,10 +309,23 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
   const root = await mkdtemp(path.join(tmpdir(), "eagent-eval-"));
   const home = path.join(root, "home");
   const workspace = path.join(root, "workspace");
-  const env = trialEnvironment(home, options.env);
+  const scratch = path.join(root, "tmp");
+  // Keep temporary names local even when the parent or caller sets a shared
+  // TMPDIR. The sandbox derives its writable temp root from the child's env.
+  const env = {
+    ...trialEnvironment(home, options.env),
+    TMPDIR: scratch,
+    TEMP: scratch,
+    TMP: scratch,
+    TMPPREFIX: path.join(scratch, "zsh"),
+    // The sandbox runtime sets TMPDIR again when it wraps a command.
+    CLAUDE_CODE_TMPDIR: scratch,
+  };
   const clean = (text: string) => redact(text, model.secrets);
   await mkdir(options.outDir, { recursive: true });
   try {
+    await mkdir(scratch, { mode: 0o700 });
+    const denyShared = (await trialTempPolicy(!!options.sandbox)) === "private-deny-shared-tmp";
     const base = await prepareWorkspace(task, workspace, env);
     await mkdir(path.join(home, ".easy-agent"), { recursive: true });
     await writeFile(
@@ -325,7 +338,9 @@ export async function runTrial(options: TrialOptions): Promise<TrialRun> {
           autoTitle: false,
           ...(task.followUps ? { maxTurns: task.maxTurns } : {}),
           ...(model.harnesses ? { harnesses: model.harnesses } : {}),
-          ...(options.sandbox ? { sandbox: { enabled: true } } : {}),
+          ...(options.sandbox
+            ? { sandbox: { enabled: true, ...(denyShared ? { filesystem: { denyRead: ["/tmp"] } } : {}) } }
+            : {}),
         },
         null,
         2,

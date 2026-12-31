@@ -162,6 +162,10 @@ npm run -s eval -- --model my-profile --harness ./evals/diagnostics/native-edit.
 
 Each trial starts in a new Git working tree and temporary home. The runner invokes the built headless CLI with the task prompt and turn limit, saves its stream and request records, then copies in the hidden files and executes the check. The Agent runs without interactive permission prompts. `--sandbox` enables the host OS sandbox for the Agent's shell commands. It does not sandbox the runner, the model connection or the hidden check. Use trusted tasks and a disposable environment; a temporary home is not an access boundary. The default removes the temporary home and workspace. `--keep-workspaces` leaves both on disk, including the trial's credential file; remove them after inspection.
 
+Each trial has its own temporary directory outside the workspace. The runner passes it to the Agent and the sandbox wrapper, so concurrent commands in different trials can use the same temporary filename. On macOS, sandboxed trials also deny shell reads under `/tmp` when the trial tree is outside that directory. This prevents a failed write followed by a read from picking up another run's script. On other systems, absolute paths may still name shared files. Prefer inline checks and chain dependent commands with `&&`.
+
+The gate compares the `temporaryFiles` condition. Run both builds through the same runner when changing isolation. Results recorded without that field remain useful for diagnosis but cannot establish a matching baseline.
+
 ## Add a task
 
 Create one directory at `evals/<suite>/<id>/`. Use a unique ID across all suites with lowercase letters, digits and hyphens. The runner discovers each directory with a `task.json` manifest. Keep the prompt, inputs, checker and reference together.
