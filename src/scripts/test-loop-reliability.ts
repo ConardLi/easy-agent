@@ -292,6 +292,16 @@ try {
   assert.equal(emptyExhausted.result.reason, "model_error");
 
   const create = (id: string) => message([call(id, "Write", { file_path: id, content: "draft" })], "tool_use");
+  for (const active of [true, false]) {
+    const edits = ["first", "second", "third"].map((id) => create(`coverage-${id}-${active}`));
+    const review = await replay([...edits, done], { progressRecovery: active }, 8000, false, true);
+    assert.equal(review.bodies.length, 4, "review never adds a request");
+    assert.deepEqual(
+      review.bodies.map((body) => JSON.stringify(body.messages).includes("every output path")),
+      [false, false, active, false],
+      "only the immediate request following the second consecutive edit receives the review",
+    );
+  }
   const renewed = await replay(
     [noAnswer, noAnswer, noAnswer, create("progress"), noAnswer, done],
     {},

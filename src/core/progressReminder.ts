@@ -28,7 +28,7 @@ const REVIEW_REVISIONS =
 
 /** Only a batch with a confirmed edit can trigger this one-request review.
  * Keep the guidance independent of filenames and untrusted tool output. */
-export function editReview(recovered: boolean, batch: readonly ToolExecutionResult[]): string | undefined {
+function editReview(recovered: boolean, batch: readonly ToolExecutionResult[]): string | undefined {
   const partial = batch.some((e) => FILE_HISTORY_TOOLS.has(e.toolName) && e.result.isError);
   if (!partial && !recovered) return;
   const reason = partial
@@ -48,6 +48,7 @@ export class ProgressReminder {
   #rounds = 0;
   #successful = 0;
   #revision = 0;
+  #editStreak = 0;
   #latestFiles: string[] = [];
   #evidence = new DeliveryEvidence();
 
@@ -74,7 +75,7 @@ export class ProgressReminder {
   reset(): void {
     this.#read = false;
     this.#edit = "none";
-    this.#rounds = this.#successful = this.#revision = this.#commands = this.#earlierCommands = 0;
+    this.#rounds = this.#successful = this.#revision = this.#editStreak = this.#commands = this.#earlierCommands = 0;
     this.#latestFiles = [];
     this.#evidence = new DeliveryEvidence();
     this.#sent.clear();
@@ -88,11 +89,30 @@ export class ProgressReminder {
     return this.#edit === "written" && this.#rounds >= 2;
   }
 
+  /** A second consecutive edit may extend the work or add checks that
+   * share its assumptions. Review the contract once, without inferring
+   * the role of a file or requiring another tool call. */
+  reviewAfterEdit(recovered: boolean, batch: readonly ToolExecutionResult[]): string | undefined {
+    if (this.#edit !== "written") return;
+    const recovery = editReview(recovered, batch);
+    if (recovery) return recovery;
+    if (this.#revision !== 2 || this.#editStreak !== 2 || this.#evidence.uncertain) return;
+    return (
+      "Check coverage against the original request. Trace each shared rule through every output path, " +
+      "including paths outside the main processing loop. Use one discriminating boundary example per path. " +
+      "Derive expected values independently. Reuse existing checks and respect the requested scope."
+    );
+  }
+
   /** Returns true only for a successful file edit in this batch. */
   observe(executions: readonly ToolExecutionResult[], cwd?: string): boolean {
     const commands = executions.filter((e) => e.toolName === "Bash" || e.toolName === "PowerShell");
     this.#evidence.observe(executions, cwd);
     const edits = executions.filter((e) => FILE_HISTORY_TOOLS.has(e.toolName));
+    this.#editStreak =
+      edits.length > 0 && edits.length === executions.length && edits.every((e) => !e.result.isError)
+        ? this.#editStreak + 1
+        : 0;
     if (edits.length) {
       // A file may be the deliverable, a check, or both. Invalidate older
       // observations for verification, retaining only their count for pacing.

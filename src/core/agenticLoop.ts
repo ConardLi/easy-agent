@@ -50,7 +50,7 @@ import { resolveProfile, getProfileBaseURL } from "../services/api/providers/pro
 import { hasPendingMcpServers } from "../services/mcp/registry.js";
 import { buildSchemaNotSentHint, prepareToolSearchRequest } from "../utils/toolSearch.js";
 import { openPlanText, PLAN_REMINDER_PREFIX, PlanReminderTracker } from "./planReminder.js";
-import { editReview, ProgressReminder } from "./progressReminder.js";
+import { ProgressReminder } from "./progressReminder.js";
 import { activateConditionalSkillsForPaths, extractToolFilePaths } from "../services/skills/conditional.js";
 import { getAutoCompactThreshold, getTokenCountFromUsage, tokenCountWithEstimation } from "../utils/tokens.js";
 import { FILE_HISTORY_TOOLS, fileHistoryTrackEdit } from "../session/fileHistory.js";
@@ -1692,7 +1692,7 @@ export async function* query(params: QueryParams): AsyncGenerator<AgenticLoopEve
     // A rejected write, a search or a shell command never resets the counter.
     // Even with successful edits, renew at most once per user request.
     const edited = progress.observe(executions, params.toolContext.cwd);
-    pendingReview = edited && recoverProgress ? editReview(resumedEmpty, executions) : undefined;
+    pendingReview = edited && recoverProgress ? progress.reviewAfterEdit(resumedEmpty, executions) : undefined;
     if (recoverProgress && edited && !renewedAfterEdit && maxOutputTokensRecoveryCount) {
       maxOutputTokensRecoveryCount = 0;
       renewedAfterEdit = true;
