@@ -85,7 +85,7 @@ const ALLOWED_MATCHES: AllowedMatch[] = [
   {
     file: "src/context/systemPrompt.ts",
     rule: "reference-source",
-    text: "For derived results, compute from the source records with a tool when practical.",
+    text: "For derived results, compute from the source records when practical.",
     reason: "Source records are the user's input data for a calculation.",
   },
   {
