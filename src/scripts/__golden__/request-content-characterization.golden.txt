@@ -1681,9 +1681,9 @@ The Markdown body is its system prompt. Restart Easy Agent to load it.
   "name": "MemoryWrite"
 }
 
-=== T15 (f71087951dc7)
+=== T15 (32eae60926b1)
 {
-  "description": "For 3+ steps or multiple requests, create a persistent task per step before starting. Track via TaskUpdate. Survives restart and /clear. Skip for a simple change.",
+  "description": "Use persistent tasks for independent deliverables, coordination, resumable work or on request. Skip internal steps of a single task. Track progress with TaskUpdate.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1715,9 +1715,9 @@ The Markdown body is its system prompt. Restart Easy Agent to load it.
   "name": "TaskCreate"
 }
 
-=== T16 (c44500ea0efb)
+=== T16 (6796bf487ad7)
 {
-  "description": "Mark tasks in_progress on start and completed immediately on finish. Edit fields or dependencies. TaskGet first if others may have changed description or dependencies.",
+  "description": "Set in_progress on start and completed when done. Use known IDs directly for your own status. Read shared state before editing fields or dependencies others may have changed.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1774,9 +1774,9 @@ The Markdown body is its system prompt. Restart Easy Agent to load it.
   "name": "TaskUpdate"
 }
 
-=== T17 (604d21973756)
+=== T17 (c74d031fcd1f)
 {
-  "description": "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
+  "description": "Read a task by ID when details are missing or shared state may have changed. No lookup needed for your own status update.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -1794,9 +1794,9 @@ The Markdown body is its system prompt. Restart Easy Agent to load it.
   "name": "TaskGet"
 }
 
-=== T18 (88dd9a8a1bdf)
+=== T18 (55cdf0a02c34)
 {
-  "description": "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
+  "description": "List tasks to resume or find unblocked shared work. Prefer earlier ready IDs. Reuse known IDs and results while working.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {},

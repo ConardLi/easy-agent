@@ -393,7 +393,7 @@
       "name": "MemoryWrite"
     },
     "T15": {
-      "description": "For 3+ steps or multiple requests, create a persistent task per step before starting. Track via TaskUpdate. Survives restart and /clear. Skip for a simple change.",
+      "description": "Use persistent tasks for independent deliverables, coordination, resumable work or on request. Skip internal steps of a single task. Track progress with TaskUpdate.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -425,7 +425,7 @@
       "name": "TaskCreate"
     },
     "T16": {
-      "description": "Mark tasks in_progress on start and completed immediately on finish. Edit fields or dependencies. TaskGet first if others may have changed description or dependencies.",
+      "description": "Set in_progress on start and completed when done. Use known IDs directly for your own status. Read shared state before editing fields or dependencies others may have changed.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -482,7 +482,7 @@
       "name": "TaskUpdate"
     },
     "T17": {
-      "description": "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
+      "description": "Read a task by ID when details are missing or shared state may have changed. No lookup needed for your own status update.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -500,7 +500,7 @@
       "name": "TaskGet"
     },
     "T18": {
-      "description": "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
+      "description": "List tasks to resume or find unblocked shared work. Prefer earlier ready IDs. Reuse known IDs and results while working.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {},

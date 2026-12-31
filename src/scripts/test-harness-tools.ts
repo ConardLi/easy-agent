@@ -233,6 +233,24 @@ await check("compact tool help changes only API descriptions, preserving discove
       "switching back restores the original request",
     );
   }
+  // A private status transition needs no graph round trip. Keep the shared-state
+  // check for concurrent work and make sure opting out restores the original help.
+  const graph = [
+    (await import("../tools/taskCreateTool.js")).taskCreateTool,
+    (await import("../tools/taskUpdateTool.js")).taskUpdateTool,
+    (await import("../tools/taskGetTool.js")).taskGetTool,
+    (await import("../tools/taskListTool.js")).taskListTool,
+  ];
+  const hints = withHarness(compact, () => graph.map((tool) => toolToApiParam(tool).description!));
+  assert.match(hints[0]!, /independent deliverables.*on request.*Skip internal steps/);
+  assert.match(hints[1]!, /known IDs.*Read shared state/);
+  assert.match(hints[2]!, /shared state may have changed.*own status/);
+  assert.match(hints[3]!, /resume.*unblocked shared work/);
+  assert.doesNotMatch(hints.join(" "), /Always call this before TaskUpdate|3\+ steps/);
+  assert.deepEqual(
+    withHarness(full, () => graph.map((tool) => toolToApiParam(tool).description)),
+    graph.map((tool) => tool.description),
+  );
   const limits = resolveSpec(
     {
       review: {

@@ -33,7 +33,7 @@ export const taskCreateTool: Tool = {
 
   compactHelp: {
     description:
-      "For 3+ steps or multiple requests, create a persistent task per step before starting. Track via TaskUpdate. Survives restart and /clear. Skip for a simple change.",
+      "Use persistent tasks for independent deliverables, coordination, resumable work or on request. Skip internal steps of a single task. Track progress with TaskUpdate.",
     parameters: {
       subject: "One-line imperative",
       description: "Work to do",

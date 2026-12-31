@@ -22,6 +22,11 @@ export const taskGetTool: Tool = {
   description:
     "Retrieve the full details of a single task by id. Always call this before TaskUpdate to read current state.",
 
+  compactHelp: {
+    description:
+      "Read a task by ID when details are missing or shared state may have changed. No lookup needed for your own status update.",
+  },
+
   inputSchema: {
     type: "object" as const,
     properties: {

@@ -67,7 +67,7 @@ export const taskUpdateTool: Tool = {
 
   compactHelp: {
     description:
-      "Mark tasks in_progress on start and completed immediately on finish. Edit fields or dependencies. TaskGet first if others may have changed description or dependencies.",
+      "Set in_progress on start and completed when done. Use known IDs directly for your own status. Read shared state before editing fields or dependencies others may have changed.",
     parameters: {
       taskId: null,
       description: null,
