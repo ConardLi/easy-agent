@@ -84,11 +84,21 @@ function estimateContentBlockTokens(content: MessageParam["content"]): number {
           estimateUnknownObjectTokens(block.input)
         );
       case "tool_result": {
-        const serialized =
-          typeof block.content === "string"
-            ? block.content
-            : JSON.stringify(block.content?.filter((item) => (item as { type: string }).type !== "tool_reference"));
-        return total + TOOL_BLOCK_OVERHEAD_TOKENS + roughTokenCountEstimation(serialized, JSON_CHARS_PER_TOKEN);
+        const base = total + TOOL_BLOCK_OVERHEAD_TOKENS;
+        if (!Array.isArray(block.content)) {
+          return base + roughTokenCountEstimation(block.content ?? "", JSON_CHARS_PER_TOKEN);
+        }
+        // Read returns a caption alongside media. Charge the same allowance as
+        // top-level attachments and never serialize their base64 into the text estimate.
+        let mediaTokens = 0;
+        const rest = block.content.filter((item) => {
+          if (item.type === "image" || item.type === "document") {
+            mediaTokens += FIXED_BINARY_BLOCK_TOKENS;
+            return false;
+          }
+          return item.type !== "tool_reference";
+        });
+        return base + mediaTokens + estimateUnknownObjectTokens(rest);
       }
       case "image":
       case "document":

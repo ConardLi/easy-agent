@@ -33,6 +33,45 @@ function expect(label: string, condition: unknown, evidence?: string): void {
   }
 }
 
+async function checkSandboxTempDirectory(): Promise<void> {
+  // The sandbox runtime assigns TMPDIR inside its wrapper. Exercise that
+  // assignment rather than relying on the machine's default directory.
+  const previous = process.env.CLAUDE_CODE_TMPDIR;
+  const missing = path.join(work, "missing");
+  const custom = path.join(work, "tool scratch");
+  fs.mkdirSync(custom);
+  const command = `node -e '
+    const fs = require("node:fs");
+    const dir = require("node:os").tmpdir();
+    const scratch = fs.mkdtempSync(require("node:path").join(dir, "test-"));
+    fs.rmdirSync(scratch);
+    console.log(fs.realpathSync(dir));
+  '`;
+  try {
+    for (const [configured, expected] of [
+      [missing, os.tmpdir()],
+      [custom, custom],
+    ] as const) {
+      process.env.CLAUDE_CODE_TMPDIR = configured;
+      const result = await bashTool.call({ command }, { cwd: work, preventSandboxFallback: true });
+      const text = toolResultText(result.content);
+      expect(
+        configured === missing
+          ? "mkdtemp works when the wrapper's temp root is absent"
+          : "usable custom temp root wins",
+        !result.isError &&
+          text.includes("Sandbox: enabled") &&
+          text.includes("STDOUT:\n" + fs.realpathSync(expected) + "\n"),
+        text,
+      );
+    }
+    expect("no shared temp root was created", !fs.existsSync(missing));
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
+    else process.env.CLAUDE_CODE_TMPDIR = previous;
+  }
+}
+
 async function checkZshHereDocuments(): Promise<void> {
   const scope = createRuntimeScope();
   try {
@@ -93,6 +132,7 @@ async function checkZshHereDocuments(): Promise<void> {
 async function main(): Promise<void> {
   await trustProjectForSession(work);
 
+  await checkSandboxTempDirectory();
   if (process.platform === "darwin") await checkZshHereDocuments();
 
   console.log(`\n[1] BashTool runs an allowed command (sandbox engaged)`);

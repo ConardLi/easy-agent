@@ -29,7 +29,14 @@ async function preview(page: Page, mode = "询问") {
   await page.getByRole("menuitem", { name: /YOLO/ }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText(world.project);
-  await expect(dialog).toContainText("文件工具可访问");
+  const details = dialog.getByText("文件与命令权限详情");
+  const roots = dialog.getByText("文件工具可访问", { exact: true });
+  await expect(dialog.getByText(world.project, { exact: true }).first()).toBeVisible();
+  await expect(roots).toBeHidden();
+  await details.click();
+  await expect(roots).toBeVisible();
+  await details.click();
+  await expect(roots).toBeHidden();
   return dialog;
 }
 

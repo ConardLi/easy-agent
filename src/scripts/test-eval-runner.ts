@@ -548,7 +548,12 @@ test("the final tree protects original files and catches extra or redirected out
   }
 });
 
-// The host and SDK share a deadline. Only a terminal report can supply turn and usage counters.
+// The shared deadline includes cold process startup, RPC setup and any prior
+// tools. Both fixtures must reach the intended model request before it expires.
+const INTERRUPT_SECONDS = 10;
+const LATE_REPLY_MS = (INTERRUPT_SECONDS + 5) * 1000;
+
+// Only a terminal report can supply turn and usage counters.
 function checkTimeout(result: TrialResult, stream: string, turns: number): void {
   assert.equal(result.outcome, "timeout");
   const tally = newTally();
@@ -560,7 +565,7 @@ function checkTimeout(result: TrialResult, stream: string, turns: number): void 
     assert.equal(result.usage?.input_tokens, (turns - 1) * 10);
     assert.equal(result.usage?.output_tokens, (turns - 1) * 5);
   } else {
-    assert.equal(result.error, "no result after 3s");
+    assert.equal(result.error, `no result after ${INTERRUPT_SECONDS}s`);
     assert.equal(result.turns, null);
     assert.equal(result.usage, null);
   }
@@ -692,7 +697,7 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
   try {
     const tasksDir = path.join(root, "tasks");
     await writeTask(tasksDir, "greet");
-    await writeTask(tasksDir, "slow", { timeoutSeconds: 3 });
+    await writeTask(tasksDir, "slow", { timeoutSeconds: INTERRUPT_SECONDS });
     await writeTask(tasksDir, "one-turn", { maxTurns: 1 });
     const tasks = await loadTasks(tasksDir);
     const byId = (id: string) => tasks.find((task) => task.id === id)!;
@@ -765,13 +770,15 @@ test("trials with the scripted model: pass, fail, timeout, an Agent error and th
     assert.equal(limited.result.passed, true, "the work was done before the limit, and the check says so");
 
     // Timeout: the reply comes after the task's limit; the Agent is stopped.
-    fixture.script([{ kind: "text", text: "too late", delayMs: 8000 }]);
+    fixture.script([{ kind: "text", text: "too late", delayMs: LATE_REPLY_MS }]);
+    const requestsBeforeInterrupt = fixture.requests.length;
     const started = Date.now();
     const slow = await trial("slow", 1);
+    assert.equal(fixture.requests.length - requestsBeforeInterrupt, 1, "the first model request was in flight");
     checkTimeout(slow.result, await saved("slow", 1, "stream.jsonl"), 1);
     assert.equal(slow.result.passed, false);
     // The absolute deadline is set before the process starts.
-    assert.ok(Date.now() - started >= 3000 && slow.result.duration_ms < 8000);
+    assert.ok(Date.now() - started >= INTERRUPT_SECONDS * 1000 && slow.result.duration_ms < LATE_REPLY_MS);
   } finally {
     await fixture.close();
     await rm(root, { recursive: true, force: true });
@@ -1090,16 +1097,18 @@ test("dialogue sends later inputs only after a completed turn, preserving one se
 
     fixture.script([
       { kind: "tool", name: "Read", input: { file_path: "greet.mjs" } },
-      { kind: "text", text: "late reply", delayMs: 8000 },
+      { kind: "text", text: "late reply", delayMs: LATE_REPLY_MS },
     ]);
+    const requestsBeforeInterrupt = fixture.requests.length;
     const interrupted = await runTrial({
-      task: { ...task, timeoutSeconds: 3 },
+      task: { ...task, timeoutSeconds: INTERRUPT_SECONDS },
       trial: 4,
       agent,
       model,
       outDir: path.join(root, "4"),
     });
     const interruptedStream = await read(4, "stream.jsonl");
+    assert.equal(fixture.requests.length - requestsBeforeInterrupt, 2, "the second model request was in flight");
     checkTimeout(interrupted.result, interruptedStream, 2);
     assert.equal(interrupted.result.tool_calls, 1);
     assert.doesNotMatch(interruptedStream, /ticket 73/);

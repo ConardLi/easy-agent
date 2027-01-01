@@ -21,10 +21,13 @@ import { t, tc } from "../../../shared/i18n";
 import { useExpanded } from "../../state/expanded";
 import { basename, dirname, duration, tokens } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
+import { failureSummary } from "../../agent/tools";
 import type { ToolCall, ToolName } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
 import { DiffStat, DiffView } from "./DiffView";
 import { CopyButton, Markdown } from "./Markdown";
+import { ThinkingBlock } from "./Messages";
+import type { Activity, Item } from "./conversationItems";
 
 const ICONS: Record<ToolName, typeof FileText> = {
   Read: FileText,
@@ -169,7 +172,7 @@ function ToolDetails({ tool, close, children }: { tool: ToolCall; close: () => v
 
 function Failure({ tool }: { tool: ToolCall }) {
   if (tool.status !== "error") return null;
-  const reason = tool.output?.trim().split("\n", 1)[0];
+  const reason = failureSummary(tool);
   return (
     <p className="truncate py-0.5 pl-[22px] text-xs text-danger" title={reason}>
       {t("执行失败")}
@@ -185,7 +188,7 @@ function Failure({ tool }: { tool: ToolCall }) {
 export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) {
   const [open, setOpen] = useExpanded(`row:${tool.id}`, false);
   const Icon = ICONS[tool.name];
-  const verb = tool.waitingLabel ?? verbOf(tool.name, tool.status === "running");
+  const verb = tool.waitingLabel ?? tool.action ?? verbOf(tool.name, tool.status === "running");
   const expandable = !!tool.output;
   const isPath = tool.name === "Read";
 
@@ -203,8 +206,13 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
         )}
       >
         <Icon className="size-[14px] shrink-0 text-fg-3" />
-        <span className={cn("shrink-0", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
-        {tool.label && (
+        <span
+          title={tool.action ? tool.label : undefined}
+          className={cn("shrink-0", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}
+        >
+          {verb}
+        </span>
+        {tool.label && !tool.action && (
           <span className="max-w-32 truncate font-mono text-[12.5px] text-fg-2">{tool.server ? `${tool.server} · ${tool.label}` : tool.label}</span>
         )}
         {isPath ? <Path path={tool.target} /> : <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{tool.target}</span>}
@@ -224,8 +232,7 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
   );
 }
 
-export function ToolGroup({ tools }: { tools: ToolCall[] }) {
-  const [open, setOpen] = useExpanded("group", false);
+function GroupSummary({ tools }: { tools: ToolCall[] }) {
   const commands = tools[0]!.name === "Bash";
   const recovered = tools.filter((tool) => tool.status === "error").length;
   const completed = tools.filter((tool) => tool.status === "success");
@@ -239,9 +246,45 @@ export function ToolGroup({ tools }: { tools: ToolCall[] }) {
   ]
     .filter(Boolean)
     .join(t("，"));
-  const Icon = commands ? SquareTerminal : Search;
   return (
-    <div data-tool-group={commands ? "commands" : "explore"}>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="font-medium text-fg-2">{commands ? t("已执行 {count} 条命令", { count: completed.length }) : t("已探索")}</span>
+      {!commands && <span className="text-fg-3">{parts}</span>}
+      {recovered > 0 && <span className="text-xs text-success">{t("{count} 次失败后重试成功", { count: recovered })}</span>}
+    </span>
+  );
+}
+
+function ActivitySummary({ item, open }: { item: Activity; open: boolean }) {
+  const { commands, reads, searches, failures, latestFailure } = item;
+  const parts = [
+    commands && t("已执行 {count} 条命令", { count: commands }),
+    reads && t("{count} 次读取", { count: reads }),
+    searches && t("{count} 次搜索", { count: searches }),
+  ].filter(Boolean);
+  const reason = !open && latestFailure && (failureSummary(latestFailure) || latestFailure.summary);
+  return (
+    <span className="min-w-0">
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="font-medium text-fg-2">{parts.join(t("，"))}</span>
+        {failures > 0 && <span className="text-xs font-medium text-danger">{t("{count} 次失败", { count: failures })}</span>}
+      </span>
+      {reason && (
+        <span className="mt-0.5 block truncate text-xs text-fg-3" title={reason}>
+          {t("最近一次失败")} · {reason}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function ToolGroup({ item }: { item: Exclude<Item, { kind: "block" }> }) {
+  const [open, setOpen] = useExpanded("group", false);
+  const entries = item.kind === "activity" ? item.entries : item.tools;
+  const type = item.kind === "activity" ? "activity" : item.tools[0]!.name === "Bash" ? "commands" : "explore";
+  const Icon = type === "activity" ? ListChecks : type === "commands" ? SquareTerminal : Search;
+  return (
+    <div data-tool-group={type}>
       <button
         type="button"
         aria-expanded={open}
@@ -249,18 +292,26 @@ export function ToolGroup({ tools }: { tools: ToolCall[] }) {
         className="group/row -mx-2 flex min-h-8 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 py-1 text-left text-[13px] transition-colors hover:bg-surface-2/70"
       >
         <Icon className="size-[14px] shrink-0 text-fg-3" />
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-medium text-fg-2">{commands ? t("已执行 {count} 条命令", { count: completed.length }) : t("已探索")}</span>
-          {!commands && <span className="text-fg-3">{parts}</span>}
-          {recovered > 0 && <span className="text-xs text-success">{t("{count} 次失败后重试成功", { count: recovered })}</span>}
-        </span>
+        {item.kind === "activity" ? <ActivitySummary item={item} open={open} /> : <GroupSummary tools={item.tools} />}
         <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform group-hover/row:text-fg-3", open && "rotate-90")} />
       </button>
       {open && (
         <div className="ml-[7px] mt-1 space-y-0.5 border-l border-line pl-3">
-          {tools.map((tool) => (
-            <div key={tool.id} data-call={tool.id} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent-line">
-              {commands ? <BashCard tool={tool} /> : <ToolRow tool={tool} nested />}
+          {entries.map((entry, index) => (
+            <div
+              key={`${index}/${entry.id}`}
+              data-call={"kind" in entry ? undefined : entry.id}
+              data-hint={"kind" in entry ? entry.id : undefined}
+              tabIndex={-1}
+              className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-accent-line"
+            >
+              {"kind" in entry ? (
+                <ThinkingBlock block={entry} />
+              ) : entry.name === "Bash" ? (
+                <BashCard tool={entry} />
+              ) : (
+                <ToolRow tool={entry} nested={type !== "activity"} />
+              )}
             </div>
           ))}
         </div>

@@ -76,6 +76,7 @@ export function maskCredential(value: string): string {
 
 export interface CommandResult {
   code: number | null;
+  timedOut?: boolean;
   stdout: string;
   stderr: string;
 }
@@ -83,11 +84,11 @@ export interface CommandResult {
 export type CommandRunner = (
   command: string,
   args: readonly string[],
-  options: { input?: string; env: Readonly<NodeJS.ProcessEnv> },
+  options: { input?: string; env: Readonly<NodeJS.ProcessEnv>; timeoutMs?: number },
 ) => Promise<CommandResult>;
 
 /** Run a helper with `input` on stdin. A program that cannot start resolves with code null. */
-export const runCommand: CommandRunner = (command, args, { input, env }) =>
+export const runCommand: CommandRunner = (command, args, { input, env, timeoutMs = COMMAND_TIMEOUT_MS }) =>
   new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
@@ -101,8 +102,8 @@ export const runCommand: CommandRunner = (command, args, { input, env }) =>
     const child = spawn(command, args, { env: { ...env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      finish({ code: null, stdout, stderr: `${stderr}\ntimed out` });
-    }, COMMAND_TIMEOUT_MS);
+      finish({ code: null, timedOut: true, stdout, stderr });
+    }, timeoutMs);
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     child.once("error", (error) => finish({ code: null, stdout, stderr: error.message }));
@@ -111,10 +112,15 @@ export const runCommand: CommandRunner = (command, args, { input, env }) =>
     child.stdin.end(input ?? "");
   });
 
-const failed = (store: string, action: string, result: CommandResult) =>
-  new CredentialStoreError(
-    `${store}: could not ${action}${result.code === null ? " (the helper program did not run)" : ` (exit ${result.code})`}.`,
-  );
+function failed(store: string, action: string, result: CommandResult): CredentialStoreError {
+  // Helper output can contain a credential. Report only the termination reason.
+  const reason = result.timedOut
+    ? "the helper program timed out"
+    : result.code === null
+      ? "the helper program did not run"
+      : `exit ${result.code}`;
+  return new CredentialStoreError(`${store}: could not ${action} (${reason}).`);
+}
 
 // ─── macOS Keychain ──────────────────────────────────────────────────
 
@@ -232,6 +238,9 @@ export function secretServiceStore(run: CommandRunner, env: Readonly<NodeJS.Proc
 
 // ─── Windows Credential Manager ──────────────────────────────────────
 
+// Cold PowerShell startup includes compiling the Win32 bindings with Add-Type.
+const CREDENTIAL_MANAGER_TIMEOUT_MS = 45_000;
+
 /**
  * Generic credentials named `easy-agent:<NAME>`, through the Win32
  * credential API from PowerShell. The request (and any value) is JSON on
@@ -324,7 +333,7 @@ export function credentialManagerStore(run: CommandRunner, env: Readonly<NodeJS.
     const result = await run(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-      { input: JSON.stringify(request), env },
+      { input: JSON.stringify(request), env, timeoutMs: CREDENTIAL_MANAGER_TIMEOUT_MS },
     );
     if (result.code !== 0) throw failed(label, action, result);
     try {

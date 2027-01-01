@@ -1,10 +1,44 @@
 import { expect, test } from "@playwright/test";
-import { replacementDiff, toolCall } from "../../src/renderer/agent/tools";
+import { failureSummary, replacementDiff, toolCall } from "../../src/renderer/agent/tools";
 
 test("shell cards show the output sections and a failing exit code", () => {
   const result = "Command: ls\nRead-only: true\nSandbox: disabled\nExit code: 2\n\nSTDOUT:\na\nb\n\nSTDERR:\nboom\n";
   const card = toolCall({ id: "1", name: "Bash", input: { command: "ls" }, result: { text: result, isError: true }, running: false });
   expect(card).toMatchObject({ name: "Bash", target: "ls", status: "error", summary: "退出码 2", output: "a\nb\n\nboom" });
+});
+
+test("failure summaries prefer stderr and actionable exceptions without rewriting output", () => {
+  for (const [before, cause] of [
+    ["node:internal/modules/run_main:123\n  triggerUncaughtException(\n  ^", "browserType.launch: ENOENT: no such directory"],
+    ["[WARNING:net] Failed to read DnsConfig.", "[FATAL:bootstrap] Check failed: permission denied"],
+    ['Traceback (most recent call last):\n  File "test.py", line 1', "RuntimeError: invalid image"],
+    ["Traceback (most recent call last):\n  raise RuntimeError(msg)", "RuntimeError: verify must follow open"],
+    ["", "Error: input format unsupported"],
+    ["progress\n".repeat(4000), "Error: final check failed"],
+  ] as const) {
+    const text = `Exit code: 1\n\nSTDOUT:\n/tmp/result.svg\n\nSTDERR:\n${before}\n${cause}\n   at test.js:1`;
+    const card = toolCall({ id: "t", name: "Bash", result: { text, isError: true }, running: false });
+    expect(failureSummary(card)).toBe(cause);
+    expect(card.rawOutput).toBe(text);
+  }
+  expect(failureSummary({ name: "Read", output: "Missing file\nMore details" })).toBe("Missing file");
+  expect(
+    failureSummary({ name: "Bash", output: "Sandbox events (3): checks\nFull sandbox log: /tmp/log\n<sandbox_violations>See summary.</sandbox_violations>" }),
+  ).toBeUndefined();
+  expect(failureSummary({ name: "Bash" })).toBeUndefined();
+});
+
+test("task actions show the subject or ID and retain the original tool name", () => {
+  expect(toolCall({ id: "c", name: "TaskCreate", input: { subject: "核对预览" }, running: true })).toMatchObject({
+    action: "创建任务",
+    target: "核对预览",
+    label: "TaskCreate",
+  });
+  expect(toolCall({ id: "u", name: "TaskUpdate", input: { taskId: "2", status: "completed" }, running: true })).toMatchObject({
+    action: "完成任务",
+    target: "#2",
+    label: "TaskUpdate",
+  });
 });
 
 test("MCP and unknown tools keep their real names", () => {

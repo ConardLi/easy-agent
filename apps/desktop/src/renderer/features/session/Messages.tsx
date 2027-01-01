@@ -25,6 +25,7 @@ import { forkFrom, loadCheckpoints, regenerate, requestRewind, runCommand } from
 import { useExpanded } from "../../state/expanded";
 import { useSettings } from "../../state/settings";
 import { CopyButton, Markdown } from "./Markdown";
+import { ImagePreview } from "./Media";
 import { modelErrorSummary } from "./modelError";
 
 type Of<K extends Block["kind"]> = Extract<Block, { kind: K }>;
@@ -61,8 +62,8 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
       {block.attachments && block.attachments.length > 0 && (
         <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
           {block.attachments.map((a) =>
-            a.kind === "image" ? (
-              <div key={a.id} className="h-20 w-28 overflow-hidden rounded-xl border border-line" style={{ background: a.preview }} title={a.name} />
+            a.kind === "image" && a.dataUrl ? (
+              <ImagePreview key={a.id} src={a.dataUrl} alt={a.name} thumbnail />
             ) : (
               <span key={a.id} className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[12px] text-fg-2">
                 <FileText className="size-3.5 text-fg-3" />
@@ -84,7 +85,7 @@ export function UserMessage({ block, sessionId, busy }: { block: Of<"user">; ses
         )}
       >
         {block.at !== undefined && <span className="tabular mr-1 text-[11px] text-fg-3">{shortTime(block.at)}</span>}
-        <CopyButton text={block.text} />
+        {block.text && <CopyButton text={block.text} />}
         <Menu open={menu} onOpenChange={openMenu}>
           <Tooltip content={t("回退")}>
             <MenuTrigger asChild>
@@ -154,6 +155,13 @@ export function AssistantMessage({ block, last, sessionId, busy }: { block: Of<"
 
 export function ThinkingBlock({ block, showThinking = true }: { block: Of<"thinking">; showThinking?: boolean }) {
   const [open, setOpen] = useExpanded("thinking", false);
+  if (block.redacted)
+    return (
+      <div className="flex min-h-7 items-center gap-2 text-[13px] text-fg-3">
+        <Lightbulb className="size-[14px] shrink-0" />
+        {t("模型未提供可展示的思考摘要")}
+      </div>
+    );
   const expanded = open || (block.streaming && showThinking);
   return (
     <div>

@@ -8,8 +8,8 @@ import type { ImageInput, InteractionResponse, RewindResult, RewindScope, Sessio
 import { t, tc } from "../../shared/i18n";
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
-import { promptOf } from "../agent/projector/messages";
-import { blocksOf, endedByExit, statusOf, viewFromState } from "../agent/projector/session";
+import { compactSummary, promptOf, promptTitle } from "../agent/projector/messages";
+import { blocksOf, endedByExit, statusOf, viewFromState, withHistory } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
 import { modes, nextMode } from "../lib/modes";
 import type { UiAction } from "../lib/slash";
@@ -47,7 +47,11 @@ function flushEvents(): void {
   frame = 0;
   const batch = pending;
   pending = [];
-  if (batch.length > 0) useSessions.getState().applyEvents(batch);
+  if (!batch.length) return;
+  useSessions.getState().applyEvents(batch);
+  for (const { workspaceId, event } of batch) {
+    if (event.type === "session_replaced") void restoreHistory(workspaceId, event.sessionId);
+  }
 }
 
 function scheduleRefresh(workspaceId: string): void {
@@ -150,6 +154,25 @@ async function showWorkspace(id: string, { reopenLast = false } = {}): Promise<v
     await openSession(id, last);
 }
 
+/** Fetch earlier turns only when an opened conversation starts at a compaction.
+ * Never replace the live view with state captured before the disk read. */
+async function restoreHistory(workspaceId: string, sessionId: string): Promise<void> {
+  const view = useSessions.getState().views[sessionId];
+  if (!view || view.archived.length || compactSummary(view.messages) === undefined) return;
+  try {
+    const history = await agent.call(workspaceId, "session/history", { sessionId });
+    if (!history.segments.length) return;
+    useSessions.setState((s) => {
+      const current = s.views[sessionId];
+      if (!current || current.workspaceId !== workspaceId || current.archived !== view.archived) return s;
+      return { views: { ...s.views, [sessionId]: withHistory(current, history) } };
+    });
+  } catch (error) {
+    // A missing transcript must not prevent access to the active session.
+    fail(error);
+  }
+}
+
 /** Sessions the Agent processes still have open, e.g. after the window reloaded. */
 async function adoptOpenSessions(workspaceId: string): Promise<void> {
   for (const { sessionId, agent: agentName } of await desktop.agent.openSessions(workspaceId)) {
@@ -160,6 +183,7 @@ async function adoptOpenSessions(workspaceId: string): Promise<void> {
         views: { ...s.views, [sessionId]: viewFromState(workspaceId, state, seq) },
         agentOf: { ...s.agentOf, [sessionId]: agentName },
       }));
+      await restoreHistory(workspaceId, sessionId);
     } catch {
       // Closed in the meantime.
     }
@@ -303,6 +327,7 @@ async function openSavedSession(workspaceId: string, sessionId: string, model?: 
       agentNotices: notice ? { ...s.agentNotices, [sessionId]: notice } : s.agentNotices,
     }));
   }
+  await restoreHistory(workspaceId, sessionId);
   if (selection !== sessionSelection || useWorkspaces.getState().activeId !== workspaceId) return;
   useSessions.setState((s) => {
     const { [sessionId]: _, ...unread } = s.unread;
@@ -321,7 +346,7 @@ export async function openSession(workspaceId: string, sessionId: string): Promi
     if (!needsSessionModel(error)) return fail(error);
     const saved = useWorkspaces.getState().runtime[workspaceId]?.sessions?.find((s) => s.sessionId === sessionId);
     useUi.setState({
-      resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || saved?.firstPrompt || tc("历史会话", "one") },
+      resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || promptTitle(saved?.firstPrompt) || tc("历史会话", "one") },
     });
   }
 }

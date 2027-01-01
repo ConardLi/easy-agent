@@ -1465,6 +1465,33 @@ try {
     await Promise.all(["reverted-a.txt", "reverted-b.txt"].map((name) => rm(path.join(cwd, name), { force: true })));
   });
 
+  await check("a full files restore also marks edits in compacted display history", async () => {
+    const { appendCompactionSnapshot } = await import("../session/storage.js");
+    const session = await runtime.createSession({
+      model: FIXTURE_MODEL,
+      handlers: { permission: () => ({ decision: "allow_once" as const }) },
+    });
+    fixture.script([
+      { kind: "tool", name: "Write", input: { file_path: "compacted-edit.txt", content: "old edit" } },
+      { kind: "text", text: "Saved." },
+    ]);
+    await session.send("Save a file.");
+    const id = session.id;
+    await session.close();
+    await appendCompactionSnapshot(cwd, id, "auto", [
+      { role: "user", content: "This session is being continued from a previous conversation." },
+      { role: "assistant", content: "[CompactBoundary] type=auto messages=4" },
+    ]);
+    const resumed = await runtime.resumeSession(id, { model: FIXTURE_MODEL });
+    const earlier = await runtime.readSessionHistory(id);
+    assert.deepEqual(earlier.revertedToolUses, []);
+    await resumed.rewind({ scope: "files", paths: ["compacted-edit.txt"] });
+    await resumed.close();
+    const display = await runtime.readSessionHistory(id);
+    assert.equal(display.revertedToolUses.length, 1);
+    assert.ok(JSON.stringify(earlier.segments).includes(display.revertedToolUses[0]!));
+  });
+
   await check("a conversation rewind also drops the hidden context its turn added", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL, permissionMode: "plan" });
     fixture.script([{ kind: "text", text: "Plan one." }]);

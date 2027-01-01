@@ -10,12 +10,22 @@
  * number of messages that existed when they happened.
  */
 
-import type { BackgroundAgentInfo, InteractionRequest, MessageParam, SessionEvent, SessionState, SessionUsage, Task, TodoItem } from "../../../shared/agent";
+import type {
+  BackgroundAgentInfo,
+  InteractionRequest,
+  MessageParam,
+  SessionEvent,
+  SessionHistory,
+  SessionState,
+  SessionUsage,
+  Task,
+  TodoItem,
+} from "../../../shared/agent";
 import { getLocale, type LaterText, type Locale, shown, t, tLater, type Wording } from "../../../shared/i18n";
 import { partialInput } from "../../lib/partialJson";
 import { toolCall } from "../tools";
 import type { Block, Effort, NoticeAction, NoticeIcon, PermissionMode, SessionStatus } from "../viewModel";
-import { CARDLESS_TOOLS, projectMessages, resultText, type ToolLive, thinkingKey } from "./messages";
+import { CARDLESS_TOOLS, compactSummary, projectMessages, resultText, type ToolLive, thinkingKey } from "./messages";
 
 type Notice = Extract<Block, { kind: "notice" }>;
 type NoticeTone = Notice["tone"];
@@ -268,9 +278,12 @@ function committedBlocks(part: ArchivedPart, busy: boolean, labels?: ModelLabels
   const out: Block[] = [];
   let next = 0;
   const extras = [...part.extras].sort((a, b) => a.anchor - b.anchor);
+  // The live event knows the trigger. A restored transcript may only have the marker.
+  const hasCompactEvent = extras.some(({ block }) => block.kind === "notice" && block.icon === "compact");
   // A question or plan the user answered failed on purpose (declined, rejected); its request card says so.
   const answered = new Set(extras.flatMap(({ block }) => (block.kind === "request" && "toolUseId" in block.request ? [block.request.toolUseId] : [])));
   for (const { at, block } of projected) {
+    if (hasCompactEvent && block.kind === "notice" && block.icon === "compact") continue;
     if (block.kind === "tool" && CARDLESS_TOOLS.has(block.tool.name) && answered.has(block.id)) continue;
     while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block, labels));
     out.push(block);
@@ -279,26 +292,45 @@ function committedBlocks(part: ArchivedPart, busy: boolean, labels?: ModelLabels
   return out;
 }
 
-function archive(view: SessionView): ArchivedPart {
+/** Older turns are display-only. Preserve the live message indices, stream and pending requests. */
+export function withHistory(view: SessionView, history: SessionHistory): SessionView {
+  if (!history.segments.length || view.archived.length) return view;
+  const archived = history.segments.map(
+    (messages): ArchivedPart => ({
+      messages,
+      extras: [],
+      tools: {},
+      thinkingMs: {},
+      cwd: view.cwd,
+      toolDisplay: view.toolDisplay,
+    }),
+  );
+  return { ...view, archived, reverted: [...new Set([...view.reverted, ...history.revertedToolUses])] };
+}
+
+function archive(view: SessionView, retained = 0): ArchivedPart {
   const { messages, tools, thinkingMs, cwd, toolDisplay } = view;
   // Outstanding requests move with the active conversation, so they can still resolve.
   const extras = view.extras.filter(({ block }) => block.kind !== "request" || block.resolution);
-  return { messages, extras, tools, thinkingMs, cwd, ...(toolDisplay ? { toolDisplay } : {}) };
+  return { messages: retained ? messages.slice(0, -retained) : messages, extras, tools, thinkingMs, cwd, ...(toolDisplay ? { toolDisplay } : {}) };
 }
 
 /** Parts never change once archived, but their language and model labels can change. */
-const archivedCache = new WeakMap<ArchivedPart, { locale: Locale; labels?: ModelLabels; blocks: Block[] }>();
+const archivedCache = new WeakMap<ArchivedPart, { index: number; locale: Locale; labels?: ModelLabels; blocks: Block[] }>();
 
 /** The blocks of an archived part; its prompts can no longer be rewound to. */
-function archivedBlocks(part: ArchivedPart, labels?: ModelLabels): Block[] {
+function archivedBlocks(part: ArchivedPart, index: number, labels?: ModelLabels): Block[] {
   const cached = archivedCache.get(part);
-  if (cached?.locale === getLocale() && cached.labels === labels) return cached.blocks;
+  if (cached?.index === index && cached.locale === getLocale() && cached.labels === labels) return cached.blocks;
   const blocks = committedBlocks(part, false, labels).map((block) => {
-    if (block.kind !== "user" || block.messageIndex === undefined) return block;
+    // Message indices restart at zero in each segment. Keep tool IDs for file history.
+    if (block.kind === "tool" || block.kind === "request") return block;
+    const id = `history-${index}-${block.id}`;
+    if (block.kind !== "user") return { ...block, id };
     const { messageIndex: _, ...rest } = block;
-    return rest;
+    return { ...rest, id };
   });
-  archivedCache.set(part, { locale: getLocale(), labels, blocks });
+  archivedCache.set(part, { index, locale: getLocale(), labels, blocks });
   return blocks;
 }
 
@@ -322,7 +354,7 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
     const earlier =
       event.messageIndex === null
         ? next.archived
-            .flatMap((part) => archivedBlocks(part))
+            .flatMap((part, index) => archivedBlocks(part, index))
             .filter((b) => b.kind === "tool" && paths.has(b.tool.target))
             .map((b) => b.id)
         : [];
@@ -344,7 +376,7 @@ function rewound(view: SessionView, event: Extract<SessionEvent, { type: "sessio
     event.messageIndex === null
       ? [
           ...next.archived
-            .flatMap((part) => archivedBlocks(part))
+            .flatMap((part, index) => archivedBlocks(part, index))
             .filter((b) => b.kind === "tool")
             .map((b) => b.id),
           ...editsSince(view, 0),
@@ -378,8 +410,13 @@ export function waitingLabel(view: SessionView, id: string): string | undefined 
 
 /** Everything the conversation shows, top to bottom. */
 export function blocksOf(view: SessionView, labels?: ModelLabels): Block[] {
-  const blocks = [...view.archived.flatMap((part) => archivedBlocks(part, labels)), ...committedBlocks(view, view.busy, labels)];
-  const present = new Set(blocks.map((b) => b.id));
+  const blocks = [...view.archived.flatMap((part, index) => archivedBlocks(part, index, labels)), ...committedBlocks(view, view.busy, labels)];
+  const present = new Set<string>();
+  let hasRedaction = false;
+  for (const block of blocks) {
+    present.add(block.id);
+    if (block.kind === "thinking" && block.redacted) hasRedaction = true;
+  }
   const { stream } = view;
   if (stream.thinking !== null && stream.thinking.length > 0) {
     blocks.push({
@@ -420,7 +457,27 @@ export function blocksOf(view: SessionView, labels?: ModelLabels): Block[] {
       if (label) blocks[index] = { ...block, tool: { ...block.tool, waitingLabel: label } };
     }
   }
-  return blocks;
+  if (!hasRedaction) return blocks;
+  // One explanation per user turn, even when the turn spans several
+  // compactions. Prefer any readable summary the provider did return.
+  const hints = new Set<Block>();
+  let first: Block | undefined;
+  let readable = false;
+  for (const block of blocks) {
+    if (block.kind === "user") {
+      first = undefined;
+      readable = false;
+    } else if (block.kind === "thinking") {
+      if (!block.redacted) {
+        readable = true;
+        if (first) hints.delete(first);
+      } else if (!first && !readable) {
+        first = block;
+        hints.add(block);
+      }
+    }
+  }
+  return blocks.filter((block) => block.kind !== "thinking" || !block.redacted || hints.has(block));
 }
 
 function patchTool(view: SessionView, id: string, patch: Partial<ToolLive> & { name?: string }): SessionView {
@@ -464,9 +521,16 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
   switch (event.type) {
     case "messages_changed": {
       let out = next;
-      // A shorter conversation means it was cleared or compacted; keep showing what came before.
-      if (event.messages.length < view.messages.length)
-        out = withRequestBlocks({ ...out, messages: event.messages, archived: [...out.archived, archive(view)], extras: [] });
+      // Keeping a recent tail can make the replacement as long as the original.
+      const summary = compactSummary(event.messages);
+      const compacted = summary !== undefined && (summary !== compactSummary(view.messages) || event.messages[1]?.content !== view.messages[1]?.content);
+      if (view.messages.length && (compacted || event.messages.length < view.messages.length)) {
+        // The live replacement contains only the summary, marker and retained tail.
+        const tail = compacted && summary.endsWith("Recent messages are preserved verbatim.") ? event.messages.slice(2) : [];
+        const retained =
+          tail.length && tail.length <= view.messages.length && JSON.stringify(view.messages.slice(-tail.length)) === JSON.stringify(tail) ? tail.length : 0;
+        out = withRequestBlocks({ ...out, messages: event.messages, archived: [...out.archived, archive(view, retained)], extras: [] });
+      }
       const last = event.messages[event.messages.length - 1];
       if (last?.role === "assistant") out = { ...out, stream: EMPTY_STREAM };
       return { ...out, messages: event.messages };
@@ -508,6 +572,8 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "session_rewound":
       return rewound(next, event);
     case "notice":
+      // The committed user bubble already renders successful attachments.
+      if (event.tone === "info" && event.title === "Image attached") return next;
       return notice(next, event.tone === "error" ? "danger" : "info", event.tone === "error" ? "error" : "command", event.title, event.body);
     case "turn_started":
       return { ...next, busy: true, turn: { input: event.input, runsModel: event.runsModel }, stream: EMPTY_STREAM };

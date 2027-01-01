@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -21,6 +21,96 @@ const seed = (messages: SeedMessage[]) => seedTranscript(world, { sessionId, mod
 const call = (id: string, name: string, input: Record<string, unknown>) => ({ type: "tool_use", id, name, input });
 const result = (id: string, content: string, is_error = false) => ({ type: "tool_result", tool_use_id: id, content, is_error });
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `Line ${i + 1}`).join("\n");
+
+test("reopening a compacted session scrolls through earlier turns without replaying them to the model", async () => {
+  const first = "只在原始历史中的问题";
+  const kept = "保留下来的最后一问";
+  const seeded = seed([{ role: "user", content: first }, { role: "assistant", content: "早期的回答。" }, ...longConversation(10)]);
+  const timestamp = new Date().toISOString();
+  const compact = (tail: boolean, ...messages: SeedMessage[]) => {
+    const snapshot: SeedMessage[] = [
+      {
+        role: "user",
+        content: `This session is being continued from a previous conversation. Saved summary.${tail ? "\n\nRecent messages are preserved verbatim." : ""}`,
+      },
+      { role: "assistant", content: "[CompactBoundary] type=auto messages=42 compacted_tool_ids=hidden" },
+      ...messages,
+    ];
+    const records = [
+      { type: "compaction", trigger: "auto", timestamp },
+      ...snapshot.map((message) => ({ type: "message", timestamp, role: message.role, message })),
+    ];
+    appendFileSync(seeded.transcript, `${records.map((record) => JSON.stringify(record)).join("\n")}\n`);
+  };
+  compact(false, { role: "user", content: "中间问题" }, { role: "assistant", content: "中间回答。" }, { role: "user", content: kept });
+  compact(
+    true,
+    { role: "user", content: kept },
+    { role: "assistant", content: [call("check", "Bash", { command: "check browser" }), call("read", "Read", { file_path: "preview.svg" })] },
+    { role: "user", content: [result("check", "Browser unavailable", true), result("read", "found")] },
+    { role: "assistant", content: [call("list", "Glob", { pattern: "*.svg" }), call("render", "Bash", { command: "render preview" })] },
+    { role: "user", content: [result("list", "preview.svg"), result("render", "Missing dependency", true)] },
+    { role: "assistant", content: "暂时无法渲染。" },
+  );
+  const { page, app } = await seeded.launch();
+  try {
+    const area = scroller(page);
+    const group = area.locator('[data-tool-group="activity"]');
+    await expect(group).toBeInViewport({ timeout: 20_000 });
+    await expect(area.getByText(kept, { exact: true })).toHaveCount(1);
+    await expect(area.getByText("中间回答。")).toBeVisible();
+    await expect(area).not.toContainText("CompactBoundary");
+    await expect(group).toContainText("2 次失败");
+    await expect(group).toContainText("Missing dependency");
+    await expect(group).not.toContainText("Browser unavailable");
+    const toggle = group.getByRole("button", { name: /已执行 2 条命令/ });
+    await toggle.click();
+    await expect(group.locator("[data-call]")).toHaveCount(4);
+    await expect(group.locator('[data-command="check"]')).toContainText("Browser unavailable");
+    await toggle.click();
+    await expect(group.locator("[data-call]")).toHaveCount(0);
+    await area.hover();
+    await page.mouse.wheel(0, -12000);
+    await expect(area.getByText(first, { exact: true })).toBeInViewport();
+    await latest(page).click();
+    await expect(area.getByText("暂时无法渲染。")).toBeInViewport();
+    world.fixture.script([{ kind: "text", text: "收到后续消息。" }]);
+    await send(page, "继续检查");
+    await expect(area.getByText("收到后续消息。")).toBeVisible({ timeout: 20_000 });
+    const sent = JSON.stringify(world.fixture.requests.at(-1)?.messages);
+    expect(sent).not.toContain(first);
+    expect(sent).not.toContain("中间问题");
+    expect(sent.split(kept)).toHaveLength(2);
+  } finally {
+    await app.close();
+  }
+});
+
+test("a restored tool turn explains unavailable reasoning once and keeps visible summaries expandable", async () => {
+  const hidden = { type: "redacted_thinking", data: "opaque-data" };
+  const { app, page } = await seed([
+    { role: "user", content: "检查图片" },
+    { role: "assistant", content: [hidden, call("preview", "Read", { file_path: "image.png" })] },
+    { role: "user", content: [result("preview", "ok")] },
+    { role: "assistant", content: [hidden, { type: "text", text: "读取完成。" }] },
+    { role: "user", content: "核对尺寸" },
+    {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "核对宽高。", signature: "fixture" },
+        { type: "text", text: "尺寸正确。" },
+      ],
+    },
+  ]).launch();
+  try {
+    await expect(page.getByText("模型未提供可展示的思考摘要")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("opaque-data")).toHaveCount(0);
+    await page.getByRole("button", { name: "思考过程", exact: true }).click();
+    await expect(page.getByText("核对宽高。")).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
 
 test("a collapsed 200-line command lets three real wheel events reach the conversation; explicit details have an exit", async () => {
   const seeded = seed([

@@ -5,6 +5,7 @@ import { agent, describeError } from "../../agent/client";
 import { waitingLabel, type SessionView } from "../../agent/projector/session";
 import { cancelTask } from "../../state/queue";
 import { useUi } from "../../state/ui";
+import { progressAction } from "./progressAction";
 
 type Step = SessionProgress["steps"][number];
 
@@ -29,7 +30,7 @@ function stateLabel(state: Step["state"]): string {
   }
 }
 
-function current(p: SessionProgress, retrying: SessionView["retrying"]): string {
+function current(p: SessionProgress, view: SessionView): string {
   if (p.state === "cancelled") return t("任务已取消");
   if (p.state === "cancelling") return t("正在取消任务");
   if (p.state === "failed") return t("任务未完成");
@@ -39,9 +40,9 @@ function current(p: SessionProgress, retrying: SessionView["retrying"]): string 
   if (reason) return reason;
   const tools = p.steps.filter((s) => s.state === "running");
   if (tools.length > 1) return t("正在并行执行 {count} 个工具", { count: tools.length });
-  if (tools[0]) return t("正在执行 {name}", { name: tools[0].name });
+  if (tools[0]) return progressAction(view, tools[0]);
   if (p.steps.some((s) => s.state === "checking")) return t("正在检查权限");
-  if (p.models) return retrying ? shown(retrying) : t("等待模型完成响应");
+  if (p.models) return view.retrying ? shown(view.retrying) : t("等待模型完成响应");
   if (p.background) return t("后台任务执行中");
   return t("准备下一步");
 }
@@ -53,6 +54,8 @@ export function TurnProgress({ view, open, toggle }: { view: SessionView; open: 
   const active = paused || p.state === "running";
   const stopped = p.state === "cancelled" || p.state === "cancelling";
   if (!active && !open && !(stopped && p.steps.length)) return null;
+  // The session protocol keeps all active steps but only a recent window of settled steps.
+  const failures = p.steps.filter((step) => step.state === "failed").length;
   const tasks =
     view.taskMode === "task"
       ? view.tasks.filter((task) => task.status !== "completed").map((task) => task.subject)
@@ -79,9 +82,10 @@ export function TurnProgress({ view, open, toggle }: { view: SessionView; open: 
         >
           <ListChecks className="size-3.5 shrink-0 text-fg-3" />
           <span className="truncate" role="status">
-            {current(p, view.retrying)}
+            {current(p, view)}
           </span>
           {p.completed > 0 && <span className="shrink-0 text-fg-3 tabular-nums">{t("已完成 {count} 步", { count: p.completed })}</span>}
+          {failures > 0 && <span className="shrink-0 text-danger tabular-nums">{t("近期失败 {count} 次", { count: failures })}</span>}
           <ChevronDown className={open ? "size-3 shrink-0 rotate-180" : "size-3 shrink-0"} />
         </button>
         {active && (
@@ -102,25 +106,31 @@ export function TurnProgress({ view, open, toggle }: { view: SessionView; open: 
           {paused && <p>{t("已启动的操作可以收尾，继续前不会启动新工具。")}</p>}
           {stopped && <p>{t("后续操作已停止。已经生效的更改不会自动撤回。")}</p>}
           {p.background > 0 && <p>{t("后台运行 {count} 项", { count: p.background })}</p>}
-          {p.steps
-            .slice()
-            .reverse()
-            .map((step, i) => (
-              <div key={`${step.id}-${i}`} className="flex items-baseline justify-between gap-2">
-                <span className="truncate">{step.name}</span>
-                <span className="shrink-0 text-fg-3">{waitingLabel(view, step.id) ?? stateLabel(step.state)}</span>
-              </div>
-            ))}
-          {tasks.length > 0 && <p className="mt-1 text-fg-3">{t("未完成的任务")}</p>}
+          {tasks.length > 0 && <p className="text-fg-3">{t("未完成的任务")}</p>}
           {tasks.map((task, i) => (
-            <p key={`${i}-${task}`} className="break-words">
+            <p key={`${i}-${task}`} className="break-words font-medium">
               {task}
             </p>
           ))}
+          {p.steps.length > 0 && <p className="mt-1 text-fg-3">{t("最近操作")}</p>}
+          {p.steps
+            .slice()
+            .reverse()
+            .map((step, i) => {
+              const action = progressAction(view, step);
+              return (
+                <div key={`${step.id}-${i}`} className="flex items-baseline justify-between gap-2">
+                  <span className="truncate" title={`${step.name} · ${action}`}>
+                    {action}
+                  </span>
+                  <span className={step.state === "failed" || step.state === "denied" ? "shrink-0 text-danger" : "shrink-0 text-fg-3"}>
+                    {waitingLabel(view, step.id) ?? stateLabel(step.state)}
+                  </span>
+                </div>
+              );
+            })}
           {!p.steps.length && !tasks.length && !p.background && <p className="text-fg-3">{t("还没有工具执行记录。")}</p>}
-          {p.steps.some((step) => step.state === "denied" || step.state === "failed") && (
-            <p className="mt-1">{t("展开对应步骤可查看原因。可补充要求，或取消任务。")}</p>
-          )}
+          {p.steps.some((step) => step.state === "denied" || step.state === "failed") && <p className="mt-1">{t("可在对话中展开对应操作，查看失败原因。")}</p>}
         </div>
       )}
     </section>

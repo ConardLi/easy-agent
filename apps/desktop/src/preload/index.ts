@@ -50,6 +50,7 @@ const api: DesktopApi = {
     update: (id, patch) => ipcRenderer.invoke(IPC.workspacesUpdate, id, patch),
     branch: (id) => ipcRenderer.invoke(IPC.workspacesBranch, id),
     files: (id, query) => ipcRenderer.invoke(IPC.workspacesFiles, id, query),
+    media: (id, source) => ipcRenderer.invoke(IPC.workspacesMedia, id, source),
     onChange: (listener) => subscribe<[WorkspacesState]>(IPC.workspacesChanged, listener),
   },
   agent: {

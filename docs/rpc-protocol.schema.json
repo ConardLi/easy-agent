@@ -3464,6 +3464,45 @@
             },
             "method": {
               "type": "string",
+              "const": "session/history"
+            },
+            "params": {
+              "type": "object",
+              "properties": {
+                "sessionId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "sessionId"
+              ]
+            }
+          },
+          "required": [
+            "jsonrpc",
+            "method"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "jsonrpc": {
+              "type": "string",
+              "const": "2.0"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "method": {
+              "type": "string",
               "const": "session/rename"
             },
             "params": {
@@ -13602,6 +13641,28 @@
             "sessions"
           ]
         },
+        "session/history": {
+          "type": "object",
+          "properties": {
+            "segments": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {}
+              }
+            },
+            "revertedToolUses": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "segments",
+            "revertedToolUses"
+          ]
+        },
         "session/read": {
           "type": "object",
           "properties": {
@@ -16463,6 +16524,7 @@
         "session/create",
         "session/resume",
         "session/list",
+        "session/history",
         "session/read",
         "session/rename",
         "session/delete",

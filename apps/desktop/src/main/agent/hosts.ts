@@ -68,6 +68,11 @@ export class HostManager {
     return host.status;
   }
 
+  isTrusted(workspaceId: string): boolean {
+    const status = this.#hosts.get(keyOf(workspaceId, null))?.host.status;
+    return status?.state === "ready" && status.init.workspace.projectTrusted;
+  }
+
   /**
    * Restart every process of the workspace with the trust mode; trust is
    * decided when a process initializes, and the other Agents' processes take

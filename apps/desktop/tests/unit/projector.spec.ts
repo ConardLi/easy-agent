@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
-import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
+import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState, withHistory } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
 import { setLocale, shown } from "../../src/shared/i18n";
 
@@ -37,6 +37,78 @@ function run(view: SessionView, bodies: Record<string, unknown>[]): SessionView 
 
 const start = () => viewFromState("w1", state(), 0);
 const user = (text: string) => ({ role: "user", content: text });
+
+test("a full compaction keeps earlier prompts and shows the retained tail only once, even if the snapshot grew", () => {
+  const messages = [
+    user("This session is being continued from a previous conversation.\n\nRecent messages are preserved verbatim."),
+    { role: "assistant", content: "[CompactBoundary] type=auto messages=2" },
+    user("keep"),
+  ];
+  const view = run(start(), [
+    { type: "messages_changed", messages: [user("before"), user("keep")] },
+    { type: "messages_changed", messages },
+    { type: "compacted", trigger: "auto" },
+    { type: "messages_changed", messages: [...messages, { role: "assistant", content: "after" }] },
+  ]);
+  const prompts = blocksOf(view).filter((block) => block.kind === "user");
+  expect(prompts.map((prompt) => prompt.text)).toEqual(["before", "keep"]);
+  expect(prompts[0]).not.toHaveProperty("messageIndex");
+  expect(prompts[1]?.messageIndex).toBe(2);
+  expect(view.archived).toHaveLength(1);
+});
+
+test("a snapshot and a history reply in either order cannot replace or duplicate active messages", () => {
+  const current = state({ messages: [{ role: "user", content: "current" }] });
+  const history = {
+    segments: [[{ role: "user" as const, content: "earlier" }], [{ role: "user" as const, content: "middle" }]],
+    revertedToolUses: ["old-edit"],
+  };
+  const restored = withHistory(viewFromState("w1", current, -1), history);
+  const view = withHistory(viewFromState("w1", current, 4, restored), history);
+  expect(view.messages).toBe(current.messages);
+  expect(view.reverted).toEqual(["old-edit"]);
+  const blocks = blocksOf(view);
+  expect(new Set(blocks.map((block) => block.id)).size).toBe(3);
+  expect(blocks.map((block) => block.kind === "user" && block.text)).toEqual(["earlier", "middle", "current"]);
+  expect(blocks.slice(0, 2).every((block) => !("messageIndex" in block))).toBe(true);
+  expect(blocks.at(-1)).toHaveProperty("messageIndex", 0);
+});
+
+test("redacted reasoning never enters the view and compacted turns have a single localized boundary", () => {
+  const hidden = { role: "assistant", content: [{ type: "redacted_thinking", data: "opaque-secret" }] };
+  const previous = [user("first"), hidden, hidden, hidden];
+  const messages = [
+    user("This session is being continued from a previous conversation"),
+    { role: "assistant", content: "[CompactBoundary] type=auto messages=4 compacted_tool_ids=private-id" },
+    hidden,
+  ];
+  const live = run(start(), [
+    { type: "messages_changed", messages: previous },
+    { type: "messages_changed", messages },
+    { type: "compacted", trigger: "auto" },
+  ]);
+  const blocks = blocksOf(live);
+  expect(blocks.filter((b) => b.kind === "thinking")).toMatchObject([{ redacted: true, text: "" }]);
+  expect(blocks.filter((b) => b.kind === "notice")).toMatchObject([{ icon: "compact", text: "上下文已自动压缩" }]);
+  expect(JSON.stringify(blocks)).not.toMatch(/opaque-secret|private-id|CompactBoundary/);
+  const restored = blocksOf(run(start(), [{ type: "messages_changed", messages }]));
+  expect(restored.filter((b) => b.kind === "notice")).toMatchObject([{ icon: "compact" }]);
+  const mixed = blocksOf(
+    run(start(), [
+      {
+        type: "messages_changed",
+        messages: [
+          user("second"),
+          hidden,
+          { role: "assistant", content: [{ type: "thinking", thinking: "visible" }] },
+          { role: "assistant", content: "[CompactBoundary] is a marker" },
+        ],
+      },
+    ]),
+  );
+  expect(mixed.filter((b) => b.kind === "thinking")).toMatchObject([{ text: "visible" }]);
+  expect(mixed.at(-1)).toMatchObject({ kind: "assistant", text: "[CompactBoundary] is a marker" });
+});
 
 test("display metadata survives partial input, completion and restored snapshots", () => {
   const render = { kind: "diff", summaryKey: "destination" } as const;
@@ -393,6 +465,28 @@ test("a prompt is sent again without the image markers, with its images", () => 
   } as SessionState["messages"][number];
   expect(promptOf(message)).toEqual({ text: "what is this?", images: [{ data: "AAAA", mimeType: "image/png" }] });
   expect(promptOf(undefined)).toEqual({ text: "", images: [] });
+});
+
+test("image-only prompts render one thumbnail with no SDK notice or chip, both live and after restore", () => {
+  const image = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } } as const;
+  const message = { role: "user", content: [{ type: "text", text: "[Image #7]" }, image] } as SessionState["messages"][number];
+  const live = run(start(), [
+    { type: "turn_started", turnId: "t1", input: "[Image #7]", source: "user", runsModel: true },
+    { type: "notice", tone: "info", title: "Image attached", body: "[Image #7]" },
+    { type: "messages_changed", messages: [message] },
+  ]);
+  for (const view of [live, viewFromState("w1", state({ messages: [message] }), 0)]) {
+    expect(blocksOf(view)).toMatchObject([{ kind: "user", text: "", attachments: [{ kind: "image", dataUrl: "data:image/png;base64,AAAA" }] }]);
+  }
+  const caption = {
+    role: "user",
+    content: [{ type: "text", text: "Compare [Image #7] here\n[Image #8]\n[Image #9]" }, image, image],
+  } as SessionState["messages"][number];
+  expect(promptOf(caption).text).toBe("Compare [Image #7] here");
+  expect(promptOf({ role: "user", content: "[Image #7]" }).text).toBe("[Image #7]");
+  expect(blocksOf(run(start(), [{ type: "notice", tone: "error", title: "Image failed", body: "invalid" }]))).toMatchObject([
+    { kind: "notice", detail: "invalid" },
+  ]);
 });
 
 test("output of the picker commands is replaced by a notice of the change", () => {

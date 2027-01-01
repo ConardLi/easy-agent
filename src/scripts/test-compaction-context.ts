@@ -60,7 +60,7 @@ const { installHarness, uninstallHarness } = await import("../harness/active.js"
 const { ClearedContent, compactMessages, estimateSentTokens, extractSummary, modelView, OLD_TOOL_RESULT_PLACEHOLDER } =
   await import("../context/compaction.js");
 const { RESTORED_STATE_HEADING, restoreWorkingState } = await import("../context/compactionRestore.js");
-const { getAutoCompactThreshold } = await import("../utils/tokens.js");
+const { estimateMessageTokens, getAutoCompactThreshold } = await import("../utils/tokens.js");
 const { resetSettingsCache } = await import("../config/sources.js");
 const { createAgentRuntime } = await import("../sdk/index.js");
 type MessageParam = import("@anthropic-ai/sdk/resources/messages.js").MessageParam;
@@ -122,6 +122,89 @@ const big = (label: string, size = 1_200) => `${label}\n${"x".repeat(size)}`;
 const noteCount = (messages: MessageParam[]) => text(messages).split(OLD_TOOL_RESULT_PLACEHOLDER).length - 1;
 
 try {
+  await check("display history respects rewrites, retained tails, clears and attachment ownership", async () => {
+    const { compactedHistory } = await import("../session/compactedHistory.js");
+    type Entry = import("../session/storage.js").TranscriptEntry;
+    const line = (message: MessageParam, messageId: string | null = "turn"): Entry => ({
+      type: "message",
+      ...(messageId ? { messageId } : {}),
+      role: message.role === "assistant" ? "assistant" : "user",
+      message,
+      timestamp: "now",
+    });
+    const prompt = (content: string) => line({ role: "user", content });
+    const boundary = (reason?: "clear" | "rewind"): Entry => ({
+      type: "compaction",
+      trigger: reason ? "manual" : "auto",
+      timestamp: "now",
+      ...(reason ? { reason } : {}),
+    });
+    const snapshot = (tail = false) => [
+      prompt(
+        `This session is being continued from a previous conversation. ${tail ? "Recent messages are preserved verbatim." : ""}`,
+      ),
+      line({ role: "assistant", content: "[CompactBoundary] type=auto messages=5" }),
+    ];
+    const image = (data: string) =>
+      ({ type: "image", source: { type: "base64", media_type: "image/png", data } }) as const;
+    const records = [
+      prompt("before clear"),
+      boundary(),
+      ...snapshot(),
+      boundary("clear"),
+      line({ role: "user", content: [image("pasted")] }),
+      line({
+        role: "assistant",
+        content: [
+          { type: "redacted_thinking", data: "opaque" },
+          { type: "tool_use", name: "Read", id: "photo", input: {} },
+        ],
+      }),
+      line({
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "photo",
+            content: [image("encoded-tool-bytes"), { type: "text", text: "dimensions" }],
+          },
+        ],
+      }),
+      prompt("preserved"),
+      boundary(),
+      ...snapshot(true),
+      line({ role: "user", content: "preserved" }, null), // A custom strategy can copy the message without its turn ID.
+      prompt("rewound"),
+      boundary("rewind"),
+      ...snapshot(true),
+      prompt("preserved"),
+      prompt("again"),
+      boundary(),
+      ...snapshot(),
+      prompt("again"),
+    ];
+    const original = JSON.stringify(records);
+    const segments = compactedHistory(records);
+    assert.deepEqual(
+      segments.map((part) => part.length),
+      [3, 4],
+    );
+    const display = JSON.stringify(segments);
+    assert.doesNotMatch(display, /before clear|rewound|encoded-tool-bytes|opaque/);
+    assert.match(display, /pasted/);
+    assert.match(display, /dimensions/);
+    assert.deepEqual(
+      segments
+        .flat()
+        .filter((m) => m.content === "preserved" || m.content === "again")
+        .map((m) => m.content),
+      ["preserved", "again"],
+    );
+    assert.equal(JSON.stringify(records), original);
+    assert.deepEqual(compactedHistory([...records, boundary("clear"), prompt("fresh")]), []);
+    assert.deepEqual(compactedHistory([prompt("old"), boundary(), prompt("legacy clear")]), []);
+  });
+
   console.log("Clearing old tool results");
 
   // Eight pairs, the last eight messages kept: the first four results are old.
@@ -248,6 +331,56 @@ try {
     await withCompaction({ ...low, microcompact: false }, async () => {
       const result = await compactMessages(history(), undefined, { model: FIXTURE_MODEL, idleMs: 24 * 60 * 60_000 });
       assert.equal(result.didMicroCompact, false, "microcompact off clears nothing");
+    });
+  });
+
+  await check("a mixed Read result budgets media once, without counting encoded bytes as text", async () => {
+    const png = (data: string) =>
+      ({ type: "image", source: { type: "base64", media_type: "image/png", data } }) as const;
+    const image = png("a".repeat(1_978_000));
+    const pdf = {
+      type: "document",
+      source: { type: "base64", media_type: "application/pdf", data: "b".repeat(600_000) },
+    } as const;
+    const caption = { type: "text", text: "Read image preview.png" } as const;
+    type Result = Extract<Exclude<MessageParam["content"], string>[number], { type: "tool_result" }>;
+    const result = (content?: Result["content"]): MessageParam => ({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "read", content }],
+    });
+    const plain = estimateMessageTokens(result([caption]));
+    const media =
+      estimateMessageTokens({ role: "user", content: [image, pdf] }) -
+      estimateMessageTokens({ role: "user", content: [] });
+    assert.ok(media > 0);
+    assert.equal(estimateMessageTokens(result([caption, image, pdf])), plain + media);
+    assert.equal(
+      estimateMessageTokens(result([caption, image])),
+      estimateMessageTokens(result([caption, png("AAAA")])),
+    );
+    assert.equal(estimateMessageTokens(result([caption, { type: "tool_reference", tool_name: "Read" }])), plain);
+    assert.ok(estimateMessageTokens(result()) > 0);
+    assert.ok(estimateMessageTokens(result([image, { type: "text", text: "x".repeat(200_000) }])) > 90_000);
+
+    await withCompaction({ contextWindow: 1_050_000 }, async () => {
+      const usage = { input_tokens: 31_230, output_tokens: 31 };
+      const messages: MessageParam[] = [
+        { role: "user", content: "review the preview" },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "read", name: "Read", input: { file_path: "preview.png" } }],
+        },
+        result([caption, image]),
+      ];
+      const options = { model: FIXTURE_MODEL, usage, usageAnchorIndex: 1, cleared: new ClearedContent() };
+      const estimated = estimateSentTokens(messages, options.cleared, options);
+      assert.ok(estimated > 31_261 && estimated < 35_000, String(estimated));
+      const requests = fixture.requests.length;
+      const compacted = await compactMessages(messages, undefined, options);
+      assert.equal(compacted.didCompact, false);
+      assert.equal(compacted.didMicroCompact, false);
+      assert.equal(fixture.requests.length, requests);
+      assert.equal(compacted.messages[2], messages[2]);
     });
   });
 
@@ -937,6 +1070,10 @@ try {
           assert.equal(fixture.requests.slice(before).filter(isSummaryRequest).length, compact ? 1 : 0);
           const history = session.getState().messages;
           assert.equal(text(history).includes("CompactBoundary"), compact);
+          const display = await runtime.readSessionHistory(branch);
+          assert.equal(display.segments.length, compact ? 1 : 0);
+          assert.deepEqual((await runtime.readSession(branch)).messages, history);
+          if (compact) assert.deepEqual([...display.segments.flat(), ...history.slice(2)], original);
           await session.close();
           const resumed = await runtime.resumeSession(branch, { model: "review" });
           assert.deepEqual(resumed.getState().messages, history);

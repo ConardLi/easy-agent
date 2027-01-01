@@ -164,6 +164,7 @@ export class RpcServer {
         ...(includeArchived ? { includeArchived } : {}),
       }),
     }),
+    "session/history": async ({ sessionId }) => this.#requireRuntime().readSessionHistory(sessionId),
     "session/read": async ({ sessionId }) => this.#requireRuntime().readSession(sessionId),
     "session/rename": async ({ sessionId, title }) => ({
       session: await this.#requireRuntime().renameSession(sessionId, title),
