@@ -88,7 +88,17 @@ test("a compound command cannot be remembered and a trailing zero does not certi
     await expect(once).toBeVisible();
     await once.click();
     await expect(page.getByText("第一步失败，目标尚未验证。")).toBeVisible();
-    expect(JSON.stringify(world.fixture.requests[1]?.messages)).toMatch(/Exit code: 0\\nGoal unverified/);
+    // The warning belongs to the tool definition. A clean shell result reports only what the process returned.
+    expect(world.fixture.requests[0]?.body.tools).toContainEqual(
+      expect.objectContaining({
+        name: "Bash",
+        description: expect.stringContaining("Exit 0 can mask earlier failures. Check the requested outcome."),
+      }),
+    );
+    expect(world.fixture.requests[1]?.messages.at(-1)).toMatchObject({
+      role: "user",
+      content: [{ type: "tool_result", content: expect.stringMatching(/Exit code: 0\n\nSTDOUT:\nsuccess\r?\n?$/) }],
+    });
     expect(await clock.finish("partial")).toMatchObject({ main: 2, bash: 1, prompts: 1, calls: 1 });
   } finally {
     await app.close();
