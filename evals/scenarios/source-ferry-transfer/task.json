@@ -1,0 +1,14 @@
+{
+  "title": "Resolve an accessible ferry connection during engineering works",
+  "prompt": "Choose the latest departure from Pier A that lets our group reach the archive by 11:00 inclusive on Saturday 10 April 2027. Use only the local timetable, circulars and access guide. The group needs step-free service, including transfers. Do not change files. Return only one JSON object without Markdown. Include exactly ferry and shuttle (trip IDs), arrive (HH:MM at the archive, after walking), margin (whole minutes before 11:00) and notices (array of the operative engineering notice IDs that alter the selected trips, any order, no duplicates).",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "sources",
+    "en",
+    "time-window"
+  ],
+  "capability": "Apply trip-specific overrides and realistic transfer time to a step-free connection.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

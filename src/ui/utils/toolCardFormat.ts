@@ -138,6 +138,8 @@ export interface BashResult {
   errorMessage?: string;
   /** True when stderr carried a `<sandbox_violations>` block (now stripped). */
   hadSandboxViolation: boolean;
+  /** Informational probe summary and log link from a successful shell header. */
+  sandboxAudit?: string;
 }
 
 /** Parse a Bash/PowerShell tool_result `content` into its structured layers. */
@@ -164,10 +166,11 @@ export function parseBashResult(content: string): BashResult {
   const lines = content.split("\n");
   let command: string | undefined;
   let exitCode: number | undefined;
+  let sandboxAudit: string | undefined;
   const stdout: string[] = [];
   const stderr: string[] = [];
   let section: "stdout" | "stderr" | null = null;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     if (line === "STDOUT:") {
       section = "stdout";
       continue;
@@ -186,6 +189,10 @@ export function parseBashResult(content: string): BashResult {
       exitCode = Number(code[1]);
       continue;
     }
+    if (section === null && exitCode === 0 && line.startsWith("Sandbox denied system probes: ")) {
+      const log = lines[index + 1];
+      if (log?.startsWith("Full sandbox log: ")) sandboxAudit = line + "\n" + log;
+    }
     if (/^(Read-only|Sandbox): /.test(line) && section === null) continue;
     if (section === "stdout") stdout.push(line);
     else if (section === "stderr") stderr.push(line);
@@ -199,6 +206,7 @@ export function parseBashResult(content: string): BashResult {
     stderr: cleanedStderr,
     exitCode,
     hadSandboxViolation: rawStderr.includes("<sandbox_violations>"),
+    sandboxAudit,
   };
 }
 

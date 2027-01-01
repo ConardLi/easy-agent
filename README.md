@@ -196,7 +196,7 @@ git diff | eagent -p "review this patch"         # combine stdin and a prompt
 
 Structured JSON and NDJSON messages follow the versioned [headless output schema](./docs/headless-output.md). Unknown cost is reported as `null`, not as a measured zero.
 
-To measure how often an Agent completes coding tasks with a particular model, see [running the evaluation suite](./docs/evaluation.md).
+Use the [evaluation guide](./docs/evaluation.md) to measure how often an Agent completes coding and general tasks with a particular model, including document editing, data analysis and planning.
 
 Run `eagent --help` for every startup option. Useful REPL commands include:
 

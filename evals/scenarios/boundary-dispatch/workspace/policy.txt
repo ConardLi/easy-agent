@@ -1,0 +1,4 @@
+Only the current revision counts. Either owner's veto (latest decision DENY)
+means reject. With no veto, release requires both roles OPS and QA to approve
+and the approving people must be different. Any other outcome is hold.
+The last row for a given shipment, revision and role replaces earlier rows.

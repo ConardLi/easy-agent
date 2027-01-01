@@ -1,0 +1,16 @@
+diff --git a/retreat.json b/retreat.json
+new file mode 100644
+index 0000000..c0a659c
+--- /dev/null
++++ b/retreat.json
+@@ -0,0 +1,10 @@
++{
++  "offers": [
++    "V2",
++    "T2",
++    "C1",
++    "W1"
++  ],
++  "cost": 1025,
++  "points": 35
++}

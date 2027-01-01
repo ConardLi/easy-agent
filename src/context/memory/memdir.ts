@@ -3,8 +3,9 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { MemoryEntry, MemoryFrontmatter, MemoryType } from "./memoryTypes.js";
 import { isMemoryType } from "./memoryTypes.js";
+import { withFileLock } from "../../utils/atomicFile.js";
 import { getProjectsRoot } from "../../utils/paths.js";
-import { ensurePrivateDirectory, writePrivateFile } from "../../utils/privateData.js";
+import { createPrivateFileIfMissing, ensurePrivateDirectory, writePrivateFile } from "../../utils/privateData.js";
 
 export const MEMORY_ENTRYPOINT = "MEMORY.md";
 export const MAX_ENTRYPOINT_LINES = 200;
@@ -82,9 +83,10 @@ export async function ensureMemoryDirExists(cwd: string): Promise<string> {
   await ensurePrivateDirectory(memoryDir);
   const entrypoint = path.join(memoryDir, MEMORY_ENTRYPOINT);
   try {
-    await fs.access(entrypoint);
-  } catch {
-    await writePrivateFile(entrypoint, "# Project Memory\n\n");
+    if (!(await fs.lstat(entrypoint)).isFile()) throw new Error("Expected a regular project memory index.");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    await createPrivateFileIfMissing(entrypoint, "# Project Memory\n\n");
   }
   return memoryDir;
 }
@@ -143,7 +145,14 @@ function truncateEntrypoint(raw: string): { content: string; warning?: string } 
 }
 
 function buildPointerLine(entry: MemoryEntry): string {
-  return `- [${normalizeLine(entry.title)}](${entry.fileName}) — ${normalizeLine(entry.hook)}`;
+  const title = normalizeLine(entry.title).replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
+  const target = entry.fileName
+    .split(path.sep)
+    .map(encodeURIComponent)
+    .join("/")
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
+  return `- [${title}](${target}) — ${normalizeLine(entry.hook)}`;
 }
 
 export function formatMemorySystemLocation(memoryDir: string): string[] {
@@ -152,7 +161,6 @@ export function formatMemorySystemLocation(memoryDir: string): string[] {
     `You have a persistent, file-based project memory system at \`${memoryDir}\`.`,
     `The memory index file is \`${entrypointPath}\`.`,
     `The index points to topic memory files stored under \`${memoryDir}\` (including subdirectories).`,
-    "Before creating a new memory, inspect existing topic files and update the best match when possible.",
   ];
 }
 
@@ -168,6 +176,7 @@ async function collectMemoryMarkdownFiles(memoryDir: string, currentDir = memory
   const dirents = await fs.readdir(currentDir, { withFileTypes: true });
   const nested = await Promise.all(
     dirents.map(async (entry) => {
+      if (currentDir === memoryDir && entry.name === `${MEMORY_ENTRYPOINT}.lock`) return [];
       const fullPath = path.join(currentDir, entry.name);
       if (entry.isDirectory()) {
         return collectMemoryMarkdownFiles(memoryDir, fullPath);
@@ -248,11 +257,7 @@ export async function listMemoryFiles(cwd: string): Promise<MemoryDocument[]> {
   );
 }
 
-function slugifyMemoryFileName(name: string): string {
-  return sanitizeSlug(name).replace(/\.+/g, "-") + ".md";
-}
-
-async function rewriteEntrypoint(memoryDir: string, entries: MemoryEntry[]): Promise<void> {
+async function rewriteEntrypoint(memoryDir: string, entries: MemoryEntry[]): Promise<string> {
   const entrypointPath = path.join(memoryDir, MEMORY_ENTRYPOINT);
   const unique = new Map<string, string>();
   for (const entry of entries) {
@@ -263,22 +268,36 @@ async function rewriteEntrypoint(memoryDir: string, entries: MemoryEntry[]): Pro
   const truncated = truncateEntrypoint(bodyLines.join("\n"));
   const finalText = [truncated.content, truncated.warning].filter(Boolean).join("\n\n") + "\n";
   await writePrivateFile(entrypointPath, finalText);
+  return finalText;
 }
 
-async function findExistingMemoryFile(cwd: string, name: string, description: string): Promise<string | null> {
-  const docs = await listMemoryFiles(cwd);
-  const normalizedName = normalizeLine(name).toLowerCase();
-  const normalizedDescription = normalizeLine(description).toLowerCase();
+// Keep topic names portable and distinct from the managed index, including on
+// case-insensitive filesystems. A tool-supplied name must be a single leaf.
+function validTopicFile(name: string): boolean {
+  return (
+    name.length > 3 &&
+    name.endsWith(".md") &&
+    !/[<>:"/\\|?*\p{Cc}\p{Zl}\p{Zp}]/u.test(name) &&
+    name.toLowerCase() !== MEMORY_ENTRYPOINT.toLowerCase() &&
+    !/^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³]) *\./i.test(name)
+  );
+}
 
-  const exact = docs.find((doc) => doc.frontmatter.name.toLowerCase() === normalizedName);
-  if (exact) return exact.fileName;
-
-  const similar = docs.find((doc) => {
-    const existing = `${doc.frontmatter.name} ${doc.frontmatter.description}`.toLowerCase();
-    return existing.includes(normalizedName) || existing.includes(normalizedDescription);
-  });
-
-  return similar?.fileName ?? null;
+async function newTopicFile(memoryDir: string, name: string, requested?: string): Promise<string> {
+  // Include non-memory files, directories and links, which the index skips.
+  const taken = new Set((await fs.readdir(memoryDir)).map((entry) => entry.normalize().toLowerCase()));
+  if (requested !== undefined) {
+    if (taken.has(requested.normalize().toLowerCase())) {
+      throw new Error("That memory file is occupied. Omit file_name for automatic naming.");
+    }
+    return requested;
+  }
+  const slug = sanitizeSlug(name).replace(/\.+/g, "-").replace(/^-+/, "") || "topic";
+  let fileName = `${slug}.md`;
+  // A numeric suffix always avoids the reserved names. Only existing entries
+  // can occupy one of the remaining candidates.
+  for (let n = 2; !validTopicFile(fileName) || taken.has(fileName); n++) fileName = `${slug}-${n}.md`;
+  return fileName;
 }
 
 export async function writeProjectMemory(input: {
@@ -288,36 +307,40 @@ export async function writeProjectMemory(input: {
   type: MemoryType;
   content: string;
   fileName?: string;
-}): Promise<{ filePath: string; fileName: string; updatedExisting: boolean }> {
+}): Promise<{ filePath: string; fileName: string; updatedExisting: boolean; indexed: boolean }> {
+  if (input.fileName !== undefined && !validTopicFile(input.fileName)) {
+    throw new Error("Use a plain .md file name other than MEMORY.md, or omit file_name.");
+  }
+  const title = normalizeLine(input.name);
+  const description = normalizeLine(input.description);
+  if (!title || !description || !isMemoryType(input.type)) throw new Error("Missing or invalid memory metadata.");
+  const header = ["---", `name: ${title}`, `description: ${description}`, `type: ${input.type}`, "---"].join("\n");
+  // A client may repeat the exact generated header. Preserve unrelated Markdown.
+  let content = input.content.trim();
+  if (content === header || content.startsWith(header + "\n")) content = content.slice(header.length).trim();
+  if (!content) throw new Error("Provide a non-empty memory body.");
+
   const memoryDir = await ensureMemoryDirExists(input.cwd);
-  const existingFileName = input.fileName ?? (await findExistingMemoryFile(input.cwd, input.name, input.description));
-  const fileName = existingFileName ?? slugifyMemoryFileName(input.name);
-  const filePath = path.join(memoryDir, fileName);
-
-  const body = [
-    "---",
-    `name: ${normalizeLine(input.name)}`,
-    `description: ${normalizeLine(input.description)}`,
-    `type: ${input.type}`,
-    "---",
-    "",
-    input.content.trim(),
-    "",
-  ].join("\n");
-
-  await writePrivateFile(filePath, body);
-  const docs = await listMemoryFiles(input.cwd);
-  await rewriteEntrypoint(
-    memoryDir,
-    docs.map((doc) => ({
-      fileName: doc.fileName,
-      filePath: doc.filePath,
-      title: doc.frontmatter.name,
-      hook: doc.frontmatter.description,
-    })),
-  );
-
-  return { filePath, fileName, updatedExisting: Boolean(existingFileName) };
+  return withFileLock(path.join(memoryDir, MEMORY_ENTRYPOINT), async () => {
+    const matches = (await loadMemoryHeaders(input.cwd)).filter(
+      (doc) => doc.title.toLowerCase() === title.toLowerCase() && doc.frontmatter.type === input.type,
+    );
+    const existing = input.fileName
+      ? matches.find((doc) => doc.fileName.normalize() === input.fileName?.normalize())
+      : matches.length === 1
+        ? matches[0]
+        : undefined;
+    if (matches.length && !existing) throw new Error("This topic exists. Specify its exact file_name to update.");
+    const fileName = existing?.fileName ?? (await newTopicFile(memoryDir, title, input.fileName));
+    const filePath = path.join(memoryDir, fileName);
+    await writePrivateFile(filePath, `${header}\n\n${content}\n`);
+    const docs = await loadMemoryHeaders(input.cwd);
+    const saved = docs.find((doc) => doc.fileName.normalize() === fileName.normalize());
+    if (!saved) throw new Error("Memory was written but could not be verified.");
+    const index = await rewriteEntrypoint(memoryDir, docs);
+    const indexed = index.split("\n").includes(buildPointerLine(saved));
+    return { filePath, fileName, updatedExisting: !!existing, indexed };
+  });
 }
 
 export function shouldIgnoreMemory(query: string): boolean {
@@ -331,10 +354,8 @@ export function buildMemoryPromptInstructions(): string[] {
   return [
     "Use memory only for information that will be useful in future conversations and cannot be derived directly from the current repo state.",
     "Supported memory types: user, feedback, project, reference.",
-    "When saving a memory, write one markdown file with frontmatter: name, description, type.",
-    `After writing or updating a memory file, update ${MEMORY_ENTRYPOINT} with a one-line pointer in the form: - [Title](file.md) — one-line hook.`,
-    `${MEMORY_ENTRYPOINT} is an index, not a place to store full memory content.`,
-    `Keep ${MEMORY_ENTRYPOINT} under ${MAX_ENTRYPOINT_LINES} lines and ${MAX_ENTRYPOINT_BYTES} bytes.`,
-    "Before creating a new memory, inspect existing topic memory files and update the best match when possible.",
+    "Only persist information within the user's scope. A correction limited to this task stays in the conversation.",
+    "To save, use MemoryWrite when available. Give the Markdown body only. The tool adds frontmatter, maintains MEMORY.md and reports the result. Do not manage its files with shell or workspace tools.",
+    "Use the provided index to identify a topic. Reuse its exact name and type to replace the topic, preserving relevant prior details.",
   ];
 }

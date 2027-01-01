@@ -1,6 +1,7 @@
-import type { Tool, ToolContext, ToolResult } from "./Tool.js";
+import { SHELL_OUTCOME, type Tool, type ToolContext, type ToolResult } from "./Tool.js";
 import {
   annotateSandboxFailure,
+  sandboxProbeNote,
   summarizeSandboxEvents,
   annotateStderrWithSandboxFailures,
   buildSandboxProfile,
@@ -11,10 +12,14 @@ import {
   type ResolvedSandboxSettings,
   type SandboxedCommand,
 } from "../sandbox/index.js";
+import { currentDispatch } from "../core/sessionControl.js";
 import { appendBashProgress, completeBashProgress, startBashProgress } from "../state/bashProgressStore.js";
 import { readMergedEnv } from "../utils/settings.js";
 import { childProcessEnvironment, runtimeShell } from "../config/environment.js";
-import { analyzeBashCommand } from "./bashReadOnlyAnalysis.js";
+import { analyzeBashCommand, type BashReadOnlyAnalysis } from "./bashReadOnlyAnalysis.js";
+import { unsafeDirectoryCleanup, UNSAFE_DIRECTORY_CLEANUP } from "./shellCleanup.js";
+import { readBeforeEditActive } from "./fileReads.js";
+import { resolveSafePath } from "./pathUtils.js";
 import { type ControlledProcessResult, runControlledProcess } from "../utils/controlledProcess.js";
 import { type ShellToolLimits, shellToolLimits } from "./shellToolConfig.js";
 import { newOutputFile, OutputSpool, readEndDirectory, type ShellSession, withCwdTrap } from "./shellSession.js";
@@ -75,12 +80,13 @@ export async function managedShellCall(
   if (!input.command) {
     return { content: "Error: command is required", isError: true };
   }
+  if (unsafeDirectoryCleanup(input.command)) return { content: UNSAFE_DIRECTORY_CLEANUP, isError: true };
   const readOnlyAnalysis = analyzeBashCommand(input.command);
 
   const limits = shellToolLimits(this.name);
   const timeout = resolveTimeouts(input, limits);
   if (typeof timeout === "string") return { content: `Error: ${timeout}`, isError: true };
-  const { timeoutMs, idleTimeoutMs } = timeout;
+
   const background = input.run_in_background === true;
   const session = context.shell;
   if (background && !limits.background) {
@@ -196,7 +202,9 @@ export async function managedShellCall(
     sandboxLabel = `disabled (${sandboxDecision.reason})`;
   }
 
-  if (context.abortSignal?.aborted) {
+  const dispatch = currentDispatch();
+  const deadline = dispatch?.deadline;
+  if (dispatch?.cancelled || context.abortSignal?.aborted) {
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
     if (cwdFile) readEndDirectory(cwdFile);
     return { content: "Command aborted", isError: true };
@@ -211,6 +219,12 @@ export async function managedShellCall(
         cwd: start.cwd,
         env: spawnEnv,
       });
+      if (deadline) {
+        const release = deadline.onExpiry(() => {
+          void session.background.kill(started.id).catch(() => {});
+        });
+        void started.exited.then(release);
+      }
       return {
         content: [
           `Command: ${input.command}`,
@@ -234,6 +248,13 @@ export async function managedShellCall(
 
   // Publish output only after command preparation succeeds. This prevents a
   // failed fail-closed setup from leaving a stale running indicator.
+  const budget = foregroundTimeouts(timeout, limits);
+  if ("content" in budget) {
+    if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
+    if (cwdFile) readEndDirectory(cwdFile);
+    return budget;
+  }
+  const { timeoutMs, idleTimeoutMs, deadlineLimited } = budget;
   const progressId = context.toolUseId;
   if (progressId) startBashProgress(progressId, timeoutMs);
   const spool = new OutputSpool(limits.maxOutputBytes);
@@ -271,23 +292,34 @@ export async function managedShellCall(
     const cwdNote = run.reason === "completed" && session ? session.remember(endDirectory, context.cwd) : undefined;
 
     // Tag sandbox denials for the model while retaining bounded stderr.
-    const annotatedStderr = sandboxCommand
-      ? shellDiagnostics(
-          run.stderr,
-          run.exitCode,
-          annotateSandboxFailure(sandboxCommand.commandId, "", run.exitCode),
-          session,
-        )
-      : run.stderr;
+    const { stderr, audit } = sandboxCommand
+      ? shellDiagnostics(run, annotateSandboxFailure(sandboxCommand.commandId, "", run.exitCode), session)
+      : { stderr: run.stderr };
     return formatShellRun({
+      readOnly: readOnlyAnalysis.isReadOnly,
       header: [
         `Command: ${input.command}`,
         `Read-only: ${readOnlyAnalysis.isReadOnly}`,
         `Sandbox: ${sandboxLabel}`,
         start.cwd !== context.cwd ? `Working directory: ${start.cwd}` : "",
       ],
-      notes: [start.note, timeout.note, cwdNote],
-      run: { ...run, stderr: annotatedStderr },
+      notes: [
+        start.note,
+        timeout.note,
+        cwdNote,
+        audit,
+        run.reason === "completed" &&
+        run.exitCode === 0 &&
+        !run.signal &&
+        run.stdout &&
+        !stderr &&
+        !run.stdoutTruncated &&
+        !run.stderrTruncated
+          ? readReminder(context, start.cwd, input.command, readOnlyAnalysis)
+          : undefined,
+      ],
+      deadlineLimited,
+      run: { ...run, stderr },
       timeoutMs,
       idleTimeoutMs,
       outputFile: keepOutputFile(spool, run, session),
@@ -302,6 +334,50 @@ export async function managedShellCall(
     if (progressId) completeBashProgress(progressId);
     if (sandboxCommand) cleanupSandboxCommand(sandboxCommand);
   }
+}
+
+/**
+ * A shell view does not satisfy the file tools' Read guard. Use parsed input
+ * only to decide when to offer guidance, never as evidence of a read.
+ */
+function readReminder(
+  context: ToolContext,
+  cwd: string,
+  command: string,
+  analysis: BashReadOnlyAnalysis,
+): string | undefined {
+  const { availableTools, fileReads, shell } = context;
+  if (!fileReads || !shell || !availableTools) return;
+  // A parsed command may have been skipped, or run in a different directory.
+  // Only handle simple chains whose exit status and starting cwd are useful.
+  const { commands, reason } = analysis;
+  if (
+    reason === "unsupported_syntax" ||
+    reason === "invalid_syntax" ||
+    command.includes("||") ||
+    (command.includes("&&") && /[;\n]/.test(command)) ||
+    commands.some(({ name }) => /^(cd|pushd|popd|exec|exit|if|while|until|for|case|return)$/.test(name))
+  )
+    return;
+  const viewed = commands.some(
+    ({ name, args }) =>
+      (name === "cat" || name === "head" || name === "tail") &&
+      args.some(
+        (arg, index) =>
+          arg &&
+          !arg.startsWith("-") &&
+          (name === "cat" || !/^(?:-n|-c|--lines|--bytes)$/.test(args[index - 1] ?? "")) &&
+          fileReads.readAt(resolveSafePath(arg, cwd)) === undefined,
+      ),
+  );
+  if (!viewed || !readBeforeEditActive() || context.getPermissionMode?.() === "plan") return;
+  if (
+    !availableTools.some((tool) => tool.name === "Read") ||
+    !availableTools.some((tool) => ["Write", "Edit", "MultiEdit"].includes(tool.name))
+  )
+    return;
+  if (shell.takeReadReminder(context.messageId))
+    return "Shell output does not count as Read. Before changing existing files, call Read on just those targets in parallel using project-relative paths.";
 }
 
 /**
@@ -332,6 +408,29 @@ export function resolveTimeouts(
   };
 }
 
+/** Evaluate after environment and sandbox preparation, immediately before starting a foreground process. */
+export function foregroundTimeouts(
+  command: { timeoutMs: number; idleTimeoutMs: number },
+  limits: ShellToolLimits,
+): { timeoutMs: number; idleTimeoutMs: number; deadlineLimited: boolean } | ToolResult {
+  const dispatch = currentDispatch();
+  if (dispatch?.cancelled) return { content: "Command aborted", isError: true };
+  const available = dispatch?.deadline?.remainingForWorkMs(limits.finishReserveMs) ?? Infinity;
+  if (available === 0) {
+    return {
+      content:
+        "Command not started. The remaining time before the turn deadline is reserved for reporting. Identify any unfinished work.",
+      isError: true,
+    };
+  }
+  const timeoutMs = Math.min(command.timeoutMs, available);
+  return {
+    timeoutMs,
+    idleTimeoutMs: Math.min(command.idleTimeoutMs, timeoutMs),
+    deadlineLimited: timeoutMs < command.timeoutMs,
+  };
+}
+
 /** The whole-output file of a cut run, kept until the session closes; no file when nothing was cut. */
 export function keepOutputFile(
   spool: OutputSpool,
@@ -349,30 +448,49 @@ export function keepOutputFile(
 
 /** Keep real stderr separate from runtime events, even for successful commands. */
 export function shellDiagnostics(
-  stderr: string,
-  exitCode: number | null,
+  run: Pick<
+    ControlledProcessResult,
+    "stderr" | "exitCode" | "reason" | "signal" | "stderrTruncated" | "stdoutTruncated"
+  >,
   events: string,
   session?: ShellSession,
-): string {
-  if (!events) return annotateStderrWithSandboxFailures(stderr, exitCode);
+): { stderr: string; audit?: string } {
+  const { stderr, exitCode } = run;
+  if (!events) return { stderr: annotateStderrWithSandboxFailures(stderr, exitCode) };
   const audit = new OutputSpool(0);
   audit.append(events);
   const file = audit.finish();
-  if (!file) return stderr + events;
+  if (!file) return { stderr: stderr + events };
   session?.keepOutputFile(file);
-  return [
-    stderr,
-    summarizeSandboxEvents(events),
-    "Full sandbox log: " + file,
-    "<sandbox_violations>See sandbox summary above.</sandbox_violations>",
-  ]
-    .filter(Boolean)
-    .join("\n");
+  const log = "Full sandbox log: " + file;
+  if (
+    run.reason === "completed" &&
+    exitCode === 0 &&
+    !run.signal &&
+    !stderr &&
+    !run.stdoutTruncated &&
+    !run.stderrTruncated
+  ) {
+    const probes = sandboxProbeNote(events);
+    if (probes) return { stderr, audit: probes + "\n" + log };
+  }
+  return {
+    stderr: [
+      stderr,
+      summarizeSandboxEvents(events),
+      log,
+      "<sandbox_violations>See sandbox summary above.</sandbox_violations>",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  };
 }
 
 /** A shell tool's result: header lines, the exit or how the command was stopped, notes, and the output. */
 export function formatShellRun(params: {
+  readOnly?: boolean;
   header: string[];
+  deadlineLimited?: boolean;
   notes: (string | undefined)[];
   run: ControlledProcessResult;
   timeoutMs: number;
@@ -394,9 +512,17 @@ export function formatShellRun(params: {
     !stopped && run.signal ? `Signal: ${run.signal}` : "",
     stopped
       ? "Execution interrupted. Check partial changes before retrying."
-      : run.exitCode === 0
-        ? "Goal unverified. Check the response or artifact before reporting success."
-        : "Execution failed. Check earlier steps and any partial changes.",
+      : run.exitCode !== 0
+        ? "Execution failed. Check earlier steps and any partial changes."
+        : run.stderr
+          ? "Review stderr for earlier steps that may have failed despite exit 0."
+          : "",
+    (run.stdoutTruncated || run.stderrTruncated) && !params.outputFile
+      ? "Output truncated. Check any missing evidence before relying on this result."
+      : "",
+    run.reason === "timeout" && params.deadlineLimited
+      ? "The turn deadline limited this command. Report unfinished checks and avoid repeating work with uncertain effects."
+      : "",
     ...params.notes,
     run.stdout ? `\nSTDOUT:\n${run.stdout}` : "",
     run.stderr ? `\nSTDERR:\n${run.stderr}` : "",
@@ -407,7 +533,17 @@ export function formatShellRun(params: {
   ]
     .filter(Boolean)
     .join("\n");
-  return { content: output, isError: stopped !== undefined || (run.exitCode ?? 1) !== 0 };
+  return {
+    content: output,
+    isError: stopped !== undefined || (run.exitCode ?? 1) !== 0,
+    [SHELL_OUTCOME]: {
+      readOnly: params.readOnly === true,
+      exitCode: run.exitCode,
+      stopped: stopped !== undefined,
+      stderr: Boolean(run.stderr),
+      truncated: run.stdoutTruncated || run.stderrTruncated,
+    },
+  };
 }
 
 export function usesManagedShell(tool: Tool): boolean {

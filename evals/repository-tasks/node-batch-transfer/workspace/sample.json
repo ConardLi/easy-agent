@@ -1,0 +1,16 @@
+{
+  "state": {
+    "bins": [
+      { "site": "a", "sku": "S", "qty": 3, "reserved": 1 },
+      { "site": "b", "sku": "S", "qty": 1, "reserved": 0 }
+    ],
+    "journal": []
+  },
+  "requests": [
+    { "id": "first", "sku": "S", "from": "a", "to": "b", "qty": 1 },
+    [
+      { "id": "out", "sku": "S", "from": "a", "to": "b", "qty": 3 },
+      { "id": "in", "sku": "S", "from": "b", "to": "a", "qty": 2 }
+    ]
+  ]
+}

@@ -1,0 +1,3 @@
+Impact R-44 has 11 delayed exports after 12 recoveries and 2 new delays.
+Next Nora will recount at 21:15 UTC. Do not resend manually.
+Escalate to Data Duty if more than 5 remain at that check. Otherwise log the count and allow normal retries.

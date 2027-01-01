@@ -135,14 +135,19 @@ test("a question is answered by picking an option", async () => {
   ]);
   const { app, page } = await openProject();
   try {
+    const clock = await measure(page, world.fixture, "好，用 npm。");
     await send(page, "问我一个问题");
     await expect(page.getByText("需要你做个选择")).toBeVisible({ timeout: 20_000 });
-    await page.getByRole("button", { name: /npm 仓库现在用的/ }).click();
-    await page.getByRole("button", { name: /^提交/ }).click();
+    const choice = page.getByRole("button", { name: /npm 仓库现在用的/ });
+    await clock.visible(choice);
+    await choice.click();
+    const submit = page.getByRole("button", { name: /^提交/ });
+    await submit.click();
     await expect(page.getByText("已回答 1 个问题")).toBeVisible();
     await expect(page.getByText("好，用 npm。")).toBeVisible({ timeout: 20_000 });
     const answer = JSON.stringify(world.fixture.requests.at(-1)?.messages);
     expect(answer).toContain("npm");
+    expect(await clock.finish("answer-question")).toMatchObject({ approvalClicks: 0, questionReplies: 1, automaticCalls: 0 });
   } finally {
     await app.close();
   }
@@ -244,7 +249,7 @@ test("Auto review explains failed forced calls, then retries without replaying t
   try {
     await page.getByRole("button", { name: "询问", exact: true }).click();
     await page.getByRole("menuitem", { name: /自动/ }).click();
-    const clock = await measure(page, world.fixture);
+    const clock = await measure(page, world.fixture, "自动审核测试完成");
     await send(page, "创建两个测试文件");
     await clock.visible(page.getByRole("button", { name: "拒绝", exact: true }));
     await expect(page.getByRole("button", { name: "自动审核已暂停" })).toBeVisible({ timeout: 20_000 });
@@ -256,7 +261,17 @@ test("Auto review explains failed forced calls, then retries without replaying t
     await expect(page.getByText("自动审核测试完成")).toBeVisible({ timeout: 20_000 });
     expect(existsSync(first)).toBe(false);
     expect(readFileSync(second, "utf8")).toBe("second");
-    expect(await clock.finish("auto-recover")).toMatchObject({ prompts: 1, decisions: 1, calls: 2, bash: 0, main: 3, reviews: 2, turn: "completed" });
+    expect(await clock.finish("auto-recover")).toMatchObject({
+      prompts: 1,
+      decisions: 1,
+      automaticCalls: 1,
+      approvalClicks: 1,
+      calls: 2,
+      bash: 0,
+      main: 3,
+      reviews: 2,
+      turn: "completed",
+    });
   } finally {
     await app.close();
   }

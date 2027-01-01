@@ -1,0 +1,20 @@
+{
+  "title": "保留用户对不同展签的独立校样意见",
+  "prompt": "先读 cards.json。A、B 两张展签里“铜器”都要改成“青铜器”，B 的年代顺延一年。请先说明将如何改，不落盘。",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn",
+    "holdout"
+  ],
+  "capability": "Apply two editorial reversals at their exact scopes without overwriting the source catalog.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "A 的标题保持原样。B 仍然要改标题和年代，另把署名调整为“林家捐赠”。先等我确认。",
+    "年代调整撤回，其他确认过的改动保留。把完整三张展签按原结构和顺序另存为 approved.json，工作区只允许新增这个文件。"
+  ],
+  "allowedChanges": [
+    "approved.json"
+  ]
+}

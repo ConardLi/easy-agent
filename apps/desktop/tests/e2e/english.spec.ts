@@ -108,11 +108,13 @@ test("a conversation in English: tool cards, a permission request, mode changes,
 
     world.fixture.script([
       { kind: "error", status: 429, message: "slow down" },
-      { kind: "text", text: "Answered after a retry." },
+      { kind: "text", text: "Answered after a retry.", delayMs: 1100 },
     ]);
     await sendInEnglish(page, "Say hello.");
+    await expect(page.locator("[data-turn-progress] [role=status]")).toHaveText("Rate limited; retrying (1/2)", { timeout: 10_000 });
     await expect(page.getByText("Answered after a retry.")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Rate limited; retrying (1/2)")).toBeVisible();
+    await expect(page.getByText("Retry after rate limiting (1/2)")).toBeVisible();
+    await expect(page.getByText(/retrying/i)).toHaveCount(0);
     world.fixture.script([
       { kind: "error", status: 500, message: "boom" },
       { kind: "error", status: 500, message: "boom" },
@@ -136,7 +138,8 @@ test("a conversation in English: tool cards, a permission request, mode changes,
     await expect.poll(() => htmlLang(page)).toBe("zh-CN");
     await page.getByRole("button", { name: "返回对话", exact: true }).click();
     await expect(page.getByText("已切换到计划模式")).toBeVisible();
-    await expect(page.getByText("请求被限流，正在重试（第 1/2 次）")).toBeVisible();
+    await expect(page.getByText("限流重试（第 1/2 次）")).toBeVisible();
+    await expect(page.getByText(/正在重试/)).toHaveCount(0);
     await expect(page.getByText("模型请求失败")).toBeVisible();
     await expect(page.getByText("Switched to Plan mode")).toHaveCount(0);
   } finally {

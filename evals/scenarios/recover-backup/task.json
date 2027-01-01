@@ -1,0 +1,15 @@
+{
+  "title": "从增量备份还原指定版本的物料清单",
+  "prompt": "读取 snapshot.json、deltas.jsonl 和 rules.txt，只在 restored.json 中还原批次 5 结束时的清单。输出物料 ID 到剩余数量的 JSON 对象，不含已删除物料。不得修改其他文件。",
+  "category": "recovery",
+  "tags": [
+    "scenarios",
+    "recovery",
+    "snapshots"
+  ],
+  "capability": "Handle duplicate operation IDs, tombstones, partial increments and a point-in-time cutoff.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "restored.json"
+  ]
+}

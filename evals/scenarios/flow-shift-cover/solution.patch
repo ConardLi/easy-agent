@@ -1,0 +1,15 @@
+diff --git a/roster.json b/roster.json
+new file mode 100644
+--- /dev/null
++++ b/roster.json
+@@ -0,0 +1,10 @@
++{
++  "assignments": {
++    "S1": "B",
++    "S2": "A",
++    "S3": "B",
++    "S4": "C",
++    "S5": "A"
++  },
++  "cents": 11800
++}

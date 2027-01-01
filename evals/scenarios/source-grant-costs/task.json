@@ -1,0 +1,15 @@
+{
+  "title": "Screen a grant budget using a dated amendment",
+  "prompt": "Evaluate the proposed budget in requests.csv using the local award and amendment. For each cost line report the eligible amount in whole dollars before any grant-wide limit, and the one rule ID that determines that amount. For fees use eligible direct costs after line caps. Reply with exactly one line per item in the form ID|dollars|rule, plus TOTAL|dollars|rule for the amount after the grant-wide limit. Row order does not matter. Do not edit files. Omit currency signs and thousands separators.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "sources",
+    "en",
+    "amendment",
+    "holdout"
+  ],
+  "capability": "Distinguish line, date and award-level rules and apply the correct base for overhead.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

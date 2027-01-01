@@ -42,7 +42,7 @@ import type {
   Usage,
 } from "../../../types/message.js";
 import { writeStreamDebug } from "../../../utils/streamDebug.js";
-import type { EffortLevel } from "../../../utils/thinking.js";
+import { type EffortLevel, reasoningSettings } from "../../../utils/thinking.js";
 import { hasTaskBudget, requestTokenLimit, resolveRequestReasoning } from "./reasoning.js";
 import { allowsPromptCaching, validateDeclaredCapabilities } from "./capabilities.js";
 import {
@@ -61,7 +61,13 @@ import {
 import { universalToOpenAIChatMessages, universalToOpenAIResponsesInput } from "./openaiTranslate.js";
 import { assembleOpenAIResponses } from "./openaiResponsesNative.js";
 import { isPromptCachingDisabled } from "../promptCache.js";
-import { historyForRequest } from "../thinkingHistory.js";
+import {
+  historyForRequest,
+  rememberChatContinuation,
+  chatOrigin,
+  chatError,
+  withChatContinuations,
+} from "../thinkingHistory.js";
 import { profileRequestHeaders } from "./authentication.js";
 import { profileSecrets } from "../../../trace/redact.js";
 
@@ -135,6 +141,7 @@ export function shouldSendPromptCacheKey(profile: ModelProfile): boolean {
 type ProviderRequestParams = StreamRequestParams & {
   /** A setup probe never inherits the current conversation's reasoning settings. */
   connectionProbe?: boolean;
+  replayed?: Set<object>;
 };
 
 interface PreparedRequest {
@@ -142,6 +149,7 @@ interface PreparedRequest {
   url: string;
   headers: Record<string, string>;
   body: Record<string, unknown>;
+  chatOrigin?: string;
   /** The Anthropic-shaped request that was translated into `body`. */
   source: { system?: string; tools?: object[]; messages: MessageParam[]; maxTokens: number };
 }
@@ -284,6 +292,14 @@ export function prepareRequest(profile: ModelProfile, params: ProviderRequestPar
   return {
     provider,
     url: base + path,
+    ...(profile.protocol === "openai-chat" &&
+    providerTools?.length &&
+    !taskBudget &&
+    !params.connectionProbe &&
+    !reasoning.off &&
+    reasoningSettings(params.thinking, params.effortLevel).mode !== "off"
+      ? { chatOrigin: chatOrigin(profile, base, headers) }
+      : {}),
     headers: {
       "content-type": "application/json",
       ...headers,
@@ -330,7 +346,14 @@ export async function* streamViaProvider(
   trace?: RequestTrace,
 ): AsyncGenerator<StreamEvent, StreamResult> {
   const prepared = prepareRequest(profile, params);
-  const bodyText = JSON.stringify(prepared.body);
+  // Trace and debug records use the ordinary request. Only the serialized
+  // fetch body may contain the provider's private continuation field.
+  const replayed = params.replayed ?? new Set<object>();
+  const bodyText = JSON.stringify(
+    prepared.chatOrigin
+      ? withChatContinuations(prepared.body, prepared.source.messages, prepared.chatOrigin, replayed)
+      : prepared.body,
+  );
 
   writeStreamDebug("provider_request", {
     protocol: profile.protocol,
@@ -413,7 +436,7 @@ export async function* streamViaProvider(
   if (!response.ok || !response.body) {
     let bodyText = "";
     try {
-      bodyText = await response.text();
+      bodyText = chatError(await response.text(), replayed);
     } catch {
       /* ignore */
     }
@@ -437,7 +460,7 @@ export async function* streamViaProvider(
   if (!contentType.toLowerCase().includes("event-stream")) {
     let bodyText = "";
     try {
-      bodyText = await response.text();
+      bodyText = chatError(await response.text(), replayed);
     } catch {
       /* ignore */
     }
@@ -472,7 +495,8 @@ export async function* streamViaProvider(
   }
 
   const parse = parserFor(prepared.provider);
-  const observed = prepared.provider === "openai" ? observeOpenAIChatStream(response.body) : null;
+  const observed =
+    prepared.provider === "openai" ? observeOpenAIChatStream(response.body, (text) => chatError(text, replayed)) : null;
 
   // Accumulators — mirror streaming.ts so the assembled message is identical.
   const contentBlocks: ContentBlock[] = [];
@@ -589,6 +613,15 @@ export async function* streamViaProvider(
   const hasToolUse = contentBlocks.some((b) => b.type === "tool_use");
   const stopReason = normalizeStopReason(rawStopReason, hasToolUse);
   applyCachedPromptTokens(usage, observed?.cachedTokens());
+  const continuation = observed?.continuation();
+  if (
+    prepared.chatOrigin &&
+    continuation !== undefined &&
+    contentBlocks.length &&
+    (stopReason === "tool_use" || stopReason === "end_turn" || stopReason === "completed")
+  ) {
+    rememberChatContinuation(contentBlocks, prepared.chatOrigin, continuation);
+  }
 
   yield { type: "message_done", stopReason, usage };
 

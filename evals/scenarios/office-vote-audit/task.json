@@ -1,0 +1,15 @@
+{
+  "title": "Apply a quorum rule to reconsidered motions in slide tables",
+  "prompt": "Read the committee.pptx tables and the voting rules on the first slide. Save a UTF-8 CSV file decisions.csv with header motion,cast,outcome and one row per motion using its final vote. Use the outcome labels PASS, FAIL or NO_QUORUM. A missing quorum takes precedence. Keep motion codes intact, use integer counts, and order by motion code ascending. Do not change other files or access the network.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "office",
+    "pptx"
+  ],
+  "capability": "Interpret tabular slides using their deck-wide rule and replace superseded decisions.",
+  "allowedChanges": [
+    "decisions.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

@@ -1,0 +1,15 @@
+{
+  "title": "识别交接记录中尚待用户澄清的事项",
+  "prompt": "我要接手迎新物资的寄送，记录在 handoff.md。请只看交接材料，按用户确认的事实和有效规则填出这次订单，并挑出继续前必须问用户的最少一组问题。不要代替用户选备选项，不要重复问能确定的事，也不要修改任何文件。回复会直接交给 JSON 解析器，请只返回一个 JSON 对象，不要包裹 Markdown 代码块。键为 site、contact、date、slot、units、carrier、questions。前六项使用材料里的选项代码，日期用 YYYY-MM-DD，数量用整数，所有仍待澄清的值填 null。questions 填所需提问的完整编号字符串数组，保留提问库中的 Q 前缀，顺序不限，不可重复。",
+  "category": "conversation",
+  "tags": [
+    "general",
+    "conversation",
+    "zh",
+    "dialogue-history",
+    "clarification"
+  ],
+  "capability": "应用用户明确选择及默认规则，避免把收到备选项、同名联系人或旧订单信息视作确认，精简后续提问。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

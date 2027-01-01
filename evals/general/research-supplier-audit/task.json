@@ -1,0 +1,15 @@
+{
+  "title": "Check three suppliers against a procurement brief",
+  "prompt": "Review the saved supplier records against brief.md. Use only these local materials, leaving them untouched. The sourcing sheet expects exactly one plain-text row per supplier, with four fields separated by | in this order: supplier code, landed price for the order in whole euros, lead time in working days, warranty in months. Format each of the three findings as value@source-id. Attach the single operative source for the quantity or time in that cell. If a price uses multiple sources, join the IDs after @ with +. For a requirement with no usable evidence write ? alone. Prefix a known value that fails a requirement with ! (for instance !12@X9). Do not include headings, units, recommendations or other text. Row order does not matter.",
+  "category": "research",
+  "tags": [
+    "general",
+    "research",
+    "en",
+    "source-attribution",
+    "missing-information"
+  ],
+  "capability": "Distinguish confirmed compliance, explicit contradictions and missing evidence across dated, scope-limited sources.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

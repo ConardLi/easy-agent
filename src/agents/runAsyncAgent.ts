@@ -109,6 +109,7 @@ async function cleanupWorktreeIfNeeded(
 }
 
 export async function runAsyncAgentLifecycle(params: RunAsyncAgentLifecycleParams): Promise<void> {
+  const release = currentDispatch()?.deadline?.onExpiry(() => killAsyncAgent(params.entry.agentId));
   try {
     await runAsyncAgentLifecycleInner(params);
   } catch (error) {
@@ -120,7 +121,7 @@ export async function runAsyncAgentLifecycle(params: RunAsyncAgentLifecycleParam
     } catch {
       // Continue settling the background task if a state subscriber fails.
     }
-    if (currentDispatch()?.cancelled) return;
+    if (currentDispatch()?.revoked) return;
     try {
       enqueuePendingNotification({
         mode: "task-notification",
@@ -136,6 +137,8 @@ export async function runAsyncAgentLifecycle(params: RunAsyncAgentLifecycleParam
     } catch {
       // The background runner must settle even if notification persistence fails.
     }
+  } finally {
+    release?.();
   }
 }
 
@@ -375,7 +378,7 @@ async function runAsyncAgentLifecycleInner(params: RunAsyncAgentLifecycleParams)
         // The team file may have been removed after the run ended.
       }
     }
-    if (notificationText && !currentDispatch()?.cancelled)
+    if (notificationText && !currentDispatch()?.revoked)
       enqueuePendingNotification({ mode: "task-notification", text: notificationText });
   }
 }

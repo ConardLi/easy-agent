@@ -1,0 +1,15 @@
+{
+  "title": "Order supplies from a Word handover with repeated table headers",
+  "prompt": "Use loan.docx to order stock for the actual South and North desks. Apply the morning change log before calculating available units (on hand minus reserved). Bring each listed item at each desk up to 5 available units, and only include positive orders. Write orders.csv with header wing,desk,item,topUp and one row per shortage in any order using integer units. Use local tools only. Do not modify the original or create other files.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "office",
+    "docx"
+  ],
+  "capability": "Associate Word tables with headings, carry down omitted labels, and apply stock transfers before thresholding.",
+  "allowedChanges": [
+    "orders.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

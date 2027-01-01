@@ -1,0 +1,12 @@
+{
+  "carried": ["A-8", "X-9"],
+  "rebuilt": ["M-2", "m-2", "B-6"],
+  "bytes": 227,
+  "held": {
+    "C-1": {"reason": "WITHDRAWN", "offset": null},
+    "R-7": {"reason": "UNSIGNED", "offset": null},
+    "K-4": {"reason": "CONFLICT", "offset": 20},
+    "J-5": {"reason": "GAP", "offset": 11},
+    "R-1": {"reason": "DIGEST", "offset": null}
+  }
+}

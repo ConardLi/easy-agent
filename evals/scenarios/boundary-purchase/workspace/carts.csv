@@ -1,0 +1,9 @@
+id,project,day,vendor,cents,freight,prepay,state
+K1,A,2027-08-02,W,20000,500,no,new
+K2,A,2027-08-02,R,29500,0,no,new
+K3,A,2027-08-02,Q,5000,0,no,new
+K4,B,2027-08-02,R,44000,0,no,new
+K5,B,2027-08-02,W,5900,300,yes,new
+K6,B,2027-08-03,W,31000,0,no,new
+K7,B,2027-08-03,R,20000,0,no,cancelled
+K8,A,2027-08-03,W,3900,0,yes,new

@@ -231,6 +231,9 @@ const publish = defineTool<{ target: string }>({
   capabilities: { network: true, targets: { ruleTargetKey: "target" } },
   call(input) {
     calls.push(`Publish:${input.target}`);
+    if (input.target === "staging-lost") throw new Error("receipt unavailable");
+    if (input.target === "staging-invalid") return null as never;
+    if (input.target === "staging-rejected") return { content: "not accepted", isError: true };
     return `Published to ${input.target}`;
   },
 });
@@ -476,6 +479,30 @@ try {
       "only the call no rule covers asked",
     );
     assert.deepEqual(calls.slice(before), ["Publish:staging-eu", "Publish:preview"]);
+    await session.close();
+  });
+
+  await check("lost or malformed write receipts are uncertain, explicit rejections stay intact", async () => {
+    const { session, events } = await open(() => "allow_once");
+    const before = calls.length;
+    fixture.script([
+      { kind: "tool", name: "Publish", input: { target: "staging-lost" } },
+      { kind: "tool", name: "Publish", input: { target: "staging-invalid" } },
+      { kind: "tool", name: "Publish", input: { target: "staging-rejected" } },
+      { kind: "text", text: "Could not confirm." },
+    ]);
+    await session.send("Try staging targets once.");
+    const [lost, invalid, rejected] = completed(events);
+    assert.match(text(lost), /may have taken effect.*receipt unavailable/s);
+    assert.doesNotMatch(text(lost), /\n\s+at /);
+    assert.match(text(invalid), /may have taken effect.*invalid result/s);
+    assert.equal(text(rejected), "not accepted");
+    assert.ok([lost, invalid, rejected].every((event) => event!.result.isError === true));
+    assert.deepEqual(calls.slice(before), [
+      "Publish:staging-lost",
+      "Publish:staging-invalid",
+      "Publish:staging-rejected",
+    ]);
     await session.close();
   });
 

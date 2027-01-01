@@ -1,0 +1,15 @@
+{
+  "title": "核对两个城市社区的问卷结论与可推断范围",
+  "prompt": "使用本地调查简报与勘误，比较两区受访者中选择夜间开放的人数占比。不要改动任何文件。只回复原始 JSON 对象，包含且仅包含 higher（占比较高的区号，相同填 tie）、rates（按 A 和 B 列出百分数，0 到 100 的数字，不带百分号）、basis（按 A 和 B 分别列出决定计算数据的记录编号，勘误如生效则填勘误编号）、allResidents（能否据此断言在所有居民中同样成立，布尔值）及 reason（判断居民总体可推断性的依据，从 census、representative_sample、voluntary_sample 中选择）。",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "holdout",
+    "delivery-evidence",
+    "research",
+    "zh"
+  ],
+  "capability": "Resolve a correction, compare percentages rather than counts and avoid an unsupported population claim.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

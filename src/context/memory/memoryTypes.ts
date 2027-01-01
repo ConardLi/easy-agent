@@ -30,7 +30,7 @@ export function buildMemoryTypeGuidance(): string[] {
     "  - Use when: the same technical answer should be framed differently for this specific user.",
     "",
     "- feedback: guidance from the user about what to do, avoid, keep doing, or how to judge success.",
-    "  - Save when: the user corrects your approach or confirms a non-obvious approach was right.",
+    "  - Save when: the user gives lasting guidance for future work, within the scope they allow.",
     "  - Use when: choosing how to execute similar work in future conversations.",
     "  - Structure: lead with the rule, then include Why and How to apply when possible.",
     "",
@@ -49,8 +49,8 @@ export function buildMemoryAccessGuidance(): string[] {
   return [
     "## When to access memory",
     "- Access memory when it seems relevant or the user references prior work or prior conversations.",
-    "- Use the MEMORY.md index as a map. If an indexed memory file looks relevant, proactively read that file before relying on it instead of waiting for the system to inline it for you.",
-    "- You MUST access memory when the user explicitly asks you to check, recall, or remember.",
+    "- Use the supplied MEMORY.md index. Consult a topic only through permitted access. If necessary details are unavailable, say so.",
+    "- Distinguish a request to recall existing information from a request to save a new memory.",
     "- If the user says to ignore memory, proceed as if project memory were empty. Do not apply, cite, compare against, or mention remembered content.",
   ];
 }

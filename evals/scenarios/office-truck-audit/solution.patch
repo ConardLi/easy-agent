@@ -1,0 +1,9 @@
+diff --git a/exceptions.csv b/exceptions.csv
+new file mode 100644
+index 0000000..9f59b29
+--- /dev/null
++++ b/exceptions.csv
+@@ -0,0 +1,3 @@
++sku,counted,loaded,variance
++E19,17,0,17
++F09,24,21,3

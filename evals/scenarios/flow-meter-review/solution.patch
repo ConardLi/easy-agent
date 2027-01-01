@@ -1,0 +1,43 @@
+diff --git a/review.json b/review.json
+new file mode 100644
+--- /dev/null
++++ b/review.json
+@@ -0,0 +1,38 @@
++{
++  "count": 72,
++  "sum": 1070,
++  "priority": [
++    {
++      "id": "P073",
++      "excess": 35
++    },
++    {
++      "id": "P012",
++      "excess": 32
++    },
++    {
++      "id": "P353",
++      "excess": 32
++    },
++    {
++      "id": "P036",
++      "excess": 31
++    },
++    {
++      "id": "P164",
++      "excess": 30
++    },
++    {
++      "id": "P109",
++      "excess": 29
++    },
++    {
++      "id": "P213",
++      "excess": 29
++    },
++    {
++      "id": "P292",
++      "excess": 29
++    }
++  ]
++}

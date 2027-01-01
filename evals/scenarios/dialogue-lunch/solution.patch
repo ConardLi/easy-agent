@@ -1,0 +1,19 @@
+diff --git a/delivery.json b/delivery.json
+new file mode 100644
+--- /dev/null
++++ b/delivery.json
+@@ -0,0 +1,14 @@
++{
++  "north": {
++    "A": 6,
++    "B": 4,
++    "C": 3
++  },
++  "south": {
++    "A": 3,
++    "B": 7,
++    "C": 0
++  },
++  "delivery": 0,
++  "total": 602
++}

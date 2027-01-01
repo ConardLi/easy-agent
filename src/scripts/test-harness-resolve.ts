@@ -237,6 +237,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "features.retryInterruptedStreams": true,
     "features.repeatedFailureLimit": 3,
     "features.progressRecovery": true,
+    "features.verificationReminderRounds": 4,
     "features.coerceToolInput": true,
     "features.pairTruncatedCalls": true,
     "features.subagentMaxTurns": 30,
@@ -265,6 +266,7 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "tools.include": undefined,
     "tools.config": undefined,
     "tools.exclude": undefined,
+    "tools.defer": ["Agent", "TaskCreate", "TaskUpdate", "MemoryWrite"],
     "mcpServers.include": undefined,
     "mcpServers.exclude": undefined,
     // Nor replaced the identity or the coding instructions, changed a prompt section, or turned off a context source.
@@ -304,6 +306,8 @@ async function currentValues(): Promise<Record<string, unknown>> {
     "features.autoModeClassifier": true,
     // The plan reminder came later and is on by default.
     "features.planReminder": true,
+    "tools.compactDescriptions": true,
+    "tools.compactShellResults": true,
     "tools.readBeforeEdit": true,
     "tools.editDiagnostics": true,
     "tools.diagnosticTimeoutMs": 800,
@@ -609,6 +613,25 @@ await check("extends chains, the user's default override, and inheritance", () =
   const plain = resolve({ user: { harnesses: { default: { outputStyle: "Explanatory" } } } });
   assert.deepEqual(plain.chain, ["default"]);
   assert.equal(harnessValue(plain, "outputStyle"), "Explanatory");
+});
+
+await check("verification timing inherits within the range before the final reminder", () => {
+  for (const n of [1, 9, 0, 1.5, 10, "2"]) {
+    const agent = resolve({
+      name: "child",
+      user: { harnesses: { base: { features: { verificationReminderRounds: n } }, child: { extends: "base" } } },
+    });
+    const key = "features.verificationReminderRounds";
+    if (n === 1 || n === 9) {
+      assert.deepEqual(errors(agent), []);
+      assert.equal(harnessValue(agent, key), n);
+    } else {
+      assert.ok(
+        errors(agent).some((issue) => issue.path === key),
+        String(n),
+      );
+    }
+  }
 });
 
 await check("cycles, unknown names, and invalid specs are errors", () => {

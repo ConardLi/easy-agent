@@ -1,0 +1,2 @@
+Arch and Pool form a shared approach. From Pool one route climbs to Mill. The level route goes through Gate to Orchard. The broken connection between Mill and Orchard is proposed, closed and cannot be used as a shortcut. Travel is bidirectional.
+Reward an audible sequence with explicit junctions and no dependence on color or placement. Penalize adding distances, access guarantees or a direct open link. Wording should be natural when spoken.

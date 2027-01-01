@@ -195,6 +195,16 @@ async function main(): Promise<void> {
       rendered.includes("Available sub-agents you can invoke via the `Agent` tool"),
       "system prompt contains the agents reminder header",
     );
+    assert(rendered.includes(".easy-agent/agents/<name>.md"), "agent discovery retains the file format");
+    assert(
+      rendered.includes("YAML frontmatter") && rendered.includes("disallowedTools"),
+      "creation fields are available",
+    );
+    assert(
+      rendered.includes("run_in_background") && rendered.includes("<task-notification>"),
+      "agent completion is push-based",
+    );
+    assert(!rendered.includes("Template — copy verbatim"), "discovery omits the example definition");
     assert(rendered.includes("- general-purpose [built-in]"), "system prompt lists general-purpose as built-in");
     assert(rendered.includes("- Explore [project]"), "system prompt lists Explore as project (override took effect)");
     assert(rendered.includes("- reviewer [project]"), "system prompt lists reviewer as project");

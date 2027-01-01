@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EVAL_SUITES } from "../src/scripts/eval/suites.js";
 
 type TestGroup = "core" | "extensions" | "ui" | "platform" | "live";
 
@@ -27,9 +28,14 @@ const TESTS: TestDefinition[] = [
   { id: "model-discovery", group: "core", file: "src/scripts/test-model-discovery.ts" },
   { id: "model-setup", group: "core", file: "src/scripts/test-model-setup.ts" },
   { id: "eval-runner", group: "core", file: "src/scripts/test-eval-runner.ts" },
-  { id: "eval-tasks", group: "core", file: "src/scripts/test-eval-suites.ts", args: ["tasks"] },
-  { id: "eval-challenges", group: "core", file: "src/scripts/test-eval-suites.ts", args: ["challenges"] },
-  { id: "eval-repository", group: "core", file: "src/scripts/test-eval-suites.ts", args: ["repository-tasks"] },
+  ...EVAL_SUITES.map(
+    ({ test, directory }): TestDefinition => ({
+      id: test,
+      group: "core",
+      file: "src/scripts/test-eval-suites.ts",
+      args: [directory],
+    }),
+  ),
   { id: "config-lifecycle", group: "core", file: "src/scripts/test-config-lifecycle.ts" },
   { id: "cli-headless", group: "core", file: "src/scripts/test-cli-headless-characterization.ts" },
   { id: "user-output", group: "core", file: "src/scripts/test-user-output-contract.ts" },
@@ -55,6 +61,7 @@ const TESTS: TestDefinition[] = [
   { id: "harness-package", group: "core", file: "src/scripts/test-harness-package.ts" },
   { id: "harness-minimal", group: "core", file: "src/scripts/test-harness-minimal.ts" },
   { id: "harness-composition", group: "core", file: "src/scripts/test-harness-composition.ts" },
+  { id: "shell-result-history", group: "core", file: "src/scripts/test-shell-result-history.ts" },
   { id: "request-trace", group: "core", file: "src/scripts/test-request-trace.ts" },
   { id: "trace-full", group: "core", file: "src/scripts/test-trace-full.ts" },
   { id: "trace-decisions", group: "core", file: "src/scripts/test-trace-decisions.ts" },

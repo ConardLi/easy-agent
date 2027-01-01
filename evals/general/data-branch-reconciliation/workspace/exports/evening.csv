@@ -1,0 +1,10 @@
+id,revision,store,at,kind,state,amount
+S2,1,A,2026-06-01T01:15:00+08:00,capture,posted,0.20
+R3,1,A,2026-06-02T01:12:00+08:00,refund,posted,4.95
+S1,2,A,2026-05-31T16:00:00Z,capture,posted,10.15
+S4,9,B,2026-06-30T15:59:59Z,capture,posted,200.25
+S5,2,B,2026-06-02T21:00:00Z,capture,void,8.00
+R8,1,C,2026-06-01T00:01:00+08:00,refund,posted,4.70
+S9,1,D,2026-06-10T12:00:00Z,capture,pending,88.00
+R10,1,B,2026-06-30T06:59:00-07:00,refund,posted,34.50
+S11,1,D,2026-05-31T15:59:59Z,capture,posted,14.60

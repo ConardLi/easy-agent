@@ -1,0 +1,22 @@
+diff --git a/followup.csv b/followup.csv
+new file mode 100644
+index 0000000..6c62586
+--- /dev/null
++++ b/followup.csv
+@@ -0,0 +1,6 @@
++ticket,reason,minutes
++A2,late,32
++A3,unanswered,
++B7,late,22
++B8,unanswered,
++B9,late,15
+diff --git a/queues.csv b/queues.csv
+new file mode 100644
+index 0000000..b6d133e
+--- /dev/null
++++ b/queues.csv
+@@ -0,0 +1,4 @@
++queue,tickets,answered,on_time,median_minutes
++north,4,3,2,10
++south,5,4,2,18.5
++ALL,9,7,4,15

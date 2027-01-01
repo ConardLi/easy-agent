@@ -1,0 +1,8 @@
+pos,state,source,in,out,gap
+3,locked,A,68400,73500,0
+2,rejected,B,7500,13000,500
+1,locked,A,60000,66000,0
+5,locked,A,64500,66300,0
+2,locked,B,8000,12000,200
+4,locked,B,12000,15000,500
+6,draft,A,73500,77000,1000

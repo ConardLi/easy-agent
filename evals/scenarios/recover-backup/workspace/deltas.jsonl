@@ -1,0 +1,14 @@
+{"batch":4,"seq":201,"op":"add","id":"red","value":2}
+{"batch":3,"seq":100,"op":"add","id":"red","value":-4}
+{"batch":3,"seq":101,"op":"remove","id":"blue","value":0}
+{"batch":4,"seq":200,"op":"set","id":"green","value":12}
+{"batch":3,"seq":100,"op":"add","id":"red","value":-4}
+{"batch":4,"seq":202,"op":"set","id":"pink","value":6}
+{"batch":5,"seq":301,"op":"add","id":"pink","value":3}
+{"batch":5,"seq":300,"op":"remove","id":"red","value":0}
+{"batch":2,"seq":90,"op":"set","id":"green","value":100}
+{"batch":6,"seq":401,"op":"remove","id":"green","value":0}
+{"batch":5,"seq":302,"op":"set","id":"blue","value":0}
+{"batch":5,"seq":303,"op":"add","id":"green","value":-3}
+{"batch":5,"seq":303,"op":"add","id":"green","value":-3}
+{"batch":6,

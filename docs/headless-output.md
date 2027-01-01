@@ -26,6 +26,8 @@ Both structured formats end with a `type: "result"` object. Its stable fields ar
 - `total_cost_usd`
 - `usage`
 
+When the submission reaches its time limit, the result includes `timed_out: true` with `subtype: "error_during_execution"` and `is_error: true`. User cancellation and individual command timeouts omit this flag. A host that kills the process may receive no final object. Verify any partial changes before retrying.
+
 `usage` adds up the tokens the session's own model requests reported. `total_cost_usd` prices that usage in US dollars with the selected profile's `capabilities.pricing`, or the catalog price of a known model; cache reads and writes use their own price where one is declared and the input price otherwise. It is `null` when the model has no price. Consumers must distinguish `null` (unknown) from `0` (measured zero cost). Requests made by sub-agents and by model roles (the Auto Mode classifier, compaction, web fetch) are not part of `usage` or the cost.
 
 A configuration error that stops the run before any request (no model configured, several models and none selected, an unknown profile ID) ends with a result whose `error` object says why:

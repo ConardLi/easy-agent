@@ -1,0 +1,13 @@
+id,effective,state,action,scope,credit
+M4,2027-06-21,signed,revoke,all,
+M1,2027-01-02,signed,allow,print,林江
+M6,2027-06-17,signed,allow,web,徐麦
+M2,2027-03-02,signed,allow,all,
+M3,2027-05-02,draft,allow,print,林舟
+M4,2027-01-14,signed,allow,all,摄影 / 岭上
+M1,2027-06-20,signed,revoke,all,
+M7,2027-05-20,signed,allow,print,木棉社
+M5,2027-03-11,signed,allow,all,罗同
+M7,2027-06-14,signed,allow,print,木棉社（西组）
+M2,2027-06-18,draft,revoke,all,
+M5,2027-06-19,signed,allow,web,罗同

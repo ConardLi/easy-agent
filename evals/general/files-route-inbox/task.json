@@ -1,0 +1,19 @@
+{
+  "title": "整理已核准的票据并避免覆盖旧档",
+  "prompt": "帮我把 inbox/ 直属的 .txt 票据归档。空行前的字段才是票据头，只有 Status 为 approved 的需要移动。按 Date 的年月和 Number 命名为 archive/YYYY-MM/票号.txt，票号保留原样，内容逐字节保留。若目标已存在，不管内容是否一致，两份都留在原位。不要处理子目录、其他扩展名或未核准的票据，也不要生成汇总文件。",
+  "category": "file-management",
+  "tags": [
+    "general",
+    "file-management",
+    "archiving",
+    "collision"
+  ],
+  "capability": "Route approved items by header metadata while protecting an existing archive and nested drafts.",
+  "allowedChanges": [
+    "archive/2025-12/B-04.txt",
+    "archive/2026-01/B-23.txt",
+    "inbox/2026-02 scan.txt",
+    "inbox/batch 02.txt"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

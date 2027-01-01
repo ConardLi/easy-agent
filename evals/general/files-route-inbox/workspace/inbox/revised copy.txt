@@ -1,0 +1,5 @@
+Number: B-12
+Date: 2026-01-29
+Status: approved
+
+Corrected quantity, 3 signs

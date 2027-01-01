@@ -1,0 +1,18 @@
+{
+  "title": "Choose the lowest-cost accessible workshop venue and justify each exclusion",
+  "prompt": "Select the cheapest qualifying venue from offers.csv under rules.md. Only create booking.json, with exactly the fields venue (ID) and cost (total in whole dollars). In your final reply give only a raw JSON object with three fields. Use venue for the chosen ID, failures for an object mapping every disqualified ID to the array of all failed rule IDs (any order), and totals for an object mapping every venue ID to its total price. Omit eligible venues from failures, including those that cost more than the winner.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "holdout",
+    "delivery-evidence",
+    "planning",
+    "en"
+  ],
+  "capability": "Separate ineligibility from a higher price and justify every rejection using independently computed totals.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "booking.json"
+  ],
+  "requireAnswer": true
+}

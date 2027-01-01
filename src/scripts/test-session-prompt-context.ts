@@ -44,7 +44,8 @@ const gitAvailable = (() => {
 })();
 
 const { createSessionPromptContext, CONTEXT_UPDATE_MARKER } = await import("../context/sessionPromptContext.js");
-const { renderSystemPrompt, getLocalDateString } = await import("../context/systemPrompt.js");
+const { buildSystemPrompt, renderSystemPrompt, getLocalDateString } = await import("../context/systemPrompt.js");
+const { ensureMemoryDirExists, MEMORY_ENTRYPOINT } = await import("../context/memory/memdir.js");
 const { setCustomOutputStyles, setActiveOutputStyle, clearOutputStyles } = await import("../styles/registry.js");
 const { isInternalMessage } = await import("../ui/components/ConversationView.js");
 
@@ -57,6 +58,7 @@ async function check(name: string, fn: () => void | Promise<void>): Promise<void
 
 const AGENT_MD = path.join(cwd, "AGENT.md");
 const USER_SETTINGS = path.join(home, ".easy-agent", "settings.json");
+const index = path.join(await ensureMemoryDirExists(cwd), MEMORY_ENTRYPOINT);
 let clock = new Date(2026, 9, 3, 23, 50, 0);
 const now = () => clock;
 
@@ -124,6 +126,59 @@ try {
     const turn = await context.prepareTurn({ userQuery: "please don't use memory for this" });
     assert.match(turn.update!, /## Memory\nThe user asked not to use memory for this turn/);
     assert.equal((await context.prepareTurn({ userQuery: "normal question" })).update, null);
+  });
+
+  await check("an initial opt-out matches a one-shot prompt and defers the first memory index", async () => {
+    await writeFile(index, "FIRST_PRIVATE_INDEX\n");
+    const fresh = createSessionPromptContext({ cwd });
+    const userQuery = "这次不要用记忆";
+    const skipped = await fresh.prepareTurn({ userQuery });
+    assert.deepEqual(skipped.systemParts, await buildSystemPrompt({ cwd, userQuery }));
+    assert.match(renderSystemPrompt(skipped.systemParts), /Memory is disabled for this turn/);
+    assert.doesNotMatch(JSON.stringify(skipped), /FIRST_PRIVATE_INDEX/);
+    await writeFile(index, "AFTER_OPT_OUT\n");
+    const next = await fresh.prepareTurn();
+    assert.match(renderSystemPrompt(next.systemParts), /AFTER_OPT_OUT/);
+    assert.doesNotMatch(renderSystemPrompt(next.systemParts), /FIRST_PRIVATE_INDEX|Memory is disabled/);
+    assert.equal(next.update, null);
+    assert.deepEqual(await fresh.prepareTurn(), next);
+  });
+
+  await check("memory opt-out preserves the session prefix and SDK evaluation cadence", async () => {
+    const { createRuntimeScope, runInRuntimeScope, disposeRuntimeScope } = await import("../state/runtimeScope.js");
+    const { definePromptSection, registerDefinedPromptSections } = await import("../sdk/definePrompt.js");
+    const scope = createRuntimeScope();
+    try {
+      await runInRuntimeScope(scope, async () => {
+        let sessions = 0;
+        let turns = 0;
+        registerDefinedPromptSections(
+          [
+            definePromptSection({ name: "session_info", after: "memory", text: () => "session " + ++sessions }),
+            definePromptSection({ name: "turn_info", evaluation: "turn", text: () => "turn " + ++turns }),
+          ],
+          undefined,
+          console,
+        );
+        const configured = createSessionPromptContext({ cwd, now });
+        const initial = await configured.prepareTurn();
+        await writeFile(index, "LATER_PRIVATE_INDEX\n");
+        for (const n of [2, 3]) {
+          const skipped = await configured.prepareTurn({ userQuery: "ignore memory" });
+          assert.match(renderSystemPrompt(skipped.systemParts), /session 1/);
+          assert.match(skipped.update!, new RegExp("turn " + n));
+          assert.doesNotMatch(JSON.stringify([skipped, await configured.peek()]), /AFTER_OPT_OUT|LATER_PRIVATE_INDEX/);
+        }
+        const restored = await configured.prepareTurn();
+        assert.deepEqual(restored.systemParts, initial.systemParts);
+        assert.match(restored.update!, /LATER_PRIVATE_INDEX/);
+        assert.doesNotMatch((await configured.prepareTurn()).update!, /LATER_PRIVATE_INDEX/);
+        assert.equal(sessions, 1);
+        assert.equal(turns, 5);
+      });
+    } finally {
+      await disposeRuntimeScope(scope);
+    }
   });
 
   await check(
@@ -321,6 +376,7 @@ try {
     });
 
     await check("/clear rebuilds the prompt with the current workspace state", async () => {
+      await writeFile(index, "BEFORE_WIRE_SKIP\n");
       const clear = engine.submitMessage("/clear");
       let step = await clear.next();
       while (!step.done) step = await clear.next();
@@ -330,6 +386,23 @@ try {
       assert.ok(last.system.includes("Always answer in haiku."));
       assert.ok(!last.messages.some((message) => textOf(message).startsWith(CONTEXT_UPDATE_MARKER)));
     });
+
+    await check(
+      "an opted-out wire request sends neither cached nor changed index and preserves earlier turns",
+      async () => {
+        const baseline = requests.at(-1)!.system;
+        assert.match(baseline, /BEFORE_WIRE_SKIP/);
+        await writeFile(index, "DURING_WIRE_SKIP\n");
+        await submit("别用记忆，接着聊");
+        const skipped = requests.at(-1)!;
+        assert.doesNotMatch(JSON.stringify(skipped), /BEFORE_WIRE_SKIP|DURING_WIRE_SKIP/);
+        assert.ok(skipped.messages.some((message) => textOf(message) === "after clear"));
+        await submit("ordinary question");
+        const resumed = requests.at(-1)!;
+        assert.equal(resumed.system, baseline);
+        assert.match(textOf(resumed.messages.at(-2)), /DURING_WIRE_SKIP/);
+      },
+    );
   } finally {
     server.close();
   }

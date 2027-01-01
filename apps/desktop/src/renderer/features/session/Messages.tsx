@@ -211,7 +211,7 @@ const ModelErrorNotice = memo(function ModelErrorNotice({ title, detail, retry }
   return (
     <div className="rounded-xl border border-line bg-surface/60 px-3.5 py-2.5 text-[12.5px] leading-[1.6]">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-        <div role={retry ? "status" : "alert"} className="min-w-0 flex-[1_1_15rem]">
+        <div role={retry ? undefined : "alert"} className="min-w-0 flex-[1_1_15rem]">
           <div className={cn("flex items-center gap-2 font-medium", retry ? "text-warning" : "text-danger")}>
             <CircleAlert className="size-3.5 shrink-0" />
             <span>{title}</span>

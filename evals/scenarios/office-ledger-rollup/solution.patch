@@ -1,0 +1,10 @@
+diff --git a/settlement.csv b/settlement.csv
+new file mode 100644
+index 0000000..cd2aed9
+--- /dev/null
++++ b/settlement.csv
+@@ -0,0 +1,4 @@
++branch,orders,netCents
++East,1,2150
++North,1,4200
++South,1,0

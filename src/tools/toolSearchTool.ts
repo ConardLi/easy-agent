@@ -1,7 +1,7 @@
 /**
  * ToolSearch — fetch full schema definitions for deferred tools.
  *
- * Deferred tools (MCP tools, `shouldDefer` tools) are announced to the model
+ * Deferred tools (MCP, `shouldDefer` and `tools.defer`) are announced to the model
  * by name only. This tool maps a query — `select:A,B`, keywords, or
  * `+required` keywords — onto that pool and returns `tool_reference` blocks.
  * The API expands each reference into the tool's definition; on the next
@@ -9,9 +9,10 @@
  * utils/toolSearch.ts `prepareToolSearchRequest`).
  */
 
-import { harnessSettingFor } from "../harness/active.js";
+import { type FeatureSettings, featureSettingsOf } from "../config/features.js";
+import { harnessFor } from "../harness/active.js";
 import { getMcpRegistry } from "../services/mcp/registry.js";
-import { isDeferredTool, TOOL_SEARCH_TOOL_NAME } from "../utils/toolSearch.js";
+import { deferredToolsFor, TOOL_SEARCH_TOOL_NAME } from "../utils/toolSearch.js";
 import { debugLog } from "../utils/log.js";
 import { recordDecision, summarizeInput } from "../trace/decisions.js";
 import { traceLevel } from "../trace/requestTrace.js";
@@ -206,8 +207,9 @@ export function runToolSearch(
   maxResults: number,
   tools: readonly Tool[],
   pendingMcpServers?: string[],
+  settings?: FeatureSettings,
 ): ToolSearchOutput {
-  const deferredTools = tools.filter(isDeferredTool);
+  const deferredTools = deferredToolsFor(tools, settings);
   const findByName = (pool: readonly Tool[], name: string) =>
     pool.find((t) => t.name === name) ?? pool.find((t) => t.name.toLowerCase() === name.toLowerCase());
 
@@ -290,6 +292,11 @@ export const toolSearchTool: Tool = {
   capabilities: { planModeAllowed: false },
   render: { kind: "search", summaryKey: "query" },
   description: PROMPT,
+  compactHelp: {
+    description:
+      "Load schemas before calling tools in <available-deferred-tools>. Use select:Name,Other for exact names, keywords to search, or +slack send to require slack in the name. Returned functions are callable.",
+    parameters: { query: null, max_results: "Default 5" },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -309,7 +316,8 @@ export const toolSearchTool: Tool = {
   maxResultSizeChars: 100_000,
 
   async call(input: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
-    if ((await harnessSettingFor<string>(context.cwd, "features.toolSearch")) === "off") {
+    const settings = featureSettingsOf(await harnessFor(context.cwd));
+    if (settings.toolSearch === "off") {
       return { content: "ToolSearch is disabled by the effective configuration.", isError: true };
     }
     const query = typeof input.query === "string" ? input.query : "";
@@ -325,7 +333,7 @@ export const toolSearchTool: Tool = {
       context.availableTools ??
       (await import("./index.js")).getToolsForMode(context.getPermissionMode?.() === "plan" ? "plan" : "default");
     const trimmed = query.trim();
-    const output = runToolSearch(trimmed, maxResults, tools, getPendingMcpServerNames());
+    const output = runToolSearch(trimmed, maxResults, tools, getPendingMcpServerNames(), settings);
     recordToolSearch(trimmed, output, context.toolUseId);
     return toolSearchOutputToResult(output);
   },

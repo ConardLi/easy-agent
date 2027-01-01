@@ -22,13 +22,10 @@ interface FileEditInput {
 export function editDescription(readFirst: boolean): string {
   return [
     readFirst
-      ? "Replace text in an existing file. Read the file first: an edit to a file you have not read in this session, or that changed after you read it, fails."
+      ? "Replace text in an existing file. Use the Read tool first. Shell output does not count, and an edit to a file you have not read in this session, or that changed after you read it, fails."
       : "Replace text in an existing file. Read the file first.",
-    "Copy old_string from the file exactly, with its indentation and without Read's line-number prefix and tab. " +
-      "Line breaks match in the file's own style (LF or CRLF), and the file keeps its line breaks, encoding, and byte-order mark.",
-    "When there is no exact match, the edit tries in turn: curly and straight quotes as the same, spaces at line ends ignored, " +
-      "and indentation that differs by the same amount on every line (new_string is then re-indented to match). " +
-      "Such a match must be unique, and the result says which was used.",
+    "Copy old_string exactly, excluding Read's line numbers and tab. Preserves line endings, encoding and BOM.",
+    "Unique fallbacks try quote style, trailing spaces, then uniform indentation shifts (re-indenting new_string). The result identifies the fallback.",
     "old_string must match one place unless replace_all is true: include enough surrounding lines to make it unique. " +
       "When it matches no place, the error shows the closest lines with their numbers; when it matches several, it gives the line of each.",
     "For several changes to one file, MultiEdit (when you have it) applies them in one call.",
@@ -48,19 +45,32 @@ export const fileEditTool: Tool = {
   get description() {
     return editDescription(readBeforeEditActive());
   },
+  get compactHelp() {
+    const guard = readBeforeEditActive()
+      ? "Requires a prior Read tool call this session and unchanged file. Shell views do not count."
+      : "Read first.";
+    return {
+      description: `Replace text. ${guard} Copy old_string exactly including indentation, excluding Read's line-number and tab prefix. Include context for a unique match unless replace_all. Unique fallbacks handle quotes, trailing spaces and uniform indentation shifts. Errors locate near or multiple matches. Each fallback reports which was used. Preserve encoding, BOM and line endings. Batch with MultiEdit if available.`,
+      parameters: {
+        file_path: null,
+        old_string: null,
+        new_string: "Match indentation",
+        replace_all: "All occurrences (default false)",
+      },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
       file_path: { type: "string", description: "File path to edit" },
       old_string: {
         type: "string",
-        description:
-          "Text to replace, exactly as it appears in the file; must match one place unless replace_all is true",
+        description: "Exact text including indentation",
       },
       new_string: { type: "string", description: "Replacement text, with the indentation the file uses" },
       replace_all: {
         type: "boolean",
-        description: "Replace all occurrences of old_string (default false). Use for renaming a symbol across a file.",
+        description: "Replace every occurrence (default false).",
       },
     },
     required: ["file_path", "old_string", "new_string"],
@@ -75,7 +85,7 @@ export const fileEditTool: Tool = {
     try {
       const feedback = new EditFeedback(context);
       const result = await updateWorkspaceFileData(input.file_path, context.cwd, async (data, resolvedPath) => {
-        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit");
+        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit", context.cwd);
         const decoded = decodeText(data, { strict: true });
         const edit = applyEditToContent(decoded.text, {
           old_string: input.old_string,

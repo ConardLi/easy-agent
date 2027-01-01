@@ -1,0 +1,16 @@
+{
+  "title": "Reconcile a truck PDF against a warehouse Excel count",
+  "prompt": "Only truck T6 is in scope. Compare its final loaded quantities in trips.pdf with the salable units counted for that truck in count.xlsx (bins times units per bin minus damaged). Include all SKUs from either source, treating missing as zero. Produce only exceptions.csv containing mismatches sorted by descending absolute variance, then SKU ascending, with header sku,counted,loaded,variance. Variance is counted minus loaded. Use integers. The PDF contains uncompressed text. Keep both files untouched and do not use external services.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "office",
+    "pdf",
+    "holdout"
+  ],
+  "capability": "Reconcile a cross-format join with split loads, cancellations and missing rows.",
+  "allowedChanges": [
+    "exceptions.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

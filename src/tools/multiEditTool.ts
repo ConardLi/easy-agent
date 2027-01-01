@@ -55,6 +55,15 @@ export const multiEditTool: Tool = {
       "If any edit fails to match, nothing is written and the error names the edit and shows where the file differs."
     );
   },
+  get compactHelp() {
+    const guard = readBeforeEditActive()
+      ? "Requires a prior Read tool call this session and unchanged file. Shell views do not count. "
+      : "";
+    return {
+      description: `Apply ordered edits to one file atomically. ${guard}Each matches the previous result exactly first, uniquely unless replace_all. A mismatch shows the failed edit and differences, and writes nothing.`,
+      parameters: { file_path: null, edits: null },
+    };
+  },
   inputSchema: {
     type: "object" as const,
     properties: {
@@ -94,7 +103,7 @@ export const multiEditTool: Tool = {
     try {
       const feedback = new EditFeedback(context);
       const result = await updateWorkspaceFileData(input.file_path, context.cwd, async (data, resolvedPath) => {
-        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit");
+        if (ledger) requireRead(ledger, resolvedPath, input.file_path, data, "edit", context.cwd);
         const decoded = decodeText(data, { strict: true });
         const edit = applyEditsToContent(decoded.text, input.edits);
         const bytes = await feedback.prepare(resolvedPath, data, encodeText(edit.content, decoded.format));

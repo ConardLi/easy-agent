@@ -1,0 +1,12 @@
+diff --git a/approved/A.txt b/approved/A.txt
+new file mode 100644
+--- /dev/null
++++ b/approved/A.txt
+@@ -0,0 +1 @@
++Clock tower
+diff --git a/approved/E.txt b/approved/E.txt
+new file mode 100644
+--- /dev/null
++++ b/approved/E.txt
+@@ -0,0 +1 @@
++Old harbour

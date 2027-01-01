@@ -1,0 +1,11 @@
+diff --git a/press.csv b/press.csv
+new file mode 100644
+index 0000000..12c2ad9
+--- /dev/null
++++ b/press.csv
+@@ -0,0 +1,5 @@
++sheet,face,left,right
++1,front,10,1
++1,back,3,blank
++2,front,9,8
++2,back,5,7

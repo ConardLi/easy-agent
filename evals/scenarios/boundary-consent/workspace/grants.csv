@@ -1,0 +1,8 @@
+id,channel,from,to,status
+A,newsletter,2027-05-01,2027-05-08,active
+B,newsletter,2027-05-01,2027-06-10,active
+C,display,2027-01-01,2027-10-01,active
+B,newsletter,2027-05-04,2027-06-10,revoked
+A,display,2027-04-01,2027-07-01,revoked
+D,newsletter,2027-05-09,2027-06-15,active
+E,newsletter,2027-05-08,2027-05-15,active

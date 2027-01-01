@@ -614,6 +614,41 @@ try {
 
   console.log("\n[3] plan approval");
 
+  await check("malformed plan handlers cannot exit plan mode or start an implementation turn", async () => {
+    for (const value of [
+      { decision: "deny", clearContext: true },
+      { decision: "approve", clearContext: "false" },
+      { decision: "approve", acceptEdits: "false" },
+      { decision: "reject", feedback: true },
+      undefined,
+    ]) {
+      let calls = 0;
+      const session = await runtime.createSession({
+        model: FIXTURE_MODEL,
+        permissionMode: "plan",
+        handlers: {
+          plan_approval: () => {
+            calls++;
+            return value as never;
+          },
+        },
+      });
+      const events = record(session);
+      await runInScopeOf(session, () => writePlan("1. Wait for approval.\n"));
+      fixture.script([
+        { kind: "tool", name: "ExitPlanMode", input: { summary: "Awaiting review" } },
+        { kind: "text", text: "Still planning." },
+      ]);
+      const result = await session.send("Plan it.");
+      assert.equal(calls, 1);
+      assert.equal(result.followUps.length, 0);
+      assert.equal(session.getState().permissionMode, "plan");
+      const completed = events.find((event) => event.type === "tool_completed");
+      assert.ok(completed?.type === "tool_completed" && completed.result.isError === true);
+      await session.close();
+    }
+  });
+
   await check("approving with a context clear runs the implementation turn", async () => {
     const session = await runtime.createSession({ model: FIXTURE_MODEL, permissionMode: "plan" });
     const events = record(session);
@@ -627,6 +662,10 @@ try {
     const request = opened(events)[0]!;
     assert.equal(request.kind, "plan_approval");
     assert.ok(request.kind === "plan_approval" && request.planContent === "1. Ship it.\n");
+    assert.throws(
+      () => session.respond(request.id, { decision: "approve", clearContext: "false" } as never),
+      /does not answer/,
+    );
     session.respond(request.id, { decision: "approve", clearContext: true });
     const result = await done;
     assert.equal(result.reason, "aborted", "the planning turn stops after ExitPlanMode");

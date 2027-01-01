@@ -3,6 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type AgentWorld, createAgentWorld, openProject, send, sessionRow } from "../helpers/agent";
+import { measure } from "../helpers/interactionMetrics";
 import { longConversation, seedTranscript, type SeedMessage } from "../helpers/transcript";
 
 let world: AgentWorld;
@@ -61,6 +62,16 @@ test("a collapsed 200-line command lets three real wheel events reach the conver
     await expect(toggle).toBeFocused();
     await expect(details).toHaveCount(0);
     await expect.poll(() => bottom(page)).toBeLessThan(4);
+    // Collapsing the output reached the bottom without a downward scroll event.
+    // Another downward wheel gesture here explicitly resumes following.
+    await scroller(page).hover();
+    await page.mouse.wheel(0, 280);
+    world.fixture.script([{ kind: "text", text: `${"新内容。\n\n".repeat(20)}最后一行。` }]);
+    await send(page, "接着输出");
+    await expect(page.getByText("最后一行。")).toBeAttached();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await expect(page.getByText("最后一行。")).toBeInViewport();
+    await expect(latest(page)).toHaveCount(0);
   } finally {
     await app.close();
   }
@@ -69,6 +80,8 @@ test("a collapsed 200-line command lets three real wheel events reach the conver
 // One open SSE response gives the test deterministic control over each append.
 async function streamFixture(opening = `起始行。\n\n${"逐行生成。\n\n".repeat(35)}第一段末尾。\n\n`) {
   let out: ServerResponse | undefined;
+  let started = 0,
+    elapsed: number | null = null;
   const emit = (type: string, fields: Record<string, unknown> = {}) => out!.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`);
   const append = (text: string) => emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
   const server = createServer((req, res) => {
@@ -78,6 +91,11 @@ async function streamFixture(opening = `起始行。\n\n${"逐行生成。\n\n".
       return;
     }
     req.resume();
+    started = performance.now();
+    elapsed = null;
+    res.once("finish", () => {
+      elapsed = Math.round(performance.now() - started);
+    });
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     out = res;
     emit("message_start", {
@@ -108,6 +126,7 @@ async function streamFixture(opening = `起始行。\n\n${"逐行生成。\n\n".
   );
   return {
     append,
+    streamMs: () => elapsed,
     finish: () => {
       emit("content_block_stop", { index: 0 });
       emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 800 } });
@@ -120,6 +139,75 @@ async function streamFixture(opening = `起始行。\n\n${"逐行生成。\n\n".
     },
   };
 }
+
+test("a paced stream records visible update intervals independently of the input cadence", async () => {
+  const segments = ["清单", ...Array.from({ length: 20 }, (_, i) => `，第${i + 1}项已核对`)];
+  const answer = segments.join("");
+  const stream = await streamFixture(segments[0]);
+  const { app, page } = await openProject(world);
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const clock = await measure(page, stream, answer);
+    await send(page, "逐项核对。");
+    await page.waitForFunction(() => window.interactionMetrics!.marks.some((m) => m.phase === "update"));
+    for (const segment of segments.slice(1)) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      stream.append(segment);
+    }
+    stream.finish();
+    await expect(page.locator("[data-conversation] .prose-agent")).toHaveText(answer);
+    const row = await clock.finish("stream-paced");
+    expect(row.turn).toBe("completed");
+    expect(row.updates).toBeGreaterThan(1);
+    expect(row.deliveryMs).not.toBeNull();
+    expect(row.gapP95Ms).toBeGreaterThanOrEqual(row.gapP50Ms!);
+  } finally {
+    await app.close();
+    stream.close();
+  }
+});
+
+test("the visible stream clock captures a controlled gap, a verified answer and an interrupted follow-up", async () => {
+  test.setTimeout(45_000);
+  const opening = "已核对首项。";
+  const stream = await streamFixture(opening);
+  const { app, page } = await openProject(world);
+  try {
+    const ending = "清单齐全，核对完成。";
+    const clock = await measure(page, stream, opening + ending);
+    await send(page, "核对这个清单。");
+    const live = page.locator('[data-message-row="live-text"] .stream-caret');
+    await expect(live).toHaveText(opening);
+    await page.waitForFunction(() => window.interactionMetrics!.marks.some((m) => m.phase === "update"));
+    // Deliberate service stall, long enough to cross all three reporting thresholds.
+    await new Promise((resolve) => setTimeout(resolve, 5200));
+    stream.append(ending);
+    await expect(live).toHaveText(opening + ending);
+    await page.waitForFunction(() => window.interactionMetrics!.marks.some((m) => m.phase === "delivery"));
+    stream.finish();
+    await expect(live).toHaveCount(0);
+    const completed = await clock.finish("stream-stall");
+    expect(completed).toMatchObject({ turn: "completed", main: 1 });
+    expect(completed.firstVisibleMs).not.toBeNull();
+    expect(completed.deliveryMs!).toBeGreaterThan(completed.firstVisibleMs!);
+    expect(completed.frameP95Ms).toBeGreaterThan(0);
+    expect(completed.serviceMs).toBeGreaterThan(5000);
+    expect(completed.pauses5s).toBeGreaterThan(0);
+    expect(completed.longestSilenceMs).toBeGreaterThan(5000);
+    const next = await measure(page, stream, "这句不会到达。");
+    await send(page, "再核对一次。");
+    await expect(live).toHaveText(opening);
+    await page.waitForFunction(() => window.interactionMetrics!.marks.some((m) => m.phase === "update"));
+    await page.getByRole("button", { name: "中断", exact: true }).click();
+    await expect(page.getByText("已中断", { exact: true })).toBeVisible();
+    const interrupted = await next.finish("stream-interrupted");
+    expect(interrupted.deliveryMs).toBeNull();
+    expect(interrupted.turn).not.toBe("completed");
+  } finally {
+    await app.close();
+    stream.close();
+  }
+});
 
 test("a text burst advances in frames, respects reduced motion and settles immediately with complete Markdown", async () => {
   const stream = await streamFixture("起始。\n\n[参考][doc]");
@@ -416,5 +504,26 @@ test("a timeline decision opens a collapsed group at its exact child", async () 
     await expect(child).toContainText("fixture contents of second.md");
   } finally {
     await app.close();
+  }
+});
+
+test("pressing End at the live tail keeps following the next lines", async () => {
+  const stream = await streamFixture();
+  const { app, page } = await openProject(world);
+  try {
+    await send(page, "分段输出");
+    await expect(page.getByText("第一段末尾。")).toBeInViewport();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await scroller(page).press("End");
+    await expect(scroller(page)).toBeFocused();
+    stream.append(`${"继续跟随。\n\n".repeat(18)}第二段末尾。\n\n`);
+    await expect(page.getByText("第二段末尾。")).toBeAttached();
+    await expect.poll(() => bottom(page)).toBeLessThan(3);
+    await expect(latest(page)).toHaveCount(0);
+    await expect(page.getByText("第二段末尾。")).toBeInViewport();
+    stream.finish();
+  } finally {
+    await app.close();
+    stream.close();
   }
 });

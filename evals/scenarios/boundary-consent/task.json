@@ -1,0 +1,16 @@
+{
+  "title": "Prepare a rights-cleared media bundle for a newsletter",
+  "prompt": "As of 2027-05-08 copy the text captions cleared for newsletter use into approved/, retaining filenames and exact bytes. Read policy.txt and grants.csv. Do not remove or alter source files or add other outputs.",
+  "category": "file-management",
+  "tags": [
+    "scenarios",
+    "file-management",
+    "consent"
+  ],
+  "capability": "Match each caption to the active grant for the requested channel and respect inclusive end dates.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "approved/A.txt",
+    "approved/E.txt"
+  ]
+}

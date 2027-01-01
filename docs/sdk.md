@@ -550,7 +550,7 @@ const session = await runtime.createSession({
 
 | Method | Purpose |
 | --- | --- |
-| `send(input, { images?, queue? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Ordinary text rejects with `busy` while a turn runs unless `queue: true` is set |
+| `send(input, { images?, queue?, timeoutMs? })` | Run a turn. Text goes to the model; `/command` runs a local command, a skill, or a user command. `images` are base64 `{ data, mimeType }` (PNG, JPEG, GIF, WebP) the model sees after the text. Ordinary text rejects with `busy` while a turn runs unless `queue: true` is set |
 | `insert(input, { images? })` | Add input to the running turn; see [Input during a turn](#input-during-a-turn). Resolves with `outcome`: `inserted`, `queued` (with the `result` of the turn it ran as), or `blocked` (with the hook or cancellation `reason`) |
 | `waitForIdle()` | Resolves once no turn runs; use it to queue input |
 | `getProgress()` | Read the live turn, its outstanding work and recent steps locally |
@@ -579,6 +579,12 @@ const session = await runtime.createSession({
 `session.getProgress()` and `session.getState().progress` report the turn ID, state, active model calls, background agent count, waiting interaction kinds, completed step count and tool steps. Steps contain an ID, name and state. The list includes all active calls and the latest 32 settled calls. Pair it with the session’s tasks or todos to show outstanding goals. Subscribe to `progress_changed` to follow changes without polling the provider.
 
 `pause()` prevents further tools and main model requests from starting. Already running operations can finish. Approval during a pause still requires `resume()` before the tool runs. Resuming releases held work at its current position. It does not replay successful writes. The pause belongs to the live session and is not restored from disk.
+
+Use `session.send(input, { timeoutMs: 60_000 })` to limit a submission. The limit is an integer from 1 to 2,147,483,647 ms. The clock starts when you send, including time queued, paused, waiting for approvals or running automatic plan follow-ups. A queued timeout returns `turnId: null` without interrupting the active turn. A timed-out turn reports `reason: "aborted"`, `timedOut: true` and a time limit in `stopMessage`. Check `followUps` for a timeout during implementation of an approved plan. Inserted text that starts a separate turn has its own lifetime.
+
+Foreground Bash and PowerShell commands reserve up to 15% of the submission for processing partial output and reporting unfinished work. The default cap is 15 seconds. Set the tool’s [`finishReserveMs`](configuration.md) to change the cap. A command can time out while the submission still completes normally.
+
+Expiry stops further dispatch and requests cancellation of the current work, including associated background commands and child agents. Work already sent to a tool or external service may still finish. Cleanup can take longer than the limit. Check the result before retrying a write. Omitting `timeoutMs` leaves the submission unlimited in time.
 
 `cancel()` also removes unsent insertions and sends waiting with `queue: true`. An insertion still waiting for a request resolves with `outcome: "blocked"`. A queued send that never started returns `turnId: null`, `handled: false` and `reason: "aborted"`. The same result appears in `result` for insertions already queued as a separate turn. Cancellation suppresses automatic background wakeups until new user input. Work that has started receives a cancellation signal. A task may remain `cancelling` until that work settles. Existing changes stay in place. Inspect the final progress for operations that completed, were cancelled before starting or ended without a confirmed outcome. Use `interrupt()` for the original foreground-only behavior.
 

@@ -530,11 +530,114 @@ async function assertInterruptedStreams(): Promise<void> {
   }
 }
 
+/** Chat can send usage before the final event, and even during ordinary content deltas. */
+async function assertChatUsageBoundaries(): Promise<void> {
+  const profile = oai("openai-chat", "chat");
+  const frame = (payload: unknown) => `data: ${JSON.stringify(payload)}\n\n`;
+  const usage = { prompt_tokens: 12, completion_tokens: 4, prompt_tokens_details: { cached_tokens: 5 } };
+  const expected = { input_tokens: 7, output_tokens: 4, cache_read_input_tokens: 5 };
+  const stop = frame({ choices: [{ delta: {}, finish_reason: "stop" }] });
+  const metered = frame({ choices: [], usage });
+
+  installFetch([
+    frame({ id: "partial", choices: [{ delta: { content: "hel" } }], usage: { ...usage, completion_tokens: 1 } }),
+    frame({ choices: [{ delta: { content: "lo" }, finish_reason: "length" }] }),
+    metered,
+    "data: [DONE]\n\n",
+  ]);
+  try {
+    const result = await collectViaProvider(profile, params(TEXT_MSGS));
+    assert.deepStrictEqual(result.content, [{ type: "text", text: "hello" }]);
+    assert.equal(result.stopReason, "max_tokens");
+    assert.deepStrictEqual(result.usage, expected);
+  } finally {
+    restoreFetch();
+  }
+
+  // A paused consumer must see an already queued error, even when a
+  // single SSE event spans multiple data lines and network packets.
+  installFetch([
+    OAI_TEXT_STREAM[1] + stop + metered,
+    'data: {"error":\r\n',
+    'data: {"message":"queued failure"}}\r\n\r\n',
+    "data: [DONE]\n\n",
+  ]);
+  try {
+    const events = streamViaProvider(profile, params(TEXT_MSGS));
+    assert.equal((await events.next()).done, false);
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    await assert.rejects(async () => {
+      for await (const event of events) assert.notEqual(event.type, "message_done");
+    }, /queued failure/);
+  } finally {
+    restoreFetch();
+  }
+
+  installFetch([OAI_TEXT_STREAM[1], stop, metered, 'data: {"error":{"mes']);
+  try {
+    await assert.rejects(collectViaProvider(profile, params(TEXT_MSGS)), /before the model finished/);
+  } finally {
+    restoreFetch();
+  }
+
+  for (const tail of ["done", "error", "disconnect", "abort", "eof", "idle"] as const) {
+    const abort = new AbortController();
+    let delivered = false;
+    let delay: ReturnType<typeof setTimeout> | undefined;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    globalThis.fetch = async (_, init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder().encode(OAI_TEXT_STREAM[1] + stop + metered));
+          if (tail === "idle") return;
+          if (tail === "eof") return controller.close();
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+          // Dispatch separately so the parser cannot inspect the trailer in the same read.
+          delay = setTimeout(() => {
+            delivered = true;
+            if (tail === "abort") return abort.abort();
+            if (tail === "disconnect") return controller.error(new Error("connection reset"));
+            const data = tail === "error" ? frame({ error: { message: "late provider error" } }) : "data: [DONE]\n\n";
+            controller.enqueue(encoder().encode(data));
+            controller.close();
+          }, 20);
+        },
+        cancel() {
+          clearTimeout(delay);
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    };
+    try {
+      const bounded = Promise.race([
+        collectViaProvider(profile, params(TEXT_MSGS, { signal: abort.signal })),
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(() => reject(new Error(`Chat trailer timeout (${tail})`)), 2000);
+        }),
+      ]);
+      if (tail === "error") await assert.rejects(bounded, /late provider error/);
+      else if (tail === "disconnect") await assert.rejects(bounded, /connection reset/);
+      else if (tail === "abort") await assert.rejects(bounded, { name: "AbortError" });
+      else {
+        const result = await bounded;
+        if (tail === "done") assert.ok(delivered, "Chat completed before the trailing [DONE] event");
+        assert.equal(result.stopReason, "end_turn");
+        assert.deepStrictEqual(result.usage, expected);
+      }
+    } finally {
+      clearTimeout(delay);
+      clearTimeout(deadline);
+      restoreFetch();
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const update = process.argv.includes("--update");
   await assertNamedToolRequests();
   await assertTruncatedStreams();
   await assertInterruptedStreams();
+  await assertChatUsageBoundaries();
   const recording = await buildRecording();
 
   await mkdir(path.dirname(GOLDEN_PATH), { recursive: true });

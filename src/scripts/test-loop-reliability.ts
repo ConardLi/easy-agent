@@ -26,7 +26,8 @@ process.env.EASY_AGENT_DISABLE_HOOKS = "1";
 process.chdir(cwd);
 const { createAgentRuntime } = await import("../sdk/index.js");
 const { validateToolInput } = await import("../tools/inputValidation.js");
-const { runTools } = await import("../core/agenticLoop.js");
+const { runTools, query } = await import("../core/agenticLoop.js");
+const { markedMessageSource } = await import("../core/messageSources.js");
 const { ProgressReminder } = await import("../core/progressReminder.js");
 const { streamMessage } = await import("../services/api/streaming.js");
 
@@ -182,6 +183,64 @@ try {
   assert.equal(exhausted.result.reason, "model_error");
   console.log("Interrupted streams retry only before tool calls, and respect the retry budget.");
 
+  // A repeated id in the same completion cannot be paired with a unique
+  // receipt. Reject the whole batch before a newly approved write can start.
+  const duplicate = (file: string) => call("duplicate", "Write", { file_path: join(cwd, file), content: "changed" });
+  const ambiguous = await replay(
+    [message([duplicate("one.txt"), duplicate("two.txt")], "tool_use"), done],
+    {},
+    12000,
+    false,
+    true,
+  );
+  for (const file of ["one.txt", "two.txt"]) await assert.rejects(readFile(join(cwd, file)), { code: "ENOENT" });
+  assert.equal(ambiguous.result.reason, "model_error");
+  assert.equal(ambiguous.bodies.length, 1);
+  assert.ok(!ambiguous.events.some((event) => event.type === "assistant_message"));
+  const repeated = message([call("same-id", "Read", { file_path: "notes.txt" })], "tool_use");
+  const separate = await replay([repeated, repeated, done]);
+  assert.equal(separate.result.reason, "completed", "ids are scoped to the response");
+
+  // Simulate a remote write whose reply is lost after the commit. The
+  // caller must learn that the effect is unknown before considering a retry.
+  let applied = 0;
+  const submit: Tool = {
+    name: "Submit",
+    description: "Fixture with an external effect",
+    inputSchema: { type: "object", properties: {} },
+    isReadOnly: () => false,
+    isEnabled: () => true,
+    async call() {
+      applied++;
+      throw new Error("receipt lost");
+    },
+  };
+  for (const invalid of [undefined, { decision: "allow_once" }, "allow_accept_edits"]) {
+    let asked = false;
+    const refused = await runTools(
+      [{ type: "tool_use", id: "refused", name: submit.name, input: {} }],
+      { cwd },
+      {
+        availableTools: [submit],
+        onPermissionRequest: async () => {
+          asked = true;
+          return invalid as never;
+        },
+      },
+    );
+    assert.equal(asked, true);
+    assert.equal(applied, 0);
+    assert.equal(refused.executions[0]?.result.isError, true);
+  }
+  const sent = await runTools(
+    [{ type: "tool_use", id: "submit", name: submit.name, input: {} }],
+    { cwd },
+    { availableTools: [submit], onPermissionRequest: async () => "allow_once" as const },
+  );
+  assert.equal(applied, 1);
+  assert.equal(sent.executions[0]?.result.isError, true);
+  assert.match(String(sent.executions[0]?.result.content), /may have taken effect.*receipt lost/s);
+
   const cutoff = message(
     [call("closed", "Read", { file_path: "notes.txt" }), call("cut", "Write", { file_path: "no", content: "never" })],
     "max_tokens",
@@ -212,14 +271,37 @@ try {
   });
   assert.equal(new Set(prompts).size, 3);
   assert.match(prompts[0]!, /No visible answer/);
+  assert.match(prompts[0]!, /each response separately/);
+  assert.match(prompts[0]!, /Keep read-only work read-only/);
+  const noReminder = await replay([noAnswer, done], { progressRecovery: false }, 8000);
+  assert.doesNotMatch(JSON.stringify(noReminder.bodies), /each response separately/);
   assert.match(prompts[1]!, /single example/);
   assert.match(prompts[2]!, /last continuation/);
+  for (const { messages } of recovered.bodies.slice(1)) {
+    assert.equal(JSON.stringify(messages).match(/Output token limit hit\./g)?.length, 1, "one live recovery hint");
+    assert.match(JSON.stringify(messages), /Please inspect this project/);
+  }
+  assert.doesNotMatch(
+    JSON.stringify(recovered.events.filter((event) => event.type === "messages_changed")),
+    /Output token limit hit/,
+    "an empty repetition must not become a permanent user instruction",
+  );
   assert.doesNotMatch(JSON.stringify(recovered.bodies), /private draft/);
   const emptyExhausted = await replay([noAnswer, noAnswer, noAnswer, noAnswer, done], {}, 8000);
   assert.equal(emptyExhausted.bodies.length, 4);
   assert.equal(emptyExhausted.result.reason, "model_error");
 
   const create = (id: string) => message([call(id, "Write", { file_path: id, content: "draft" })], "tool_use");
+  for (const active of [true, false]) {
+    const edits = ["first", "second", "third"].map((id) => create(`coverage-${id}-${active}`));
+    const review = await replay([...edits, done], { progressRecovery: active }, 8000, false, true);
+    assert.equal(review.bodies.length, 4, "review never adds a request");
+    assert.deepEqual(
+      review.bodies.map((body) => JSON.stringify(body.messages).includes("every output path")),
+      [false, false, active, false],
+      "only the immediate request following the second consecutive edit receives the review",
+    );
+  }
   const renewed = await replay(
     [noAnswer, noAnswer, noAnswer, create("progress"), noAnswer, done],
     {},
@@ -242,6 +324,58 @@ try {
   assert.equal(once.result.reason, "model_error");
   await writeFile(join(cwd, "target.txt"), "sample");
   const inspect = (id: string) => message([call(id, "Read", { file_path: "target.txt" })], "tool_use");
+  const mixedWrites = (id: string) =>
+    message(
+      [
+        call("new-" + id, "Write", { file_path: id, content: "new" }),
+        call("blocked-" + id, "Write", { file_path: "target.txt", content: "invalid" }),
+      ],
+      "tool_use",
+    );
+  const mixed = await replay([mixedWrites("partial-write"), inspect("inspect-existing"), done], {}, 8000, false, true);
+  assert.equal(await readFile(join(cwd, "target.txt"), "utf8"), "sample");
+  assert.equal(await readFile(join(cwd, "partial-write"), "utf8"), "new");
+  assert.match(
+    JSON.stringify(mixed.bodies[1]!.messages),
+    /Some edits succeeded.*Respect denials.*original entry point/,
+  );
+  assert.doesNotMatch(JSON.stringify(mixed.bodies[2]!.messages), /Some edits succeeded/);
+  const disabledReview = await replay([mixedWrites("no-review"), done], { progressRecovery: false }, 8000, false, true);
+  assert.doesNotMatch(JSON.stringify(disabledReview.bodies[1]!.messages), /Some edits succeeded/);
+  const normal = await replay([create("clean-edit"), done], {}, 8000, false, true);
+  assert.doesNotMatch(JSON.stringify(normal.bodies[1]!.messages), /original entry point/);
+  const afterRead = await replay(
+    [inspect("inspect"), noAnswer, noAnswer, noAnswer, create("recovered"), inspect("recheck"), done],
+    {},
+    8000,
+    false,
+    true,
+  );
+  assert.equal(afterRead.result.reason, "completed");
+  assert.equal(await readFile(join(cwd, "recovered"), "utf8"), "draft");
+  const beforeWrite = JSON.stringify(afterRead.bodies[4]!.messages);
+  assert.match(beforeWrite, /sample/);
+  assert.match(JSON.stringify(afterRead.bodies[2]!.messages), /8000 output tokens.*512 tokens/);
+  assert.match(JSON.stringify(afterRead.bodies[5]!.messages), /intermediate step.*original requirements/);
+  assert.match(JSON.stringify(afterRead.bodies[5]!.messages), /exact inputs.*representation and preconditions/);
+  assert.doesNotMatch(JSON.stringify(afterRead.bodies[6]!.messages), /intermediate step|512 tokens/);
+  assert.match(beforeWrite, /last continuation/);
+  assert.match(beforeWrite, /one small edit/);
+  assert.match(beforeWrite, /read-only/);
+  assert.doesNotMatch(JSON.stringify(afterRead.bodies[5]!.messages), /Output token limit hit/);
+  const planRetry = await replay([inspect("inspect"), noAnswer, noAnswer, done], {}, 8000, false, false, "plan");
+  assert.doesNotMatch(JSON.stringify(planRetry.bodies), /one small edit|authorized change/);
+  const interruptedRun = await replay([noAnswer, inspect("inspect"), noAnswer, done], {}, 8000);
+  assert.doesNotMatch(JSON.stringify(interruptedRun.bodies[2]!.messages), /Output token limit hit/);
+  assert.match(JSON.stringify(interruptedRun.bodies[3]!.messages), /No visible answer/);
+  const partial = await replay([noAnswer, message([say("begin here")], "max_tokens"), noAnswer, done], {}, 8000);
+  assert.match(JSON.stringify(partial.bodies[2]!.messages), /begin here.*Resume directly/);
+  assert.match(JSON.stringify(partial.bodies[3]!.messages), /begin here.*Resume directly.*last continuation/);
+  const split = await replay([noAnswer, cutoff, done], {}, 8000);
+  assert.match(JSON.stringify(split.bodies[2]!.messages), /No tool ran/);
+  assert.doesNotMatch(JSON.stringify(split.bodies[2]!.messages), /No visible answer|"cut"|"never"/);
+  const postEdit = await replay([create("first-draft"), noAnswer, noAnswer, done], {}, 8000, false, true);
+  assert.match(JSON.stringify(postEdit.bodies[3]!.messages), /latest version.*Do not repeat the edit/);
   const research = [inspect("r1"), inspect("r2"), inspect("r3"), inspect("r4"), noAnswer, done];
   const focused = await replay(research, {}, 8000);
   const finalRequest = JSON.stringify(focused.bodies.at(-1)!.messages);
@@ -275,6 +409,19 @@ try {
   assert.match(historyAt(15), /unfinished requirement/);
   assert.doesNotMatch(historyAt(14), /smallest testable change|Work through a single example/);
   assert.equal(verified.result.reason, "completed");
+  const early = await replay(
+    [create("early-check"), ...checkRounds, done],
+    { verificationReminderRounds: 2 },
+    8000,
+    false,
+    true,
+  );
+  const earlyHistory = (n: number) => JSON.stringify(early.bodies[n]!.messages);
+  assert.doesNotMatch(earlyHistory(2), /Review the verification/);
+  assert.match(earlyHistory(3), /Review the verification/);
+  assert.doesNotMatch(earlyHistory(10), /Stop expanding/);
+  assert.match(earlyHistory(11), /Stop expanding/);
+  assert.equal(earlyHistory(13).match(/Review the verification/g)?.length, 1);
   // A large parallel batch is one round. Different temporary checks, even those
   // returning errors, do not constitute edits or replenish the reminders.
   const checks = new ProgressReminder();
@@ -356,6 +503,159 @@ try {
     limited.result.stopMessage,
   );
   console.log("Identical tool failures warn before stopping and changed arguments reset the count.");
+  await import("./test-progress-observation.js");
+
+  // No shell process. Verify the model receives the suggestion separately from
+  // tool results, and only after two failures since the latest user input.
+  const mockShell: Tool = {
+    name: "Bash",
+    description: "fixture",
+    inputSchema: { type: "object", properties: { command: { type: "string" } } },
+    isReadOnly: () => true,
+    isEnabled: () => true,
+    async call({ command }) {
+      return {
+        content: `Command: ${command}\nRead-only: true\nSandbox: enabled\nExit code: 1\n\nSTDERR:\nValueError: malformed record\n`,
+        isError: true,
+      };
+    },
+  };
+  // Controller receipts guide the existing reminder, even when the shell
+  // text claims the opposite. Do not add a model call to ask for verification.
+  {
+    const { SHELL_OUTCOME } = await import("../tools/Tool.js");
+    const commands = ["first", "second", "third", "last"].map((command) =>
+      message([call(command, "Bash", { command })], "tool_use"),
+    );
+    const script = [create("report"), ...commands, done];
+    const server = createReplayServer(script.map((response) => ({ response })));
+    await server.start();
+    try {
+      await writeFile(
+        join(settings, "settings.json"),
+        JSON.stringify({ models: { main: replayProfile(server.baseURL) } }),
+      );
+      const loop = query({
+        model: "main",
+        tools: [
+          {
+            ...mockShell,
+            async call({ command }) {
+              const exitCode = command === "first" ? 1 : 0;
+              return {
+                content: "Exit code: 0",
+                isError: exitCode !== 0,
+                [SHELL_OUTCOME]: { exitCode, stopped: false, readOnly: true, stderr: false, truncated: false },
+              };
+            },
+          },
+          {
+            ...submit,
+            name: "Write",
+            capabilities: { writes: "workspace" },
+            async call() {
+              return { content: "written" };
+            },
+          },
+        ],
+        messages: [{ role: "user", content: "Update a report." }],
+        toolContext: { cwd },
+        onPermissionRequest: async () => "allow_once",
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      assert.equal(server.exchanges.length, script.length);
+      const advice = /later clean exits cover/;
+      assert.deepEqual(
+        server.exchanges.map(({ request }) => advice.test(JSON.stringify(request.body.messages))),
+        [false, false, false, false, false, true],
+      );
+      const notes = next.value.state.messages.filter((m) => advice.test(String(m.content)));
+      assert.equal(notes.length, 1);
+      assert.equal(markedMessageSource(notes[0]!), "meta");
+    } finally {
+      await server.close();
+    }
+  }
+  // A lost receipt is neither a verified edit nor permission to replay it.
+  // A new user instruction supersedes any pending retry advice, even if the
+  // user and the recovery hint happen to use the same prefix.
+  for (const interrupt of [false, true]) {
+    const action = message([call("apply", "Bash", { command: "apply" })], "tool_use");
+    const server = createReplayServer([action, noAnswer, noAnswer, done].map((response) => ({ response })));
+    await server.start();
+    try {
+      const profile = { ...replayProfile(server.baseURL), maxTokens: 8192 };
+      await writeFile(join(settings, "settings.json"), JSON.stringify({ models: { main: profile } }));
+      const before: number = applied;
+      const correction = "Output token limit hit. Only report the status.";
+      const loop = query({
+        model: "main",
+        tools: [
+          { ...mockShell, call: submit.call, isReadOnly: () => false },
+          { ...submit, name: "Write", capabilities: { writes: "workspace" } },
+        ],
+        messages: [{ role: "user", content: "Check the change." }],
+        toolContext: { cwd },
+        onPermissionRequest: async () => "allow_once",
+        beforeModelCall: async () =>
+          interrupt && server.exchanges.length === 3 ? [{ role: "user", content: correction }] : [],
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      assert.equal(applied - before, 1);
+      assert.equal(server.exchanges.length, 4);
+      assert.ok(server.exchanges.every(({ request }) => request.body.max_tokens === 8192));
+      assert.match(
+        JSON.stringify(server.exchanges[2]!.request.body.messages),
+        /Check the target state first.*Do not repeat.*short read-only check/,
+      );
+      const history = JSON.stringify(server.exchanges.at(-1)!.request.body.messages);
+      assert.match(history, /Check the change.*receipt lost/);
+      assert.equal(history.match(/Output token limit hit\./g)?.length, 1);
+      if (interrupt) {
+        assert.ok(history.includes(correction));
+        assert.doesNotMatch(history, /single example|authorized change/);
+      } else {
+        assert.match(history, /Check the target state first.*Do not repeat.*authorized change/);
+      }
+    } finally {
+      await server.close();
+    }
+  }
+  for (const permissionMode of ["default", "plan"] as const) {
+    const calls = [1, 2, 3, 4].map((n) => message([call(`b${n}`, "Bash", { command: `check\n# ${n}` })], "tool_use"));
+    const server = createReplayServer([...calls, done].map((response) => ({ response })));
+    await server.start();
+    try {
+      await writeFile(
+        join(settings, "settings.json"),
+        JSON.stringify({ models: { main: replayProfile(server.baseURL) } }),
+      );
+      const loop = query({
+        model: "main",
+        tools: [mockShell],
+        messages: [{ role: "user", content: "check" }],
+        toolContext: { cwd },
+        permissionMode,
+        beforeModelCall: async () => (server.exchanges.length === 1 ? [{ role: "user", content: "change scope" }] : []),
+      });
+      let next = await loop.next();
+      while (!next.done) next = await loop.next();
+      assert.equal(next.value.reason, "completed");
+      const hints = next.value.state.messages.filter((m) => JSON.stringify(m.content).includes("same diagnostic"));
+      assert.equal(hints.length, permissionMode === "plan" ? 0 : 1);
+      if (hints.length) assert.equal(markedMessageSource(hints[0]!), "meta");
+      const counts = server.exchanges.map(
+        ({ request }) => JSON.stringify(request.body.messages).match(/same diagnostic/g)?.length ?? 0,
+      );
+      assert.deepEqual(counts, permissionMode === "plan" ? [0, 0, 0, 0, 0] : [0, 0, 0, 1, 1]);
+    } finally {
+      await server.close();
+    }
+  }
 
   const launch = message(
     [call("agent", "Agent", { prompt: "Find notes.", description: "Search this workspace", subagent_type: "Explore" })],

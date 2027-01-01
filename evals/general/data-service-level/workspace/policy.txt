@@ -1,0 +1,8 @@
+Help desk weekly export
+All times are UTC. The export is final and every ticket is past its deadline.
+Exclude the demo queue everywhere.
+The clock runs continuously from opening until the earliest public agent reply at or after opening.
+Messages from bots and customers and private responses never count.
+The high priority target is 10 minutes, and normal priority gets 30 minutes.
+A reply exactly at the target counts as on time. Unanswered tickets always miss the target.
+Use answered tickets only for medians. Average the middle two values when the count is even.

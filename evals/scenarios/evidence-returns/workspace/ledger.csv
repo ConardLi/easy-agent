@@ -1,0 +1,10 @@
+event,revision,status,branch,kind,units
+E1,1,approved,K,issue,21
+E2,2,approved,K,return,8
+E3,1,approved,L,issue,17
+E2,1,approved,K,return,7
+E4,1,approved,L,return,17
+E1,2,draft,K,issue,25
+E5,2,approved,M,issue,14
+E5,1,approved,M,issue,6
+E6,1,draft,M,return,2

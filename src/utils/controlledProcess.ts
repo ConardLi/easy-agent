@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
+import type { Writable } from "node:stream";
 import { childProcessEnvironment } from "../config/environment.js";
 
 const DEFAULT_OUTPUT_LIMIT_BYTES = 64 * 1024;
@@ -12,7 +13,8 @@ export interface ControlledProcessOptions {
   args: string[];
   cwd?: string;
   env?: NodeJS.ProcessEnv;
-  stdin?: string | Uint8Array;
+  /** An interactive writer owns the pipe until it calls end(), e.g. for a JSON-RPC conversation. */
+  stdin?: string | Uint8Array | ((pipe: Writable) => void);
   /** Report a broken pipe or unfinished input when stdout will replace the input. */
   requireFullStdin?: boolean;
   signal?: AbortSignal;
@@ -360,9 +362,11 @@ export async function runControlledProcess(options: ControlledProcessOptions): P
     });
 
     try {
-      child.stdin?.end(options.stdin);
+      if (typeof options.stdin === "function" && child.stdin) options.stdin(child.stdin);
+      else child.stdin?.end(options.stdin);
     } catch (error) {
       stdinError = error instanceof Error ? error : new Error(String(error));
+      child.stdin?.end();
     }
   });
 }

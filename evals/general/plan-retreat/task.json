@@ -1,0 +1,14 @@
+{
+  "title": "Choose a retreat package under a shared budget",
+  "prompt": "Pick one offer per service in offers.csv for our team retreat. Each selected offer must cover all 60 attendees. No supplier may deliver more than two services. A supplier providing exactly two services gives a single 50 credit against the combined cost. The total after credits must be at most 1030. Maximize the sum of points, breaking ties by the lowest cost after credits. Save the plan to retreat.json with offers (an array of IDs), cost and points as numbers for the totals. Only add that file. Place no orders.",
+  "category": "planning",
+  "tags": [
+    "general",
+    "planning"
+  ],
+  "capability": "Optimize a package with supplier concentration, per-service capacity, bundled credits and a secondary objective.",
+  "allowedChanges": [
+    "retreat.json"
+  ],
+  "check": "node eval_checks/check.mjs"
+}

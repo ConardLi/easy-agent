@@ -1,0 +1,13 @@
+{
+  "title": "Choose a consistent rollback point for an exhibit control package",
+  "prompt": "The exhibit failed after the last update. Use releases.csv, compatibility.csv and recovery.txt. Give a rollback plan without changing any files. Reply only with a JSON object containing versions (a map of controller, display, audio to integer versions), changes (the minimum number of modules replaced) and minutes (sum of replacement times).",
+  "category": "recovery",
+  "tags": [
+    "scenarios",
+    "recovery",
+    "rollback"
+  ],
+  "capability": "Optimize rollback under dependency and health constraints, prioritizing the number of changed modules.",
+  "check": "node eval_checks/check.mjs",
+  "delivery": "answer"
+}

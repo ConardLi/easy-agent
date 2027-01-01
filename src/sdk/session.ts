@@ -110,7 +110,7 @@ export class AgentSession {
    * runs as the next turn. Resolves once it joined the turn, or with that
    * turn's result.
    */
-  async insert(input: string, options?: SendOptions): Promise<InsertResult> {
+  async insert(input: string, options?: Omit<SendOptions, "timeoutMs">): Promise<InsertResult> {
     return this.#active().insert(input, options);
   }
 

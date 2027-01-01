@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { summarizeTool } from "../ui/utils/toolCardFormat.js";
+import { parseBashResult, summarizeTool } from "../ui/utils/toolCardFormat.js";
+import { buildTranscriptLines } from "../ui/utils/transcriptLines.js";
 import { toolInputPreview } from "../sdk/toolDisplay.js";
 
 const pending = summarizeTool("Skill", {
@@ -58,3 +59,26 @@ assert.deepEqual(toolInputPreview('{"destination":"new.ts","content":"first\\nse
 assert.deepEqual(toolInputPreview('{"script":"echo \\"partial'), { script: 'echo "partial' });
 assert.deepEqual(toolInputPreview('{"script":"ls","time'), { script: "ls" });
 assert.equal(toolInputPreview("[1,2"), undefined);
+
+const header = "Command: example\nRead-only: true\nSandbox: enabled\nExit code: 0";
+const audit = "Sandbox denied system probes: sysctl-read kern.iossupportversion ×1\nFull sandbox log: /tmp/audit.log";
+for (const stdout of ["", "hello"]) {
+  const content = header + "\n" + audit + (stdout ? "\n\nSTDOUT:\n" + stdout : "");
+  const parsed = parseBashResult(content);
+  assert.equal(parsed.stdout, stdout);
+  assert.equal(parsed.stderr, "");
+  assert.equal(parsed.sandboxAudit, audit);
+  assert.equal(parsed.hadSandboxViolation, false);
+  const rows = buildTranscriptLines(
+    [
+      { role: "assistant", content: [{ type: "tool_use", id: "a", name: "Bash", input: { command: "example" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a", content }] },
+    ],
+    120,
+  ).join("\n");
+  assert.match(rows, /Full sandbox log: \/tmp\/audit\.log/);
+  assert.doesNotMatch(rows, /Blocked by sandbox/);
+}
+const literal = parseBashResult(header + "\n\nSTDOUT:\n" + audit);
+assert.equal(literal.sandboxAudit, undefined);
+assert.equal(literal.stdout, audit);

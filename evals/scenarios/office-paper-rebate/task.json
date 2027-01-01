@@ -1,0 +1,13 @@
+{
+  "title": "Reconstruct payable charges from a corrected PDF statement",
+  "prompt": "Read statement.pdf (ordinary text PDF with uncompressed page streams) and apply all signed corrections in sequence. Return only a JSON object with keys lines, delivery, total. Map every original line ID to its final charge in lines, including cancelled lines as zero. Use integer cents throughout. Do not change files or use external services.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "office",
+    "pdf"
+  ],
+  "capability": "Interpret replacements, reversals and per-line rebates without double-counting printed totals or old balances.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

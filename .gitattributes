@@ -4,6 +4,11 @@ evals/challenges/** -text
 evals/challenges/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
 evals/repository-tasks/** -text
 evals/repository-tasks/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
+evals/general/** -text
+evals/general/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
+evals/scenarios/** -text
+evals/scenarios/*/workspace/*.pdf binary
+evals/scenarios/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
 # Unified diffs contain a single space for empty context lines.
 evals/tasks/*/solution.patch whitespace=-blank-at-eol,-blank-at-eof
 evals/tasks/node-crlf-config/workspace/src/delivery.mjs whitespace=cr-at-eol

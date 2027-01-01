@@ -1,0 +1,10 @@
+{
+  "K1": "auto",
+  "K2": "auto",
+  "K3": "deny",
+  "K4": "review",
+  "K5": "review",
+  "K6": "auto",
+  "K7": "deny",
+  "K8": "review"
+}

@@ -42,6 +42,7 @@
         "type": {"const": "result"},
         "subtype": {"enum": ["success", "error_max_turns", "error_during_execution"]},
         "is_error": {"type": "boolean"},
+        "timed_out": {"const": true},
         "result": {"type": "string"},
         "num_turns": {"type": "integer", "minimum": 0},
         "duration_ms": {"type": "integer", "minimum": 0},

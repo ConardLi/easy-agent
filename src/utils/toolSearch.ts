@@ -1,8 +1,8 @@
 /**
  * Tool Search — policy + request shaping for deferred tools.
  *
- * When enabled, "deferred" tools (MCP tools and any tool flagged
- * `shouldDefer`) are not expanded in the request's `tools[]`. The model only
+ * When enabled, "deferred" tools (MCP tools, tools flagged `shouldDefer`
+ * and the Agent's `tools.defer`) are not expanded in `tools[]`. The model only
  * sees their names in an `<available-deferred-tools>` list and must call
  * ToolSearch, which answers with `tool_reference` blocks. The next request
  * scans the history for those references and re-includes just the referenced
@@ -58,7 +58,7 @@ export const COMPACT_DISCOVERED_TOOLS_KEY = "discovered_tools";
 // ─── Mode ────────────────────────────────────────────────────────────────
 
 /**
- * Tool search mode. Determines how deferrable tools (MCP + shouldDefer) are
+ * Tool search mode. Determines how deferrable tools are
  * surfaced:
  *   - 'tst':      deferred tools discovered via ToolSearch (always on)
  *   - 'tst-auto': tools deferred only when their definitions exceed a
@@ -83,7 +83,7 @@ function effectiveSettings(settings?: FeatureSettings): FeatureSettings {
  *
  *   toolSearch            mode
  *   auto                  tst-auto
- *   on (default)          tst   (always defer MCP and shouldDefer tools)
+ *   on (default)          tst   (always defer eligible tools)
  *   off                   standard
  *
  * Turning experimental betas off forces standard.
@@ -96,18 +96,20 @@ export function getToolSearchMode(settings?: FeatureSettings): ToolSearchMode {
 
 // ─── Deferral ────────────────────────────────────────────────────────────
 
-/**
- * Whether a tool requires ToolSearch before it can be called. Order matters:
- *   1. alwaysLoad → never deferred (lets MCP tools opt out explicitly)
- *   2. isMcp      → deferred (workflow-specific by nature)
- *   3. ToolSearch → never deferred (the model needs it to load everything else)
- *   4. shouldDefer
- */
+/** Only shape the already selected tools. A pin and the discovery tool itself always win. */
+function shouldDefer(tool: Tool, names: readonly string[]): boolean {
+  if (tool.alwaysLoad === true || tool.name === TOOL_SEARCH_TOOL_NAME) return false;
+  return tool.isMcp === true || tool.shouldDefer === true || names.includes(tool.name);
+}
+
 export function isDeferredTool(tool: Tool): boolean {
-  if (tool.alwaysLoad === true) return false;
-  if (tool.isMcp === true) return true;
-  if (tool.name === TOOL_SEARCH_TOOL_NAME) return false;
-  return tool.shouldDefer === true;
+  return shouldDefer(tool, effectiveSettings().toolSearchDefer);
+}
+
+/** The budget, request and keyword lookup must all use the same Agent's list. */
+export function deferredToolsFor(tools: readonly Tool[], settings?: FeatureSettings): Tool[] {
+  const names = effectiveSettings(settings).toolSearchDefer;
+  return tools.filter((tool) => shouldDefer(tool, names));
 }
 
 /** One line of the <available-deferred-tools> list. Names only. */
@@ -176,12 +178,6 @@ export interface ToolSearchRequestEnv {
   settings?: FeatureSettings;
 }
 
-function calculateDeferredToolDefinitionChars(tools: readonly Tool[]): number {
-  return tools
-    .filter(isDeferredTool)
-    .reduce((total, t) => total + t.name.length + t.description.length + JSON.stringify(t.inputSchema).length, 0);
-}
-
 /**
  * tst-auto: are the deferred definitions big enough to be worth deferring?
  * Threshold = contextWindow × N%. Without a token-count API we use the
@@ -199,7 +195,10 @@ function checkAutoThreshold(
   const percentage = effectiveSettings(settings).toolSearchAutoThreshold;
   const tokenThreshold = Math.floor(getContextWindowForModel(model) * (percentage / 100));
   const charThreshold = Math.floor(tokenThreshold * CHARS_PER_TOKEN);
-  const chars = calculateDeferredToolDefinitionChars(tools);
+  const chars = deferredToolsFor(tools, settings).reduce(
+    (total, t) => total + t.name.length + t.description.length + JSON.stringify(t.inputSchema).length,
+    0,
+  );
   return { enabled: chars >= charThreshold, chars, charThreshold };
 }
 
@@ -385,7 +384,7 @@ export function prepareToolSearchRequest(params: PrepareToolSearchRequestParams)
 
   const deferredToolNames = new Set<string>();
   if (enabled) {
-    for (const t of tools) if (isDeferredTool(t)) deferredToolNames.add(t.name);
+    for (const t of deferredToolsFor(tools, env.settings)) deferredToolNames.add(t.name);
   }
 
   if (enabled && deferredToolNames.size === 0 && !params.hasPendingMcpServers) {

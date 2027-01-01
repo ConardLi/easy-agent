@@ -5,6 +5,7 @@ import {
   summarizePermissionRequest,
 } from "./requestSummary.js";
 import { deniedFileRule, loadPermissionSettings, matchesPermissionRule } from "./rules.js";
+import { unsafeDirectoryCleanup, UNSAFE_DIRECTORY_CLEANUP } from "../tools/shellCleanup.js";
 import { logWarn } from "../utils/log.js";
 import { denyRuleFor } from "./customSteps.js";
 import { sessionGrantFor } from "./sessionGrants.js";
@@ -123,6 +124,14 @@ export async function checkPermission(params: PermissionCheckParams): Promise<Pe
     };
   }
 
+  if (context.shell && unsafeDirectoryCleanup(context.shell.command)) {
+    return {
+      behavior: "deny",
+      reason: UNSAFE_DIRECTORY_CLEANUP,
+      request: context.request,
+      resolution: { step: "shell-hard-deny", path: ["shell-hard-deny"] },
+    };
+  }
   const deniedFile = await deniedFileRule(context);
   if (deniedFile)
     return {

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "A01",
+    "approved": true,
+    "withdrawn": false
+  },
+  {
+    "id": "A02",
+    "approved": true,
+    "withdrawn": false
+  },
+  {
+    "id": "A03",
+    "approved": true,
+    "withdrawn": false
+  },
+  {
+    "id": "A04",
+    "approved": true,
+    "withdrawn": false
+  },
+  {
+    "id": "A05",
+    "approved": true,
+    "withdrawn": true
+  },
+  {
+    "id": "A06",
+    "approved": true,
+    "withdrawn": false
+  },
+  {
+    "id": "A07",
+    "approved": false,
+    "withdrawn": false
+  }
+]

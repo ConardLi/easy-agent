@@ -53,6 +53,7 @@ export {
   removeSandboxViolationTags,
   looksLikeSandboxViolation,
   hasSandboxViolationTag,
+  sandboxProbeNote,
   summarizeSandboxEvents,
 } from "./violations.js";
 

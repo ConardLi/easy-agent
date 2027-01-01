@@ -1,0 +1,29 @@
+diff --git a/handbook.md b/handbook.md
+index 5536cc3..c2758fa 100644
+--- a/handbook.md
++++ b/handbook.md
+@@ -2,12 +2,12 @@
+ 
+ ## Booking
+ 
+-Reserve a workstation **two days** ahead.
++Reserve a workstation **three days** ahead.
+ Leave the sign-in sheet at the blue desk.
+ 
+ ## Access
+ 
+-The public entrance opens at 08:00.
++The public entrance opens at 08:30.
+ Use the side door after 17:00.
+ 
+ ### Sample confirmation
+@@ -17,8 +17,7 @@ Use the side door after 17:00.
+ 
+ ## Returns
+ 
+-Leave the sign-in sheet at the blue desk.
+-Return keys to the host.
++Return keys to the duty manager.
+ Keep a copy of the receipt.
+ 
+ ## Revision history

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import * as os from "node:os";
+import * as path from "node:path";
 import { SandboxManager, type SandboxRuntimeConfig } from "@anthropic-ai/sandbox-runtime";
 import { getSandboxCapability } from "./availability.js";
 import type { SandboxBackend, SandboxProfile } from "./types.js";
@@ -166,18 +168,26 @@ export async function wrapWithSandbox(params: {
     }
     await ensureInitialized(params.profile);
     const commandId = params.commandId ?? randomUUID();
+    const shell = params.shell ?? runtimeShell("/bin/bash");
     const descriptor = await SandboxManager.wrapWithSandboxArgv(
       params.command,
-      params.shell ?? runtimeShell("/bin/bash"),
+      shell,
       undefined,
       params.abortSignal,
       params.cwd,
       { commandId, commandText: params.command },
     );
+    const env = runtimeSpawnEnvironment(descriptor.env);
+    // zsh uses /tmp/zsh for here-documents regardless of TMPDIR. Seatbelt can
+    // deny that write after a redirect already truncated the destination.
+    // Use the host temp directory already allowed by buildSandboxProfile.
+    if (capability.backend === "seatbelt" && path.basename(shell) === "zsh") {
+      env.TMPPREFIX ??= path.join(os.tmpdir(), "zsh");
+    }
     let cleaned = false;
     return {
       argv: descriptor.argv,
-      env: runtimeSpawnEnvironment(descriptor.env),
+      env,
       commandId,
       backend: capability.backend,
       cleanup() {

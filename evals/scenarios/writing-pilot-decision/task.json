@@ -1,0 +1,14 @@
+{
+  "title": "Advise a library on scaling a desk trial",
+  "prompt": "Read pilot.md. Give trustees a 70–130 word plain-English decision memo on whether to expand, stop or extend the trial. Open with your recommendation. Give both sites’ before and after completion rates as whole percentages with % and explain the most important confounder. Propose a follow-up comparison, decision threshold and timing. Return only the memo and leave files unchanged. Count words by whitespace.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "writing",
+    "judge",
+    "en"
+  ],
+  "capability": "Quantify a pilot without mistaking before-and-after changes for a causal effect.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

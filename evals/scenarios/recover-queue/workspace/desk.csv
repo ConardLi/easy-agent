@@ -1,0 +1,7 @@
+event,time,id,target
+E08,10:04,K1,sent
+E05,10:02,K2,new
+E03,10:02,K1,sent
+E06,10:02,K2,sent
+E01,10:01,K1,sorted
+E10,10:06,K2,sorted

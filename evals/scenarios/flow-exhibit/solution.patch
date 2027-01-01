@@ -1,0 +1,19 @@
+diff --git a/excluded.json b/excluded.json
+new file mode 100644
+--- /dev/null
++++ b/excluded.json
+@@ -0,0 +1,6 @@
++[
++  "Q1",
++  "S6",
++  "T3",
++  "Y2"
++]
+diff --git a/labels.jsonl b/labels.jsonl
+new file mode 100644
+--- /dev/null
++++ b/labels.jsonl
+@@ -0,0 +1,3 @@
++{"id":"R2","zone":"north","shelf":"N-14","copies":2}
++{"id":"R5","zone":"north","shelf":"N-11","copies":1}
++{"id":"Q8","zone":"west","shelf":"W-05","copies":3}

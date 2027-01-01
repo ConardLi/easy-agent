@@ -1,0 +1,62 @@
+diff --git a/src/depot.mjs b/src/depot.mjs
+index 36c4dcf..0ebf069 100644
+--- a/src/depot.mjs
++++ b/src/depot.mjs
+@@ -1,5 +1,42 @@
+ import { post } from "./single.mjs";
+ 
++const fail = (code, index) => ({ ok: false, code, index });
++const fields = ["id", "sku", "from", "to", "qty"];
++
+ export function submit(state, request) {
+-  return post(state, request);
++  if (!Array.isArray(request)) return post(state, request);
++
++  const seen = new Map(state.journal.map(move => [move.id, move]));
++  const added = [];
++  const replayed = [];
++  const delta = new Map();
++  for (const [index, row] of request.entries()) {
++    const { id, sku, from, to, qty } = row ?? {};
++    if (![id, sku, from, to].every(x => typeof x === "string" && x.length) ||
++        from === to || !Number.isSafeInteger(qty) || qty <= 0) {
++      return fail("INVALID", index);
++    }
++    if (seen.has(id)) {
++      const previous = seen.get(id);
++      if (fields.some(key => previous[key] !== row[key])) return fail("CONFLICT", index);
++      replayed.push(id);
++      continue;
++    }
++    const locate = site => state.bins.find(bin => bin.site === site && bin.sku === sku);
++    const source = locate(from);
++    const target = locate(to);
++    if (!source || !target) return fail("UNKNOWN", index);
++    const record = { id, sku, from, to, qty };
++    seen.set(id, record);
++    added.push(record);
++    delta.set(source, (delta.get(source) ?? 0) - qty);
++    delta.set(target, (delta.get(target) ?? 0) + qty);
++  }
++
++  for (const [bin, amount] of delta) {
++    if (bin.qty + amount < bin.reserved) return { ok: false, code: "SHORT" };
++  }
++  for (const [bin, amount] of delta) bin.qty += amount;
++  for (const record of added) state.journal.push(record);
++  return { ok: true, applied: added.map(x => x.id), replayed };
+ }
+diff --git a/src/import.mjs b/src/import.mjs
+index 7d308ce..212d607 100644
+--- a/src/import.mjs
++++ b/src/import.mjs
+@@ -2,8 +2,5 @@ import { readFileSync } from "node:fs";
+ import { submit } from "./depot.mjs";
+ 
+ const { state, requests } = JSON.parse(readFileSync(0, "utf8"));
+-const results = requests.map(request => {
+-  const { id, sku, from, to, qty } = request ?? {};
+-  return submit(state, { id, sku, from, to, qty });
+-});
++const results = requests.map(request => submit(state, request));
+ console.log(JSON.stringify({ state, results }));

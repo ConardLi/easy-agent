@@ -21,7 +21,12 @@ import {
 import { MCP_TOOL_PREFIX, registerSdkTools } from "../tools/index.js";
 import { toolInputSchemaProblem } from "../tools/inputValidation.js";
 import { resolveWorkspacePathForWrite, WorkspacePathError } from "../tools/pathUtils.js";
-import type { Tool, ToolContext as RuntimeToolContext, ToolResult } from "../tools/Tool.js";
+import {
+  toolInvocationError,
+  type Tool,
+  type ToolContext as RuntimeToolContext,
+  type ToolResult,
+} from "../tools/Tool.js";
 import { AgentSdkError } from "./errors.js";
 import type { RuntimeLogger } from "./types.js";
 
@@ -311,12 +316,10 @@ export function defineTool<Input extends Record<string, unknown> = Record<string
   return handle;
 }
 
-function resultOf(name: string, returned: unknown): ToolResult {
+function resultOf(name: string, returned: unknown, readOnly: boolean): ToolResult {
   if (typeof returned === "string") return { content: returned };
-  const invalid = (detail: string): ToolResult => ({
-    content: `Error: tool "${name}" returned an invalid result: ${detail}`,
-    isError: true,
-  });
+  const invalid = (detail: string): ToolResult =>
+    toolInvocationError(`tool "${name}" returned an invalid result: ${detail}`, !readOnly);
   if (!isPlainObject(returned)) return invalid("expected text or { content, isError? }");
   const isError = returned.isError === true;
   if (typeof returned.content === "string") return { content: returned.content, ...(isError ? { isError } : {}) };
@@ -402,9 +405,9 @@ function runtimeTool(
       try {
         const returned = Promise.resolve().then(() => definition.call(structuredClone(input), publicContext));
         returned.catch(() => {});
-        return resultOf(name, await Promise.race([returned, cancelled]));
+        return resultOf(name, await Promise.race([returned, cancelled]), definition.readOnly);
       } catch (error) {
-        return { content: `Error: ${error instanceof Error ? error.message : String(error)}`, isError: true };
+        return toolInvocationError(error instanceof Error ? error.message : String(error), !definition.readOnly);
       } finally {
         stopWaiting();
       }

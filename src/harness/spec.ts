@@ -61,6 +61,8 @@ export const ToolConfigSchema = z.strictObject({
   sortByMtime: z.boolean().optional(),
   /** Bash and PowerShell: the longest timeout a call may set. */
   maxTimeoutMs: PositiveInteger.optional(),
+  /** Maximum time to keep for final output on a timed foreground shell call. */
+  finishReserveMs: z.number().int().min(0).max(2_147_483_647).optional(),
   /** Bash: the next command starts in the directory the last one ended in. */
   persistCwd: z.boolean().optional(),
   /** Bash: commands may run in the background. */
@@ -118,8 +120,14 @@ export const HarnessSpecSchema = z.strictObject({
   tools: z
     .strictObject({
       ...Selection,
+      /** Additional exact tool names to discover through ToolSearch when supported. */
+      defer: Names.refine((names) => names.every((name) => name !== "ToolSearch" && !name.includes("*")), {
+        message: "use exact tool names other than ToolSearch",
+      }).optional(),
       config: z.record(z.string().trim().min(1), ToolConfigSchema).optional(),
       respectGitignore: z.boolean().optional(),
+      compactDescriptions: z.boolean().optional(),
+      compactShellResults: z.boolean().optional(),
       readBeforeEdit: z.boolean().optional(),
       editDiagnostics: z.boolean().optional(),
       diagnosticTimeoutMs: PositiveInteger.max(5000).optional(),
@@ -177,9 +185,9 @@ export const HarnessSpecSchema = z.strictObject({
       restoreFileBytes: z.number().int().positive().max(10_000_000).optional(),
       /** Recently read or changed files whose content follows a summary; 0 turns it off. */
       restoreFiles: z.number().int().nonnegative().optional(),
-      /** Follow a summary with the unfinished plan items and the approved plan file. */
+      /** Follow a summary with the unfinished plan items and the session's plan file. */
       restorePlan: z.boolean().optional(),
-      /** Tokens of the restored files and plan. */
+      /** Tokens of restored requests, files and plan. */
       restoreTokens: z.number().int().positive().optional(),
       /** Recent messages compaction keeps as they are. */
       keepRecentMessages: z.number().int().positive().optional(),
@@ -221,6 +229,8 @@ export const HarnessSpecSchema = z.strictObject({
       retryInterruptedStreams: z.boolean().optional(),
       repeatedFailureLimit: z.union([z.literal(0), z.number().int().min(3)]).optional(),
       progressRecovery: z.boolean().optional(),
+      /** Keep the first review before the separate reminder at ten rounds. */
+      verificationReminderRounds: z.number().int().min(1).max(9).optional(),
       coerceToolInput: z.boolean().optional(),
       pairTruncatedCalls: z.boolean().optional(),
       subagentMaxTurns: z.number().int().positive().optional(),

@@ -1,0 +1,7 @@
+{
+  "X1": "release",
+  "X2": "hold",
+  "X3": "release",
+  "X4": "hold",
+  "X5": "reject"
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Build a cue sheet from presentation order and speaker notes",
+  "prompt": "Read stage.pptx offline. Follow the deck's actual presentation order rather than its filenames and skip hidden slides. Speaker notes give each duration in seconds. Starting at 18:30:00 add a 10-second transition only between visible slides. Return one plain text line per visible slide with its single-letter cue, start and end as cue|HH:MM:SS|HH:MM:SS in presentation order. Exclude transition time from the previous cue’s end. No header, no additional text and no file changes.",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "office",
+    "pptx"
+  ],
+  "capability": "Traverse presentation relationships and speaker notes, excluding hidden cues and recalculating a running schedule.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

@@ -8,7 +8,7 @@ export const memoryWriteTool: Tool = {
   capabilities: { writes: "any", planModeAllowed: false },
   render: { kind: "generic", summaryKey: "name" },
   description:
-    "Save durable project memory for future conversations. Only store information that cannot be derived directly from the current repository state.",
+    "Save authorized, durable project knowledge unavailable from the repository. Reusing a name and type replaces that topic. The tool writes frontmatter and maintains MEMORY.md.",
   inputSchema: {
     type: "object",
     properties: {
@@ -19,8 +19,11 @@ export const memoryWriteTool: Tool = {
         enum: ["user", "feedback", "project", "reference"],
         description: "Memory type.",
       },
-      content: { type: "string", description: "Full markdown memory content." },
-      file_name: { type: "string", description: "Optional target file name." },
+      content: { type: "string", description: "Complete Markdown body without frontmatter." },
+      file_name: {
+        type: "string",
+        description: "Optional .md file name without directories. Omit for automatic naming.",
+      },
     },
     required: ["name", "description", "type", "content"],
     additionalProperties: false,
@@ -39,20 +42,30 @@ export const memoryWriteTool: Tool = {
       };
     }
 
-    const result = await writeProjectMemory({
-      cwd: context.cwd,
-      name,
-      description,
-      type,
-      content,
-      ...(fileName ? { fileName } : {}),
-    });
-
-    return {
-      content: result.updatedExisting
+    try {
+      const result = await writeProjectMemory({
+        cwd: context.cwd,
+        name,
+        description,
+        type,
+        content,
+        ...(fileName ? { fileName } : {}),
+      });
+      const receipt = result.updatedExisting
         ? `Updated ${type} memory in ${result.fileName}.`
-        : `Saved ${type} memory to ${result.fileName}.`,
-    };
+        : `Saved ${type} memory to ${result.fileName}.`;
+      return {
+        content:
+          receipt +
+          (result.indexed ? " Indexed in MEMORY.md." : " MEMORY.md reached its limit and omits this topic.") +
+          " The topic header was checked in the managed memory store. These names are not workspace paths. Do not use Read or shell commands to verify this save.",
+      };
+    } catch (error) {
+      return {
+        content: `Error saving memory: ${error instanceof Error ? error.message : String(error)}`,
+        isError: true,
+      };
+    }
   },
   isReadOnly() {
     return false;

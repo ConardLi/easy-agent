@@ -51,61 +51,171 @@ export function applyCachedPromptTokens(usage: Usage, cachedTokens: number | und
 }
 
 /**
- * Pass an OpenAI Chat Completions SSE body through unchanged while reading
- * `usage.prompt_tokens_details.cached_tokens` from the final usage chunk
- * and tracking the wire finish signal. The parser drops the cache field
- * and infers a successful stop on a bare EOF.
+ * Observe Chat SSE before translation. The parser treats any usage as the
+ * end of a reply, even when more text, an error or a finish reason follows.
+ * Deliver the latest counters once, at the actual end of the stream.
  */
-export function observeOpenAIChatStream(body: ReadableStream<Uint8Array>): {
+export function observeOpenAIChatStream(
+  body: ReadableStream<Uint8Array>,
+  sanitizeError?: (text: string) => string,
+): {
   stream: ReadableStream<Uint8Array>;
   cachedTokens: () => number | undefined;
   complete: () => boolean;
+  continuation: () => string | undefined;
 } {
   const decoder = new TextDecoder();
   let pending = "";
   let cached: number | undefined;
   let complete = false;
-  const scan = (line: string): void => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("data:")) return;
-    const data = trimmed.slice(5).trim();
+  // Only accept the dedicated replay field on the primary Chat choice. Do
+  // not guess from visible text, reasoning summaries or another protocol.
+  let continuation: string | undefined;
+  let invalid = false;
+  const encoder = new TextEncoder();
+  let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+  let usageTail = false;
+  let done = false;
+  function emitUsage(): string {
+    if (!usage) return "";
+    const frame = `data: ${JSON.stringify({ choices: [], usage })}\n\n`;
+    usage = undefined;
+    return frame;
+  }
+  const scan = (frame: string): string => {
+    const data = frame
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
+    if (!data) return "";
     if (data === "[DONE]") {
-      complete = true;
-      return;
+      done = complete = true;
+      return emitUsage() + "data: [DONE]";
     }
-    if (!/"(?:finish_reason|usage|error)"/.test(data)) return;
+    usageTail = false;
+    if (!complete && !/"(?:finish_reason|usage|error|reasoning_content)"/.test(data)) return frame;
     let payload: {
       error?: { message?: string };
-      choices?: { finish_reason?: string | null }[];
-      usage?: { prompt_tokens_details?: { cached_tokens?: unknown } };
+      choices?: { index?: number; finish_reason?: string | null; delta?: { reasoning_content?: unknown } }[];
+      usage?: {
+        prompt_tokens?: number;
+        completion_tokens?: number;
+        prompt_tokens_details?: { cached_tokens?: unknown };
+        prompt_cache_hit_tokens?: unknown;
+      };
     };
     try {
       payload = JSON.parse(data);
     } catch {
-      return;
+      // A partial trailer can be a provider error. Do not turn a broken
+      // final frame into success just because earlier counters arrived.
+      if (complete) requireStreamEnd(false);
+      invalid = true;
+      return frame;
     }
-    if (payload?.error) throw new Error(payload.error.message || "Provider stream error");
-    if (payload?.choices?.[0]?.finish_reason || (payload?.usage && !payload.choices?.length)) complete = true;
-    const value = payload?.usage?.prompt_tokens_details?.cached_tokens;
-    if (typeof value === "number") cached = value;
+    if (payload?.error) {
+      const message = payload.error.message || "Provider stream error";
+      throw new Error(sanitizeError?.(message) ?? message);
+    }
+    const first = payload?.choices?.[0];
+    const part = first?.delta?.reasoning_content;
+    if (payload?.choices && (payload.choices.length > 1 || (first?.index ?? 0) !== 0)) invalid = true;
+    if (!invalid && part != null) {
+      // Drop the entire field on malformed or oversized input. A partial
+      // replay is not a valid continuation.
+      if (typeof part !== "string" || (continuation?.length ?? 0) + part.length > 2 ** 20) invalid = true;
+      else continuation = (continuation ?? "") + part;
+    }
+    if (first?.finish_reason) complete = true;
+    if (!payload?.usage) return frame;
+    const value = payload.usage.prompt_tokens_details?.cached_tokens ?? payload.usage.prompt_cache_hit_tokens;
+    cached = typeof value === "number" ? value : undefined;
+    usage = { prompt_tokens: payload.usage.prompt_tokens, completion_tokens: payload.usage.completion_tokens };
+    usageTail = !payload.choices?.length;
+    delete payload.usage;
+    return "data: " + JSON.stringify(payload);
   };
-  const stream = body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        controller.enqueue(chunk);
-        pending += decoder.decode(chunk, { stream: true });
-        let newline: number;
-        while ((newline = pending.indexOf("\n")) >= 0) {
-          scan(pending.slice(0, newline));
-          pending = pending.slice(newline + 1);
+
+  const reader = body.getReader();
+  let closed = false;
+  let trailerBudget = 250;
+  function cancel(reason?: unknown) {
+    if (closed) return;
+    closed = true;
+    const released = reader.cancel(reason);
+    reader.releaseLock();
+    return released;
+  }
+
+  // Some servers leave the socket open after a definitive finish and usage.
+  // Bound only time spent awaiting the wire. A slow consumer must never cause
+  // a queued error to be dropped, nor may a timer write to a cancelled stream.
+  async function read() {
+    if (!complete || !usage) return reader.read();
+    if (trailerBudget <= 0) return null;
+    const started = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        reader.read(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), trailerBudget);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      trailerBudget -= performance.now() - started;
+    }
+  }
+
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          while (!closed) {
+            const chunk = await read();
+            if (closed) return;
+            if (!chunk || chunk.done) {
+              const last = pending + decoder.decode();
+              if (!chunk && last.trim()) requireStreamEnd(false);
+              const tail = last.trim() ? scan(last) : "";
+              if (usageTail) complete = true;
+              controller.enqueue(encoder.encode(tail + "\n\n" + emitUsage()));
+              controller.close();
+              void cancel()?.catch(() => {});
+              return;
+            }
+            pending += decoder.decode(chunk.value, { stream: true });
+            let boundary: RegExpExecArray | null;
+            let output = "";
+            while (!done && (boundary = /\r?\n\r?\n/.exec(pending))) {
+              const frame = scan(pending.slice(0, boundary.index));
+              if (frame) output += frame + "\n\n";
+              pending = pending.slice(boundary.index + boundary[0].length);
+            }
+            if (output) controller.enqueue(encoder.encode(output));
+            if (done) {
+              controller.close();
+              void cancel()?.catch(() => {});
+            }
+            if (output) return;
+          }
+        } catch (error) {
+          controller.error(error);
+          void cancel(error)?.catch(() => {});
         }
       },
-      flush() {
-        scan(pending + decoder.decode());
-      },
-    }),
+      cancel,
+    },
+    { highWaterMark: 0 },
   );
-  return { stream, cachedTokens: () => cached, complete: () => complete };
+  return {
+    stream,
+    cachedTokens: () => cached,
+    complete: () => complete,
+    continuation: () => (invalid ? undefined : continuation),
+  };
 }
 
 export function requireStreamEnd(complete: boolean): void {

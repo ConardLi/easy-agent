@@ -26,6 +26,11 @@ export const taskListTool: Tool = {
   description:
     "List every task in the current session's task graph. Use this before starting work to find the next unblocked task, and after finishing one to see what was unblocked. Prefer tasks in ascending id order when multiple are ready.",
 
+  compactHelp: {
+    description:
+      "List tasks to resume or find unblocked shared work. Prefer earlier ready IDs. Reuse known IDs and results while working.",
+  },
+
   inputSchema: {
     type: "object" as const,
     properties: {},

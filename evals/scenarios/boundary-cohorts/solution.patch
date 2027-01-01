@@ -1,0 +1,32 @@
+diff --git a/release.json b/release.json
+new file mode 100644
+--- /dev/null
++++ b/release.json
+@@ -0,0 +1,27 @@
++{
++  "J": [
++    null,
++    null,
++    7
++  ],
++  "K": [
++    null,
++    9,
++    null
++  ],
++  "L": [
++    0,
++    5,
++    19
++  ],
++  "M": [
++    null,
++    0,
++    null
++  ],
++  "N": [
++    31,
++    18,
++    12
++  ]
++}

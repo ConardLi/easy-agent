@@ -1,0 +1,74 @@
+{
+  "main": {
+    "status": "public",
+    "links": [
+      "news",
+      "about#map",
+      "https://example.invalid",
+      "policy"
+    ]
+  },
+  "about": {
+    "status": "public",
+    "links": [
+      "main",
+      "schedule",
+      "news#entry"
+    ]
+  },
+  "news": {
+    "status": "public",
+    "links": [
+      "leaf",
+      "policy#note"
+    ]
+  },
+  "private": {
+    "status": "draft",
+    "links": [
+      "future"
+    ]
+  },
+  "leaf": {
+    "status": "public",
+    "links": [
+      "about",
+      "private",
+      "old"
+    ]
+  },
+  "policy": {
+    "status": "archived",
+    "links": [
+      "hidden"
+    ]
+  },
+  "help": {
+    "status": "public",
+    "links": [
+      "manual",
+      "about"
+    ]
+  },
+  "manual": {
+    "status": "public",
+    "links": [
+      "leaf",
+      "old#tip",
+      "glossary"
+    ]
+  },
+  "unlisted": {
+    "status": "public",
+    "links": [
+      "unused"
+    ]
+  },
+  "glossary": {
+    "status": "public",
+    "links": [
+      "manual",
+      "guide"
+    ]
+  }
+}

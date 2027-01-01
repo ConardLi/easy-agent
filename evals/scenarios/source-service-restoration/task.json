@@ -1,0 +1,9 @@
+{
+  "title": "核对跨区服务通报的有效版本和受影响范围",
+  "prompt": "客服草稿声称所有站点都恢复了，且已查明是缓存故障。请按 handbook.md 复原截至通报截点可支持的结论，核对公告、值班记录和失败流水。请只读，最终仅回复交接系统需要的 JSON 对象。特别核查撤回、跨午夜、两区同时故障和重复账号。不能由草稿推断没有证据的结论。",
+  "category": "research",
+  "tags": ["scenarios", "research", "transfer", "versioned-evidence", "zh"],
+  "capability": "Reconstruct what was knowable at a reporting cutoff, join failures to regional outages and distinguish a provisional cause from an approved finding.",
+  "delivery": "answer",
+  "check": "node eval_checks/check.mjs"
+}

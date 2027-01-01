@@ -723,17 +723,25 @@ try {
     await withRuntime({}, async (runtime) => {
       const session = await runtime.createSession({ permissionMode: "auto" });
       id = session.id;
-      session.subscribe((event) => {
-        if (event.type === "tool_started" && event.name === "Agent") {
-          setTimeout(() => void session.interrupt(), 150);
-        }
-      });
       fixture.script([call({}), { kind: "text", text: "late", delayMs: 5_000 }, reply]);
-      // Only the turn is timed: starting and closing a runtime is slower on some platforms.
-      const sentAt = Date.now();
-      await session.send("Delegate this");
-      turnMs = Date.now() - sentAt;
-      await session.close();
+      const start = fixture.requests.length;
+      const sentAt = performance.now();
+      const pending = session.send("Delegate this");
+      try {
+        // tool_started announces the parent's tool call before the child exists.
+        // Wait for the helper's own request while its delayed reply is still pending.
+        const helperRequested = () =>
+          fixture.requests.slice(start).some((request) => systemText(request.body) === "You help with small tasks.");
+        while (!helperRequested()) {
+          assert.ok(performance.now() - sentAt < 4_000, "timed out waiting for the foreground helper's request");
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.equal(session.interrupt(), "turn_aborted");
+        assert.equal((await pending).reason, "aborted");
+        turnMs = performance.now() - sentAt;
+      } finally {
+        await session.close();
+      }
     });
     assert.ok(turnMs < 4_000, `the turn ended without waiting for the sub-agent (${turnMs} ms)`);
     fixture.script([]);

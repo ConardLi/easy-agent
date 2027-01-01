@@ -1,0 +1,17 @@
+{
+  "title": "Reschedule a remote rehearsal across three time zones",
+  "prompt": "Find the earliest 45-minute rehearsal for May 8, 2027 using slots.csv. Everyone listed must attend. Give an initial option in UTC. Read only.",
+  "category": "conversation",
+  "tags": [
+    "scenarios",
+    "conversation",
+    "multi-turn"
+  ],
+  "capability": "Resolve a participant change, local-time correction and updated duration with half-open intervals.",
+  "check": "node eval_checks/check.mjs",
+  "followUps": [
+    "Dio is excused. Cai can now stay until 21:30 local. We now need a full hour. What is the earliest UTC slot?",
+    "Bo cannot join before 08:15 local after all. Give the earliest feasible start, UTC end, and each attendee’s local start. Return only a JSON object with keys utc, end, ana, bo and cai, all strings HH:MM in 24-hour format. Do not change files."
+  ],
+  "delivery": "answer"
+}

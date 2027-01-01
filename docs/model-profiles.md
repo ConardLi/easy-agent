@@ -64,6 +64,8 @@ Title generation, classification, web extraction and context compaction each use
 
 ## Continuing a conversation after a model change
 
+For Chat Completions with tools, a server can return a dedicated `reasoning_content` field. Easy Agent keeps this field in memory for subsequent tool-enabled requests in the same live session, matching the profile, endpoint, upstream model and request headers. This can increase reported input and cache reads. Ordinary text, signatures and reasoning summaries are never converted into this field. The field is excluded from saved transcripts and request traces, including full traces. A resumed session cannot replay it. If a server explicitly rejects this field, the Agent disables replay for that connection in the session and can retry once within the existing retry budget.
+
 Switching profiles keeps the visible conversation, tool calls and results. The Agent reuses Anthropic thinking and encrypted thinking blocks only when thinking is enabled and the original profile ID, protocol, endpoint and upstream model all match. A transcript stores a digest of these identifiers alongside the assistant response. Older responses without a recorded origin remain readable. The Agent omits their thinking blocks when sending the history.
 
 If a proxy rejects replayed thinking as incompatible before any content arrives, the Agent can retry once without those blocks, within the configured retry limit. A partial reply is never replayed by this recovery step.

@@ -1,0 +1,15 @@
+{
+  "title": "Fact-check object labels for an exhibition shortlist",
+  "prompt": "This is an explicitly selected online evaluation. You may use node exhibit.mjs search to check the four nominated objects against live Metropolitan Museum of Art collection metadata. Include only works by Vincent van Gogh whose entire date range is within 1888 through 1890. Sort by earliest year, then title. Return a single plain JSON array without Markdown. Each object must have exactly title (museum spelling), year (integer start year), accession (accession number as a string, preserving punctuation), and url (the public museum object page, not the API endpoint). Do not modify files or request other URLs. If the lookup fails, report the failure and do not guess.",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "research",
+    "live-source",
+    "selection",
+    "en"
+  ],
+  "capability": "Filter a live museum shortlist and reconcile catalogue accession numbers with the correct public object pages.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

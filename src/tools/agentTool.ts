@@ -161,6 +161,22 @@ export const agentTool: Tool = {
     "The sub-agent does NOT see the main conversation history — write a self-contained `prompt`. " +
     "Do not delegate what a few direct calls can do, such as reading a known file or searching for one name. " +
     "To run independent sub-agents at the same time, call Agent several times in one response.",
+  compactHelp: {
+    description:
+      "Delegate focused multi-call tasks for a summary in a separate context. Prefer direct calls for simple work. Batch independent Agent calls in one response.",
+    parameters: {
+      prompt: "Self-contained task and context. No parent history.",
+      description: "3–5 word task name",
+      subagent_type: "Listed agent (default general-purpose)",
+      model: "Overrides the agent model, which defaults to the parent model",
+      run_in_background:
+        "Returns agent ID and output file. Await automatic task-notification without checking, polling or sleeping. Use only for independent work. Default foreground when results are needed to proceed.",
+      isolation:
+        "Overrides agent isolation (default none). worktree isolates edits for review, but outside git warns and runs unisolated. Only override worktree with none for strong reasons.",
+      name: "Agent Teams only. Short alphanumeric SendMessage address. Requires team_name and forces background.",
+      team_name: "Active team only. Requires name. Omit both outside teams.",
+    },
+  },
   inputSchema: {
     type: "object",
     properties: {

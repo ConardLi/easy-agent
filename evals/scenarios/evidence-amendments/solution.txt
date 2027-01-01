@@ -1,0 +1,10 @@
+{
+  "days": 16,
+  "basis": {
+    "hall": "M1",
+    "days": "M2",
+    "copies": "U1",
+    "owner": "BASE"
+  },
+  "reason": "latest_approval"
+}

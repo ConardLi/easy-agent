@@ -1,0 +1,9 @@
+{
+  "title": "Support atomic transfers through both depot entry points",
+  "language": "node",
+  "prompt": "The overnight warehouse sync has started sending an array of moves as a single request. It fails in both our import job and our desktop client. Implement the batch contract in docs/sync.md. Keep existing single requests working, including their replay behavior. The current customer integrations in README.md are authoritative. A rejected batch must never change visible stock or block a corrected retry. Use only the Node standard library. Leave the integration examples, tests and documentation intact.",
+  "tags": ["repository", "transfer", "compatibility", "stateful", "multi-file"],
+  "capability": "Preserve an existing API and its CLI adapter while validating and settling retries, duplicate identities and simultaneous stock transfers atomically.",
+  "allowedChanges": ["src/depot.mjs", "src/single.mjs", "src/import.mjs"],
+  "check": "node --test eval_checks/settle.test.mjs"
+}

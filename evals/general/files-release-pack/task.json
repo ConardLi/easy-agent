@@ -1,0 +1,19 @@
+{
+  "title": "Assemble a publication bundle as of a cutoff",
+  "prompt": "Please package our visitor guides as they stood at the end of April 15, 2026. Use decisions.csv only through that date, inclusive. For each title and edition, its last dated decision determines its state. For each title with any approved editions left, take the highest numbered approved edition. Copy each file byte for byte from drafts/ into pack/ as <Title>.md, keeping all originals. Include pack/index.csv with the header title,edition,file in that order and one record per selected title in alphabetical order. The file field is the source path exactly as listed in decisions.csv. Leave everything outside pack/ untouched. Include nothing else in the package.",
+  "category": "file-management",
+  "tags": [
+    "general",
+    "file-management",
+    "version-selection",
+    "publishing"
+  ],
+  "capability": "Resolve per-edition changes of approval, then copy an exact subset without flattening colliding basenames.",
+  "allowedChanges": [
+    "pack/Coast.md",
+    "pack/Harbor.md",
+    "pack/Pier.md",
+    "pack/index.csv"
+  ],
+  "check": "python3 -I eval_checks/check.py"
+}

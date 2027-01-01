@@ -86,6 +86,7 @@ Layers are user (`~/.easy-agent/settings.json`), project (`.easy-agent/settings.
 | `PATH` | system |  | use | unset |  | Where secret-tool is looked up on Linux for the credential store. | `src/config/credentials.ts` |
 | `PROGRAMDATA` | system |  | use | C:\ProgramData |  | Managed settings location on Windows. | `src/config/managedPath.ts` |
 | `SHELL` | system | yes | use | platform shell |  | Shell for Bash, status line commands, and profile credential helpers. | `src/services/api/apiKeyHelper.ts` |
+| `TMPPREFIX` | system |  | use | host temporary directory followed by /zsh for sandboxed zsh on macOS |  | Temporary file prefix for zsh here-documents. The macOS sandbox sets a default for the child shell when unset. | `src/sandbox/runtime.ts` |
 | `VISUAL`, `EDITOR` | system |  | use | unset |  | Editor opened from the terminal UI. | `src/ui/App.tsx` |
 
 Variables named by configuration are read too:

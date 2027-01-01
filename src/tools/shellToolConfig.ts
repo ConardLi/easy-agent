@@ -12,6 +12,8 @@ export interface ShellToolLimits {
   timeoutMs: number;
   /** The longest timeout a call may set. */
   maxTimeoutMs: number;
+  /** Keep up to this many ms of a timed submission for cleanup and the reply. */
+  finishReserveMs: number;
   /** Command output kept for the model. */
   maxOutputBytes: number;
   /** Bash: the next command starts in the directory the last one ended in. */
@@ -26,6 +28,7 @@ export function shellToolLimits(name: string): ShellToolLimits {
   return {
     timeoutMs: Math.min(config.timeoutMs ?? DEFAULT_SHELL_TIMEOUT_MS, maxTimeoutMs),
     maxTimeoutMs,
+    finishReserveMs: config.finishReserveMs ?? 15_000,
     maxOutputBytes: config.maxOutputBytes ?? DEFAULT_SHELL_MAX_OUTPUT_BYTES,
     persistCwd: config.persistCwd ?? true,
     background: config.background ?? true,

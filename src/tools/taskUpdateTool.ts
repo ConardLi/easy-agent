@@ -65,6 +65,20 @@ export const taskUpdateTool: Tool = {
     "tasks by setting status to 'deleted'. Set a task in_progress when you start it and completed as soon as it is done. " +
     "Before you change the description or dependencies of a task others may have changed, read its latest state with TaskGet.",
 
+  compactHelp: {
+    description:
+      "Set in_progress on start and completed when done. Use known IDs directly for your own status. Read shared state before editing fields or dependencies others may have changed.",
+    parameters: {
+      taskId: null,
+      description: null,
+      subject: "Imperative title",
+      activeForm: "Present continuous for spinner",
+      status: "deleted also cleans references",
+      addBlocks: "Downstream task IDs",
+      addBlockedBy: "Upstream task IDs",
+      metadata: "Merge keys, null deletes",
+    },
+  },
   inputSchema: {
     type: "object" as const,
     properties: {

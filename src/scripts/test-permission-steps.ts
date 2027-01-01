@@ -321,6 +321,17 @@ async function main(): Promise<void> {
 
   console.log("\n[3] shell, network and path boundaries");
 
+  await check("recursive shell-directory cleanup is rejected before grants and reviewers", async () => {
+    const tool = stubTool({ name: "Sh", capabilities: { exec: "shell", commandSyntax: "posix" } });
+    const command = 'cd "$(mktemp -d)" && pwd; cd /; rm -rf "$OLDPWD"';
+    for (const mode of ["default", "auto", "plan", "yolo"] as const) {
+      const result = await decide(tool, { command }, { mode, allow: ["Sh"] });
+      assert.equal(result.behavior, "deny");
+      assert.equal(result.resolution?.step, "shell-hard-deny");
+      assert.equal(result.classifier, false);
+    }
+  });
+
   await check("a shell tool without a declared syntax is not parsed", async () => {
     const tool = stubTool({
       name: "Run",

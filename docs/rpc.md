@@ -92,7 +92,7 @@ Requests sent while `initialize` is running wait for it to finish, so a client m
 | `session/fork` | `sessionId`, `title?`, `fromMessage?` (a checkpoint id: the copy ends just before that prompt) | `session`: summary of the copy, which keeps the file checkpoints of its turns |
 | `session/archive` | `sessionId`, `archived` (`false` brings it back) | `session`: the updated summary; an archived session can still be read, resumed, and opened |
 | `session/delete` | `sessionId` | `{}`; the session must not be open |
-| `session/send` | `sessionId`, `input`, `queue?`, `images?` | `TurnResult`, once the turn and its follow-up turns end |
+| `session/send` | `sessionId`, `input`, `queue?`, `images?`, `timeoutMs?` | `TurnResult`, once the turn and its follow-up turns end |
 | `session/insert` | `sessionId`, `input`, `images?` | `outcome`: `inserted` (with `turnId`), `queued` (with the `result` of the turn the input ran as), or `blocked` (with the hook or cancellation `reason`) |
 | `session/command` | `sessionId`, `name`, `args?` | `TurnResult` of a local command such as `mode` or `compact` |
 | `session/respond` | `sessionId`, `requestId`, `response` | `outcome`: `resolved` or `stale` |
@@ -131,6 +131,10 @@ Use `session/progress` for a local snapshot or follow the `progress_changed` eve
 When a turn reaches its tool-turn limit or stops after repeated identical tool failures, `TurnResult` and the `turn_completed` event can include a `stopMessage` with the reason and a next step. On `stream_restart` with reason `stream_retry`, discard provisional text and thinking. The next `api_retry` reports the delay before the new attempt.
 
 `session/send` accepts `images`, a list of `{ data, mimeType }` with base64 PNG, JPEG, GIF, or WebP data; the model sees them after the text. With `queue: true` it waits for a running turn to finish instead of failing with `busy`. Without it, ordinary input while the session is busy fails with error data code `busy`.
+
+An optional `timeoutMs` (integer from 1 to 2,147,483,647) limits one `session/send` from the time the SDK receives it. The limit includes queue time, pauses, approvals and automatic plan follow-ups. Omit it for no time limit. Clients with an overall deadline should pass the remaining budget on each send.
+
+On expiry the affected `TurnResult` reports `reason: "aborted"`, `timedOut: true` and a `stopMessage`. Check `followUps` for a timeout during automatic plan execution. A submission that expires in the queue has `turnId: null` and leaves the active turn running. Explicit cancellation omits `timedOut`. Cleanup can outlast the limit. Check the effects of an interrupted action before retrying it.
 
 `session/insert` adds input to the running turn instead: the turn's next model request carries it, after the results of the tools running now. When the turn makes no further request (it ended, was interrupted, or ran a local command), the input runs as the next turn, ahead of `queue: true` sends. Commands, and input sent while nothing runs, are sent like `queue: true`. The response comes once the input joined the turn, or when the turn it ran as ended. See [Input during a turn](./sdk.md#input-during-a-turn).
 

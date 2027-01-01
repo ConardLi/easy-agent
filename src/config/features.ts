@@ -2,7 +2,7 @@
  * Feature settings of the resolved Agent, in the shape ToolSearch, model-role
  * routing, and configuration diagnostics use. The values come from the
  * Harness keys `features.toolSearch`, `features.toolSearchAutoThreshold`,
- * `features.maxTurns`, and `model.roles.*`.
+ * `tools.defer`, and `model.roles.*`.
  */
 import { harnessFor, harnessSettingFor } from "../harness/active.js";
 import { resolveHarnessFromInputs, type ResolvedHarness, type ResolvedHarnessValue } from "../harness/resolve.js";
@@ -13,6 +13,8 @@ export type ModelRole = "background" | "think" | "longContext" | "compaction" | 
 export interface FeatureSettings {
   toolSearch: ToolSearchSetting;
   toolSearchAutoThreshold: number;
+  /** Additional tools that this Agent offers by name until discovered. */
+  toolSearchDefer: readonly string[];
   /** A settings layer or the Agent explicitly set `toolSearch`. */
   toolSearchExplicit: boolean;
   modelRoles: Partial<Record<ModelRole, string>>;
@@ -71,6 +73,7 @@ export function featureSettingsOf(resolved: ResolvedHarness, diagnostics: readon
   return {
     toolSearch: toolSearch.value as ToolSearchSetting,
     toolSearchAutoThreshold: threshold.value as number,
+    toolSearchDefer: resolved.values["tools.defer"]!.value as readonly string[],
     toolSearchExplicit: toolSearch.contributions.some((contribution) => contribution.source !== "built-in"),
     modelRoles,
     sources,

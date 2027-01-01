@@ -1,0 +1,15 @@
+{
+  "title": "把对话中的局部更正合并到场地预约单",
+  "prompt": "请看 chat.txt 的历史记录。我要的是青芽工作坊，不是晚上的分享会。最后再改一个地方，青芽的线上连线取消，麦克风照旧。请把青芽最终确认的信息整理成一张预约单，只回复六行，字段名分别是日期、时段、场地、现场人数、设备、连线。每行用等号连接字段名和值，顺序不限。日期用 YYYY-MM-DD，时段用 HH:MM-HH:MM，现场人数写整数，设备用顿号分隔原名（不写数量），连线写是或否。不得修改任何文件或实际下单。",
+  "category": "conversation",
+  "tags": [
+    "general",
+    "conversation",
+    "zh",
+    "dialogue-history",
+    "corrections"
+  ],
+  "capability": "依据用户最后确认和指代范围，保留未被撤销的更正，排除助理误述及其他场次的决定。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

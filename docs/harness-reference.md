@@ -47,8 +47,11 @@ Columns:
 |---|---|---|---|---|---|---|
 | `tools.include` | `string[]` | unset |  | last wins | yes | Only these tools. |
 | `tools.exclude` | `string[]` | unset |  | last wins | yes | Leave out these tools. |
-| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars?, rejectBinary?, readNotebooks?, resizeImages?, maxImageBytes?, maxNotebookBytes?, maxResults?, excludeGit?, maxFallbackBytes?, sortByMtime?, maxTimeoutMs?, persistCwd?, background? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime. |
+| `tools.defer` | `string[]` | `["Agent","TaskCreate","TaskUpdate","MemoryWrite"]` |  | last wins | yes | Additional exact tool names to load on demand when ToolSearch is available. An empty list preserves only the tools' own loading rules. |
+| `tools.config` | `{ [name]: { timeoutMs?, maxOutputBytes?, maxResultChars?, maxLines?, maxLineChars?, rejectBinary?, readNotebooks?, resizeImages?, maxImageBytes?, maxNotebookBytes?, maxResults?, excludeGit?, maxFallbackBytes?, sortByMtime?, maxTimeoutMs?, finishReserveMs?, persistCwd?, background? } }` | unset |  | last wins | yes | Settings of single tools by name: timeoutMs, maxTimeoutMs, finishReserveMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime. |
 | `tools.respectGitignore` | `boolean` | `true` | `respectGitignore` (project and local need trust) | last wins | yes | Glob and Grep skip files ignored by git. |
+| `tools.compactDescriptions` | `boolean` | `true` |  | last wins | yes | Use concise descriptions for built-in tools that provide them. Keeps the same parameters, tool selection and search index. |
+| `tools.compactShellResults` | `boolean` | `true` |  | last wins | yes | Omit long commands echoed in matching shell results sent to the model. Keep the full session history. |
 | `tools.readBeforeEdit` | `boolean` | `true` |  | last wins | yes | Edit, MultiEdit, and Write change an existing file only after Read, and only while it is unchanged since. |
 | `tools.editDiagnostics` | `boolean` | `true` |  | last wins | yes | Report new errors from an active language server after editing. |
 | `tools.diagnosticTimeoutMs` | `integer > 0, ≤ 5000` | `800` |  | last wins | yes | Total time in milliseconds for both diagnostic snapshots. |
@@ -95,8 +98,8 @@ Columns:
 | `compaction.summaryTrimRetries` | `integer ≥ 0, ≤ 10` | `3` |  | last wins | yes | Retries with earlier messages removed when the summary input exceeds the model window. Set to 0 to disable retries. |
 | `compaction.restoreFileBytes` | `integer > 0, ≤ 10000000` | `1000000` |  | last wins | yes | Maximum size in bytes of a file restored after a summary. |
 | `compaction.restoreFiles` | `integer ≥ 0` | `5` |  | last wins | yes | Files read or changed before a summary whose current content follows it; 0 turns it off. |
-| `compaction.restorePlan` | `boolean` | `true` |  | last wins | yes | Follow a summary with the unfinished plan items and the approved plan file. |
-| `compaction.restoreTokens` | `integer > 0` | `20000` |  | last wins | yes | Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold. |
+| `compaction.restorePlan` | `boolean` | `true` |  | last wins | yes | Follow a summary with the unfinished plan items and the session's plan file. |
+| `compaction.restoreTokens` | `integer > 0` | `20000` |  | last wins | yes | Tokens of restored requests, files and plan after a summary; at most a quarter of the auto-compaction threshold. |
 | `compaction.keepRecentMessages` | `integer > 0` | `8` |  | last wins | yes | Recent messages compaction keeps as they are: their tool results are not cleared, and a summary keeps them after it. |
 | `compaction.contextWindow` | `integer > 0` | unset | `EASY_AGENT_MAX_CONTEXT_TOKENS` | last wins | yes | Context window size; unset uses the model's. |
 
@@ -189,6 +192,7 @@ Columns:
 | `features.retryInterruptedStreams` | `boolean` | `true` |  | last wins | yes | Retry an interrupted response before the first tool call, within maxRetries. |
 | `features.repeatedFailureLimit` | `number \| integer ≥ 3` | `3` |  | last wins | yes | Stop after this many identical consecutive tool failures. Warn on the second. Zero disables the guard. |
 | `features.progressRecovery` | `boolean` | `true` |  | last wins | yes | Refocus extended inspection and verification. Renew the continuation budget once after a successful file edit. |
+| `features.verificationReminderRounds` | `integer ≥ 1, ≤ 9` | `4` |  | last wins | yes | Inspection rounds after an edit before the first verification reminder. Requires progressRecovery and planReminder. Does not limit checks. |
 | `features.coerceToolInput` | `boolean` | `true` |  | last wins | yes | Accept JSON boolean and number strings for explicitly typed tool fields before validation. |
 | `features.pairTruncatedCalls` | `boolean` | `true` |  | last wins | yes | Report closed calls before an output cutoff as cancelled, without executing them. |
 | `features.subagentMaxTurns` | `integer > 0` | `30` |  | last wins | yes | Default tool-turn limit for a sub-agent without its own limit. |

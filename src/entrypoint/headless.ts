@@ -46,6 +46,9 @@ export interface RunHeadlessOptions {
    * `ask` step, not the security boundary.
    */
   bypassPermissions?: boolean;
+  timeoutMs?: number;
+  /** Absolute Unix time from a host whose clock already started before the CLI. */
+  deadlineMs?: number;
   /** `--output-format` (defaults to `text`). */
   outputFormat?: OutputFormat;
   /**
@@ -61,6 +64,7 @@ interface ResultMessage {
   type: "result";
   subtype: "success" | "error_max_turns" | "error_during_execution";
   is_error: boolean;
+  timed_out?: true;
   result: string;
   session_id: string;
   num_turns: number;
@@ -249,6 +253,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
     );
   }
 
+  let timedOut = false;
   let finalText = "";
   let executionError = "";
   let reason: LoopTerminationReason | undefined;
@@ -287,8 +292,21 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
 
   try {
     session.subscribe(onEvent);
-    const result = await session.send(input);
-    reason = result.reason;
+    // Convert an absolute host deadline once. The SDK then uses a monotonic clock.
+    const timeoutMs = options.deadlineMs === undefined ? options.timeoutMs : options.deadlineMs - Date.now();
+    if (timeoutMs !== undefined && timeoutMs <= 0) {
+      reason = "aborted";
+      timedOut = true;
+      finalText = "The host deadline expired before submission. No turn was started.";
+    } else {
+      let result = await session.send(input, { timeoutMs });
+      while (result.followUps.length) result = result.followUps[result.followUps.length - 1]!;
+      timedOut = result.timedOut === true;
+      reason = result.reason;
+      if (reason === "aborted" && result.stopMessage) {
+        finalText = [finalText, result.stopMessage].filter(Boolean).join("\n");
+      }
+    }
     if (reason === "max_turns") {
       const help = options.saveSession
         ? `Resume the saved session with --resume ${sessionId}, or raise --max-turns.`
@@ -327,6 +345,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<void> {
       type: "result",
       subtype: subtypeForReason(reason),
       is_error: reason !== "completed",
+      ...(timedOut ? { timed_out: true } : {}),
       result: reason === "model_error" && executionError ? executionError : finalText || executionError,
       session_id: sessionId,
       num_turns: numTurns,

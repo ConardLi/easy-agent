@@ -1,3 +1,5 @@
+import { runtimeShell } from "../config/environment.js";
+import { readBeforeEditActive } from "./fileReads.js";
 import type { Tool } from "./Tool.js";
 import { managedShellCall } from "./shellExecution.js";
 import { type ShellToolLimits, shellTimeoutProperties, shellToolLimits } from "./shellToolConfig.js";
@@ -11,20 +13,32 @@ export {
   type ParsedBashCommand,
 } from "./bashReadOnlyAnalysis.js";
 
+const shellGuidance =
+  "Exit 0 can mask earlier failures. Check the requested outcome. " +
+  "Only if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. Otherwise work in memory.";
+
+/** The Bash tool can run a different shell. Never interpolate an environment path into a tool description. */
+export function interpreterHint(executable: string): string {
+  const name = executable.split(/[/\\]/).at(-1);
+  if (name === "zsh") return "Runs zsh. Avoid unmatched globs and assigning to status.";
+  if (name && /^(?:bash|dash|sh|ksh|fish|ash)$/.test(name)) return `Runs ${name}.`;
+  return "Use portable shell syntax.";
+}
+
 /** What the model is told about Bash, with the limits of the Agent it runs in. */
 export function bashDescription(limits: ShellToolLimits): string {
   return [
-    "Run a shell command and return its exit code, stdout, and stderr.",
-    "",
+    "Run builds, tests, git and shell commands. Prefer file tools for source files. Returns exit code, stdout and stderr.",
+    shellGuidance,
     limits.persistCwd
-      ? "- Each call starts a new shell in the directory the last command ended in, so `cd` carries over to the next call; variables and other shell state do not. The result names the working directory when it is not the project root. Read, Edit, Write, Grep, and Glob still resolve relative paths from the project root."
-      : "- Each call starts a new shell in the project root. `cd`, variables, and other shell state do not carry over to the next call: use absolute paths, or chain commands in one call (`cd sub && npm test`).",
-    `- A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\` (at most ${limits.maxTimeoutMs} ms). A stopped command returns the output it printed until then; give long builds and test runs a timeout above their expected duration.`,
-    `- Each of stdout and stderr keeps about ${limits.maxOutputBytes} bytes: the beginning and the end, with the middle left out. When output is cut, the result names a file with the whole output; search it with grep or print a range with sed -n or tail.`,
+      ? "Fresh shell. Only `cd` carries over to the next call. Results note non-root directories. File tools always resolve from the project root."
+      : "Each call starts a new shell in the project root. Use absolute paths or chain cd with your command.",
+    `A command is stopped after ${limits.timeoutMs} ms unless you set \`timeout\` (at most ${limits.maxTimeoutMs} ms). Allow time for long jobs.`,
+    `Each stream keeps ~${limits.maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result.`,
+    "No terminal or input. Use noninteractive flags and avoid pagers and editors.",
     limits.background
-      ? "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). For servers, watchers, and other commands that do not exit, set `run_in_background`: the call returns at once with an id, BashOutput reads what the command has printed since, and KillBash stops it."
-      : "- Commands get no terminal and no input. Pass non-interactive flags (--yes, CI=1) and avoid pagers and editors (git --no-pager). Do not start servers or watchers that never exit.",
-    "- Use Read, Edit, Write, Grep, and Glob to read, change, and search source files; use Bash for builds, tests, running programs, git, quick looks at large files (wc -l, head), and other commands.",
+      ? "For servers or watchers set `run_in_background`. Use the returned id with BashOutput or KillBash."
+      : "Do not start servers or watchers that never exit.",
   ].join("\n");
 }
 
@@ -44,6 +58,26 @@ export const bashTool: Tool = {
   get description() {
     return bashDescription(shellToolLimits("Bash"));
   },
+  get compactHelp() {
+    const { persistCwd, background, maxOutputBytes } = shellToolLimits("Bash");
+    const inspect = readBeforeEditActive()
+      ? "Use parallel Read calls for edit targets. Shell views cannot replace Read."
+      : "Prefer file tools for source files.";
+    const cwd = persistCwd
+      ? "Only cd persists. Output notes non-root working directories. File tools resolve from project root."
+      : "Starts at project root each call. Chain cd with the command.";
+    const jobs = background
+      ? "For servers or watchers use run_in_background. Use the returned ID with BashOutput or KillBash."
+      : "Avoid commands that never exit.";
+    return {
+      description: `Run builds, tests, git or commands. ${inspect} ${interpreterHint(runtimeShell("bash"))} Fresh shell, no input or terminal. Avoid interactive programs and pagers. ${cwd} Allow enough timeout for long jobs. Returns exit code and stdout/stderr (partial on timeout). Prefer inline scripts. Do not assume /tmp is writable. ${shellGuidance} Each stream keeps ~${maxOutputBytes} bytes from both ends. For cuts, grep or tail the full output file named in the result. ${jobs}`,
+      parameters: {
+        command: null,
+        idleTimeout: "Silent ms before stopping (default timeout)",
+        run_in_background: null,
+      },
+    };
+  },
   get inputSchema() {
     const limits = shellToolLimits("Bash");
     return {
@@ -55,8 +89,7 @@ export const bashTool: Tool = {
           ? {
               run_in_background: {
                 type: "boolean",
-                description:
-                  "Start the command and return at once with an id, for servers, watchers, and other commands that do not exit. Read its output with BashOutput and stop it with KillBash.",
+                description: "Start in the background and return a job id.",
               },
             }
           : {}),

@@ -1,0 +1,13 @@
+diff --git a/purchases.json b/purchases.json
+new file mode 100644
+--- /dev/null
++++ b/purchases.json
+@@ -0,0 +1,8 @@
++{
++  "packs": {
++    "PIN": 5,
++    "CLIP": 0,
++    "LED": 4
++  },
++  "cents": 3930
++}

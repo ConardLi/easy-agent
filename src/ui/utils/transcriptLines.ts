@@ -83,7 +83,7 @@ function pushToolLines(
     }
     const hasStdout = parsed.stdout.length > 0;
     const hasStderr = parsed.stderr.length > 0;
-    if (!hasStdout && !hasStderr) {
+    if (!hasStdout && !hasStderr && !parsed.sandboxAudit) {
       if (parsed.errorMessage) {
         const lines = parsed.errorMessage.split("\n");
         out.push(paint.muted(CORNER) + paint.error(lines[0] ?? ""));
@@ -107,6 +107,7 @@ function pushToolLines(
     };
     if (hasStdout) emit(parsed.stdout, paint.muted);
     if (hasStderr) emit(parsed.stderr, paint.error);
+    if (parsed.sandboxAudit) emit(parsed.sandboxAudit, paint.muted);
     return;
   }
 

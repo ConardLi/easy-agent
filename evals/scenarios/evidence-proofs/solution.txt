@@ -1,0 +1,25 @@
+{
+  "publishCount": 2,
+  "reasons": {
+    "fern": "STALE",
+    "lemon": "FAILED",
+    "mist": "ABSENT",
+    "oak": "SKIPPED"
+  },
+  "receipts": {
+    "fern": null,
+    "lemon": "A11",
+    "mist": null,
+    "oak": "A12",
+    "pine": "A10",
+    "reed": "A13"
+  },
+  "verified": {
+    "fern": false,
+    "lemon": false,
+    "mist": false,
+    "oak": false,
+    "pine": true,
+    "reed": true
+  }
+}

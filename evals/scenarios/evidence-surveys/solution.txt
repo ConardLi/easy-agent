@@ -1,0 +1,13 @@
+{
+  "higher": "B",
+  "rates": {
+    "A": 60,
+    "B": 68
+  },
+  "basis": {
+    "A": "A1",
+    "B": "C1"
+  },
+  "allResidents": false,
+  "reason": "voluntary_sample"
+}

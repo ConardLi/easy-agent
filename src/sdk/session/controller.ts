@@ -24,7 +24,7 @@ import * as path from "node:path";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { classifyUserInput } from "../../commands/inputClassification.js";
 import { getPlanFilePath, readPlan } from "../../context/plans.js";
-import { addPastedImage, imageRefToken } from "../../core/pastedImages.js";
+import { addPastedImage, consumePastedImage, imageRefToken, type PastedImage } from "../../core/pastedImages.js";
 import { type PendingInsertion, QueryEngine, type QueryEngineEvent } from "../../core/queryEngine.js";
 import type {
   PermissionDecision,
@@ -58,7 +58,11 @@ import { debugLog } from "../../utils/log.js";
 import { getAsyncAgentsForScope, killAsyncAgent, subscribeAsyncAgents } from "../../state/asyncAgentStore.js";
 import { clearAllBashProgress, subscribeBashProgress } from "../../state/bashProgressStore.js";
 import { clearAllMcpProgress, subscribeMcpProgress } from "../../state/mcpProgressStore.js";
-import { pendingNotificationCount, subscribePendingNotifications } from "../../state/notificationStore.js";
+import {
+  nextNotificationBatch,
+  type NotificationBatch,
+  subscribePendingNotifications,
+} from "../../state/notificationStore.js";
 import { runInSessionScope, type SessionScope } from "../../state/sessionScope.js";
 import {
   clearAllSubAgentProgress,
@@ -85,7 +89,7 @@ import {
 } from "../../tools/Tool.js";
 import type { Task } from "../../types/task.js";
 import type { Usage } from "../../types/message.js";
-import { hasPendingLeadMailboxSignal, subscribeMailboxWrites } from "../../utils/teammateMailbox.js";
+import { nextLeadMailboxBatch, subscribeMailboxWrites } from "../../utils/teammateMailbox.js";
 import {
   buildDefaultThinkingConfig,
   type EffortLevel,
@@ -123,6 +127,7 @@ import type {
   TurnResult,
   TurnSource,
 } from "../types.js";
+import { TurnDeadline } from "../../core/turnDeadline.js";
 import { SessionControl, type SessionProgress, currentDispatch } from "../../core/sessionControl.js";
 import { controlAction, type ControlReply } from "./controlInput.js";
 import { BackgroundWake } from "./backgroundWake.js";
@@ -264,7 +269,7 @@ export class SessionController {
       init.options.autoWake === false
         ? null
         : new BackgroundWake({
-            hasQueuedInput: () => this.#hasQueuedBackgroundInput(),
+            hasQueuedInput: () => this.#inScope(() => !!this.#nextBackgroundInput()),
             isIdle: () =>
               !this.#busy &&
               !this.#closed &&
@@ -464,26 +469,27 @@ export class SessionController {
     return this.#inScope(() => ({ thinking: buildDefaultThinkingConfig(), effort: getSessionEffortLevel() ?? null }));
   }
 
-  /** Stash each image and return the `[Image #N]` tokens the engine expands into image blocks. */
-  #attachImages(images: readonly ImageInput[]): string[] {
+  /** Validate eagerly, but never register image tokens while a submission is queued. */
+  #prepareImages(images: readonly ImageInput[]): PastedImage[] {
     return images.map((image, index) => {
       const converted = base64ImageAsBlock(image.data, image.mimeType);
       if (!converted.ok) throw new AgentSdkError("invalid_argument", `Image ${index + 1}: ${converted.error}`);
       const { block, bytes, mediaType } = converted;
-      return imageRefToken(addPastedImage({ block, bytes, mediaType, filename: `image-${index + 1}` }));
+      return { block, bytes, mediaType, filename: `image-${index + 1}` };
     });
   }
 
   async send(input: string, options: SendOptions = {}): Promise<TurnResult> {
     this.#assertOpen();
+    const { timeoutMs } = options;
+    if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647))
+      throw new AgentSdkError("invalid_argument", "timeoutMs must be an integer from 1 to 2147483647.");
+    const deadline = timeoutMs === undefined ? undefined : new TurnDeadline(timeoutMs);
     const control = options.images?.length ? null : this.control(input);
     if (control) return { turnId: this.#turnId, handled: true, followUps: [], control };
-    const text = this.#inputText(input, options);
-    return options.queue ? this.#queueText(text) : this.#sendText(text);
-  }
-
-  #inputText(input: string, options: SendOptions): string {
-    return [input.trim(), ...this.#attachImages(options.images ?? [])].filter(Boolean).join("\n");
+    const text = input.trim();
+    const images = this.#prepareImages(options.images ?? []);
+    return options.queue ? this.#queueText(text, images, deadline) : this.#sendText(text, images, deadline);
   }
 
   /**
@@ -491,18 +497,21 @@ export class SessionController {
    * no request takes, commands, and input given while nothing runs go out
    * as the next turn.
    */
-  async insert(input: string, options: SendOptions = {}): Promise<InsertResult> {
+  async insert(input: string, options: Omit<SendOptions, "timeoutMs"> = {}): Promise<InsertResult> {
     this.#assertOpen();
     const control = options.images?.length ? null : this.control(input);
     if (control) return { turnId: this.#turnId, outcome: "inserted", control };
-    const text = this.#inputText(input, options);
+    const images = this.#prepareImages(options.images ?? []);
+    const inputText = input.trim();
     if (this.#busy && this.#control.stopped)
       return { outcome: "blocked", turnId: this.#turnId, reason: "Task cancelled." };
-    if (!text) throw new AgentSdkError("invalid_argument", "There is no input to insert.");
-    if (!this.#busy || text.startsWith("/")) {
-      const result = await this.#queueText(text);
+    if (!inputText && !images.length) throw new AgentSdkError("invalid_argument", "There is no input to insert.");
+    if (!this.#busy || inputText.startsWith("/")) {
+      const result = await this.#queueText(inputText, images);
       return { outcome: "queued", turnId: result.turnId, result };
     }
+    const ids = images.map(addPastedImage);
+    const text = [inputText, ...ids.map(imageRefToken)].filter(Boolean).join("\n");
     return new Promise<InsertResult>((resolve, reject) => {
       const insertion: PendingInsertion = {
         text,
@@ -517,19 +526,21 @@ export class SessionController {
       };
       this.#inserting.set(insertion, { resolve, reject });
       this.#engine.insertMessage(insertion);
+    }).finally(() => {
+      for (const id of ids) consumePastedImage(id);
     });
   }
 
   /** Send `text` once no turn is running. */
-  async #queueText(text: string): Promise<TurnResult> {
+  async #queueText(text: string, images: PastedImage[], deadline?: TurnDeadline): Promise<TurnResult> {
     const generation = this.#control.generation;
     for (;;) {
-      await this.waitForIdle();
+      await this.waitForIdle(deadline);
       this.#assertOpen();
       if (this.#control.generation !== generation)
         return { handled: false, turnId: null, reason: "aborted", followUps: [] };
       try {
-        return await this.#sendText(text);
+        return await this.#sendText(text, images, deadline);
       } catch (error) {
         // Lost a race with a turn the session started on its own; wait again.
         if (!(error instanceof AgentSdkError && error.code === "busy")) throw error;
@@ -537,22 +548,45 @@ export class SessionController {
     }
   }
 
-  async #sendText(text: string): Promise<TurnResult> {
-    if (!text && !this.#inScope(() => this.#hasQueuedBackgroundInput())) {
+  async #sendText(input: string, images: PastedImage[], deadline?: TurnDeadline): Promise<TurnResult> {
+    if (deadline?.expired)
+      return {
+        handled: false,
+        turnId: null,
+        reason: "aborted",
+        timedOut: true,
+        stopMessage: deadline.message,
+        followUps: [],
+      };
+    const batch = input || images.length ? undefined : this.#inScope(() => this.#nextBackgroundInput());
+    if (batch?.deadline && (!deadline || batch.deadline.remainingMs <= deadline.remainingMs)) deadline = batch.deadline;
+    if (!input && !images.length && !batch) {
       return { turnId: null, handled: false, followUps: [] };
     }
     if (this.#busy) throw new AgentSdkError("busy", "A turn is already running in this session.");
+    const ids = images.map(addPastedImage);
+    const text = [input, ...ids.map(imageRefToken)].filter(Boolean).join("\n");
     // Busy spans the follow-up turns a plan decision triggers, so no other
     // input can slip in between a turn and its continuation.
     this.#busy = true;
+    // A timeout belongs to this submission. Session-wide cancel() would
+    // also stop unrelated jobs and invalidate every waiting submission.
+    const release = deadline?.onExpiry(() => {
+      this.#continuation = null;
+      this.interrupt();
+    });
     try {
-      return await this.#inScope(() => this.#runTurn(text, text ? "user" : "background"));
+      return await this.#inScope(() => this.#runTurn(text, text ? "user" : "background", deadline, batch));
     } finally {
+      release?.();
+      for (const id of ids) consumePastedImage(id);
       this.#release();
     }
   }
 
   #release(): void {
+    // An interrupt during final cleanup belongs only to the turn being released.
+    this.#engine.clearPendingInterrupt();
     // Inserted input no request took runs next, before anything else waiting.
     const leftover = this.#closed || this.#control.stopped ? undefined : this.#engine.takeLeftoverInsertion();
     if (leftover) {
@@ -560,7 +594,6 @@ export class SessionController {
       return;
     }
     this.#busy = false;
-    this.#engine.clearPendingInterrupt();
     for (const resolve of this.#idleWaiters.splice(0)) resolve();
     this.#wake?.poke();
   }
@@ -744,9 +777,21 @@ export class SessionController {
   }
 
   /** Resolves once no turn is running. */
-  waitForIdle(): Promise<void> {
+  waitForIdle(deadline?: TurnDeadline): Promise<void> {
     if (!this.#busy || this.#closed) return Promise.resolve();
-    return new Promise((resolve) => this.#idleWaiters.push(resolve));
+    return new Promise((resolve) => {
+      let release: (() => void) | undefined;
+      const wake = () => {
+        release?.();
+        resolve();
+      };
+      this.#idleWaiters.push(wake);
+      release = deadline?.onExpiry(() => {
+        const index = this.#idleWaiters.indexOf(wake);
+        if (index !== -1) this.#idleWaiters.splice(index, 1);
+        resolve();
+      });
+    });
   }
 
   getProgress(): SessionProgress {
@@ -937,9 +982,19 @@ export class SessionController {
     await flushRequestTraces();
   }
 
-  async #runTurn(text: string, source: TurnSource): Promise<TurnResult> {
+  async #runTurn(
+    text: string,
+    source: TurnSource,
+    deadline?: TurnDeadline,
+    batch?: NotificationBatch,
+  ): Promise<TurnResult> {
     const turnId = randomUUID();
-    return this.#control.run(turnId, () => this.#executeTurn(turnId, text, source));
+    return this.#control.run(
+      turnId,
+      () => this.#executeTurn(turnId, text, source),
+      deadline,
+      source === "user" ? undefined : (batch ?? { deadline }),
+    );
   }
 
   async #executeTurn(turnId: string, text: string, source: TurnSource): Promise<TurnResult> {
@@ -987,11 +1042,13 @@ export class SessionController {
       if (JSON.stringify(after) !== thinkingBefore) this.#emit({ type: "thinking_changed", ...after });
     }
 
-    const continuation = this.#control.stopped ? null : this.#continuation;
+    const deadline = currentDispatch()?.deadline;
+    const expired = deadline?.expired;
+    const continuation = this.#control.stopped || expired ? null : this.#continuation;
     this.#continuation = null;
-    if (this.#control.stopped) {
+    if (this.#control.stopped || expired) {
       outcome.reason = "aborted";
-      stopMessage = undefined;
+      stopMessage = expired && !this.#control.stopped ? deadline?.message : undefined;
     }
     this.#control.finish(
       outcome.reason === "aborted"
@@ -1011,6 +1068,7 @@ export class SessionController {
     });
 
     const result: TurnResult = {
+      ...(expired && !this.#control.stopped ? { timedOut: true } : {}),
       turnId,
       handled: outcome.handled,
       ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
@@ -1019,8 +1077,20 @@ export class SessionController {
       followUps: [],
     };
     if (outcome.reason === "completed") this.#startTitle();
-    const followUp = await this.#runContinuation(continuation);
+    const followUp = await this.#runContinuation(continuation, deadline);
     if (followUp) result.followUps.push(followUp);
+    else if (continuation && deadline?.expired && !this.#control.stopped) {
+      // The plan decision completed but its follow-up expired before it
+      // could start (e.g. while loading the approved plan). No turn ran.
+      result.followUps.push({
+        turnId: null,
+        handled: false,
+        reason: "aborted",
+        timedOut: true,
+        stopMessage: deadline.message,
+        followUps: [],
+      });
+    }
     return result;
   }
 
@@ -1056,17 +1126,21 @@ export class SessionController {
     this.#turnId = null;
   }
 
-  async #runContinuation(continuation: PendingContinuation | null): Promise<TurnResult | null> {
-    if (!continuation || this.#closed || this.#control.stopped) return null;
+  async #runContinuation(
+    continuation: PendingContinuation | null,
+    deadline?: TurnDeadline,
+  ): Promise<TurnResult | null> {
+    if (!continuation || this.#closed || this.#control.stopped || deadline?.expired) return null;
     if (continuation.kind === "plan_followup") {
       const planContent = await readPlan();
-      if (!planContent || this.#control.stopped || this.#closed) return null;
+      if (!planContent || this.#control.stopped || this.#closed || deadline?.expired) return null;
       const prompt = this.#engine.clearContextAndImplement(planContent);
       this.#messages = [];
       this.#turns.rebase([]);
       await this.#recorder?.cleared();
       clearTodos(this.#sessionId);
       this.#emit({ type: "messages_changed", messages: [] });
+      if (this.#control.stopped || this.#closed || deadline?.expired) return null;
       this.#emit({
         type: "notice",
         tone: "info",
@@ -1074,12 +1148,13 @@ export class SessionController {
         body: "Starting fresh with the approved plan. Implementing...",
       });
       // Follow-ups are submitted like typed input, so they are trimmed too.
-      if (this.#control.stopped || this.#closed) return null;
-      return this.#runTurn(prompt.trim(), "plan_followup");
+      if (this.#control.stopped || this.#closed || deadline?.expired) return null;
+      return this.#runTurn(prompt.trim(), "plan_followup", deadline);
     }
     return this.#runTurn(
       `User rejected the plan. Feedback: ${continuation.feedback}\n\nPlease revise your plan based on this feedback.`.trim(),
       "feedback_followup",
+      deadline,
     );
   }
 
@@ -1513,9 +1588,9 @@ export class SessionController {
     );
   }
 
-  #hasQueuedBackgroundInput(): boolean {
+  #nextBackgroundInput(): NotificationBatch | undefined {
     const team = getActiveTeam();
-    return pendingNotificationCount() > 0 || (team !== null && hasPendingLeadMailboxSignal(team.teamName));
+    return (team && nextLeadMailboxBatch(team.teamName)) ?? nextNotificationBatch();
   }
 
   #clearToolProgress(): void {

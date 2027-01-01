@@ -89,7 +89,7 @@ export type Block =
       text: string;
       detail?: string;
       actions?: NoticeAction[];
-      /** A request being retried; the next retry replaces this notice. */
+      /** Retry history. Consecutive attempts share one warning card. */
       retry?: boolean;
     };
 

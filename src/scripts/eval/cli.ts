@@ -5,10 +5,11 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import * as path from "node:path";
+import { budgetLabel, budgetProblems, EVAL_OUTPUT_TOKENS, MIN_STANDARD_OUTPUT_TOKENS, outputBudget } from "./budget.js";
 import { gateProblems } from "./conditions.js";
 import { builtAgent, modelSetup, REPOSITORY_ROOT, readRun, runEval } from "./runner.js";
 import { renderReport, type TrialResult } from "./summary.js";
-import { loadTasks, selectTasks, validateTask } from "./tasks.js";
+import { EVAL_SUITES, loadSuiteTasks, loadTasks, selectTasks, selectTrack, validateTask } from "./tasks.js";
 
 export const EVAL_USAGE = `Usage:
   npm run eval -- --model <profile> [options]    Run the tasks and write the results
@@ -16,9 +17,17 @@ export const EVAL_USAGE = `Usage:
   npm run eval -- --list [--tasks ...]           List the tasks
 
 Options:
-  --tasks <patterns>      Comma-separated: a task ID, an ID prefix ending in *, or tag:<name>
-  --tasks-dir <dir>       Where the tasks are (default: evals/tasks)
+  --suite <name>          ${EVAL_SUITES.map((s) => s.directory).join(", ")} or all
+                          Default: all suites, restricted by the selected track
+  --tasks <patterns>      Comma-separated task IDs, prefixes ending in *, tag:<name> or category:<name>
+  --tasks-dir <dir>       Custom task directory instead of a shipped suite
+  --track <name>          capability, regression, smoke, regular, objective, holdout,
+                          all (offline fixtures) or live (public lookups)
+                          Unfiltered runs use capability. Unfiltered gates use regression.
+  --milestones            Sample constrained workspace checks on copies for diagnostic runs
   --model <profile>       Model profile ID (default: "model" of the settings)
+  --max-output-tokens <n> Override profile maxTokens for the trial only (default: ${EVAL_OUTPUT_TOKENS}).
+                          Model limits still apply. Below ${MIN_STANDARD_OUTPUT_TOKENS} is diagnostic only.
   --config <file>         Settings file holding the profile (default: your user settings and
                           this directory's .easy-agent/settings.json and settings.local.json)
   --harness <name|file>   The Agent to run (default: the default Agent)
@@ -40,9 +49,12 @@ Exit status: 0 the run finished and any requested gate passed, or every task is 
 class UsageError extends Error {}
 
 const VALUE_FLAGS = [
+  "track",
+  "suite",
   "tasks",
   "tasks-dir",
   "model",
+  "max-output-tokens",
   "config",
   "harness",
   "trials",
@@ -51,7 +63,7 @@ const VALUE_FLAGS = [
   "baseline",
   "agent",
 ] as const;
-const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "gate", "help"] as const;
+const SWITCHES = ["validate", "list", "sandbox", "keep-workspaces", "gate", "milestones", "help"] as const;
 
 type Flags = Partial<Record<(typeof VALUE_FLAGS)[number], string>> & Partial<Record<(typeof SWITCHES)[number], true>>;
 
@@ -75,7 +87,7 @@ function parse(argv: readonly string[]): Flags {
 function positive(value: string | undefined, fallback: number, flag: string): number {
   if (value === undefined) return fallback;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed <= 0) throw new UsageError(`${flag} needs a positive whole number`);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new UsageError(`${flag} needs a positive whole number`);
   return parsed;
 }
 
@@ -144,18 +156,35 @@ export async function runEvalCommand(
 ): Promise<number> {
   try {
     const flags = parse(argv);
+    if (flags.gate && (flags.milestones || flags.track === "live"))
+      throw new UsageError("diagnostic sampling and live lookups cannot be used with --gate");
     if (flags.gate && (!flags.baseline || flags.validate || flags.list))
       throw new UsageError("--gate requires a run with --baseline");
+    const maxOutputTokens = positive(flags["max-output-tokens"], EVAL_OUTPUT_TOKENS, "--max-output-tokens");
+    if (flags.gate && maxOutputTokens < MIN_STANDARD_OUTPUT_TOKENS)
+      throw new UsageError(`diagnostic output budgets below ${MIN_STANDARD_OUTPUT_TOKENS} cannot be used with --gate`);
     if (flags.help) {
       io.out(`${EVAL_USAGE}\n`);
       return 0;
     }
-    const tasksDir = path.resolve(io.cwd, flags["tasks-dir"] ?? path.join(REPOSITORY_ROOT, "evals", "tasks"));
-    const tasks = selectTasks(await loadTasks(tasksDir), flags.tasks ? flags.tasks.split(",").filter(Boolean) : []);
-    if (tasks.length === 0) throw new Error(`${tasksDir}: no tasks.`);
+    if (flags.suite && flags["tasks-dir"]) throw new UsageError("choose --suite or --tasks-dir, not both");
+    const inventory = Boolean(flags.list || flags.validate);
+    const available = flags["tasks-dir"]
+      ? await loadTasks(path.resolve(io.cwd, flags["tasks-dir"]))
+      : await loadSuiteTasks(path.join(REPOSITORY_ROOT, "evals"), flags.suite ?? "all");
+    const scoped = flags.suite || flags["tasks-dir"] || flags.tasks;
+    const track = flags.track ?? (inventory ? "all" : scoped ? "regular" : flags.gate ? "regression" : "capability");
+    const tasks = selectTasks(
+      selectTrack(available, track, inventory),
+      flags.tasks === undefined ? [] : flags.tasks.split(",").map((s) => s.trim()),
+    );
+    if (!tasks.length) throw new Error("no evaluation tasks");
 
     if (flags.list) {
-      for (const task of tasks) io.out(`${task.id}  [${task.language}; ${task.tags.join(", ")}]  ${task.title}\n`);
+      for (const task of tasks)
+        io.out(
+          `${task.id}  [${task.language ?? task.category + " / " + task.delivery}${task.requireAnswer ? " + answer" : ""}; ${task.tags.join(", ")}]  ${task.title}\n`,
+        );
       return 0;
     }
     if (flags.validate) {
@@ -173,6 +202,7 @@ export async function runEvalCommand(
     const trials = positive(flags.trials, 3, "--trials");
     const concurrency = positive(flags.concurrency, 4, "--concurrency");
     const model = await modelSetup(await connectionSettings(flags, io.cwd), flags.model);
+    const budget = outputBudget(model.profile, maxOutputTokens);
     const agent = flags.agent
       ? (([executable, ...args]) => ({ executable: executable!, args }))(flags.agent.split(/\s+/).filter(Boolean))
       : builtAgent();
@@ -187,17 +217,25 @@ export async function runEvalCommand(
         ? path.resolve(io.cwd, flags.harness)
         : flags.harness;
 
-    io.out(`${tasks.length} task(s) × ${trials} run(s), ${concurrency} at a time, model ${model.id}\n${outDir}\n\n`);
+    io.out(`${tasks.length} task(s) × ${trials} run(s), ${concurrency} at a time, model ${model.id}\n`);
+    const prior = model.profile.maxTokens;
+    const override =
+      typeof prior === "number" && prior !== budget.maxOutputTokens
+        ? ` (profile ${prior} overridden in trial only)`
+        : "";
+    io.out(`${budgetLabel(budget)}${override}\n${outDir}\n\n`);
     const { run, comparison } = await runEval({
       tasks,
       agent,
       model,
+      maxOutputTokens,
       ...(harness ? { harness } : {}),
       trials,
       concurrency,
       outDir,
       ...(baseline ? { baseline } : {}),
       ...(flags.gate ? { gate: true } : {}),
+      ...(flags.milestones ? { milestones: true } : {}),
       ...(flags.sandbox ? { sandbox: true } : {}),
       ...(flags["keep-workspaces"] ? { keepWorkspaces: true } : {}),
       onTrial: (result: TrialResult, done, total) =>
@@ -206,6 +244,10 @@ export async function runEvalCommand(
         ),
     });
     io.out(`\n${renderReport(run, comparison)}\nResults: ${path.join(outDir, "results.json")}\n`);
+    if (budgetProblems(run).length) {
+      io.err("Evaluation output budget could not be verified. See the trial traces.\n");
+      return 1;
+    }
     if (flags.gate && baseline) {
       const errors = gateProblems(run, baseline);
       if (errors.length) {

@@ -21,6 +21,8 @@ import { ENVIRONMENT_PROFILE_ID } from "../config/modelSchema.js";
 
 /** Retries for a failed model request when nothing sets `features.maxRetries`. */
 export const DEFAULT_MAX_RETRIES = 10;
+/** Inspection rounds after a confirmed edit before prompting a verification review. */
+export const DEFAULT_VERIFICATION_REMINDER_ROUNDS = 4;
 /** Characters for the skill listing when nothing sets `skills.listingBudgetChars`. */
 export const DEFAULT_BUDGET_CHARS = 8000;
 /** Recent messages compaction keeps as they are when nothing sets `compaction.keepRecentMessages`. */
@@ -37,7 +39,7 @@ export const DEFAULT_MAX_SUMMARY_TRIMS = 3;
 export const DEFAULT_RESTORE_FILE_BYTES = 1_000_000;
 /** Recently read files a summary brings back when nothing sets `compaction.restoreFiles`. */
 export const DEFAULT_RESTORE_FILES = 5;
-/** Tokens of restored files and plan after a summary when nothing sets `compaction.restoreTokens`. */
+/** Tokens of restored requests, files and plan after a summary when nothing sets `compaction.restoreTokens`. */
 export const DEFAULT_RESTORE_TOKENS = 20_000;
 /** Characters of AGENTS.md and AGENT.md content in the prompt when nothing sets `context.agentMdMaxChars`. */
 export const DEFAULT_AGENT_MD_MAX_CHARS = 50_000;
@@ -226,9 +228,36 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
   ...selection("tools", "tools", true),
   {
     ...specOnly(
+      "tools.defer",
+      "tools",
+      "Additional exact tool names to load on demand when ToolSearch is available. An empty list preserves only the tools' own loading rules.",
+      Object.freeze(["Agent", "TaskCreate", "TaskUpdate", "MemoryWrite"]),
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
       "tools.config",
       "tools",
-      "Settings of single tools by name: timeoutMs, maxTimeoutMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
+      "Settings of single tools by name: timeoutMs, maxTimeoutMs, finishReserveMs, maxOutputBytes, persistCwd, background, maxResultChars, maxLines, maxLineChars, rejectBinary, readNotebooks, resizeImages, maxImageBytes, maxNotebookBytes, maxResults, excludeGit, maxFallbackBytes, sortByMtime.",
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "tools.compactDescriptions",
+      "tools",
+      "Use concise descriptions for built-in tools that provide them. Keeps the same parameters, tool selection and search index.",
+      true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "tools.compactShellResults",
+      "tools",
+      "Omit long commands echoed in matching shell results sent to the model. Keep the full session history.",
+      true,
     ),
     applied: true,
   },
@@ -446,7 +475,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "compaction.restorePlan",
       "compaction",
-      "Follow a summary with the unfinished plan items and the approved plan file.",
+      "Follow a summary with the unfinished plan items and the session's plan file.",
       true,
     ),
     applied: true,
@@ -455,7 +484,7 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
     ...specOnly(
       "compaction.restoreTokens",
       "compaction",
-      "Tokens of restored files and plan after a summary; at most a quarter of the auto-compaction threshold.",
+      "Tokens of restored requests, files and plan after a summary; at most a quarter of the auto-compaction threshold.",
       DEFAULT_RESTORE_TOKENS,
     ),
     applied: true,
@@ -684,6 +713,15 @@ export const HARNESS_KEYS: readonly HarnessKey[] = [
       "features",
       "Refocus extended inspection and verification. Renew the continuation budget once after a successful file edit.",
       true,
+    ),
+    applied: true,
+  },
+  {
+    ...specOnly(
+      "features.verificationReminderRounds",
+      "features",
+      "Inspection rounds after an edit before the first verification reminder. Requires progressRecovery and planReminder. Does not limit checks.",
+      DEFAULT_VERIFICATION_REMINDER_ROUNDS,
     ),
     applied: true,
   },

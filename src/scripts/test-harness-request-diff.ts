@@ -35,6 +35,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const GOLDEN_PATH = path.join(import.meta.dirname, "__golden__", "harness-request-diff.golden.txt");
+process.env.SHELL = "bash";
 const PROMPT = "Review the change in src/app.ts";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "easy-agent-request-diff-")));
@@ -244,6 +245,7 @@ function normalize(text: string): string {
 /** The part totals hold the environment section, so only their difference is kept. */
 function normalizeText(text: string): string {
   return normalize(text)
+    .replace(/^( +[+-]) +$/gm, "$1")
     .replace(/^( {2}(?:system prompt|tools|messages|total))( +[\d,]+)( +[\d,]+)/gm, (_all, label, a, b) => {
       return `${label}${"<n>".padStart(a.length)}${"<n>".padStart(b.length)}`;
     })

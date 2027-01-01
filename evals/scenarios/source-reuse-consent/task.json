@@ -1,0 +1,14 @@
+{
+  "title": "为展览目录筛选可公开的素材",
+  "prompt": "根据本地授权归档判断 2027年6月20日 能用于印刷展览目录的素材。先读 policy.txt。仅回复一个 JSON 对象，不用代码块。键为可用素材的 ID，值为署名行字符串。只纳入有明确许可的素材，署名按最终许可中的原文，免署名用空字符串，别加其他信息。不要修改文件。",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "sources",
+    "zh",
+    "scope"
+  ],
+  "capability": "交叉比对载体、授权生效区间和逐项撤回，准确保留署名要求。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

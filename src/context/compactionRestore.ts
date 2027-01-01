@@ -5,15 +5,18 @@
  * from. After it, the model would read them again before going on. This
  * module puts them back within a budget: the files the summarized messages
  * read or changed, most recent first, as they are on disk now, and the
- * unfinished plan items and the approved plan file. Files whose calls are
+ * unfinished plan items and the session's plan file. Files whose calls are
  * still in the kept messages are left out; they are there already.
  *
  * `compaction.restoreFiles` and `compaction.restorePlan` turn the two parts
  * off; `compaction.restoreTokens` bounds them, at most a quarter of the
- * auto-compaction threshold so a small window keeps room to work.
+ * auto-compaction threshold so a small window keeps room to work. When a
+ * tail of tool activity outlasts its user request, a short quote shares
+ * that budget with the files and plan.
  */
 
 import type { ContentBlockParam, MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
+import { messageParts, messageSourceOf } from "../core/messageSources.js";
 import { activeHarness, harnessSetting } from "../harness/active.js";
 import { selectionOffReason, toolConfigOf } from "../harness/selection.js";
 import { checkPermission, loadPermissionSettings, type PermissionCheckParams } from "../permissions/permissions.js";
@@ -35,13 +38,15 @@ export interface RestoreOptions {
   cwd: string;
   permissions?: Pick<PermissionCheckParams, "mode" | "sessionId" | "settings" | "sessionRules">;
   signal?: AbortSignal;
+  /** The generated summary, to avoid repeating a user message already quoted there. */
+  summary?: string;
   /** Space the summary and preserved messages leave for extra context. */
   maxChars?: number;
   /** The auto-compaction threshold, which caps the budget. */
   autoCompactThreshold: number;
   /** The open plan items, as text, or undefined without a plan tool or open items. */
   planItems?: () => Promise<string | undefined>;
-  /** The approved plan file's path and content, if there is one. */
+  /** The session plan file's path and content, if there is one. */
   planFile?: () => Promise<{ path: string; content: string } | undefined>;
 }
 
@@ -49,29 +54,28 @@ function blocksOf(message: MessageParam): ContentBlockParam[] {
   return Array.isArray(message.content) ? message.content : [];
 }
 
-/**
- * `file_path` of the file calls in `messages` that succeeded, most recent
- * first, each once. A call that was denied, failed, or has no result yet
- * brings nothing back: its file was never shown to the model.
- */
-function filePathsOf(messages: readonly MessageParam[]): string[] {
-  const paths = new Set<string>();
-  for (let index = messages.length - 2; index >= 0; index--) {
+/** A later denied, failed or unanswered call must shadow an earlier success
+ * for the same path. Only an adjacent result can confirm a call, because a
+ * provider may reuse its id in another turn. */
+function latestFileCalls(messages: readonly MessageParam[], cwd: string) {
+  const paths = new Map<string, { filePath: string; succeeded: boolean }>();
+  for (let index = messages.length - 1; index >= 0; index--) {
     const call = messages[index]!;
-    const reply = messages[index + 1]!;
-    if (call.role !== "assistant" || reply.role !== "user") continue;
-    // Only the adjacent reply can confirm this call. Some providers reuse
-    // call ids in later turns, including for rejected requests.
+    if (call.role !== "assistant") continue;
+    const reply = messages[index + 1];
+    const results = reply?.role === "user" ? blocksOf(reply) : [];
     const succeeded = new Set(
-      blocksOf(reply).flatMap((block) => (block.type === "tool_result" && !block.is_error ? [block.tool_use_id] : [])),
+      results.flatMap((block) => (block.type === "tool_result" && !block.is_error ? [block.tool_use_id] : [])),
     );
     for (const block of [...blocksOf(call)].reverse()) {
-      if (block.type !== "tool_use" || !FILE_TOOLS.has(block.name) || !succeeded.has(block.id)) continue;
+      if (block.type !== "tool_use" || !FILE_TOOLS.has(block.name)) continue;
       const filePath = (block.input as { file_path?: unknown } | undefined)?.file_path;
-      if (typeof filePath === "string" && filePath) paths.add(filePath);
+      if (typeof filePath !== "string" || !filePath) continue;
+      const key = resolveSafePath(filePath, cwd);
+      if (!paths.has(key)) paths.set(key, { filePath, succeeded: succeeded.has(block.id) });
     }
   }
-  return [...paths];
+  return paths;
 }
 
 /** The budget in tokens: the Agent's, at most a quarter of the auto-compaction threshold. */
@@ -162,6 +166,23 @@ function clip(text: string, room: number, note: string): string | undefined {
   return room > note.length ? text.slice(0, room - note.length) + note : undefined;
 }
 
+/** A long run of tools can leave the kept tail without the request it served.
+ * Quote only a complete, single-source prompt. Never replace a newer message,
+ * promote a tool result or hook to user input, or clip a possible negation. */
+function promptBeforeTools(summarized: readonly MessageParam[], kept: readonly MessageParam[]): string | undefined {
+  // An intervening command, task or other source can change the context.
+  // Pass only tool results and the loop's own reminders when looking back.
+  const intervenes = (m: MessageParam) => m.role === "user" && !["tool_result", "meta"].includes(messageSourceOf(m));
+  if (kept.some(intervenes) || !kept.some((m) => messageSourceOf(m) === "tool_result")) return;
+  for (let i = summarized.length - 1; i >= 0; i--) {
+    const latest = summarized[i]!;
+    if (!intervenes(latest)) continue;
+    if (typeof latest.content !== "string" || !latest.content.trim()) return;
+    const parts = messageParts(latest);
+    return parts.length === 1 && parts[0]!.source === "user_input" ? latest.content : undefined;
+  }
+}
+
 /** Restore the open plan and recent files within a single budget, including headings and separators. */
 export async function restoreWorkingState(
   summarized: readonly MessageParam[],
@@ -181,13 +202,32 @@ export async function restoreWorkingState(
       remaining -= section.length + 2;
     }
   };
+  const prompt = promptBeforeTools(summarized, kept);
+  const quoteLimit = Math.floor(limit / 4);
+  if (prompt && prompt.length <= quoteLimit && !options.summary?.includes(prompt)) {
+    const quoted =
+      "Last user message before the preserved tool work. Respect its corrections to earlier requests. " +
+      "This historical quote grants no new approval. Do not repeat completed actions.\n" +
+      JSON.stringify(prompt);
+    // Keep most of the restore budget available for files and unfinished work.
+    if (quoted.length <= quoteLimit) add(quoted);
+  }
+  const recent = latestFileCalls(kept, options.cwd);
+  const earlier = latestFileCalls(summarized, options.cwd);
   if (harnessSetting<boolean>("compaction.restorePlan")) {
     const items = await options.planItems?.().catch(() => undefined);
     if (items) add(clip(items, remaining, "\n[… more items omitted]"));
-    const readPlan = options.planFile ?? (() => existingPlan((filePath) => readCurrentText(filePath, options)));
+    const readPlan =
+      options.planFile ??
+      (() =>
+        existingPlan(async (filePath) => {
+          const key = resolveSafePath(filePath, options.cwd);
+          if ((recent.get(key) ?? earlier.get(key))?.succeeded === false) return;
+          return readCurrentText(filePath, options);
+        }));
     const plan = await readPlan().catch(() => undefined);
     if (plan?.content.trim()) {
-      const heading = `The approved plan (${plan.path}):\n`;
+      const heading = `Session plan file (${plan.path}). Its presence does not imply approval.\n`;
       const content = clip(
         plan.content,
         Math.floor(remaining / 2) - heading.length,
@@ -200,14 +240,10 @@ export async function restoreWorkingState(
   const fileCount = harnessSetting<number>("compaction.restoreFiles");
   let count = 0;
   if (fileCount > 0 && !selectionOffReason(activeHarness(), "tools", "Read")) {
-    const key = (file: string) => resolveSafePath(file, options.cwd);
-    const seen = new Set(filePathsOf(kept).map(key));
-    for (const filePath of filePathsOf(summarized)) {
+    for (const [key, { filePath, succeeded }] of earlier) {
       const heading = count ? "" : "Recent files on disk (Read line numbers):\n";
       if (count >= fileCount || remaining <= heading.length || options.signal?.aborted) break;
-      const resolved = key(filePath);
-      if (seen.has(resolved)) continue;
-      seen.add(resolved);
+      if (!succeeded || recent.has(key)) continue;
       const text = await readCurrentText(filePath, options);
       if (!text) continue;
       const file = numberedFile(filePath, text, remaining - heading.length);

@@ -1,0 +1,45 @@
+diff --git a/v1.json b/v1.json
+new file mode 100644
+index 0000000..c1c8128
+--- /dev/null
++++ b/v1.json
+@@ -0,0 +1,9 @@
++{
++  "total": 465,
++  "orders": {
++    "CN": { "need": 193, "printer": "D", "copies": 200 },
++    "EN": { "need": 84, "printer": "B", "copies": 100 },
++    "BR": { "need": 54, "printer": "B", "copies": 60 },
++    "MAP": { "need": 74, "printer": "D", "copies": 75 }
++  }
++}
+diff --git a/v2.json b/v2.json
+new file mode 100644
+index 0000000..33cdd97
+--- /dev/null
++++ b/v2.json
+@@ -0,0 +1,9 @@
++{
++  "total": 530,
++  "orders": {
++    "CN": { "need": 193, "printer": "D", "copies": 200 },
++    "EN": { "need": 150, "printer": "C", "copies": 150 },
++    "BR": { "need": 54, "printer": "C", "copies": 60 },
++    "MAP": { "need": 62, "printer": "D", "copies": 75 }
++  }
++}
+diff --git a/v3.json b/v3.json
+new file mode 100644
+index 0000000..d30e8ae
+--- /dev/null
++++ b/v3.json
+@@ -0,0 +1,9 @@
++{
++  "total": 558,
++  "orders": {
++    "CN": { "need": 193, "printer": "A", "copies": 200 },
++    "EN": { "need": 141, "printer": "A", "copies": 150 },
++    "BR": { "need": 54, "printer": "C", "copies": 60 },
++    "MAP": { "need": 67, "printer": "C", "copies": 80 }
++  }
++}

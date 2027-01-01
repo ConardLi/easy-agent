@@ -14,6 +14,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { ContentBlock } from "../types/message.js";
+import { harnessSetting } from "../harness/active.js";
 import { areExperimentalBetasDisabled } from "../utils/experimentalBetas.js";
 import type { ToolCapabilities, ToolRenderMetadata } from "./capabilities.js";
 import type { FileReadLedger } from "./fileReads.js";
@@ -77,7 +78,8 @@ export interface ToolContext {
   /**
    * Id of the active user turn. File-history snapshots bind to
    * this id; the agentic loop uses it to back up files before Edit/Write.
-   * Set per-turn by the QueryEngine; tools themselves ignore it.
+   * Set per turn by the QueryEngine. Bash uses it to avoid repeated
+   * reminders about the Read guard during the same turn.
    */
   messageId?: string;
 
@@ -160,8 +162,22 @@ export interface ToolContext {
 
 // ─── Tool Result ───────────────────────────────────────────────────
 
+/** Local process evidence survives content truncation and hook annotations.
+ * The symbol keeps it out of JSON transcripts and provider payloads. */
+export const SHELL_OUTCOME = Symbol("shellOutcome");
+
+export const EFFECT_UNCERTAIN = Symbol("effectUncertain");
+
 /** The return value of a tool's `call()` method. */
 export interface ToolResult {
+  [EFFECT_UNCERTAIN]?: true;
+  [SHELL_OUTCOME]?: {
+    readOnly: boolean;
+    exitCode: number | null;
+    stopped: boolean;
+    stderr: boolean;
+    truncated: boolean;
+  };
   /**
    * Output sent back to the model. Usually a plain string, but tools that
    * produce multimodal output (e.g. `Read` on an image, MCP image results)
@@ -174,6 +190,17 @@ export interface ToolResult {
   isError?: boolean;
   /** Original protocol result, retained for MCP metadata and structured output. */
   mcpResult?: Record<string, unknown>;
+}
+
+/** A lost receipt does not establish whether a mutating call committed. */
+export function toolInvocationError(message: string, effectUncertain: boolean): ToolResult {
+  return {
+    ...(effectUncertain ? { [EFFECT_UNCERTAIN]: true as const } : {}),
+    content: effectUncertain
+      ? `Error: The action may have taken effect. Check its state before retrying. If you cannot confirm the outcome, report the uncertainty instead of repeating the action.\n${message}`
+      : `Error: ${message}`,
+    isError: true,
+  };
 }
 
 // ─── Tool Interface ────────────────────────────────────────────────
@@ -192,6 +219,13 @@ export interface Tool {
 
   /** Human-readable description shown to the model. */
   readonly description: string;
+
+  /** Optional concise API help. Search and validation always use the full definition.
+   * A null field removes only its redundant description, never the parameter. */
+  readonly compactHelp?: {
+    description: string;
+    parameters?: Readonly<Record<string, string | null>>;
+  };
   /** Preview a single action that needs an explicit decision even in automatic modes. */
   permissionPreview?(
     input: Record<string, unknown>,
@@ -247,7 +281,7 @@ export interface Tool {
   // <available-deferred-tools> list) and must call ToolSearch to load a
   // schema before invoking the tool. `isDeferredTool()` in
   // utils/toolSearch.ts combines the flags below in a fixed order:
-  //   alwaysLoad → isMcp → (ToolSearch itself) → shouldDefer
+  //   alwaysLoad / ToolSearch itself → isMcp / shouldDefer / tools.defer
 
   /**
    * When true, this tool is deferred (sent with `defer_loading: true`) and
@@ -325,12 +359,30 @@ export function toolResultText(content: string | ContentBlock[]): string {
  */
 export type ApiToolParam = Anthropic.Tool & { defer_loading?: boolean };
 
+/** Replace only direct parameter descriptions in an outgoing schema copy. */
+function compactSchema(
+  schema: Tool["inputSchema"],
+  parameters: NonNullable<Tool["compactHelp"]>["parameters"],
+): Tool["inputSchema"] {
+  if (!schema.properties || !parameters) return schema;
+  const properties: Record<string, unknown> = { ...schema.properties };
+  for (const [key, text] of Object.entries(parameters)) {
+    const field = properties[key];
+    if (!field || typeof field !== "object" || !("description" in field)) continue;
+    const { description: _description, ...constraints } = field;
+    properties[key] = text === null ? constraints : { ...constraints, description: text };
+  }
+  return { ...schema, properties };
+}
+
 /** Convert a Tool to the Anthropic API `tools` parameter format. */
 export function toolToApiParam(tool: Tool, options: { deferLoading?: boolean } = {}): ApiToolParam {
+  const help =
+    "compactHelp" in tool && harnessSetting<boolean>("tools.compactDescriptions") ? tool.compactHelp : undefined;
   return {
     name: tool.name,
-    description: tool.description,
-    input_schema: tool.inputSchema,
+    description: help?.description ?? tool.description,
+    input_schema: help ? compactSchema(tool.inputSchema, help.parameters) : tool.inputSchema,
     ...(options.deferLoading && !areExperimentalBetasDisabled() ? { defer_loading: true } : {}),
   };
 }

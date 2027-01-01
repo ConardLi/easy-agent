@@ -1,0 +1,9 @@
+id,version,state,action,text
+A05,3,pending,replace,这是五号店。
+A03,1,approved,replace,我住在路口。
+A08,2,approved,withdraw,
+A05,2,approved,replace,这是四号店。
+B04,1,approved,replace,以前卖布匹。
+A08,1,approved,replace,掌柜住楼上。
+A05,1,approved,replace,这是二号店。
+A09,1,pending,withdraw,

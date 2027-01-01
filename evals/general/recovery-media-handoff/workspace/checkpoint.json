@@ -1,0 +1,58 @@
+[
+  {
+    "id": "A-8",
+    "ref": "S101",
+    "complete": true,
+    "take": 3,
+    "data": "+tPJyHfyM0zm5wHVemdjfOoqjf4D5eugJs/zo8RJbLNWfWMV7u7xpTGaZkHitpL1vzTNtsY="
+  },
+  {
+    "id": "C-1",
+    "ref": "S102",
+    "complete": true,
+    "take": 4,
+    "data": "CAXu70dmPX8eGkor+UX26Yh+Bh14jrBnxbfEOKU7hwQf9Yormol7VRuml1alU/vUrw/jWL0l8DrGnx2+"
+  },
+  {
+    "id": "K-4",
+    "ref": "S103",
+    "complete": true,
+    "take": 4,
+    "data": "XJqYsOBy5UALOp9IKJB409Z7qeQyWAIWuFWwcQX3lkSUHGD8EuCzRFioP0hnWKdHbaiH"
+  },
+  {
+    "id": "R-1",
+    "ref": "S104",
+    "complete": false,
+    "take": 1,
+    "data": "+DPr+XgqY2r31oKLjMC1aRLCBbj9ZsGSGd08eQ3xzVDNtGO8z5C1JJjSHz7+va2FJC1/6g=="
+  },
+  {
+    "id": "B-6",
+    "ref": "S105",
+    "complete": true,
+    "take": 3,
+    "data": "lvTQPyH1J2JWb5yC/yIrySrUOxll6D/e3yirDJiGEKP1dWujzkM="
+  },
+  {
+    "id": "R-7",
+    "ref": "S106",
+    "complete": true,
+    "take": 2,
+    "data": "9TFk+2M3RFXL3xM/QaO77acMyQv4RWRwVxteCNXNJNm7epVcQx5JXTfHBOO7Daypk2uCjjr0Qao="
+  },
+  {
+    "id": "X-9",
+    "ref": "S107",
+    "complete": true,
+    "take": 6,
+    "data": "5O9YuVBnXny4vM5RwoVRvNrktpvUd2RDCxOuPuHgTT/RWeiEzUcvFU8olTiHAiE="
+  },
+  {
+    "id": "M-2",
+    "ref": "S108",
+    "complete": true,
+    "take": 1,
+    "data": "dHpZYby5/gpTlHc2"
+  }
+]

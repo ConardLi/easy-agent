@@ -1,0 +1,15 @@
+{
+  "title": "Reconstruct an overdue equipment list from three desk exports",
+  "prompt": "Our lending desk wants the overdue list for branch MILL, equipment group AV, at the end of 2027-07-15. Use only the supplied exports, without changing them. Match by asset. open-loans.csv is the July 1 opening snapshot. A POSTED entry in desk-updates.csv replaces both the branch and due date, and its record becomes the source of truth. Two dashes mark a return. Other decisions have no effect. Include changes through July 15, in changed-date order, regardless of file order. An item is overdue only after its due date. Use inventory.csv for serial numbers and groups. Return just one plain-text line per overdue item, no heading, in the form serial | calendar days overdue | effective record ID. Any row order is fine.",
+  "category": "long-context",
+  "tags": [
+    "general",
+    "long-context",
+    "en",
+    "multi-file",
+    "as-of-date"
+  ],
+  "capability": "Combine a large inventory, loan snapshot and unordered updates, retaining the correct source record through transfers and returns.",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

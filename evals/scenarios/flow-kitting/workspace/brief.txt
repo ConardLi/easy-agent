@@ -1,0 +1,3 @@
+Fill kit orders from ready stock first. Each unfilled kit or component must be assembled
+from the listed parts. Combine demand across orders before consuming part stock.
+Deduct raw stock last and buy only whole packs. No material can be used twice.

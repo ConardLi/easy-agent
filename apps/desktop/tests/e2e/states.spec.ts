@@ -100,12 +100,15 @@ test("throttled requests show one retry notice, and running out of retries says 
     world.fixture.script([
       { kind: "error", status: 429, message: "slow down" },
       { kind: "error", status: 429, message: "slow down" },
-      { kind: "text", text: "重试后成功。" },
+      { kind: "text", text: "重试后成功。", delayMs: 1100 },
     ]);
     await send(page, "你好");
-    await expect(page.getByText("重试后成功。")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("[data-turn-progress] [role=status]")).toHaveText("请求被限流，正在重试（第 2/2 次）", { timeout: 10_000 });
     await expect(page.getByText(/正在重试/)).toHaveCount(1);
-    await expect(page.getByText("请求被限流，正在重试（第 2/2 次）")).toBeVisible();
+    await expect(page.getByText("重试后成功。")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/正在重试/)).toHaveCount(0);
+    await expect(page.getByText("限流重试（第 2/2 次）")).toBeVisible();
+    await expect(page.getByText(/限流重试/)).toHaveCount(1);
     world.fixture.script([
       { kind: "error", status: 500, message: "boom" },
       { kind: "error", status: 500, message: "boom" },
@@ -113,6 +116,8 @@ test("throttled requests show one retry notice, and running out of retries says 
     ]);
     await send(page, "再试一次");
     await expect(page.getByText("模型请求失败")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/正在重试/)).toHaveCount(0);
+    await expect(page.getByText("请求失败重试（第 2/2 次）")).toBeVisible();
     expect(world.fixture.requests).toHaveLength(6);
   } finally {
     await app.close();

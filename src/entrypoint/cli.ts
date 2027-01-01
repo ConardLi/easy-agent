@@ -60,6 +60,8 @@ Options:
   --login                     Save a model profile as the default, with its API Key
                               in the credential store (see eagent credentials)
   --tool-search <mode>         ToolSearch mode: off | auto | on
+  --timeout-ms <n>            Time limit in ms for the turn in -p mode (default: none)
+  --deadline-ms <unix-ms>     Host deadline for -p, including startup (instead of --timeout-ms)
   --max-turns <n>             Maximum tool turns per request (default: 200 in
                               the REPL, 50 with -p). Overrides the maxTurns setting.
   --resume [session-id]       Resume the latest or a specific session, with the
@@ -278,6 +280,34 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
     }
     flagSettings.toolSearch = mode;
   }
+  const timeIndex = process.argv.indexOf("--timeout-ms");
+  let timeoutMs: number | undefined;
+  if (timeIndex !== -1) {
+    const raw = process.argv[timeIndex + 1] ?? "";
+    timeoutMs = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    if (!isPrintMode || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647) {
+      console.error("[easy-agent] --timeout-ms requires -p and an integer from 1 to 2147483647.");
+      process.exit(1);
+    }
+  }
+  const deadlineIndex = process.argv.indexOf("--deadline-ms");
+  let deadlineMs: number | undefined;
+  if (deadlineIndex !== -1) {
+    const raw = process.argv[deadlineIndex + 1] ?? "";
+    deadlineMs = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    if (
+      !isPrintMode ||
+      timeoutMs !== undefined ||
+      !Number.isSafeInteger(deadlineMs) ||
+      deadlineMs <= 0 ||
+      deadlineMs - Date.now() > 2_147_483_647
+    ) {
+      console.error(
+        "[easy-agent] --deadline-ms requires -p and a Unix timestamp in ms at most 2147483647 ms ahead. Do not combine with --timeout-ms.",
+      );
+      process.exit(1);
+    }
+  }
   const maxTurnsIndex = process.argv.indexOf("--max-turns");
   if (maxTurnsIndex !== -1) {
     const raw = process.argv[maxTurnsIndex + 1] ?? "";
@@ -437,6 +467,8 @@ Settings keys (in ~/.easy-agent/settings.json or <cwd>/.easy-agent/settings.json
     await runHeadless({
       runtime,
       promptArg: printPrompt,
+      timeoutMs,
+      deadlineMs,
       permissionMode,
       bypassPermissions,
       saveSession: process.argv.includes("--save-session"),

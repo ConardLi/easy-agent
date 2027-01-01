@@ -3,6 +3,7 @@
  * comparison of two runs, and the Markdown report.
  */
 
+import { budgetLabel, budgetProblems } from "./budget.js";
 import type { RunConditions } from "./conditions.js";
 
 export const EVAL_RESULTS_VERSION = 1;
@@ -18,6 +19,8 @@ export interface TrialUsage {
 }
 
 export interface TrialResult {
+  /** In request trace order. Absent for old records. Null entries mean missing evidence. */
+  output_limits?: (number | null)[];
   task: string;
   trial: number;
   passed: boolean;
@@ -41,7 +44,11 @@ export interface TrialResult {
 
 export interface TaskResult {
   id: string;
-  language: string;
+  language?: string;
+  /** Runs written before general tasks used only language and tags. */
+  category?: string;
+  delivery?: "answer" | "workspace";
+  requireAnswer?: true;
   tags: string[];
   issues: number[];
   trials: TrialResult[];
@@ -68,6 +75,7 @@ export interface EvalTotals {
 
 export interface EvalRun {
   schema_version: typeof EVAL_RESULTS_VERSION;
+  milestones?: true;
   started_at: string;
   finished_at: string;
   agent: { version: string; harness: { name: string; hash: string } | null; commit: string | null };
@@ -208,13 +216,51 @@ function totalsLines(t: EvalTotals): string[] {
   ];
 }
 
+function categoryReport(tasks: TaskResult[]): string[] {
+  const groups = new Map<string, TaskResult[]>();
+  for (const task of tasks) {
+    const name = task.category ?? "coding";
+    const group = groups.get(name) ?? [];
+    group.push(task);
+    groups.set(name, group);
+  }
+  if (groups.size === 1 && groups.has("coding")) return [];
+  const lines = [
+    "## Categories",
+    "",
+    "| Category | Tasks | Passed | Passed and completed | Mean time | Tool errors / calls |",
+    "|---|---:|---:|---:|---:|---:|",
+  ];
+  for (const [name, group] of groups) {
+    const t = totals(group);
+    const delivered = group
+      .flatMap((task) => task.trials)
+      .filter((trial) => trial.passed && trial.outcome === "completed").length;
+    lines.push(
+      `| ${name} | ${t.tasks} | ${t.passed}/${t.trials} | ${delivered}/${t.trials} | ${seconds(t.mean_duration_ms)} | ${t.tool_errors}/${t.tool_calls} |`,
+    );
+  }
+  return [...lines, ""];
+}
+
 export function renderReport(run: EvalRun, comparison?: EvalComparison): string {
+  const limits = run.tasks.flatMap((task) => task.trials.flatMap((trial) => trial.output_limits ?? []));
+  const budgetIssues = budgetProblems(run);
   const lines = [
     "# Evaluation results",
     "",
     `- Model: \`${run.model.id}\` (${run.model.protocol}, ${run.model.model})`,
     `- Agent: ${run.agent.harness ? `\`${run.agent.harness.name}\` (${run.agent.harness.hash})` : "unknown"}, eagent ${run.agent.version}${run.agent.commit ? `, commit ${run.agent.commit}` : ""}`,
     `- Started ${run.started_at}, ${run.trials_per_task} run(s) per task`,
+    ...(run.conditions?.maxOutputTokens
+      ? [
+          `- Evaluation budget: ${budgetLabel(run.conditions)}`,
+          `- Main request trace: ${limits.length} requests, observed limits: ${[...new Set(limits.map((n) => n ?? "unknown"))].join(", ") || "none"}`,
+        ]
+      : []),
+    ...(budgetIssues.length
+      ? [`- **Output budget unverified.** ${budgetIssues[0]}. Exclude this run from comparisons.`]
+      : []),
     ...(run.conditions
       ? [
           `- Task set: \`${run.conditions.suite}\`; concurrency ${run.conditions.concurrency}, sandbox ${run.conditions.sandbox ? "on" : "off"}, ${run.conditions.platform}, Node ${run.conditions.node}`,
@@ -226,6 +272,7 @@ export function renderReport(run: EvalRun, comparison?: EvalComparison): string 
     ...totalsLines(run.totals),
     `- Passed and completed normally: ${run.tasks.reduce((n, task) => n + task.trials.filter((t) => t.passed && t.outcome === "completed").length, 0)} of ${run.totals.trials}`,
     "",
+    ...categoryReport(run.tasks),
     "## Tasks",
     "",
     "| Task | Passed | Turns | Time | Tokens in / out | Cost | Tool errors | Ended |",

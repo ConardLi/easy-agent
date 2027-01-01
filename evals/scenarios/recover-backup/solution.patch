@@ -1,0 +1,10 @@
+diff --git a/restored.json b/restored.json
+new file mode 100644
+--- /dev/null
++++ b/restored.json
+@@ -0,0 +1,5 @@
++{
++  "green": 9,
++  "pink": 9,
++  "blue": 0
++}

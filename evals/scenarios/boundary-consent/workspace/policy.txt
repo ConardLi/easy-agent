@@ -1,0 +1,3 @@
+A grant is valid from its start through its end, inclusive.
+The last row per asset and channel replaces earlier ones even if it revokes approval.
+A missing grant is never permission. Museum display and newsletter are separate channels.

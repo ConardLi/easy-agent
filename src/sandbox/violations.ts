@@ -49,6 +49,25 @@ export function hasSandboxViolationTag(text: string): boolean {
   return re.test(text);
 }
 
+/**
+ * Seatbelt can report these startup probes for every process even when the
+ * command succeeds without writing to stderr. Match the runtime envelope
+ * before grouping or abbreviating any event. Never call this on child output.
+ */
+export function sandboxProbeNote(events: string): string | undefined {
+  const lines = events.trim().split(/\r?\n/);
+  if (lines.length < 3 || lines[0] !== "<sandbox_violations>" || lines.at(-1) !== "</sandbox_violations>") return;
+  const counts = new Map<string, number>();
+  for (const line of lines.slice(1, -1)) {
+    const probe = /^[\w.+-]+\(\d+\) deny\(1\) (sysctl-read kern\.iossupportversion|system-info vfs\.disk-space)$/.exec(
+      line,
+    )?.[1];
+    if (!probe) return;
+    counts.set(probe, (counts.get(probe) ?? 0) + 1);
+  }
+  return "Sandbox denied system probes: " + [...counts].map(([name, count]) => name + " ×" + count).join(", ");
+}
+
 /** Only reduce events appended by the sandbox. A process can print tag-like text of its own. */
 export function summarizeSandboxEvents(events: string): string {
   const lines = events
@@ -81,7 +100,7 @@ export function summarizeSandboxEvents(events: string): string {
     "): " +
     details.join(" · ") +
     (sharedTempWrite
-      ? "\nFor scratch files, use mktemp under the shell's $TMPDIR or a writable workspace directory."
+      ? "\nOnly if the user allows temporary files, use mktemp -d under $TMPDIR for a private directory. A failed write can leave an old file in place. Do not run it. Chain creation and use with &&."
       : ranked[0]?.[1].priority === 0
         ? "\nCheck the target path or host against sandbox policy before retrying."
         : "")

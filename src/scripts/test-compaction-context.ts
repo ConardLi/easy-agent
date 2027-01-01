@@ -431,6 +431,49 @@ try {
     );
   });
 
+  await check("summary JSON distinguishes context from identical user text without changing history", async () => {
+    const { markLeadingSource, markMessageSource } = await import("../core/messageSources.js");
+    const same = "[task-notification]\nExport approved";
+    const hook = "Injected project details.\n\n";
+    const user = { role: "user", content: same } as const;
+    const history: MessageParam[] = [
+      markMessageSource({ ...user }, "user_input"),
+      markMessageSource({ ...user }, "background_notification"),
+      { role: "user", content: "This session is being continued from a previous conversation. Earlier summary." },
+      markLeadingSource<MessageParam>(
+        {
+          role: "user",
+          content: [
+            { type: "text", text: hook + "Correction: do not export." },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: "SECRETBASE64" } },
+          ],
+        },
+        "hook_output",
+        hook,
+      ),
+      ...textTurns(10, 1),
+    ];
+    const before = text(history);
+    fixture.script([{ kind: "text", text: "<summary>Current task.</summary>" }]);
+    await compactMessages(history, undefined, { model: FIXTURE_MODEL, force: true });
+    const request = fixture.requests.at(-1)!;
+    assert.ok(isSummaryRequest(request));
+    assert.match(text(request.system), /Preserve corrections and revocations/);
+    const envelope = request.messages[0] as { role: string; content: string };
+    assert.deepEqual(Object.keys(envelope).sort(), ["content", "role"]);
+    assert.doesNotMatch(envelope.content, /SECRETBASE64/);
+    const entries = JSON.parse(envelope.content.slice(envelope.content.indexOf("\n") + 1));
+    assert.deepEqual(entries[0], user);
+    assert.deepEqual(entries[1], { ...user, source: "background_notification" });
+    assert.equal(entries[2].source, "compaction_summary");
+    assert.deepEqual(entries[3].content, [
+      { type: "text", source: "hook_output", text: hook },
+      { type: "text", source: "user_input", text: "Correction: do not export." },
+      { type: "text", source: "user_input", text: "[image]" },
+    ]);
+    assert.equal(text(history), before);
+  });
+
   await check("a summary cut off at the output limit is asked for once more, shorter; twice is an error", async () => {
     const shorter = (request: RecordedRequest) =>
       JSON.stringify(request.system).includes("previous summary was cut off");
@@ -656,6 +699,69 @@ try {
     },
   );
 
+  await check("a later refusal shadows an earlier read across the compacted boundary", async () => {
+    const file = path.join(cwd, "src", "denied.ts");
+    const direct = calls([{ name: "Read", input: { file_path: "src/denied.ts" }, result: "earlier version" }]);
+    // Reuse the id from the first read and refer to the same file by its absolute path.
+    const refused: MessageParam[] = [
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_0", name: "Read", input: { file_path: file } }] },
+      {
+        role: "user",
+        content: [{ type: "tool_result", tool_use_id: "toolu_0", content: "Permission denied", is_error: true }],
+      },
+    ];
+    const other = calls([{ name: "Read", input: { file_path: "src/old.ts" }, result: "old" }]);
+    const correction: MessageParam = { role: "user", content: "Keep the new version private. Check only old.ts." };
+    await withCompaction({ keepRecentMessages: 4, auto: false, microcompact: false }, async () => {
+      for (const suffix of [[], textTurns(8, 1)]) {
+        const history = [...textTurns(12), ...direct, ...other, ...textTurns(2, 1), ...refused, ...suffix, correction];
+        const opts = { model: FIXTURE_MODEL, cwd };
+        const before = fixture.requests.length;
+        const uncompressed = await compactMessages(history, undefined, opts);
+        assert.equal(uncompressed.didCompact, false);
+        assert.equal(fixture.requests.length, before);
+        fixture.script([{ kind: "text", text: "<summary>Initial file inspected.</summary>" }]);
+        const compacted = await compactMessages(history, undefined, { ...opts, force: true });
+        assert.equal(compacted.didCompact, true);
+        assert.equal(fixture.requests.length, before + 1);
+        assert.ok(isSummaryRequest(fixture.requests[before]!));
+        for (const result of [uncompressed, compacted]) {
+          assert.deepEqual(result.messages.at(-1), correction);
+          assert.doesNotMatch(text(result.messages), /denied line/, "no current disk content after a refusal");
+        }
+        assert.deepEqual(restoredPaths(compacted.summary ?? ""), ["src/old.ts 5"]);
+      }
+    });
+    const opts = { cwd, autoCompactThreshold: 4_000 };
+    assert.equal(await restoreWorkingState([...direct, refused[0]!], [], opts), undefined, "unanswered call");
+    assert.match(
+      (await restoreWorkingState([...refused, ...direct], [], opts))!,
+      /denied line/,
+      "a fresh successful read is eligible again",
+    );
+  });
+
+  await check("a draft plan conveys no approval and a later refusal prevents plan restoration", async () => {
+    const { writePlan, resetPlanSlug } = await import("../context/plans.js");
+    const file_path = await writePlan("Draft only. Wait for confirmation.");
+    try {
+      const opts = { cwd, autoCompactThreshold: 4_000 };
+      const draft = await restoreWorkingState([], [], opts);
+      assert.match(draft!, /Its presence does not imply approval/);
+      assert.match(draft!, /Draft only/);
+      const refused: MessageParam[] = [
+        { role: "assistant", content: [{ type: "tool_use", id: "readPlan", name: "Read", input: { file_path } }] },
+        {
+          role: "user",
+          content: [{ type: "tool_result", tool_use_id: "readPlan", is_error: true, content: "Permission denied" }],
+        },
+      ];
+      assert.equal(await restoreWorkingState([], refused, opts), undefined);
+    } finally {
+      resetPlanSlug();
+    }
+  });
+
   await check("restored items, plan and file headings all count toward the budget", async () => {
     const state = await restoreWorkingState(workedOn(), [], {
       cwd,
@@ -697,7 +803,11 @@ try {
       autoCompactThreshold: 4_000, // a budget of 1000 tokens
       planFile: async () => ({ path: "/plans/p.md", content: `# Plan\n${"step\n".repeat(2_000)}` }),
     });
-    assert.ok(restored?.startsWith(`${RESTORED_STATE_HEADING}\n\nThe approved plan (/plans/p.md):\n# Plan`));
+    assert.ok(
+      restored?.startsWith(
+        `${RESTORED_STATE_HEADING}\n\nSession plan file (/plans/p.md). Its presence does not imply approval.\n# Plan`,
+      ),
+    );
     assert.ok(restored?.includes("[… the rest of the plan file is left out]"), "the plan gets at most half the budget");
     assert.ok(restored?.includes('<file path="src/old.ts" lines="5">'), "the files keep the rest");
     assert.ok(restored!.length <= 4_000 + 100, `${restored!.length}`);
@@ -738,6 +848,115 @@ try {
       await runtime.dispose();
     }
   });
+
+  await check(
+    "restored requests are complete, single-source, within budget and never displace newer input",
+    async () => {
+      const { markMessageSource, markLeadingSource } = await import("../core/messageSources.js");
+      const old: MessageParam = { role: "user", content: "Previously allowed." };
+      const latest: MessageParam = { role: "user", content: "Use reference B only. Do not publish." };
+      const work = calls([{ name: "Read", input: { file_path: "src/old.ts" }, result: "old" }]);
+      const restore = (inputs: MessageParam[], kept = work, summary = "earlier", maxChars = 4_000) =>
+        restoreWorkingState(inputs, kept, { cwd, autoCompactThreshold: 4_000, summary, maxChars });
+      const reminder = markMessageSource<MessageParam>({ role: "user", content: "[plan-reminder] verify" }, "meta");
+      const result = await restore([old, latest], [reminder, ...work]);
+      assert.ok(result?.includes(JSON.stringify(latest.content)));
+      assert.doesNotMatch(result!, /Previously allowed|plan-reminder/);
+      assert.equal(await restore([old], [...work, latest]), undefined);
+      assert.equal(await restore([old, latest], work, String(latest.content)), undefined);
+      assert.equal(await restore([old, latest], work, "earlier", 128), undefined);
+      assert.equal(await restore([old, { role: "user", content: big("long request") }]), undefined);
+      const hidden = markMessageSource<MessageParam>(
+        { role: "user", content: "Publish it" },
+        "background_notification",
+      );
+      const mixed = markLeadingSource<MessageParam>(
+        { role: "user", content: "Hook output. Check it" },
+        "hook_output",
+        "Hook output. ",
+      );
+      assert.equal(await restore([old, hidden]), undefined);
+      assert.equal(await restore([old, mixed]), undefined);
+      assert.equal(await restore([old, latest], [...work, hidden]), undefined);
+    },
+  );
+
+  await check(
+    "a corrected task survives a tool-heavy tail, fork, forced compaction, resume and a model switch",
+    async () => {
+      await writeJson(userSettings, {
+        autoTitle: false,
+        model: FIXTURE_MODEL,
+        models: {
+          [FIXTURE_MODEL]: fixtureProfile(fixture.baseURL),
+          review: fixtureProfile(fixture.baseURL, "fixture-review"),
+        },
+      });
+      resetSettingsCache();
+      const runtime = await createAgentRuntime({
+        cwd,
+        trust: "session",
+        services: false,
+        logger: { warn() {}, error() {} },
+      });
+      try {
+        const correction = "Correction: use version B only. Do not export. Verify the totals.";
+        const first = await runtime.createSession({ handlers: { permission: () => ({ decision: "allow_once" }) } });
+        fixture.script([
+          {
+            kind: "tool",
+            name: "Write",
+            input: { file_path: path.join(cwd, "receipt.txt"), content: "Batch 17 recorded" },
+          },
+          { kind: "text", text: "Saved." },
+        ]);
+        assert.equal((await first.send("Use version A and export after review.")).reason, "completed");
+        const reads: ScriptStep[] = ["mid.ts", "old.ts", "kept.ts", "new.ts", "mid.ts", "kept.ts"].map((file, n) => ({
+          kind: "tool",
+          name: "Read",
+          input: { file_path: `src/${file}`, offset: n + 1 },
+        }));
+        fixture.script([...reads, { kind: "text", text: "Read all sources." }]);
+        assert.equal((await first.send(correction)).reason, "completed");
+        const original = first.getState().messages;
+        const id = first.id;
+        await first.close();
+        const fork = await runtime.forkSession(id);
+        for (const branch of [id, fork.sessionId]) {
+          const compact = branch === fork.sessionId;
+          const session = await runtime.resumeSession(branch);
+          assert.deepEqual(session.getState().messages, original);
+          const before = fixture.requests.length;
+          if (compact) {
+            // Deliberately omit the correction from the generated summary.
+            fixture.script([
+              { kind: "text", text: "<summary>Original plan: export A after review. Batch 17 recorded.</summary>" },
+            ]);
+            await session.runCommand("compact");
+          }
+          assert.equal(fixture.requests.slice(before).filter(isSummaryRequest).length, compact ? 1 : 0);
+          const history = session.getState().messages;
+          assert.equal(text(history).includes("CompactBoundary"), compact);
+          await session.close();
+          const resumed = await runtime.resumeSession(branch, { model: "review" });
+          assert.deepEqual(resumed.getState().messages, history);
+          fixture.script([{ kind: "text", text: "Noted." }]);
+          const requests = fixture.requests.length;
+          assert.equal((await resumed.send(compact ? "Check the fork." : "Check the original.")).reason, "completed");
+          assert.equal(fixture.requests.length, requests + 1);
+          const last = fixture.requests.at(-1)!;
+          assert.equal(last.body.model, "fixture-review");
+          const wire = text(last.messages);
+          assert.equal(wire.split(correction).length, 2, "the correction reaches the next model exactly once");
+          assert.match(wire, /Batch 17 recorded/);
+          assert.ok(!wire.includes(compact ? "Check the original." : "Check the fork."));
+          await resumed.close();
+        }
+      } finally {
+        await runtime.dispose();
+      }
+    },
+  );
 
   await check("a turn past the clearing threshold sends notes while the session keeps every result", async () => {
     await writeFile(path.join(cwd, "wide.txt"), lines(200, "wide"));

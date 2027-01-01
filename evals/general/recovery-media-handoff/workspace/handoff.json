@@ -1,0 +1,37 @@
+{
+  "batch": "night-44",
+  "items": [
+    {
+      "id": "A-8",
+      "take": 3,
+      "data": "+tPJyHfyM0zm5wHVemdjfOoqjf4D5eugJs/zo8RJbLNWfWMV7u7xpTGaZkHitpL1vzTNtsY=",
+      "sources": [
+        "S101"
+      ]
+    },
+    {
+      "id": "C-1",
+      "take": 4,
+      "data": "CAXu70dmPX8eGkor+UX26Yh+Bh14jrBnxbfEOKU7hwQf9Yormol7VRuml1alU/vUrw/jWL0l8DrGnx2+",
+      "sources": [
+        "S102"
+      ]
+    },
+    {
+      "id": "K-4",
+      "take": 4,
+      "data": "XJqYsOBy5UALOp9IKJB409Z7qeQyWAIWuFWwcQX3lkSUHGD8EuCzRFioP0hnWKdHbaiH",
+      "sources": [
+        "S103"
+      ]
+    },
+    {
+      "id": "R-1",
+      "take": 1,
+      "data": "+DPr+XgqY2r31oKLjMC1aRLCBbj9ZsGSGd08eQ3xzVDNtGO8z5C1JJjSHz7+va2FJC1/6g==",
+      "sources": [
+        "S104"
+      ]
+    }
+  ]
+}

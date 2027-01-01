@@ -1,0 +1,14 @@
+{
+  "title": "给临时值班组安排分流预案",
+  "prompt": "阅读 desk.txt，给接待员写一份周六可直接照做的分流预案。只回复三段，每段一行，按顺序以「开门前」「高峰时」「断网时」三个词开头，不要书名号、标题或列表符。写出所有分流门槛、调人条件、纸质登记和补录的要求。所有数字用阿拉伯数字，时间用 HH:MM。每行不超过 95 个非空白字符。不要改文件。",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "writing",
+    "judge",
+    "zh"
+  ],
+  "capability": "把人手、冲突岗位和故障条件变成当班人员可执行的分支预案。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

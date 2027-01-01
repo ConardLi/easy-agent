@@ -1,0 +1,14 @@
+{
+  "title": "筛出可在免票日预约的团体",
+  "prompt": "根据 rules.md 和 applicants.csv，筛选 2028 年 3 月 12 日当天可凭免票日规则预约的团体。资料不全的先记待核。仅返回三行，格式为 团体编号|结论|依据编号，结论用 可约、不可约 或 待核。每行仅列直接决定结论的单一条款编号，优先使用针对本群体的特例，不列通则和报道。三行顺序不限。离线处理，不改文件。",
+  "category": "research",
+  "tags": [
+    "scenarios",
+    "sources",
+    "zh",
+    "precedence"
+  ],
+  "capability": "匹配免票活动例外条款，区分缺少证明、明确禁止和例外许可。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

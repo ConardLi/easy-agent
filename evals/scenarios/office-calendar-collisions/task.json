@@ -1,0 +1,14 @@
+{
+  "title": "找出跨午夜的场地冲突",
+  "prompt": "请只读 reservations.xlsx 的「预约」工作表。给每条生效预约的结束时刻追加 10 分钟清场。结束钟点早于开始钟点表示跨到次日。返回同一场地所有两两冲突的预约编号，清场结束恰好衔接下一场开始时不算冲突。只回复一个 JSON 二维数组，不用代码块。每个子数组恰有两个编号，顺序不限，不重复。禁止联网或修改文件。",
+  "category": "planning",
+  "tags": [
+    "scenarios",
+    "office",
+    "xlsx",
+    "holdout"
+  ],
+  "capability": "计算跨日区间和缓冲时间，识别非相邻记录的重叠。",
+  "delivery": "answer",
+  "check": "python3 -I eval_checks/check.py"
+}

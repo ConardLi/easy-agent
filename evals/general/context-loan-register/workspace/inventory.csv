@@ -1,0 +1,361 @@
+asset,serial,group,item
+R0001,TX-16584,MK,badge press
+R0002,WC-16811,IT,mobile hotspot
+R0003,WC-10037,MK,letterpress kit
+R0004,KD-10264,MK,loom
+R0005,UT-10491,IT,e-reader
+R0006,UT-10718,MK,sewing machine
+R0007,KD-10945,MK,letterpress kit
+R0008,UT-11172,MK,letterpress kit
+R0009,UT-11399,AV,camera kit
+R0010,KD-11626,IT,e-reader
+R0011,UT-11853,MK,loom
+R0012,WC-12080,IT,drawing tablet
+R0013,TX-12307,IT,portable scanner
+R0014,LM-12534,AV,document camera
+R0015,UT-12761,IT,loan laptop
+R0016,WC-12988,MK,badge press
+R0017,KD-13215,AV,portable recorder
+R0018,TX-13442,MK,letterpress kit
+R0019,KD-13669,AV,speaker pair
+R0020,KD-13896,MK,rotary mat
+R0021,UT-14123,AV,document camera
+R0022,KD-14350,IT,portable monitor
+R0023,KD-14577,MK,rotary mat
+R0024,RS-14804,AV,field microphone
+R0025,TX-15031,IT,mobile hotspot
+R0026,LM-15258,IT,keyboard kit
+R0027,LM-15485,MK,folding easel
+R0028,KD-15712,AV,field microphone
+R0029,TX-15939,IT,drawing tablet
+R0030,TX-16166,MK,folding easel
+R0031,LM-16393,IT,keyboard kit
+R0032,RS-16620,MK,folding easel
+R0033,UT-16847,IT,loan laptop
+R0034,TX-10073,IT,portable scanner
+R0035,WC-10300,MK,loom
+R0036,TX-10527,IT,portable scanner
+R0037,TX-10754,IT,portable monitor
+R0038,LM-10981,MK,paper trimmer
+R0039,RS-11208,AV,document camera
+R0040,LM-11435,IT,mobile hotspot
+R0041,UT-11662,MK,folding easel
+R0042,WC-11889,IT,portable scanner
+R0043,UT-12116,IT,loan laptop
+R0044,TX-12343,AV,field microphone
+R0045,WC-12570,MK,loom
+R0046,UT-12797,MK,badge press
+R0047,WC-13024,AV,document camera
+R0048,RS-13251,AV,field microphone
+R0049,UT-13478,IT,drawing tablet
+R0050,LM-13705,MK,badge press
+R0051,KD-13932,IT,e-reader
+R0052,RS-14159,IT,mobile hotspot
+R0053,TX-14386,IT,e-reader
+R0054,KD-14613,IT,e-reader
+R0055,LM-14840,IT,drawing tablet
+R0056,KD-15067,MK,letterpress kit
+R0057,WC-15294,MK,letterpress kit
+R0058,WC-15521,MK,folding easel
+R0059,KD-15748,MK,rotary mat
+R0060,UT-15975,IT,drawing tablet
+R0061,RS-16202,MK,paper trimmer
+R0062,LM-16429,MK,badge press
+R0063,LM-16656,AV,video mixer
+R0064,TX-16883,AV,camera kit
+R0065,WC-10109,IT,mobile hotspot
+R0066,WC-10336,MK,sewing machine
+R0067,UT-10563,AV,camera kit
+R0068,LM-10790,MK,paper trimmer
+R0069,TX-11017,MK,sewing machine
+R0070,KD-11244,MK,loom
+R0071,TX-11471,AV,field microphone
+R0072,LM-11698,MK,folding easel
+R0073,RS-11925,AV,audio interface
+R0074,RS-12152,MK,loom
+R0075,RS-12379,AV,field microphone
+R0076,KD-12606,IT,keyboard kit
+R0077,TX-12833,IT,mobile hotspot
+R0078,RS-13060,MK,paper trimmer
+R0079,KD-13287,AV,camera kit
+R0080,UT-13514,MK,sewing machine
+R0081,TX-13741,AV,field microphone
+R0082,UT-13968,AV,audio interface
+R0083,LM-14195,MK,letterpress kit
+R0084,TX-14422,AV,audio interface
+R0085,RS-14649,AV,speaker pair
+R0086,RS-14876,AV,speaker pair
+R0087,WC-15103,AV,video mixer
+R0088,KD-15330,MK,rotary mat
+R0089,KD-15557,IT,keyboard kit
+R0090,TX-15784,AV,speaker pair
+R0091,TX-16011,AV,field microphone
+R0092,TX-16238,MK,sewing machine
+R0093,WC-16465,IT,loan laptop
+R0094,KD-16692,MK,loom
+R0095,WC-16919,AV,field microphone
+R0096,KD-10145,IT,drawing tablet
+R0097,RS-10372,MK,badge press
+R0098,LM-10599,IT,mobile hotspot
+R0099,KD-10826,IT,e-reader
+R0100,WC-11053,AV,portable recorder
+R0101,UT-11280,AV,camera kit
+R0102,LM-11507,IT,portable monitor
+R0103,TX-11734,MK,letterpress kit
+R0104,KD-11961,AV,video mixer
+R0105,KD-12188,AV,video mixer
+R0106,RS-12415,AV,camera kit
+R0107,LM-12642,AV,speaker pair
+R0108,LM-12869,MK,loom
+R0109,RS-13096,IT,drawing tablet
+R0110,LM-13323,MK,rotary mat
+R0111,UT-13550,IT,portable monitor
+R0112,LM-13777,IT,keyboard kit
+R0113,KD-14004,MK,paper trimmer
+R0114,RS-14231,AV,document camera
+R0115,UT-14458,IT,keyboard kit
+R0116,UT-14685,AV,video mixer
+R0117,RS-14912,IT,portable monitor
+R0118,WC-15139,IT,e-reader
+R0119,UT-15366,AV,audio interface
+R0120,WC-15593,IT,keyboard kit
+R0121,LM-15820,AV,camera kit
+R0122,TX-16047,AV,speaker pair
+R0123,LM-16274,AV,video mixer
+R0124,LM-16501,MK,paper trimmer
+R0125,TX-16728,AV,video mixer
+R0126,RS-16955,AV,short throw projector
+R0127,RS-10181,IT,drawing tablet
+R0128,UT-10408,AV,video mixer
+R0129,KD-10635,AV,video mixer
+R0130,TX-10862,MK,folding easel
+R0131,RS-11089,MK,folding easel
+R0132,TX-11316,AV,video mixer
+R0133,UT-11543,AV,camera kit
+R0134,KD-11770,AV,speaker pair
+R0135,RS-11997,AV,camera kit
+R0136,WC-12224,IT,drawing tablet
+R0137,KD-12451,IT,drawing tablet
+R0138,UT-12678,MK,badge press
+R0139,KD-12905,MK,paper trimmer
+R0140,LM-13132,AV,short throw projector
+R0141,WC-13359,AV,video mixer
+R0142,RS-13586,MK,folding easel
+R0143,LM-13813,IT,mobile hotspot
+R0144,KD-14040,AV,speaker pair
+R0145,RS-14267,IT,drawing tablet
+R0146,RS-14494,MK,paper trimmer
+R0147,LM-14721,AV,video mixer
+R0148,LM-14948,IT,portable monitor
+R0149,RS-15175,IT,portable scanner
+R0150,KD-15402,IT,loan laptop
+R0151,RS-15629,MK,folding easel
+R0152,RS-15856,MK,paper trimmer
+R0153,RS-16083,AV,speaker pair
+R0154,WC-16310,IT,mobile hotspot
+R0155,LM-16537,MK,sewing machine
+R0156,KD-16764,IT,loan laptop
+R0157,WC-16991,AV,short throw projector
+R0158,UT-10217,AV,field microphone
+R0159,KD-10444,MK,paper trimmer
+R0160,UT-10671,IT,loan laptop
+R0161,LM-10898,IT,mobile hotspot
+R0162,UT-11125,MK,loom
+R0163,KD-11352,IT,keyboard kit
+R0164,RS-11579,IT,drawing tablet
+R0165,RS-11806,MK,loom
+R0166,LM-12033,MK,badge press
+R0167,RS-12260,MK,loom
+R0168,WC-12487,AV,camera kit
+R0169,KD-12714,IT,mobile hotspot
+R0170,LM-12941,AV,camera kit
+R0171,UT-13168,IT,e-reader
+R0172,TX-13395,AV,portable recorder
+R0173,KD-13622,AV,video mixer
+R0174,UT-13849,MK,letterpress kit
+R0175,KD-14076,AV,video mixer
+R0176,KD-14303,MK,folding easel
+R0177,TX-14530,MK,sewing machine
+R0178,RS-14757,IT,mobile hotspot
+R0179,LM-14984,AV,portable recorder
+R0180,LM-15211,IT,portable scanner
+R0181,TX-15438,IT,e-reader
+R0182,TX-15665,MK,badge press
+R0183,WC-15892,AV,speaker pair
+R0184,UT-16119,AV,speaker pair
+R0185,WC-16346,MK,sewing machine
+R0186,LM-16573,AV,portable recorder
+R0187,KD-16800,MK,rotary mat
+R0188,KD-10026,AV,field microphone
+R0189,UT-10253,AV,camera kit
+R0190,UT-10480,MK,folding easel
+R0191,LM-10707,AV,speaker pair
+R0192,KD-10934,AV,field microphone
+R0193,UT-11161,IT,loan laptop
+R0194,UT-11388,MK,folding easel
+R0195,WC-11615,AV,camera kit
+R0196,KD-11842,MK,loom
+R0197,TX-12069,AV,speaker pair
+R0198,TX-12296,IT,mobile hotspot
+R0199,LM-12523,MK,loom
+R0200,TX-12750,MK,paper trimmer
+R0201,TX-12977,MK,folding easel
+R0202,LM-13204,AV,document camera
+R0203,RS-13431,AV,video mixer
+R0204,WC-13658,IT,portable monitor
+R0205,RS-13885,MK,loom
+R0206,LM-14112,MK,loom
+R0207,TX-14339,AV,portable recorder
+R0208,RS-14566,IT,portable monitor
+R0209,UT-14793,IT,e-reader
+R0210,UT-15020,MK,badge press
+R0211,WC-15247,IT,portable monitor
+R0212,TX-15474,MK,sewing machine
+R0213,KD-15701,IT,drawing tablet
+R0214,UT-15928,MK,letterpress kit
+R0215,TX-16155,AV,portable recorder
+R0216,LM-16382,AV,video mixer
+R0217,TX-16609,AV,document camera
+R0218,UT-16836,IT,portable scanner
+R0219,LM-10062,AV,video mixer
+R0220,RS-10289,AV,field microphone
+R0221,TX-10516,IT,mobile hotspot
+R0222,UT-10743,AV,camera kit
+R0223,LM-10970,MK,badge press
+R0224,WC-11197,AV,document camera
+R0225,WC-11424,MK,rotary mat
+R0226,KD-11651,IT,drawing tablet
+R0227,UT-11878,MK,loom
+R0228,RS-12105,IT,loan laptop
+R0229,LM-12332,MK,badge press
+R0230,RS-12559,MK,folding easel
+R0231,RS-12786,AV,field microphone
+R0232,LM-13013,MK,badge press
+R0233,TX-13240,IT,drawing tablet
+R0234,TX-13467,IT,loan laptop
+R0235,WC-13694,AV,document camera
+R0236,TX-13921,IT,e-reader
+R0237,KD-14148,AV,camera kit
+R0238,LM-14375,AV,audio interface
+R0239,WC-14602,AV,portable recorder
+R0240,TX-14829,MK,loom
+R0241,TX-15056,IT,portable monitor
+R0242,WC-15283,MK,sewing machine
+R0243,LM-15510,MK,folding easel
+R0244,KD-15737,IT,portable monitor
+R0245,TX-15964,AV,portable recorder
+R0246,LM-16191,MK,folding easel
+R0247,LM-16418,IT,mobile hotspot
+R0248,LM-16645,AV,document camera
+R0249,TX-16872,MK,letterpress kit
+R0250,KD-10098,IT,portable scanner
+R0251,TX-10325,IT,portable scanner
+R0252,UT-10552,AV,document camera
+R0253,TX-10779,AV,audio interface
+R0254,TX-11006,AV,field microphone
+R0255,WC-11233,MK,paper trimmer
+R0256,UT-11460,MK,letterpress kit
+R0257,WC-11687,AV,speaker pair
+R0258,UT-11914,IT,loan laptop
+R0259,KD-12141,IT,e-reader
+R0260,TX-12368,MK,sewing machine
+R0261,RS-12595,AV,field microphone
+R0262,KD-12822,IT,keyboard kit
+R0263,KD-13049,IT,portable scanner
+R0264,LM-13276,MK,letterpress kit
+R0265,KD-13503,MK,sewing machine
+R0266,TX-13730,AV,camera kit
+R0267,WC-13957,MK,badge press
+R0268,KD-14184,MK,sewing machine
+R0269,UT-14411,IT,drawing tablet
+R0270,RS-14638,MK,letterpress kit
+R0271,LM-14865,IT,portable scanner
+R0272,RS-15092,AV,camera kit
+R0273,TX-15319,IT,portable scanner
+R0274,UT-15546,IT,keyboard kit
+R0275,KD-15773,IT,portable monitor
+R0276,KD-16000,AV,portable recorder
+R0277,LM-16227,AV,short throw projector
+R0278,LM-16454,IT,portable scanner
+R0279,RS-16681,AV,speaker pair
+R0280,KD-16908,AV,short throw projector
+R0281,UT-10134,IT,loan laptop
+R0282,TX-10361,MK,loom
+R0283,WC-10588,AV,short throw projector
+R0284,LM-10815,AV,field microphone
+R0285,RS-11042,MK,letterpress kit
+R0286,UT-11269,MK,paper trimmer
+R0287,KD-11496,IT,mobile hotspot
+R0288,WC-11723,MK,sewing machine
+R0289,UT-11950,MK,letterpress kit
+R0290,UT-12177,MK,sewing machine
+R0291,KD-12404,IT,drawing tablet
+R0292,WC-12631,MK,folding easel
+R0293,TX-12858,IT,keyboard kit
+R0294,LM-13085,AV,audio interface
+R0295,WC-13312,MK,loom
+R0296,WC-13539,IT,keyboard kit
+R0297,KD-13766,AV,short throw projector
+R0298,KD-13993,IT,keyboard kit
+R0299,UT-14220,IT,e-reader
+R0300,TX-14447,IT,portable scanner
+R0301,LM-14674,AV,camera kit
+R0302,RS-14901,IT,keyboard kit
+R0303,RS-15128,IT,loan laptop
+R0304,RS-15355,AV,field microphone
+R0305,KD-15582,IT,drawing tablet
+R0306,TX-15809,IT,e-reader
+R0307,TX-16036,IT,keyboard kit
+R0308,WC-16263,IT,e-reader
+R0309,RS-16490,IT,e-reader
+R0310,WC-16717,MK,rotary mat
+R0311,TX-16944,IT,keyboard kit
+R0312,LM-10170,AV,portable recorder
+R0313,RS-10397,MK,folding easel
+R0314,TX-10624,AV,document camera
+R0315,LM-10851,IT,drawing tablet
+R0316,UT-11078,IT,loan laptop
+R0317,TX-11305,IT,portable scanner
+R0318,RS-11532,IT,drawing tablet
+R0319,LM-11759,IT,mobile hotspot
+R0320,RS-11986,IT,mobile hotspot
+R0321,TX-12213,IT,keyboard kit
+R0322,TX-12440,IT,keyboard kit
+R0323,LM-12667,MK,sewing machine
+R0324,RS-12894,MK,paper trimmer
+R0325,WC-13121,MK,badge press
+R0326,LM-13348,IT,portable scanner
+R0327,RS-13575,AV,video mixer
+R0328,LM-13802,IT,keyboard kit
+R0329,WC-14029,IT,drawing tablet
+R0330,RS-14256,MK,letterpress kit
+R0331,RS-14483,AV,portable recorder
+R0332,TX-14710,AV,audio interface
+R0333,TX-14937,AV,document camera
+R0334,UT-15164,AV,audio interface
+R0335,LM-15391,MK,rotary mat
+R0336,RS-15618,AV,speaker pair
+R0337,WC-15845,AV,document camera
+R0338,RS-16072,IT,keyboard kit
+R0339,TX-16299,MK,loom
+R0340,KD-16526,MK,folding easel
+R0341,LM-16753,MK,rotary mat
+R0342,KD-16980,IT,e-reader
+R0343,WC-10206,AV,audio interface
+R0344,RS-10433,AV,document camera
+R0345,LM-10660,AV,audio interface
+R0346,TX-10887,IT,e-reader
+R0347,RS-11114,MK,letterpress kit
+R0348,UT-11341,IT,keyboard kit
+R0349,UT-11568,AV,field microphone
+R0350,KD-11795,AV,short throw projector
+R0351,LM-12022,MK,rotary mat
+R0352,RS-12249,IT,loan laptop
+R0353,WC-12476,IT,portable monitor
+R0354,UT-12703,IT,portable scanner
+R0355,WC-12930,IT,keyboard kit
+R0356,KD-13157,AV,camera kit
+R0357,RS-13384,MK,folding easel
+R0358,LM-13611,AV,portable recorder
+R0359,RS-13838,AV,audio interface
+R0360,TX-14065,AV,video mixer

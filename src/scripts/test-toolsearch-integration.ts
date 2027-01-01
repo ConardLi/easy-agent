@@ -7,6 +7,13 @@ import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import { query, runTools } from "../core/agenticLoop.js";
 import { compactMessages, microCompactMessages } from "../context/compaction.js";
 import { getFlagSettings, setFlagSettings } from "../config/sources.js";
+import { featureSettingsOf } from "../config/features.js";
+import { withHarness } from "../harness/active.js";
+import { diffHarnesses } from "../harness/diff.js";
+import { formatHarness } from "../harness/format.js";
+import { resolveHarnessFromInputs } from "../harness/resolve.js";
+import { toolConfigProblems } from "../harness/selection.js";
+import { getToolsForMode } from "../tools/index.js";
 import { toolSearchTool } from "../tools/toolSearchTool.js";
 import { toolToApiParam, type Tool } from "../tools/Tool.js";
 import { prepareRequest } from "../services/api/providers/providerStream.js";
@@ -161,6 +168,87 @@ try {
   assert(!JSON.stringify(history).includes("Tool loaded."));
   assert(!JSON.stringify(history).includes("available-deferred-tools"));
   console.log("✓ streamed search → schema → dispatch; API-only decorations never enter history");
+
+  const selected = ["Agent", "TaskCreate", "TaskUpdate", "MemoryWrite"];
+  const resolve = (name: string) =>
+    resolveHarnessFromInputs({
+      layers: [
+        {
+          source: "user",
+          path: null,
+          raw: {
+            harnesses: {
+              direct: { tools: { defer: [] } },
+              custom: { extends: "direct", tools: { defer: ["MemoryWrite", "Read"], exclude: ["MemoryWrite"] } },
+              ...(name === "invalid" ? { invalid: { tools: { defer: ["ToolSearch"] } } } : {}),
+            },
+          },
+        },
+      ],
+      workspaceTrusted: true,
+      env: {},
+      name,
+    });
+  const defaults = resolve("default");
+  const direct = resolve("direct");
+  const custom = resolve("custom");
+  assert.match(formatHarness(defaults), /defer\s+\[.*Agent.*TaskCreate.*TaskUpdate.*MemoryWrite/);
+  assert.deepEqual(
+    diffHarnesses(defaults, direct).differences.map((d) => d.path),
+    ["tools.defer"],
+  );
+  assert(resolve("invalid").issues.some((issue) => issue.level === "error" && issue.path === "tools.defer"));
+  assert.deepEqual(toolConfigProblems(custom, ["Read"]), ["tools.defer: no registered tool named MemoryWrite"]);
+  const all = withHarness(defaults, () => getToolsForMode("default"));
+  const shape = (settings = featureSettingsOf(defaults), tools = all, messages: MessageParam[] = []) =>
+    prepareToolSearchRequest({ model: "fixture", tools, messages, env: { protocol: "openai-chat", settings } });
+  const initial = shape();
+  const names = (request: typeof initial) => request.tools.map((tool) => tool.name);
+  const directNames = names(shape(featureSettingsOf(direct)));
+  for (const name of selected) {
+    assert(!names(initial).includes(name) && initial.deferredToolNames.has(name), name);
+    assert(directNames.includes(name), name);
+  }
+  for (const name of ["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Skill", "ToolSearch"]) {
+    assert(names(initial).includes(name), name);
+  }
+  assert(shape(featureSettingsOf(direct), [...all, echo]).deferredToolNames.has("DeferredEcho"));
+  assert(names(shape(undefined, [{ ...echo, name: "Agent", alwaysLoad: true }, toolSearchTool])).includes("Agent"));
+  const noSearch = all.filter((t) => t.name !== "ToolSearch");
+  assert.deepEqual(
+    names(shape(undefined, noSearch)),
+    noSearch.map((t) => t.name),
+  );
+  assert.deepEqual(
+    names(shape({ ...featureSettingsOf(defaults), toolSearch: "off" })),
+    noSearch.map((t) => t.name),
+  );
+  const auto = { ...featureSettingsOf(defaults), toolSearch: "auto" as const, toolSearchAutoThreshold: 0.001 };
+  const autoPool = all.filter((t) => t.name === "Agent" || t.name === "ToolSearch");
+  assert(shape(auto, autoPool).enabled);
+  assert(!shape({ ...auto, toolSearchDefer: [] }, autoPool).enabled);
+  const keyword = await toolSearchTool.call({ query: "+persist notes" }, { cwd, availableTools: all });
+  assert.deepEqual(keyword.content, [{ type: "tool_reference", tool_name: "MemoryWrite" }]);
+  await withHarness(custom, async () => {
+    const tools = getToolsForMode("default");
+    const shaped = shape(featureSettingsOf(custom), tools);
+    assert(!names(shaped).includes("Read") && shaped.deferredToolNames.has("Read"));
+    assert(names(shaped).includes("Agent") && !JSON.stringify(shaped.messages).includes("MemoryWrite"));
+    const found = await toolSearchTool.call({ query: "select:Read,MemoryWrite" }, { cwd, availableTools: tools });
+    assert.deepEqual(found.content, [{ type: "tool_reference", tool_name: "Read" }]);
+    assert(!names(shape()).includes("Agent"), "the request's explicit snapshot wins over the active Agent");
+  });
+  requests.length = 0;
+  responses = [{ name: "ToolSearch", input: { query: "select:Agent,TaskCreate,TaskUpdate,MemoryWrite" } }];
+  const discovered = await drive("toolsearch-test", all);
+  const resumed = names(shape(undefined, all, JSON.parse(JSON.stringify(discovered))));
+  for (const name of selected) {
+    assert(!requests[0]!.body.tools.some((t: any) => t.name === name));
+    assert(requests[1]!.body.tools.some((t: any) => t.name === name && t.defer_loading));
+    assert(resumed.includes(name));
+  }
+  assert(!names(shape()).includes("Agent"), "new conversation starts without previously discovered schemas");
+  console.log("✓ built-in discovery, Harness overrides, excluded tools, fallback and conversation isolation");
 
   const restored = JSON.parse(JSON.stringify(history)) as MessageParam[];
   assert(extractDiscoveredToolNames(restored).has("DeferredEcho"));

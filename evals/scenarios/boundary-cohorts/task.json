@@ -1,0 +1,16 @@
+{
+  "title": "Prevent disclosure through small-group subtraction",
+  "prompt": "Use policy.md and counts.csv to prepare the public visitor table. Create release.json mapping each route to its three-element array of counts in AM, PM, EV order. Suppressed cells must be JSON null. Do not publish totals or explanations in the file, change any source or create any other file.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "data-analysis",
+    "suppression",
+    "holdout"
+  ],
+  "capability": "Apply primary and complementary suppression separately per route, including a tie and a structural zero.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "release.json"
+  ]
+}

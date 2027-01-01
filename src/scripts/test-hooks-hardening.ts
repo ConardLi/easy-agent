@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { resetSettingsCache } from "../config/sources.js";
 import { executeHookCommand } from "../hooks/executor.js";
 import { runUserPromptSubmitHooks, _resetHooksSettingsCache } from "../hooks/runHooks.js";
+import { EFFECT_UNCERTAIN } from "../tools/Tool.js";
 import { getUserSettingsPath } from "../utils/paths.js";
 import { powerShellCommandScript } from "../utils/powerShellScript.js";
 
@@ -119,6 +120,36 @@ async function main(): Promise<void> {
     assert.equal(blocked.outcome, "blocking");
     assert.equal(blocked.exitCode, 2);
     assert.match(blocked.blockingError ?? "", /blocked by policy/);
+
+    // PostToolUse can suppress the receipt, but the write has already happened.
+    await fs.writeFile(
+      settingsPath,
+      JSON.stringify({ hooks: { PostToolUse: [{ hooks: [{ type: "command", command: command("block") }] }] } }),
+    );
+    resetSettingsCache();
+    const { runTools } = await import("../core/agenticLoop.js");
+    const { fileWriteTool } = await import("../tools/fileWriteTool.js");
+    const { fileReadTool } = await import("../tools/fileReadTool.js");
+    const file_path = "receipt.txt";
+    const { executions, toolResultsMessage } = await runTools(
+      [
+        { type: "tool_use", id: "write", name: "Write", input: { file_path, content: "committed" } },
+        { type: "tool_use", id: "read", name: "Read", input: { file_path } },
+      ],
+      { cwd },
+      { availableTools: [fileWriteTool, fileReadTool], onPermissionRequest: async () => "allow_once" as const },
+    );
+    assert.equal(await fs.readFile(path.join(cwd, file_path), "utf8"), "committed");
+    const write = executions[0]!.result;
+    const read = executions[1]!.result;
+    assert.equal(write.isError, true);
+    assert.equal(write[EFFECT_UNCERTAIN], true);
+    assert.match(String(write.content), /may have taken effect.*blocked by policy/s);
+    assert.equal(read.isError, true);
+    assert.equal(read[EFFECT_UNCERTAIN], undefined);
+    assert.match(String(read.content), /^\[PostToolUse hook blocked\].*blocked by policy/s);
+    assert.doesNotMatch(JSON.stringify(toolResultsMessage), /Created file:|committed/);
+
     const large = await execute("large");
     assert.equal(large.outcome, "non_blocking_error");
     assert.match(large.stderr, /truncated/);

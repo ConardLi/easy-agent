@@ -97,16 +97,24 @@ export function toolConfigOf(resolved: ResolvedHarness, name: string): ToolConfi
   return config?.[name] ?? {};
 }
 
-/** Problems with `tools.config`: names of no built-in tool, and shell or Read settings on another tool. */
+/** Unknown tool names in `tools.defer` or `tools.config`, and settings on the wrong tool. */
 export function toolConfigProblems(resolved: ResolvedHarness, builtInNames: readonly string[]): string[] {
   const config = (resolved.values["tools.config"]?.value as Record<string, ToolConfig> | undefined) ?? {};
   const problems: string[] = [];
+  const deferred = resolved.values["tools.defer"];
+  if (deferred?.source === "harness") {
+    for (const name of new Set(listOf(deferred))) {
+      if (!builtInNames.includes(name) && !name.startsWith("mcp__")) {
+        problems.push(`tools.defer: no registered tool named ${name}`);
+      }
+    }
+  }
   for (const [name, settings] of Object.entries(config)) {
     if (!builtInNames.includes(name) && !name.startsWith("mcp__")) {
       problems.push(`tools.config.${name} names no built-in tool`);
       continue;
     }
-    const shellOnly = (["timeoutMs", "maxOutputBytes", "maxTimeoutMs"] as const).filter(
+    const shellOnly = (["timeoutMs", "maxOutputBytes", "maxTimeoutMs", "finishReserveMs"] as const).filter(
       (key) => settings[key] !== undefined,
     );
     if (shellOnly.length > 0 && !(SHELL_TOOLS as readonly string[]).includes(name)) {

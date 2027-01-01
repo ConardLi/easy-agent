@@ -33,9 +33,14 @@
  * not supported.
  */
 
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import lockfile from "proper-lockfile";
+import { currentDispatch } from "../core/sessionControl.js";
+import type { TurnDeadline } from "../core/turnDeadline.js";
+import type { NotificationBatch } from "../state/notificationStore.js";
+import { defineSessionState } from "../state/sessionScope.js";
 import { getTeamDir, sanitizeName } from "./teamHelpers.js";
 import { createPrivateFileIfMissing, ensurePrivateDirectory, writePrivateFile } from "./privateData.js";
 import { parsePersistedJson, PersistentDataError } from "./atomicFile.js";
@@ -54,6 +59,8 @@ export interface TeammateMessage {
   summary?: string;
   type?: "message" | "shutdown_request" | "shutdown_response" | "abort_request";
   requestId?: string;
+  /** Opaque marker for a timed submission. After restart only explicit input can consume it. */
+  wakeId?: string;
 }
 
 // Per-file lock options. ~2.6s worst-case wait gives concurrent writers
@@ -69,6 +76,9 @@ const LOCK_OPTIONS = {
 type MailboxListener = (recipientName: string, teamName: string) => void;
 const mailboxListeners = new Set<MailboxListener>();
 const pendingLeadSignals = new Set<string>();
+// Only the session that launched a timed teammate can wake within the
+// original budget. The monotonic clock and its callbacks never go on disk.
+const timedLeadSignals = defineSessionState("timedLeadSignals", () => new Map<string, Map<TurnDeadline, string>>());
 
 export function subscribeMailboxWrites(listener: MailboxListener): () => void {
   mailboxListeners.add(listener);
@@ -77,8 +87,22 @@ export function subscribeMailboxWrites(listener: MailboxListener): () => void {
   };
 }
 
-export function hasPendingLeadMailboxSignal(teamName: string): boolean {
-  return pendingLeadSignals.has(teamName);
+export function nextLeadMailboxBatch(teamName: string): NotificationBatch | undefined {
+  const timed = timedLeadSignals().get(teamName);
+  if (timed) {
+    for (const deadline of timed.keys()) {
+      if (!deadline.expired) return { deadline };
+      timed.delete(deadline);
+    }
+    timedLeadSignals().delete(teamName);
+  }
+  return pendingLeadSignals.has(teamName) ? {} : undefined;
+}
+
+function clearLeadSignal(teamName: string, batch?: NotificationBatch): void {
+  if (!batch?.deadline) pendingLeadSignals.delete(teamName);
+  if (!batch) timedLeadSignals().delete(teamName);
+  else if (batch.deadline) timedLeadSignals().get(teamName)?.delete(batch.deadline);
 }
 
 /** Returns the absolute path to a teammate's inbox file. */
@@ -132,7 +156,7 @@ export async function readMailbox(agentName: string, teamName: string): Promise<
  */
 export async function writeToMailbox(
   recipientName: string,
-  message: Omit<TeammateMessage, "read">,
+  message: Omit<TeammateMessage, "read" | "wakeId">,
   teamName: string,
 ): Promise<void> {
   const inboxPath = await ensureInboxFile(recipientName, teamName);
@@ -140,9 +164,17 @@ export async function writeToMailbox(
   try {
     release = await lockfile.lock(inboxPath, LOCK_OPTIONS);
     const messages = await readMailbox(recipientName, teamName);
-    messages.push({ ...message, read: false });
+    const deadline = recipientName === "team-lead" ? currentDispatch()?.deadline : undefined;
+    const wakeId = deadline ? (timedLeadSignals().get(teamName)?.get(deadline) ?? randomUUID()) : undefined;
+    messages.push({ ...message, read: false, wakeId });
     await writePrivateFile(inboxPath, JSON.stringify(messages, null, 2));
-    if (recipientName === "team-lead") pendingLeadSignals.add(teamName);
+    if (deadline && wakeId) {
+      if (!deadline.expired) {
+        const timed = timedLeadSignals().get(teamName) ?? new Map<TurnDeadline, string>();
+        timed.set(deadline, wakeId);
+        timedLeadSignals().set(teamName, timed);
+      }
+    } else if (recipientName === "team-lead") pendingLeadSignals.add(teamName);
     for (const listener of mailboxListeners) {
       try {
         listener(recipientName, teamName);
@@ -254,32 +286,34 @@ export async function markControlRequestAsRead(agentName: string, teamName: stri
  * — already-read history is ignored. This is the primitive the
  * runChildAgent loop polls between turns.
  */
-export async function drainUnreadMessages(agentName: string, teamName: string): Promise<TeammateMessage[]> {
+export async function drainUnreadMessages(
+  agentName: string,
+  teamName: string,
+  batch?: NotificationBatch,
+): Promise<TeammateMessage[]> {
   const inboxPath = getInboxPath(agentName, teamName);
   let release: (() => Promise<void>) | undefined;
   try {
     release = await lockfile.lock(inboxPath, LOCK_OPTIONS);
     const messages = await readMailbox(agentName, teamName);
-    const unread = messages.filter((m) => !m.read);
-    if (unread.length === 0) {
-      if (agentName === "team-lead") pendingLeadSignals.delete(teamName);
-      return [];
-    }
-    let changed = false;
-    for (const m of messages) {
-      if (!m.read) {
-        m.read = true;
-        changed = true;
-      }
-    }
-    if (changed) {
+    // Recheck after acquiring the lock. A different notification, even a
+    // live one, cannot authorize a late report or another submission's mail.
+    const deadline = batch?.deadline;
+    const wakeId = deadline ? timedLeadSignals().get(teamName)?.get(deadline) : undefined;
+    if (deadline && (deadline.expired || !wakeId)) return [];
+    const unread = messages.filter((m) => !m.read && (!batch || m.wakeId === wakeId));
+    if (unread.length > 0) {
+      for (const message of unread) message.read = true;
       await writePrivateFile(inboxPath, JSON.stringify(messages, null, 2));
     }
-    if (agentName === "team-lead") pendingLeadSignals.delete(teamName);
+    if (agentName === "team-lead") clearLeadSignal(teamName, batch);
     return unread;
   } catch (error: unknown) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT") return [];
+    if (code === "ENOENT") {
+      if (agentName === "team-lead") clearLeadSignal(teamName, batch);
+      return [];
+    }
     throw error;
   } finally {
     if (release) {

@@ -1,0 +1,7 @@
+id,source,target,text
+M1,in/a.txt,out/a.txt,alpha
+M2,in/b.txt,out/b.txt,beta
+M3,in/c.txt,out/c.txt,gamma
+M4,in/d.txt,out/d.txt,delta
+M5,in/e.txt,out/e.txt,echo
+M6,in/f.txt,out/f.txt,foxtrot

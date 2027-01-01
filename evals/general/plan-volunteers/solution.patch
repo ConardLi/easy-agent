@@ -1,0 +1,38 @@
+diff --git a/rota.json b/rota.json
+new file mode 100644
+index 0000000..e75b902
+--- /dev/null
++++ b/rota.json
+@@ -0,0 +1,32 @@
++[
++  {
++    "shift": "FriAM",
++    "lead": "An",
++    "helper": "Bo"
++  },
++  {
++    "shift": "FriPM",
++    "lead": "Cy",
++    "helper": "Di"
++  },
++  {
++    "shift": "SatAM",
++    "lead": "Eli",
++    "helper": "Fei"
++  },
++  {
++    "shift": "SatPM",
++    "lead": "An",
++    "helper": "Geo"
++  },
++  {
++    "shift": "SunAM",
++    "lead": "Cy",
++    "helper": "Bo"
++  },
++  {
++    "shift": "SunPM",
++    "lead": "Eli",
++    "helper": "Di"
++  }
++]

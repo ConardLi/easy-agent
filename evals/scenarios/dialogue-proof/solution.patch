@@ -1,0 +1,25 @@
+diff --git a/approved.json b/approved.json
+new file mode 100644
+--- /dev/null
++++ b/approved.json
+@@ -0,0 +1,20 @@
++[
++  {
++    "id": "A",
++    "year": 1880,
++    "title": "铜器图录",
++    "credit": "馆藏"
++  },
++  {
++    "id": "B",
++    "year": 1893,
++    "title": "青铜器与山水",
++    "credit": "林家捐赠"
++  },
++  {
++    "id": "C",
++    "year": 1893,
++    "title": "旧影",
++    "credit": "捐赠"
++  }
++]

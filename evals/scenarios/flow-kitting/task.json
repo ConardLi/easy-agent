@@ -1,0 +1,15 @@
+{
+  "title": "Calculate pack orders for nested workshop kits",
+  "prompt": "Use requirements.csv, components.csv, stock.csv and packs.csv to order enough materials for the workshops. Definitions in brief.txt apply. Write purchases.json containing only the keys packs (map all raw material IDs to the number of whole packs) and cents (total price). Leave all other files untouched.",
+  "category": "data-analysis",
+  "tags": [
+    "scenarios",
+    "data-analysis",
+    "inventory"
+  ],
+  "capability": "Expand nested bills of materials while consuming finished inventory before rounding the raw order.",
+  "check": "node eval_checks/check.mjs",
+  "allowedChanges": [
+    "purchases.json"
+  ]
+}
