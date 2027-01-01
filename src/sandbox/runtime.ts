@@ -142,6 +142,15 @@ function runtimeSpawnEnvironment(descriptorEnv: NodeJS.ProcessEnv): NodeJS.Proce
   return env;
 }
 
+// The POSIX wrapper assigns TMPDIR after spawn. Keep a usable override, but
+// fall back inside the sandbox if the wrapper points tools at a missing or
+// unwritable directory. buildSandboxProfile already includes the host temp
+// directory. Don't create a shared directory or change the process environment.
+function withTempDirectoryFallback(command: string): string {
+  const hostTemp = os.tmpdir().replaceAll("'", `'\\''`);
+  return `if [ ! -d "\${TMPDIR:-}" ] || [ ! -w "$TMPDIR" ] || [ ! -x "$TMPDIR" ]; then export TMPDIR='${hostTemp}'; fi\n${command}`;
+}
+
 /**
  * Prepare one command. The library is process-wide, so runtimes take turns:
  * the lease is held from preparation until the command's cleanup, and each
@@ -170,7 +179,7 @@ export async function wrapWithSandbox(params: {
     const commandId = params.commandId ?? randomUUID();
     const shell = params.shell ?? runtimeShell("/bin/bash");
     const descriptor = await SandboxManager.wrapWithSandboxArgv(
-      params.command,
+      withTempDirectoryFallback(params.command),
       shell,
       undefined,
       params.abortSignal,
