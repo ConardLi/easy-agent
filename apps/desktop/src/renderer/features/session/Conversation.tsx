@@ -27,9 +27,7 @@ function spacing(item: Item, prev: Item | undefined): string {
   // The user bubble already ends with its hover action row.
   if (prevKind === "user") return "pt-1";
   const compact = (k: string, it: Item) =>
-    k === "thinking" ||
-    it.kind === "group" ||
-    (it.kind === "block" && it.block.kind === "tool" && (isExploreTool(it.block.tool.name) || it.block.tool.name === "TodoWrite"));
+    k === "thinking" || it.kind !== "block" || (it.block.kind === "tool" && (isExploreTool(it.block.tool.name) || it.block.tool.name === "TodoWrite"));
   if (compact(kind, item) && compact(prevKind, prev)) return "pt-1";
   if (kind === "assistant" || prevKind === "assistant") return "pt-4";
   return "pt-3";
@@ -39,6 +37,7 @@ const CARD_TOOLS = new Set(["Task"]);
 
 /** First guess of a row's height before it is measured; only the scrollbar uses it. */
 function estimate(item: Item): number {
+  if (item.kind === "activity") return 52;
   if (item.kind === "group") return 32;
   const b = item.block;
   switch (b.kind) {
@@ -99,7 +98,7 @@ function Row({
   latestRequest: string | null;
   lastAssistant: string | null;
 }) {
-  if (item.kind === "group") return <ToolGroup tools={item.tools} />;
+  if (item.kind !== "block") return <ToolGroup item={item} />;
   const { block } = item;
   switch (block.kind) {
     case "user":
@@ -162,7 +161,12 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
   }, [blocks]);
 
   const lastAssistant = useMemo(() => {
-    for (let i = blocks.length - 1; i >= 0; i--) if (blocks[i]!.kind === "assistant") return blocks[i]!.id;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i]!;
+      // Regenerate only applies to an answer from the current, active turn.
+      if (block.kind === "user" || (block.kind === "notice" && (block.icon === "compact" || block.icon === "clear"))) break;
+      if (block.kind === "assistant") return block.id;
+    }
     return null;
   }, [blocks]);
 
@@ -258,20 +262,24 @@ function SessionConversation({ view, workspaceName, startedAt }: ConversationPro
   useEffect(() => {
     if (!reveal || reveal.sessionId !== view.id) return;
     useUi.setState({ reveal: null });
-    const index = items.findIndex((item) => (item.kind === "block" ? item.block.id === reveal.blockId : item.tools.some((tool) => tool.id === reveal.blockId)));
+    const index = items.findIndex((item) => {
+      if (item.kind === "block") return item.block.id === reveal.blockId;
+      return (item.kind === "activity" ? item.entries : item.tools).some((entry) => entry.id === reveal.blockId);
+    });
     if (index < 0) {
       useUi.getState().toast(t("这一项已不在对话里"));
       return;
     }
     const item = items[index]!;
-    if (item.kind === "group") useExpandedStore.getState().set(expandedKey(`${view.id}/${item.key}`, "group"), true);
-    setRevealed({ key: item.key, call: item.kind === "group" ? reveal.blockId : undefined });
+    if (item.kind !== "block") useExpandedStore.getState().set(expandedKey(`${view.id}/${item.key}`, "group"), true);
+    setRevealed({ key: item.key, call: item.kind !== "block" ? reveal.blockId : undefined });
   }, [reveal, items, view.id]);
 
   useLayoutEffect(() => {
     if (!revealed) return;
     const row = scroller.current?.querySelector<HTMLElement>(`[data-message-row="${CSS.escape(revealed.key)}"]`);
-    const call = revealed.call && row?.querySelector<HTMLElement>(`[data-call="${CSS.escape(revealed.call)}"]`);
+    const id = revealed.call && CSS.escape(revealed.call);
+    const call = id && row?.querySelector<HTMLElement>(`[data-call="${id}"], [data-hint="${id}"]`);
     if (row) locate(call || row);
     const timer = setTimeout(() => setRevealed(null), REVEAL_MS);
     return () => clearTimeout(timer);

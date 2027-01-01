@@ -52,6 +52,22 @@ export function resultText(content: unknown): string {
     .join("\n");
 }
 
+function compactMarker(message: MessageParam | undefined): boolean {
+  return message?.role === "assistant" && typeof message.content === "string" && /^\[CompactBoundary\] type=(auto|manual) messages=\d+\b/.test(message.content);
+}
+
+/** Only a generated summary followed by a boundary denotes a compacted snapshot. */
+export function compactSummary(messages: readonly MessageParam[]): string | undefined {
+  const first = messages[0];
+  if (
+    first?.role === "user" &&
+    typeof first.content === "string" &&
+    first.content.startsWith("This session is being continued from a previous conversation") &&
+    compactMarker(messages[1])
+  )
+    return first.content;
+}
+
 /** The text a person typed, or null for context the Agent added. */
 export function visibleUserText(raw: string): string | null {
   const text = raw.trimStart();
@@ -150,7 +166,7 @@ export function projectMessages(messages: readonly MessageParam[], { tools, busy
       return;
     }
     // A stored compact boundary is an SDK message, never assistant prose.
-    if (typeof message.content === "string" && /^\[CompactBoundary\] type=(auto|manual) messages=\d+\b/.test(message.content)) {
+    if (compactMarker(message)) {
       out.push({ at: mi, block: { kind: "notice", id: `m${mi}.compact`, tone: "info", icon: "compact", text: t("上下文已压缩") } });
       return;
     }

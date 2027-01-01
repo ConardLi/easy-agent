@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { changesOf } from "../../src/renderer/agent/projector/derive";
 import { promptOf } from "../../src/renderer/agent/projector/messages";
-import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState } from "../../src/renderer/agent/projector/session";
+import { applyEvent, blocksOf, endedByExit, type SessionView, viewFromState, withHistory } from "../../src/renderer/agent/projector/session";
 import type { SessionEvent, SessionState } from "../../src/shared/agent";
 import { setLocale, shown } from "../../src/shared/i18n";
 
@@ -37,6 +37,42 @@ function run(view: SessionView, bodies: Record<string, unknown>[]): SessionView 
 
 const start = () => viewFromState("w1", state(), 0);
 const user = (text: string) => ({ role: "user", content: text });
+
+test("a full compaction keeps earlier prompts and shows the retained tail only once, even if the snapshot grew", () => {
+  const messages = [
+    user("This session is being continued from a previous conversation.\n\nRecent messages are preserved verbatim."),
+    { role: "assistant", content: "[CompactBoundary] type=auto messages=2" },
+    user("keep"),
+  ];
+  const view = run(start(), [
+    { type: "messages_changed", messages: [user("before"), user("keep")] },
+    { type: "messages_changed", messages },
+    { type: "compacted", trigger: "auto" },
+    { type: "messages_changed", messages: [...messages, { role: "assistant", content: "after" }] },
+  ]);
+  const prompts = blocksOf(view).filter((block) => block.kind === "user");
+  expect(prompts.map((prompt) => prompt.text)).toEqual(["before", "keep"]);
+  expect(prompts[0]).not.toHaveProperty("messageIndex");
+  expect(prompts[1]?.messageIndex).toBe(2);
+  expect(view.archived).toHaveLength(1);
+});
+
+test("a snapshot and a history reply in either order cannot replace or duplicate active messages", () => {
+  const current = state({ messages: [{ role: "user", content: "current" }] });
+  const history = {
+    segments: [[{ role: "user" as const, content: "earlier" }], [{ role: "user" as const, content: "middle" }]],
+    revertedToolUses: ["old-edit"],
+  };
+  const restored = withHistory(viewFromState("w1", current, -1), history);
+  const view = withHistory(viewFromState("w1", current, 4, restored), history);
+  expect(view.messages).toBe(current.messages);
+  expect(view.reverted).toEqual(["old-edit"]);
+  const blocks = blocksOf(view);
+  expect(new Set(blocks.map((block) => block.id)).size).toBe(3);
+  expect(blocks.map((block) => block.kind === "user" && block.text)).toEqual(["earlier", "middle", "current"]);
+  expect(blocks.slice(0, 2).every((block) => !("messageIndex" in block))).toBe(true);
+  expect(blocks.at(-1)).toHaveProperty("messageIndex", 0);
+});
 
 test("redacted reasoning never enters the view and compacted turns have a single localized boundary", () => {
   const hidden = { role: "assistant", content: [{ type: "redacted_thinking", data: "opaque-secret" }] };

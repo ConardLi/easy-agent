@@ -84,3 +84,78 @@ test("a search with the same pattern in another folder cannot establish recovery
   expect(toItems([fail, search("other", "test", false)])).toHaveLength(2);
   expect(toItems([fail, search("retry", "src", false)])).toMatchObject([{ kind: "group", tools: [{ id: "first" }, { id: "retry" }] }]);
 });
+
+test("dense activity keeps each attempt, error and unavailable summary in transcript order", () => {
+  const failed = toolCall({
+    id: "browser",
+    name: "Bash",
+    input: { command: "run browser" },
+    running: false,
+    result: { text: "Exit code: 133\nSTDERR:\nMissing temporary directory", isError: true },
+  });
+  const blocks: Block[] = [
+    { kind: "tool", id: failed.id, tool: failed },
+    call("probe", "Bash", "which browser"),
+    call("read", "Read", "image.svg"),
+    { kind: "thinking", id: "hidden", text: "", redacted: true },
+    call("convert", "Bash", "convert", "error"),
+    call("search", "Grep", "id="),
+    call("find", "Glob", "*.svg"),
+    call("preview", "Bash", "verify"),
+  ];
+  const items = toItems(blocks);
+  expect(items).toHaveLength(1);
+  const row = items[0]!;
+  expect(row).toMatchObject({ key: "browser", commands: 4, reads: 1, searches: 2, failures: 2, latestFailure: { id: "convert" } });
+  if (row.kind !== "activity") throw new Error("Expected compact activity");
+  expect(row.entries.map((entry) => entry.id)).toEqual(blocks.map((block) => block.id));
+  expect(row.entries[0]).toMatchObject({ status: "error", target: "run browser", summary: "退出码 133", output: "Missing temporary directory" });
+  expect(row.entries[3]).toEqual(blocks[3]);
+  expect(row.entries[4]).toMatchObject({ status: "error", target: "convert" });
+});
+
+test("a busy, denied, approval, write, message or compaction row always breaks activity", () => {
+  const request = {
+    id: "request",
+    kind: "permission" as const,
+    turnId: "turn",
+    toolUseId: "write",
+    toolName: "Write",
+    input: { file_path: "item.svg" },
+    summary: "Write(item.svg)",
+    risk: "Write file",
+    ruleHint: "Write",
+  };
+  const boundaries: Block[] = [
+    call("running", "Read", "file", "running"),
+    call("denied", "Bash", "command", "denied"),
+    call("interrupted", "Bash", "command", "interrupted"),
+    { kind: "request", id: request.id, request },
+    { kind: "request", id: request.id, request, resolution: "response" },
+    call("write", "Write", "file"),
+    call("edit", "Edit", "file"),
+    { kind: "notice", id: "compact", tone: "info", icon: "compact", text: "Compacted" },
+    { kind: "thinking", id: "summary", text: "Verifying output." },
+    { kind: "assistant", id: "update", text: "Progress." },
+    { kind: "user", id: "prompt", text: "Continue." },
+  ];
+  const run = (prefix: string) => Array.from({ length: 4 }, (_, i) => call(prefix + i, "Bash", "check", "error"));
+  for (const boundary of boundaries) {
+    expect(toItems([...run("before"), boundary, ...run("after")])).toMatchObject([
+      { key: "before0", kind: "activity" },
+      { key: boundary.id, kind: "block", block: boundary },
+      { key: "after0", kind: "activity" },
+    ]);
+  }
+});
+
+test("repeated reads and commands retain the first key as the activity grows", () => {
+  const calls = Array.from({ length: 1000 }, (_, i) => call(String(i), i % 2 ? "Read" : "Bash", "same target"));
+  expect(toItems(calls.slice(0, 3))).toHaveLength(3);
+  for (const size of [4, calls.length]) {
+    const items = toItems(calls.slice(0, size));
+    expect(items).toMatchObject([{ key: "0", kind: "activity", commands: size / 2, reads: size / 2, failures: 0 }]);
+    const row = items[0]!;
+    if (row.kind === "activity") expect(row.entries).toHaveLength(size);
+  }
+});

@@ -40,6 +40,7 @@ import type {
   SessionState,
   SessionProgress,
   ControlReply,
+  SessionHistory,
   StoredSession,
   StoredSessionSummary,
   TurnResult,
@@ -153,6 +154,7 @@ export type {
   TodoItem,
   PermissionMode,
   SessionEvent,
+  SessionHistory,
   SessionState,
   SessionUsage,
   StoredSessionSummary,
@@ -227,6 +229,7 @@ export interface AgentMethods {
     result: { sessionId: string; state: SessionState; harness?: SessionHarnessCheck };
   };
   "session/list": { params: { limit?: number; includeArchived?: boolean }; result: { sessions: StoredSessionSummary[] } };
+  "session/history": { params: { sessionId: string }; result: SessionHistory };
   "session/read": { params: { sessionId: string }; result: StoredSession };
   "session/rename": { params: { sessionId: string; title: string }; result: { session: StoredSessionSummary } };
   "session/fork": { params: { sessionId: string; title?: string; fromMessage?: string }; result: { session: StoredSessionSummary } };
@@ -311,6 +314,7 @@ export const AGENT_METHODS = [
   "session/resume",
   "session/list",
   "session/read",
+  "session/history",
   "session/rename",
   "session/fork",
   "session/checkpoints",
