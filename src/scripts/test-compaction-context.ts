@@ -60,7 +60,7 @@ const { installHarness, uninstallHarness } = await import("../harness/active.js"
 const { ClearedContent, compactMessages, estimateSentTokens, extractSummary, modelView, OLD_TOOL_RESULT_PLACEHOLDER } =
   await import("../context/compaction.js");
 const { RESTORED_STATE_HEADING, restoreWorkingState } = await import("../context/compactionRestore.js");
-const { getAutoCompactThreshold } = await import("../utils/tokens.js");
+const { estimateMessageTokens, getAutoCompactThreshold } = await import("../utils/tokens.js");
 const { resetSettingsCache } = await import("../config/sources.js");
 const { createAgentRuntime } = await import("../sdk/index.js");
 type MessageParam = import("@anthropic-ai/sdk/resources/messages.js").MessageParam;
@@ -248,6 +248,56 @@ try {
     await withCompaction({ ...low, microcompact: false }, async () => {
       const result = await compactMessages(history(), undefined, { model: FIXTURE_MODEL, idleMs: 24 * 60 * 60_000 });
       assert.equal(result.didMicroCompact, false, "microcompact off clears nothing");
+    });
+  });
+
+  await check("a mixed Read result budgets media once, without counting encoded bytes as text", async () => {
+    const png = (data: string) =>
+      ({ type: "image", source: { type: "base64", media_type: "image/png", data } }) as const;
+    const image = png("a".repeat(1_978_000));
+    const pdf = {
+      type: "document",
+      source: { type: "base64", media_type: "application/pdf", data: "b".repeat(600_000) },
+    } as const;
+    const caption = { type: "text", text: "Read image preview.png" } as const;
+    type Result = Extract<Exclude<MessageParam["content"], string>[number], { type: "tool_result" }>;
+    const result = (content?: Result["content"]): MessageParam => ({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "read", content }],
+    });
+    const plain = estimateMessageTokens(result([caption]));
+    const media =
+      estimateMessageTokens({ role: "user", content: [image, pdf] }) -
+      estimateMessageTokens({ role: "user", content: [] });
+    assert.ok(media > 0);
+    assert.equal(estimateMessageTokens(result([caption, image, pdf])), plain + media);
+    assert.equal(
+      estimateMessageTokens(result([caption, image])),
+      estimateMessageTokens(result([caption, png("AAAA")])),
+    );
+    assert.equal(estimateMessageTokens(result([caption, { type: "tool_reference", tool_name: "Read" }])), plain);
+    assert.ok(estimateMessageTokens(result()) > 0);
+    assert.ok(estimateMessageTokens(result([image, { type: "text", text: "x".repeat(200_000) }])) > 90_000);
+
+    await withCompaction({ contextWindow: 1_050_000 }, async () => {
+      const usage = { input_tokens: 31_230, output_tokens: 31 };
+      const messages: MessageParam[] = [
+        { role: "user", content: "review the preview" },
+        {
+          role: "assistant",
+          content: [{ type: "tool_use", id: "read", name: "Read", input: { file_path: "preview.png" } }],
+        },
+        result([caption, image]),
+      ];
+      const options = { model: FIXTURE_MODEL, usage, usageAnchorIndex: 1, cleared: new ClearedContent() };
+      const estimated = estimateSentTokens(messages, options.cleared, options);
+      assert.ok(estimated > 31_261 && estimated < 35_000, String(estimated));
+      const requests = fixture.requests.length;
+      const compacted = await compactMessages(messages, undefined, options);
+      assert.equal(compacted.didCompact, false);
+      assert.equal(compacted.didMicroCompact, false);
+      assert.equal(fixture.requests.length, requests);
+      assert.equal(compacted.messages[2], messages[2]);
     });
   });
 
