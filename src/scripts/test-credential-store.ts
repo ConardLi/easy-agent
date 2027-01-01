@@ -164,7 +164,10 @@ test("the Windows Credential Manager store sends requests and keys as JSON on st
     if (request.op === "list") return { stdout: '{"names":"SAVED"}' };
     return { stdout: "{}" };
   });
-  const store = credentialManagerStore(run, {});
+  const store = credentialManagerStore((command, args, options) => {
+    assert.equal(options.timeoutMs, 45_000);
+    return run(command, args, options);
+  }, {});
   assert.deepEqual(await store.get(["SAVED", "EMPTY"]), { SAVED: SECRET });
   assert.deepEqual(await store.get([]), {});
   await store.set("SAVED", SECRET);
@@ -176,6 +179,25 @@ test("the Windows Credential Manager store sends requests and keys as JSON on st
   keyOutOfArgs(calls);
   const failing = credentialManagerStore(fakeRunner(() => ({ code: 1, stderr: SECRET })).run, {});
   await assert.rejects(failing.set("SAVED", SECRET), (error: Error) => !error.message.includes(SECRET));
+});
+
+test("helper timeouts are distinct from startup failures and never expose credentials", async () => {
+  const timeout = await runCommand(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+    env: process.env,
+    timeoutMs: 100,
+  });
+  assert.equal(timeout.code, null);
+  assert.equal(timeout.timedOut, true);
+  for (const [result, reason] of [
+    [timeout, "timed out"],
+    [{ code: null }, "did not run"],
+  ] as const) {
+    const { run, calls } = fakeRunner(() => ({ ...result, stdout: SECRET, stderr: SECRET }));
+    await assert.rejects(credentialManagerStore(run, {}).set("SAVED", SECRET), {
+      message: `Windows Credential Manager: could not save SAVED (the helper program ${reason}).`,
+    });
+    assert.equal(calls.length, 1, "a failed write is not replayed");
+  }
 });
 
 test("the file store keeps keys in a file only the user can read", async () => {
