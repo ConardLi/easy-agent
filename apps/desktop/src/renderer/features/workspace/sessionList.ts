@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { MessageParam } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
-import { visibleUserText } from "../../agent/projector/messages";
+import { promptOf, promptTitle } from "../../agent/projector/messages";
 import { statusOf } from "../../agent/projector/session";
 import type { SessionStatus } from "../../agent/viewModel";
 import { useSessions } from "../../state/sessions";
@@ -24,12 +24,9 @@ export interface SessionListItem {
 export function firstPrompt(messages: readonly MessageParam[]): string | null {
   for (const message of messages) {
     if (message.role !== "user") continue;
-    const content = message.content as unknown;
-    const texts = typeof content === "string" ? [content] : Array.isArray(content) ? content.filter((b) => b?.type === "text").map((b) => String(b.text)) : [];
-    for (const text of texts) {
-      const visible = visibleUserText(text);
-      if (visible) return visible.replace(/\s+/g, " ");
-    }
+    const { text, images } = promptOf(message);
+    if (text) return text.replace(/\s+/g, " ");
+    if (images.length) return t("图片");
   }
   return null;
 }
@@ -54,7 +51,7 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
       items.push({
         ...other(agentOf[summary.sessionId] ?? summary.harness?.name),
         id: summary.sessionId,
-        title: summary.title || summary.firstPrompt || (view && firstPrompt(view.messages)) || t("新会话"),
+        title: summary.title || promptTitle(summary.firstPrompt) || (view && firstPrompt(view.messages)) || t("新会话"),
         updatedAt: Date.parse(summary.updatedAt) || 0,
         startedAt: Date.parse(summary.startedAt) || 0,
         status: view ? statusOf(view) : "idle",
@@ -86,5 +83,5 @@ export function useSessionList(workspaceId: string | undefined): SessionListItem
 export function titleOf(sessionId: string): string {
   const view = useSessions.getState().views[sessionId];
   const summary = view ? useWorkspaces.getState().runtime[view.workspaceId]?.sessions?.find((s) => s.sessionId === sessionId) : undefined;
-  return summary?.title || summary?.firstPrompt || (view && firstPrompt(view.messages)) || t("新会话");
+  return summary?.title || promptTitle(summary?.firstPrompt) || (view && firstPrompt(view.messages)) || t("新会话");
 }

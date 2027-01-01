@@ -8,7 +8,7 @@ import type { ImageInput, InteractionResponse, RewindResult, RewindScope, Sessio
 import { t, tc } from "../../shared/i18n";
 import { agent, describeError, needsSessionModel } from "../agent/client";
 import { exportMarkdown } from "../agent/projector/derive";
-import { promptOf } from "../agent/projector/messages";
+import { promptOf, promptTitle } from "../agent/projector/messages";
 import { blocksOf, endedByExit, statusOf, viewFromState } from "../agent/projector/session";
 import { titleOf } from "../features/workspace/sessionList";
 import { modes, nextMode } from "../lib/modes";
@@ -321,7 +321,7 @@ export async function openSession(workspaceId: string, sessionId: string): Promi
     if (!needsSessionModel(error)) return fail(error);
     const saved = useWorkspaces.getState().runtime[workspaceId]?.sessions?.find((s) => s.sessionId === sessionId);
     useUi.setState({
-      resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || saved?.firstPrompt || tc("历史会话", "one") },
+      resumeModel: { workspaceId, sessionId, savedModel: saved?.model ?? "", title: saved?.title || promptTitle(saved?.firstPrompt) || tc("历史会话", "one") },
     });
   }
 }

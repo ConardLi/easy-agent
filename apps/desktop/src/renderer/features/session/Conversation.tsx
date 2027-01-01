@@ -10,6 +10,7 @@ import { useSessionModels } from "../../lib/modelIndex";
 import { ExpandedScope, expandedKey, useExpandedStore } from "../../state/expanded";
 import { usePrefs } from "../../state/prefs";
 import { useUi } from "../../state/ui";
+import { MediaWorkspace } from "./Media";
 import { AssistantMessage, NoticeBlock, ThinkingBlock, UserMessage } from "./Messages";
 import { RequestBlock } from "./RequestCards";
 import { ToolGroup, ToolBlock } from "./ToolCards";
@@ -130,7 +131,11 @@ interface ConversationProps {
 }
 
 export function Conversation(props: ConversationProps) {
-  return <SessionConversation key={props.view.id} {...props} />;
+  return (
+    <MediaWorkspace.Provider value={props.view.workspaceId}>
+      <SessionConversation key={props.view.id} {...props} />
+    </MediaWorkspace.Provider>
+  );
 }
 
 function SessionConversation({ view, workspaceName, startedAt }: ConversationProps) {

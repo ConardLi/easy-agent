@@ -21,6 +21,7 @@ import { t, tc } from "../../../shared/i18n";
 import { useExpanded } from "../../state/expanded";
 import { basename, dirname, duration, tokens } from "../../lib/format";
 import { useNow } from "../../lib/hooks";
+import { failureSummary } from "../../agent/tools";
 import type { ToolCall, ToolName } from "../../agent/viewModel";
 import { cn, Spinner } from "../../design/primitives";
 import { DiffStat, DiffView } from "./DiffView";
@@ -169,7 +170,7 @@ function ToolDetails({ tool, close, children }: { tool: ToolCall; close: () => v
 
 function Failure({ tool }: { tool: ToolCall }) {
   if (tool.status !== "error") return null;
-  const reason = tool.output?.trim().split("\n", 1)[0];
+  const reason = failureSummary(tool);
   return (
     <p className="truncate py-0.5 pl-[22px] text-xs text-danger" title={reason}>
       {t("执行失败")}
@@ -185,7 +186,7 @@ function Failure({ tool }: { tool: ToolCall }) {
 export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) {
   const [open, setOpen] = useExpanded(`row:${tool.id}`, false);
   const Icon = ICONS[tool.name];
-  const verb = tool.waitingLabel ?? verbOf(tool.name, tool.status === "running");
+  const verb = tool.waitingLabel ?? tool.action ?? verbOf(tool.name, tool.status === "running");
   const expandable = !!tool.output;
   const isPath = tool.name === "Read";
 
@@ -203,8 +204,13 @@ export function ToolRow({ tool, nested }: { tool: ToolCall; nested?: boolean }) 
         )}
       >
         <Icon className="size-[14px] shrink-0 text-fg-3" />
-        <span className={cn("shrink-0", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}>{verb}</span>
-        {tool.label && (
+        <span
+          title={tool.action ? tool.label : undefined}
+          className={cn("shrink-0", tool.status === "running" && !tool.waitingLabel ? "text-shimmer font-medium" : "text-fg-2")}
+        >
+          {verb}
+        </span>
+        {tool.label && !tool.action && (
           <span className="max-w-32 truncate font-mono text-[12.5px] text-fg-2">{tool.server ? `${tool.server} · ${tool.label}` : tool.label}</span>
         )}
         {isPath ? <Path path={tool.target} /> : <span className="min-w-0 truncate font-mono text-[12.5px] text-fg">{tool.target}</span>}

@@ -1,10 +1,12 @@
 import { Check, Copy } from "lucide-react";
 import "./prose.css";
 import { Children, Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { type Components, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { HighlighterCore } from "shiki/core";
 import { t } from "../../../shared/i18n";
+import { mediaDestination } from "../../../shared/workspaceMedia";
+import { WorkspaceMedia } from "./Media";
 import { type MarkdownTree, stableEnd, TextPacer } from "./streaming";
 import { useUi } from "../../state/ui";
 import { cn, IconButton, Tooltip } from "../../design/primitives";
@@ -120,6 +122,12 @@ function textOf(node: ReactNode): string {
   return "";
 }
 
+// Keep local media destinations for the IPC preview only. All other URLs
+// still go through react-markdown's protocol checks.
+function transform(url: string, key: string) {
+  return (key === "href" || key === "src") && mediaDestination(url) ? url : defaultUrlTransform(url);
+}
+
 function components(live: boolean): Components {
   return {
     pre({ children }) {
@@ -128,7 +136,16 @@ function components(live: boolean): Components {
       const lang = /language-([\w-]+)/.exec(className)?.[1] ?? "text";
       return <CodeBlock code={textOf(children).replace(/\n$/, "")} lang={lang} live={live} />;
     },
-    a({ children, href }) {
+    img({ src, alt }) {
+      return <WorkspaceMedia source={typeof src === "string" ? src : ""} alt={alt || t("图片")} />;
+    },
+    a({ children, href, node }) {
+      const media = href && mediaDestination(href);
+      if (href && media) {
+        // An image is already an interactive preview.
+        if (node?.children.some((child) => child.type === "element" && child.tagName === "img")) return <>{children}</>;
+        return <WorkspaceMedia source={href} alt={media.path.split("/").at(-1)!} link={children} />;
+      }
       return (
         <a href={href} target="_blank" rel="noreferrer">
           {children}
@@ -159,7 +176,7 @@ const LiveBlock = memo(function LiveBlock({ text, freeze }: { text: string; free
     if (end) freeze?.(end);
   });
   return (
-    <ReactMarkdown remarkPlugins={freeze ? [remarkGfm, inspect] : [remarkGfm]} components={liveComponents}>
+    <ReactMarkdown remarkPlugins={freeze ? [remarkGfm, inspect] : [remarkGfm]} components={liveComponents} urlTransform={transform}>
       {text}
     </ReactMarkdown>
   );
@@ -238,7 +255,7 @@ export const Markdown = memo(function Markdown({ text, streaming, className }: {
       {streaming ? (
         <StreamingMarkdown text={text} />
       ) : (
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={staticComponents}>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={staticComponents} urlTransform={transform}>
           {text}
         </ReactMarkdown>
       )}

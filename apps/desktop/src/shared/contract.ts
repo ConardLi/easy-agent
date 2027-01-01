@@ -18,6 +18,7 @@ import type {
   SessionState,
 } from "./agent";
 import type { Language, Locale } from "./i18n";
+import type { WorkspaceMedia } from "./workspaceMedia";
 
 export const THEMES = ["system", "dark", "light"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -178,6 +179,7 @@ export const IPC = {
   workspacesUpdate: "workspaces:update",
   workspacesBranch: "workspaces:branch",
   workspacesFiles: "workspaces:files",
+  workspacesMedia: "workspaces:media",
   appCaptureScreen: "app:capture-screen",
   appSaveText: "app:save-text",
   appOpenPath: "app:open-path",
@@ -294,6 +296,8 @@ export interface DesktopApi {
     branch(id: string): Promise<string | null>;
     /** Workspace files matching a query, relative to the workspace root. */
     files(id: string, query: string): Promise<string[]>;
+    /** Bounded image or video in the active, trusted workspace. */
+    media(id: string, source: string): Promise<WorkspaceMedia | null>;
     onChange(listener: (state: WorkspacesState) => void): () => void;
   };
   /**

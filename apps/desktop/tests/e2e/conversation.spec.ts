@@ -22,6 +22,32 @@ const call = (id: string, name: string, input: Record<string, unknown>) => ({ ty
 const result = (id: string, content: string, is_error = false) => ({ type: "tool_result", tool_use_id: id, content, is_error });
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `Line ${i + 1}`).join("\n");
 
+test("a restored tool turn explains unavailable reasoning once and keeps visible summaries expandable", async () => {
+  const hidden = { type: "redacted_thinking", data: "opaque-data" };
+  const { app, page } = await seed([
+    { role: "user", content: "检查图片" },
+    { role: "assistant", content: [hidden, call("preview", "Read", { file_path: "image.png" })] },
+    { role: "user", content: [result("preview", "ok")] },
+    { role: "assistant", content: [hidden, { type: "text", text: "读取完成。" }] },
+    { role: "user", content: "核对尺寸" },
+    {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "核对宽高。", signature: "fixture" },
+        { type: "text", text: "尺寸正确。" },
+      ],
+    },
+  ]).launch();
+  try {
+    await expect(page.getByText("模型未提供可展示的思考摘要")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText("opaque-data")).toHaveCount(0);
+    await page.getByRole("button", { name: "思考过程", exact: true }).click();
+    await expect(page.getByText("核对宽高。")).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
 test("a collapsed 200-line command lets three real wheel events reach the conversation; explicit details have an exit", async () => {
   const seeded = seed([
     ...longConversation(8),

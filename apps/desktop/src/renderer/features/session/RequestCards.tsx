@@ -112,11 +112,12 @@ function ResolvedRow({
         disabled={!detail}
         aria-expanded={detail ? open : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="group/row -mx-2 flex h-7 w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] text-fg-2 transition-colors enabled:hover:bg-surface-2/70"
+        data-resolved-request
+        className="group/row -mx-2 flex min-h-7 w-[calc(100%+16px)] min-w-0 items-center gap-2 rounded-lg px-2 text-left text-[13px] text-fg-2 transition-colors enabled:hover:bg-surface-2/70"
       >
         <span
           className={cn(
-            "flex [&_svg]:size-[14px]",
+            "flex shrink-0 [&_svg]:size-[14px]",
             tone === "success" && "text-success",
             tone === "danger" && "text-danger",
             tone === "warning" && "text-warning",
@@ -125,9 +126,8 @@ function ResolvedRow({
         >
           {icon}
         </span>
-        {children}
-        <span className="flex-1" />
-        {detail && <ChevronRight className={cn("size-3.5 text-fg-4 transition-transform", open && "rotate-90")} />}
+        <span className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap [&>span:first-child]:shrink-0 [&>span:last-child]:truncate">{children}</span>
+        {detail && <ChevronRight className={cn("size-3.5 shrink-0 text-fg-4 transition-transform", open && "rotate-90")} />}
       </button>
       <AnimatePresence initial={false}>
         {open && detail && (
@@ -202,12 +202,12 @@ function permissionView(request: PermissionInteraction, cwd: string) {
 function PermissionPreview({ view, folded = false }: { view: ReturnType<typeof permissionView>; folded?: boolean }) {
   const { preview, card } = view;
   const [open, setOpen] = useState(!folded);
-  if (!preview) return card.target ? <div className="font-mono text-[12.5px] text-fg-2">{card.target}</div> : null;
+  if (!preview) return card.target ? <div className="break-all font-mono text-[12.5px] text-fg-2">{card.target}</div> : null;
   if (preview.kind === "command") {
     return (
       <div className="flex items-start gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 font-mono text-[12.5px] leading-[1.6]">
         <span className="select-none text-fg-3">$</span>
-        <span className="whitespace-pre-wrap break-all text-fg">{preview.text}</span>
+        <span className="min-w-0 whitespace-pre-wrap break-all text-fg">{preview.text}</span>
       </div>
     );
   }

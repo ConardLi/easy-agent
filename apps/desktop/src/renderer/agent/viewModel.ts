@@ -36,6 +36,8 @@ export interface ToolCall {
   name: ToolName;
   /** The tool's own name, shown for `other` and MCP tools. */
   label?: string;
+  /** Localized action for a known task operation. Keep its tool name for inspection. */
+  action?: string;
   status: ToolStatus;
   /** A pending proposal can have an input preview before the tool starts. */
   waitingLabel?: string;
@@ -66,6 +68,8 @@ export interface Attachment {
   meta?: string;
   /** CSS background for image previews. */
   preview?: string;
+  /** Image in a committed message, also used by the full-size viewer. */
+  dataUrl?: string;
 }
 
 export type NoticeIcon = "compact" | "mode" | "interrupt" | "clear" | "command" | "error" | "model";
@@ -77,7 +81,7 @@ export type Block =
   /** `messageIndex` is the prompt's place in the conversation the Agent holds; absent once cleared or compacted away. */
   | { kind: "user"; id: string; text: string; attachments?: Attachment[]; at?: number; messageIndex?: number }
   | { kind: "assistant"; id: string; text: string; streaming?: boolean }
-  | { kind: "thinking"; id: string; text: string; streaming?: boolean; durationMs?: number }
+  | { kind: "thinking"; id: string; text: string; streaming?: boolean; durationMs?: number; redacted?: boolean }
   | { kind: "tool"; id: string; tool: ToolCall }
   /** A request the Agent raised: pending until `resolution` says how it ended. */
   | { kind: "request"; id: string; request: InteractionRequest; resolution?: InteractionResolution }

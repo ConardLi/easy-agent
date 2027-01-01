@@ -12,6 +12,7 @@ import { systemLocale } from "./locale";
 import { captureScreenRegion } from "./services/capture";
 import { installSkill, listFiles, previewSkill, readText, setMcpJsonServer, skillFolderToRemove, writeText } from "./services/customize";
 import { searchFiles } from "./services/files";
+import { readWorkspaceMedia } from "./services/workspaceMedia";
 import { type CloneJob, cloneRepository } from "./services/clone";
 import { customEditor, findEditors, openInEditor, resolveEditor } from "./services/editors";
 import { currentBranch } from "./services/git";
@@ -163,6 +164,14 @@ export function registerIpc({
   ipcMain.handle(IPC.workspacesFiles, (_event, id: unknown, query: unknown) => {
     const workspace = workspaces.find(asString(id));
     return workspace ? searchFiles(workspace.path, asString(query).slice(0, 200)) : [];
+  });
+  ipcMain.handle(IPC.workspacesMedia, async (_event, id: unknown, source: unknown) => {
+    const workspace = workspaces.find(asString(id));
+    if (!workspace) return null;
+    const allowed = () => workspaces.get().activeId === workspace.id && hosts.isTrusted(workspace.id);
+    if (!allowed()) return null;
+    const media = await readWorkspaceMedia(workspace.path, asString(source));
+    return allowed() ? media : null;
   });
 
   ipcMain.handle(IPC.agentStart, (_event, id: unknown) => hosts.start(asString(id)));

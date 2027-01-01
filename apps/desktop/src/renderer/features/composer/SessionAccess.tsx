@@ -24,10 +24,7 @@ function blockedReason(reason: string) {
 }
 
 function AccessDetails({ scope }: { scope: Scope }) {
-  const rows: [string, string[]][] = [
-    [t("工作目录"), [scope.workspace]],
-    [t("文件工具可访问"), scope.fileRoots],
-  ];
+  const rows: [string, string[]][] = [[t("文件工具可访问"), scope.fileRoots]];
   if (scope.sandboxEnabled) {
     rows.push(
       [t("命令可写入"), scope.allowWrite.length ? scope.allowWrite : [t("无可写目录")]],
@@ -47,16 +44,23 @@ function AccessDetails({ scope }: { scope: Scope }) {
             : t("命令沙箱未开启。命令可使用系统账户的文件及网络权限，影响范围可能超出工作区。")}
         </span>
       </div>
-      <dl className="divide-y divide-line rounded-xl border border-line px-3">
-        {rows
-          .filter(([, values]) => values.length)
-          .map(([label, values]) => (
-            <div key={label} className="grid grid-cols-[minmax(90px,30%)_1fr] items-baseline gap-3 py-2">
-              <dt className="text-fg-3">{label}</dt>
-              <dd className="min-w-0 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-fg">{values.join("\n")}</dd>
-            </div>
-          ))}
-      </dl>
+      <div className="flex items-baseline gap-3">
+        <span className="shrink-0 text-fg-3">{t("工作目录")}</span>
+        <span className="min-w-0 break-all font-mono text-xs leading-5 text-fg">{scope.workspace}</span>
+      </div>
+      <details className="rounded-xl border border-line">
+        <summary className="cursor-pointer rounded-xl px-3 py-2 text-fg-2 hover:bg-surface-2">{t("文件与命令权限详情")}</summary>
+        <dl className="scroll-thin max-h-[32vh] divide-y divide-line overflow-y-auto border-t border-line px-3">
+          {rows
+            .filter(([, values]) => values.length)
+            .map(([label, values]) => (
+              <div key={label} className="grid grid-cols-[minmax(90px,30%)_1fr] items-baseline gap-3 py-2">
+                <dt className="text-fg-3">{label}</dt>
+                <dd className="min-w-0 whitespace-pre-wrap break-all font-mono text-xs leading-5 text-fg">{values.join("\n")}</dd>
+              </div>
+            ))}
+        </dl>
+      </details>
       <p className="leading-relaxed text-fg-2">{t("管理策略和拒绝规则仍然生效。你可以随时切换回询问模式。新建或恢复会话时需要重新开启。")}</p>
       {scope.yoloBlockedReason && (
         <p role="alert" className="text-danger">

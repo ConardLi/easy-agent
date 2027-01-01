@@ -143,6 +143,7 @@ test("a full context stops the turn and offers compaction, which runs from the n
     await notice.getByRole("button", { name: "压缩上下文" }).click();
     await expect(page.getByText("正在压缩上下文")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("上下文已压缩", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/\[CompactBoundary\]|compacted_tool_ids=/)).toHaveCount(0);
   } finally {
     await app.close();
   }

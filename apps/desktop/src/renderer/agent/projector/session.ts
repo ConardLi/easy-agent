@@ -268,9 +268,12 @@ function committedBlocks(part: ArchivedPart, busy: boolean, labels?: ModelLabels
   const out: Block[] = [];
   let next = 0;
   const extras = [...part.extras].sort((a, b) => a.anchor - b.anchor);
+  // The live event knows the trigger. A restored transcript may only have the marker.
+  const hasCompactEvent = extras.some(({ block }) => block.kind === "notice" && block.icon === "compact");
   // A question or plan the user answered failed on purpose (declined, rejected); its request card says so.
   const answered = new Set(extras.flatMap(({ block }) => (block.kind === "request" && "toolUseId" in block.request ? [block.request.toolUseId] : [])));
   for (const { at, block } of projected) {
+    if (hasCompactEvent && block.kind === "notice" && block.icon === "compact") continue;
     if (block.kind === "tool" && CARDLESS_TOOLS.has(block.tool.name) && answered.has(block.id)) continue;
     while (next < extras.length && extras[next]!.anchor <= at) out.push(worded(extras[next++]!.block, labels));
     out.push(block);
@@ -379,7 +382,12 @@ export function waitingLabel(view: SessionView, id: string): string | undefined 
 /** Everything the conversation shows, top to bottom. */
 export function blocksOf(view: SessionView, labels?: ModelLabels): Block[] {
   const blocks = [...view.archived.flatMap((part) => archivedBlocks(part, labels)), ...committedBlocks(view, view.busy, labels)];
-  const present = new Set(blocks.map((b) => b.id));
+  const present = new Set<string>();
+  let hasRedaction = false;
+  for (const block of blocks) {
+    present.add(block.id);
+    if (block.kind === "thinking" && block.redacted) hasRedaction = true;
+  }
   const { stream } = view;
   if (stream.thinking !== null && stream.thinking.length > 0) {
     blocks.push({
@@ -420,7 +428,27 @@ export function blocksOf(view: SessionView, labels?: ModelLabels): Block[] {
       if (label) blocks[index] = { ...block, tool: { ...block.tool, waitingLabel: label } };
     }
   }
-  return blocks;
+  if (!hasRedaction) return blocks;
+  // One explanation per user turn, even when the turn spans several
+  // compactions. Prefer any readable summary the provider did return.
+  const hints = new Set<Block>();
+  let first: Block | undefined;
+  let readable = false;
+  for (const block of blocks) {
+    if (block.kind === "user") {
+      first = undefined;
+      readable = false;
+    } else if (block.kind === "thinking") {
+      if (!block.redacted) {
+        readable = true;
+        if (first) hints.delete(first);
+      } else if (!first && !readable) {
+        first = block;
+        hints.add(block);
+      }
+    }
+  }
+  return blocks.filter((block) => block.kind !== "thinking" || !block.redacted || hints.has(block));
 }
 
 function patchTool(view: SessionView, id: string, patch: Partial<ToolLive> & { name?: string }): SessionView {
@@ -508,6 +536,8 @@ export function applyEvent(view: SessionView, event: SessionEvent, now = Date.no
     case "session_rewound":
       return rewound(next, event);
     case "notice":
+      // The committed user bubble already renders successful attachments.
+      if (event.tone === "info" && event.title === "Image attached") return next;
       return notice(next, event.tone === "error" ? "danger" : "info", event.tone === "error" ? "error" : "command", event.title, event.body);
     case "turn_started":
       return { ...next, busy: true, turn: { input: event.input, runsModel: event.runsModel }, stream: EMPTY_STREAM };

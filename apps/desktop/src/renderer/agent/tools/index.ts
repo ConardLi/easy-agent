@@ -10,7 +10,7 @@ export interface ToolFacts {
   name: string;
   /** Missing while the call is still streaming. */
   input?: Record<string, unknown>;
-  result?: { text: string; isError: boolean };
+  result?: { text: string; isError: boolean; image?: boolean };
   /** No result yet and the turn is still running. */
   running: boolean;
   startedAt?: number;
@@ -151,6 +151,41 @@ function shellOutput(result: string, card: ToolCall): string {
   return [section("STDOUT"), section("STDERR")].filter(Boolean).join("\n").replace(/\n+$/, "");
 }
 
+/** A failed command can write a path to stdout before explaining the failure on stderr. */
+export function failureSummary(tool: Pick<ToolCall, "name" | "output" | "rawOutput">): string | undefined {
+  const raw = tool.name === "Bash" ? tool.rawOutput : undefined;
+  const stderr = raw?.split(/\r?\nSTDERR:\r?\n/, 2)[1];
+  const text = stderr?.trim() || tool.output;
+  if (!text) return undefined;
+  const sample = text.length <= OUTPUT_LIMIT ? text : `${text.slice(0, OUTPUT_LIMIT / 2)}\n${text.slice(-OUTPUT_LIMIT / 2)}`;
+  const candidates = sample
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^(?:Sandbox events \(|Full sandbox log:|<\/?sandbox_violations>)/.test(line));
+  // Prefer a crash over its preceding warnings, and the exception over the stack frames.
+  return (
+    candidates.find((line) => /\bfatal\b/i.test(line)) ??
+    candidates.find((line) => /^[\w.]*(?:Error|Exception):/.test(line)) ??
+    candidates.find(
+      (line) =>
+        !/\bwarning\b/i.test(line) &&
+        /\b(?:\w*Error|Exception|ENOENT|EACCES|EPERM)\b|permission denied|operation not permitted|cannot be opened|failed to|not found/i.test(line),
+    ) ??
+    candidates.find((line) => !/^(?:at |node:internal|file:\/\/|Traceback |\^|Sandbox events|Full sandbox log)|\bwarning\b/i.test(line)) ??
+    candidates[0]
+  )?.slice(0, 300);
+}
+
+export function taskAction(name: string, status: unknown) {
+  if (name === "TaskCreate") return t("创建任务");
+  if (name === "TaskList" || name === "TaskGet") return t("查看任务");
+  if (name === "TaskUpdate") {
+    if (status === "in_progress") return t("开始任务");
+    if (status === "completed") return t("完成任务");
+    return t("更新任务");
+  }
+}
+
 /** Fold what is known about a call into the card the conversation shows. */
 export function toolCall(facts: ToolFacts): ToolCall {
   let input = facts.input ?? {};
@@ -226,7 +261,7 @@ export function toolCall(facts: ToolFacts): ToolCall {
         // Read numbers each line ("  12\tcode"); notes the tool appends are not file lines.
         const all = lines(result);
         const numbered = all.filter((line) => /^\s*\d+\t/.test(line)).length;
-        out.summary = t("{count} 行", { count: numbered || all.length });
+        out.summary = facts.result?.image ? t("图片") : t("{count} 行", { count: numbered || all.length });
       }
       break;
     }
@@ -277,6 +312,14 @@ export function toolCall(facts: ToolFacts): ToolCall {
       return out;
     }
     default:
+      if (name === "other") {
+        const action = taskAction(facts.name, input.status);
+        if (action) {
+          out.action = action;
+          out.target = str(input.subject) || (input.taskId ? `#${str(input.taskId)}` : "");
+          break;
+        }
+      }
       out.target =
         facts.render?.summaryKey && typeof input[facts.render.summaryKey] === "string" ? str(input[facts.render.summaryKey]) : describe(input, facts.cwd);
   }

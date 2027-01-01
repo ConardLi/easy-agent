@@ -1,7 +1,7 @@
 import type { ImageInput, MessageParam, SubAgentProgress, ToolRenderMetadata } from "../../../shared/agent";
 import { t } from "../../../shared/i18n";
 import { type ToolFacts, toolCall } from "../tools";
-import type { Attachment, Block } from "../viewModel";
+import type { Block } from "../viewModel";
 
 /** Context the Agent adds to the conversation on its own; the person never typed it. */
 const HIDDEN_PREFIXES = [
@@ -82,20 +82,30 @@ export function promptOf(message: MessageParam | undefined): { text: string; ima
       if (source?.type === "base64" && source.media_type && source.data) images.push({ data: source.data, mimeType: source.media_type });
     }
   }
-  const text = texts
-    .join("\n\n")
-    .replace(/\n?\[Image #\d+\]/g, "")
-    .trim();
-  return { text, images };
+  // The SDK appends one chip per pasted image on its own line. Keep
+  // literal mentions in a caption and placeholders without image bytes.
+  if (!images.length) return { text: texts.join("\n\n"), images };
+  const lines = texts.join("\n\n").split("\n");
+  for (let i = 0; i < images.length && /^\[Image #\d+\]$/.test(lines.at(-1) ?? ""); i++) lines.pop();
+  return { text: lines.join("\n").trim(), images };
+}
+
+/** Saved summaries flatten caption and image markers onto a single line. */
+export function promptTitle(prompt: string | undefined) {
+  if (!prompt) return "";
+  return prompt.replace(/(?:^|\s)(?:\[Image #\d+\]\s*)+$/, "").trim() || t("图片");
 }
 
 /** Results of every tool call in the conversation, by tool_use id. */
-function toolResults(messages: readonly MessageParam[]): Map<string, { text: string; isError: boolean }> {
-  const results = new Map<string, { text: string; isError: boolean }>();
+function toolResults(messages: readonly MessageParam[]) {
+  const results = new Map<string, NonNullable<ToolFacts["result"]>>();
   for (const message of messages) {
     if (message.role !== "user") continue;
     for (const block of contentBlocks(message)) {
-      if (block.type === "tool_result") results.set(String(block.tool_use_id), { text: resultText(block.content), isError: block.is_error === true });
+      if (block.type === "tool_result") {
+        const image = Array.isArray(block.content) && block.content.some((item) => item?.type === "image");
+        results.set(String(block.tool_use_id), { text: resultText(block.content), isError: block.is_error === true, image });
+      }
     }
   }
   return results;
@@ -124,34 +134,31 @@ export function projectMessages(messages: readonly MessageParam[], { tools, busy
   const results = toolResults(messages);
   const out: Projected[] = [];
   messages.forEach((message, mi) => {
-    const content = contentBlocks(message);
     if (message.role === "user") {
-      const texts: string[] = [];
-      const attachments: Attachment[] = [];
-      for (const [bi, block] of content.entries()) {
-        if (block.type === "text") {
-          const text = visibleUserText(String(block.text ?? ""));
-          if (text) texts.push(text);
-        } else if (block.type === "image") {
-          const source = block.source as { type?: string; media_type?: string; data?: string } | undefined;
-          if (source?.type === "base64")
-            attachments.push({
-              id: `m${mi}.${bi}`,
-              kind: "image",
-              name: t("图片"),
-              preview: `center / cover no-repeat url(data:${source.media_type};base64,${source.data})`,
-            });
-        }
-      }
-      if (texts.length > 0 || attachments.length > 0)
+      const { text, images } = promptOf(message);
+      const attachments = images.map((image, index) => ({
+        id: `m${mi}.image${index}`,
+        kind: "image" as const,
+        name: t("图片"),
+        dataUrl: `data:${image.mimeType};base64,${image.data}`,
+      }));
+      if (text || attachments.length > 0)
         out.push({
           at: mi,
-          block: { kind: "user", id: `m${mi}`, messageIndex: mi, text: texts.join("\n\n"), ...(attachments.length ? { attachments } : {}) },
+          block: { kind: "user", id: `m${mi}`, messageIndex: mi, text, ...(attachments.length ? { attachments } : {}) },
         });
       return;
     }
+    // A stored compact boundary is an SDK message, never assistant prose.
+    if (typeof message.content === "string" && /^\[CompactBoundary\] type=(auto|manual) messages=\d+\b/.test(message.content)) {
+      out.push({ at: mi, block: { kind: "notice", id: `m${mi}.compact`, tone: "info", icon: "compact", text: t("上下文已压缩") } });
+      return;
+    }
+    const content = contentBlocks(message);
     for (const [bi, block] of content.entries()) {
-      if (block.type === "thinking" && String(block.thinking ?? "").trim()) {
+      if (block.type === "redacted_thinking") {
+        out.push({ at: mi, block: { kind: "thinking", id: `m${mi}.${bi}`, text: "", redacted: true } });
+      } else if (block.type === "thinking" && String(block.thinking ?? "").trim()) {
         const text = String(block.thinking);
         const durationMs = thinkingMs?.[thinkingKey(text)];
         out.push({ at: mi, block: { kind: "thinking", id: `m${mi}.${bi}`, text, ...(durationMs !== undefined ? { durationMs } : {}) } });
