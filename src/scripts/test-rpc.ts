@@ -961,6 +961,7 @@ try {
     assert.equal(listed.title, "RPC demo");
     assert.equal(listed.firstPrompt, "Say hello.");
 
+    assert.deepEqual(await rpc.call("session/history", { sessionId }), { segments: [], revertedToolUses: [] });
     const read = await rpc.call<{ messages: unknown[] }>("session/read", { sessionId });
     const fork = await rpc.call<{ session: Json }>("session/fork", { sessionId, title: "RPC demo (fork)" });
     const forkId = fork.session.sessionId as string;
@@ -992,6 +993,11 @@ try {
         [sessionId, true],
         [sessionId, false],
       ],
+    );
+    await rejects(
+      rpc.call("session/history", { sessionId: "../escape" }),
+      protocol.RpcErrorCode.AgentError,
+      "invalid_argument",
     );
     await rejects(
       rpc.call("session/read", { sessionId: "../escape" }),

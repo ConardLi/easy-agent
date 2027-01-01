@@ -35,6 +35,7 @@ import {
   isSessionPersistenceEnabled,
   isValidSessionId,
   listProjectSessions,
+  readCompactedHistory,
   recordSessionModel,
   restoreSession,
   type RestoredSession,
@@ -121,6 +122,7 @@ import type {
   RuntimeInventory,
   RuntimeLogger,
   StartServicesOptions,
+  SessionHistory,
   StoredSession,
   StoredSessionSummary,
   ListSessionsOptions,
@@ -356,6 +358,17 @@ export class AgentRuntime {
   subscribeSessions(listener: (event: SessionListEvent) => void): () => void {
     this.#sessionListeners.add(listener);
     return () => this.#sessionListeners.delete(listener);
+  }
+
+  /** Read earlier, compacted turns for display only, without opening the session. */
+  async readSessionHistory(sessionId: string): Promise<SessionHistory> {
+    this.#assertActive();
+    this.#assertSessionId(sessionId);
+    try {
+      return await readCompactedHistory(this.cwd, sessionId);
+    } catch (error) {
+      throw toStorageError(error, sessionId, "session_restore");
+    }
   }
 
   /** Read a saved session without opening it. */

@@ -122,6 +122,89 @@ const big = (label: string, size = 1_200) => `${label}\n${"x".repeat(size)}`;
 const noteCount = (messages: MessageParam[]) => text(messages).split(OLD_TOOL_RESULT_PLACEHOLDER).length - 1;
 
 try {
+  await check("display history respects rewrites, retained tails, clears and attachment ownership", async () => {
+    const { compactedHistory } = await import("../session/compactedHistory.js");
+    type Entry = import("../session/storage.js").TranscriptEntry;
+    const line = (message: MessageParam, messageId: string | null = "turn"): Entry => ({
+      type: "message",
+      ...(messageId ? { messageId } : {}),
+      role: message.role === "assistant" ? "assistant" : "user",
+      message,
+      timestamp: "now",
+    });
+    const prompt = (content: string) => line({ role: "user", content });
+    const boundary = (reason?: "clear" | "rewind"): Entry => ({
+      type: "compaction",
+      trigger: reason ? "manual" : "auto",
+      timestamp: "now",
+      ...(reason ? { reason } : {}),
+    });
+    const snapshot = (tail = false) => [
+      prompt(
+        `This session is being continued from a previous conversation. ${tail ? "Recent messages are preserved verbatim." : ""}`,
+      ),
+      line({ role: "assistant", content: "[CompactBoundary] type=auto messages=5" }),
+    ];
+    const image = (data: string) =>
+      ({ type: "image", source: { type: "base64", media_type: "image/png", data } }) as const;
+    const records = [
+      prompt("before clear"),
+      boundary(),
+      ...snapshot(),
+      boundary("clear"),
+      line({ role: "user", content: [image("pasted")] }),
+      line({
+        role: "assistant",
+        content: [
+          { type: "redacted_thinking", data: "opaque" },
+          { type: "tool_use", name: "Read", id: "photo", input: {} },
+        ],
+      }),
+      line({
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "photo",
+            content: [image("encoded-tool-bytes"), { type: "text", text: "dimensions" }],
+          },
+        ],
+      }),
+      prompt("preserved"),
+      boundary(),
+      ...snapshot(true),
+      line({ role: "user", content: "preserved" }, null), // A custom strategy can copy the message without its turn ID.
+      prompt("rewound"),
+      boundary("rewind"),
+      ...snapshot(true),
+      prompt("preserved"),
+      prompt("again"),
+      boundary(),
+      ...snapshot(),
+      prompt("again"),
+    ];
+    const original = JSON.stringify(records);
+    const segments = compactedHistory(records);
+    assert.deepEqual(
+      segments.map((part) => part.length),
+      [3, 4],
+    );
+    const display = JSON.stringify(segments);
+    assert.doesNotMatch(display, /before clear|rewound|encoded-tool-bytes|opaque/);
+    assert.match(display, /pasted/);
+    assert.match(display, /dimensions/);
+    assert.deepEqual(
+      segments
+        .flat()
+        .filter((m) => m.content === "preserved" || m.content === "again")
+        .map((m) => m.content),
+      ["preserved", "again"],
+    );
+    assert.equal(JSON.stringify(records), original);
+    assert.deepEqual(compactedHistory([...records, boundary("clear"), prompt("fresh")]), []);
+    assert.deepEqual(compactedHistory([prompt("old"), boundary(), prompt("legacy clear")]), []);
+  });
+
   console.log("Clearing old tool results");
 
   // Eight pairs, the last eight messages kept: the first four results are old.
@@ -987,6 +1070,10 @@ try {
           assert.equal(fixture.requests.slice(before).filter(isSummaryRequest).length, compact ? 1 : 0);
           const history = session.getState().messages;
           assert.equal(text(history).includes("CompactBoundary"), compact);
+          const display = await runtime.readSessionHistory(branch);
+          assert.equal(display.segments.length, compact ? 1 : 0);
+          assert.deepEqual((await runtime.readSession(branch)).messages, history);
+          if (compact) assert.deepEqual([...display.segments.flat(), ...history.slice(2)], original);
           await session.close();
           const resumed = await runtime.resumeSession(branch, { model: "review" });
           assert.deepEqual(resumed.getState().messages, history);

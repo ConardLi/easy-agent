@@ -336,6 +336,12 @@ export interface StoredSession {
   messages: MessageParam[];
 }
 
+/** Read-only display segments before the current model context, oldest first. */
+export interface SessionHistory {
+  segments: MessageParam[][];
+  revertedToolUses: string[];
+}
+
 /** Commands, skills, and agents the workspace offers. */
 export interface RuntimeCapabilities {
   /** Built-in slash command names, sorted. */

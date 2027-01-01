@@ -1,7 +1,8 @@
 import * as crypto from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import type { Dirent } from "node:fs";
+import { constants, type Dirent } from "node:fs";
+import { openNoFollow } from "../utils/noFollowOpen.js";
 import type { MessageParam } from "@anthropic-ai/sdk/resources/messages.js";
 import type { Usage } from "../types/message.js";
 import { getProjectPathInfo } from "../context/memory/memdir.js";
@@ -10,6 +11,7 @@ import { appendPrivateFile, ensurePrivateDirectory, writePrivateFile } from "../
 import { PersistentDataError, withFileLock } from "../utils/atomicFile.js";
 import { defineRuntimeState, runtimeScopeClosed } from "../state/runtimeScope.js";
 import { rememberThinkingOrigin, savedThinkingOrigin } from "../services/api/thinkingHistory.js";
+import { compactedHistory } from "./compactedHistory.js";
 
 const MAX_SESSIONS = 20;
 
@@ -577,7 +579,8 @@ export async function appendTranscriptEntry(cwd: string, sessionId: string, entr
 
 async function readTranscriptEntries(filePath: string): Promise<TranscriptEntry[]> {
   return withFileLock(filePath, async () => {
-    const raw = await fs.readFile(filePath, "utf-8");
+    const handle = await openNoFollow(filePath, constants.O_RDONLY);
+    const raw = await handle.readFile("utf-8").finally(() => handle.close());
     const entries: TranscriptEntry[] = [];
     const lines = raw.split(/\r?\n/);
     for (let index = 0; index < lines.length; index += 1) {
@@ -603,6 +606,16 @@ export async function getLatestSessionId(cwd: string): Promise<string | null> {
     if (err?.code === "ENOENT") return null;
     throw error;
   }
+}
+
+/** A display-only read. Keep these messages out of every model restore and state snapshot. */
+export async function readCompactedHistory(cwd: string, sessionId: string) {
+  const { transcriptPath } = await getSessionPaths(cwd, sessionId);
+  const entries = await readTranscriptEntries(transcriptPath);
+  if (sessionMetaOf(entries)?.meta.sessionId !== sessionId)
+    throw new Error(`Session ${sessionId} has no matching session metadata.`);
+  const segments = compactedHistory(entries);
+  return { segments, revertedToolUses: revertedToolUsesIn(entries, segments.flat()) };
 }
 
 export async function restoreSession(cwd: string, sessionId?: string): Promise<RestoredSession> {

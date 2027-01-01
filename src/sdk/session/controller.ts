@@ -48,6 +48,7 @@ import {
   type FileHistorySnapshotRecord,
   getTracePath,
   isSessionPersistenceEnabled,
+  readCompactedHistory,
   readSessionTitle,
   toolUseIdsOf,
   writeGeneratedSessionTitle,
@@ -682,6 +683,15 @@ export class SessionController {
     };
     if (dryRun) return result;
 
+    // A files-only restore to the start of the session also undoes edits
+    // before compaction. Persist their IDs for the read-only Changes view.
+    const boundary = messages[1]?.content;
+    const earlier =
+      this.#recorder && !position && typeof boundary === "string" && boundary.startsWith("[CompactBoundary]")
+        ? (await readCompactedHistory(this.cwd, this.#sessionId)).segments.flatMap((part) =>
+            this.#editsSince(part, 0, only),
+          )
+        : [];
     const restored = withFiles ? (await fileHistoryRewind(snapshotId!, only)).map((file) => this.#relative(file)) : [];
     let kept = messages;
     let undone: string[] = [];
@@ -696,7 +706,7 @@ export class SessionController {
     } else {
       undone = this.#editsSince(messages, position?.start ?? 0, only);
       for (const id of undone) this.#reverted.add(id);
-      await this.#recorder?.filesRewound(undone);
+      await this.#recorder?.filesRewound([...earlier, ...undone]);
       if (restored.length > 0) this.#engine.addContextNote(filesRestoredNote(restored));
     }
     this.#emit({

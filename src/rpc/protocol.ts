@@ -951,6 +951,7 @@ export const MethodParams = {
   /** Archived sessions are left out unless `includeArchived` is true. */
   "session/list": z.object({ limit: z.number().int().positive().optional(), includeArchived: z.boolean().optional() }),
   "session/read": z.object({ sessionId: SessionId }),
+  "session/history": z.object({ sessionId: SessionId }),
   "session/rename": z.object({ sessionId: SessionId, title: z.string() }),
   "session/delete": z.object({ sessionId: SessionId }),
   /** `archived: false` brings an archived session back. */
@@ -1233,6 +1234,7 @@ export const MethodResults = {
       .optional(),
   }),
   "session/list": z.object({ sessions: z.array(StoredSessionSummarySchema) }),
+  "session/history": z.object({ segments: z.array(z.array(z.unknown())), revertedToolUses: z.array(z.string()) }),
   "session/read": z.object({ summary: StoredSessionSummarySchema, messages: z.array(z.unknown()) }),
   "session/rename": z.object({ session: StoredSessionSummarySchema }),
   "session/delete": z.object({}),
